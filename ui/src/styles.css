@@ -154,7 +154,59 @@
 /* Nori (Wada No. 94, dark No. 84) */
 :root[data-paint-choice="nori"]:not([data-theme="dark"]) { --canvas: #EBEFE6; --surface: #FFFFFF; --surface-raised: #FFFFFF; --surface-sunken: #DFE7DE; --surface-highlight: #E0EAE9; --text: #111314; --text-secondary: #0C2523; --text-tertiary: #3D514E; --text-disabled: #989B96; --line-hair: #CAD9D0; --line-strong: #657671; --line-character: #111314; --steel: #A4BFB6; --paint: #004F46; --on-paint: #EBD3A2; --paint-text: #004F46; --paint-soft: #D8E2D9; --light: #004F46; --brand-jewel: #004F46; }
 :root[data-paint-choice="nori"][data-theme="dark"] { --canvas: #112F2C; --surface: #1C3732; --surface-raised: #253E37; --surface-sunken: #253E37; --surface-highlight: #32483E; --text: #FCFAF0; --text-secondary: #F6ECD5; --text-tertiary: #BDBDAB; --text-disabled: #5C706B; --line-hair: #2D443B; --line-strong: #89896D; --line-character: #FCFAF0; --steel: #737961; --paint: #004F46; --on-paint: #EBD3A2; --paint-text: #EBD3A2; --paint-soft: #273F38; --light: #EBD3A2; --brand-jewel: #EBD3A2; }
+/* ---------------------------------------------------------------- Sandhyā
+   Dixant Patel's second design language (docs/design). Light is Ekānta: mist, slate and ember, soft
+   corners, slow motion. Dark is Sūkṣma: warm night and amber, almost square, short exact motion. It shares
+   Kanso's value names, so only the values change. The colours of a board's result (--st-*) stay Kanso's. */
+:root[data-paint-choice="sandhya"] {
+  --font-display: "Mona Sans Variable", "Mona Sans", system-ui, sans-serif;
+  --font-sans: "Mona Sans Variable", "Mona Sans", system-ui, sans-serif;
+  --font-mono: "Monaspace Neon", "SF Mono", ui-monospace, monospace;
+}
+:root[data-paint-choice="sandhya"]:not([data-theme="dark"]) {
+  --canvas: #EDEFF1; --surface: #F7F8F9; --surface-raised: #F7F8F9; --surface-sunken: #E4E7EA; --surface-highlight: #DDE2E7; --text: #272C35; --text-secondary: #545D6B; --text-tertiary: #5F6B7C; --text-disabled: #A9AFB8; --line-hair: #D3D8DD; --line-strong: #7B8594; --line-character: #272C35; --steel: #A9AFB8; --paint: #A84400; --on-paint: #FFFFFF; --paint-text: #A84400; --paint-soft: #F3E6DC; --light: #A84400; --brand-jewel: #A84400; --positive: #545D24; --negative: #B91315; --caution: #D9B80F; --caution-text: #7A6500; --info: #3D5A78; --scrim: rgba(39, 44, 53, 0.40);
+  --r-xs: 4px; --r-s: 10px; --r-m: 14px; --r-l: 24px;
+  --e2: 0 1px 0 rgba(39, 44, 53, 0.03), 0 16px 40px -24px rgba(39, 44, 53, 0.20);
+  --e3: 0 32px 80px -32px rgba(39, 44, 53, 0.28);
+  --launch: cubic-bezier(0.22, 1, 0.36, 1); --glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --instant: 120ms; --quick: 240ms; --base: 600ms; --considered: 760ms; --grand: 900ms;
+  --display-weight: 650; --display-tracking: -0.01em;
+}
+:root[data-paint-choice="sandhya"][data-theme="dark"] {
+  --canvas: #0E0C0A; --surface: #191613; --surface-raised: #201C18; --surface-sunken: #0A0908; --surface-highlight: #2A2420; --text: #DCDBDA; --text-secondary: #A09688; --text-tertiary: #8E877D; --text-disabled: #4E4A45; --line-hair: #2E2925; --line-strong: #746C64; --line-character: #DCDBDA; --steel: #6D6B66; --paint: #F0952A; --on-paint: #0E0C0A; --paint-text: #F0952A; --paint-soft: #2A1C0E; --light: #F0952A; --brand-jewel: #F0952A; --positive: #9AA35A; --negative: #F27A7E; --caution: #D9B80F; --caution-text: #D9B80F; --info: #0CB8DD; --scrim: rgba(0, 0, 0, 0.60); --edge: inset 0 1px 0 rgba(220, 219, 218, 0.05);
+  --r-xs: 1px; --r-s: 2px; --r-m: 2px; --r-l: 4px;
+  --e2: inset 0 1px 0 rgba(220, 219, 218, 0.05), 0 0 0 1px #2E2925, 0 0 24px -8px rgba(240, 149, 42, 0.12);
+  --e3: inset 0 1px 0 rgba(220, 219, 218, 0.05), 0 0 0 1px #3A332D, 0 0 48px -12px rgba(240, 149, 42, 0.16);
+  --launch: cubic-bezier(0.4, 0, 0.2, 1);
+  --instant: 60ms; --quick: 120ms; --base: 180ms; --considered: 240ms; --grand: 320ms;
+  --display-weight: 700; --display-tracking: -0.005em;
+}
+/* ---------------------------------------------------------------- Utthāna
+   The design language of EmotionallyElevated, by Mridul Sharma (linkedin.com/in/mridulsharma9), used here with his
+   permission. The design is his and isn't covered by Pathfinder's MIT license: ask him before reusing it.
+   Light is Prasāda: warm paper, graphite and one purple light. Dark is Āvega: midnight water and lilac. */
+:root[data-paint-choice="utthana"] {
+  --font-display: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+  --r-xs: 4px; --r-s: 8px; --r-m: 12px; --r-l: 16px;
+  --launch: cubic-bezier(0.2, 0, 0, 1); --glide: cubic-bezier(0.2, 0, 0, 1); --brake: cubic-bezier(0.4, 0, 1, 1);
+  --instant: 80ms; --quick: 150ms; --base: 220ms; --considered: 320ms; --grand: 320ms;
+}
+:root[data-paint-choice="utthana"]:not([data-theme="dark"]) {
+  --canvas: #F7F5F2; --surface: #FFFFFF; --surface-raised: #FFFFFF; --surface-sunken: #EFECE7; --surface-highlight: #EEEBFD; --text: #2B2B2F; --text-secondary: #6E6C72; --text-tertiary: #6E6C72; --text-disabled: #8D8A92; --line-hair: #E8E4DE; --line-strong: #8D8A92; --line-character: #2B2B2F; --steel: #8D8A92; --paint: #6C5CE7; --on-paint: #FFFFFF; --paint-text: #5B4BD8; --paint-soft: #EEEBFD; --light: #6C5CE7; --brand-jewel: #6C5CE7; --positive: #2F6B45; --negative: #B83232; --caution: #7A5B00; --caution-text: #7A5B00; --info: #2F5F86; --scrim: rgba(22, 22, 26, 0.50);
+  --e2: 0 4px 12px -2px rgba(43, 43, 47, 0.16);
+  --e3: 0 24px 48px -12px rgba(43, 43, 47, 0.30);
+}
+:root[data-paint-choice="utthana"][data-theme="dark"] {
+  --canvas: #0B1220; --surface: #131C2F; --surface-raised: #1A2540; --surface-sunken: #080D18; --surface-highlight: #1F2148; --text: #E6EAF2; --text-secondary: #A3AEC4; --text-tertiary: #A3AEC4; --text-disabled: #5D6E90; --line-hair: #24314B; --line-strong: #5D6E90; --line-character: #E6EAF2; --steel: #5D6E90; --paint: #A29BFE; --on-paint: #0B1220; --paint-text: #A29BFE; --paint-soft: #1F2148; --light: #A29BFE; --brand-jewel: #A29BFE; --positive: #7BD3A0; --negative: #FF8A8A; --caution: #E8C45A; --caution-text: #E8C45A; --info: #5ED3C7; --scrim: rgba(4, 8, 16, 0.70); --edge: inset 0 1px 0 rgba(230, 234, 242, 0.08);
+  --e2: inset 0 1px 0 rgba(230, 234, 242, 0.08), 0 0 0 1px #24314B;
+  --e3: inset 0 1px 0 rgba(230, 234, 242, 0.10), 0 0 0 1px #2E3D5C, 0 0 40px -8px rgba(162, 155, 254, 0.22);
+}
 /* the small previews in Settings show each theme in the current light or dark */
+.theme-preview.is-utthana { --pv-canvas: #F7F5F2; --pv-surface: #FFFFFF; --pv-light: #6C5CE7; }
+:where([data-theme="dark"]) .theme-preview.is-utthana { --pv-canvas: #0B1220; --pv-surface: #1A2540; --pv-light: #A29BFE; }
+.theme-preview.is-sandhya { --pv-canvas: #EDEFF1; --pv-surface: #F7F8F9; --pv-light: #A84400; }
+:where([data-theme="dark"]) .theme-preview.is-sandhya { --pv-canvas: #0E0C0A; --pv-surface: #201C18; --pv-light: #F0952A; }
 .theme-preview.is-screen, .theme-preview.is-sumi { --pv-canvas: #FDFBF2; --pv-surface: #FFFFFF; --pv-light: #111314; }
 .theme-preview.is-screen { --pv-light: #1C4286; }
 :where([data-theme="dark"]) .theme-preview.is-screen, :where([data-theme="dark"]) .theme-preview.is-sumi { --pv-canvas: #111314; --pv-surface: #1D2428; --pv-light: #FCFAF0; }
@@ -1343,3 +1395,28 @@ table.data[aria-label="Found on Google"] { min-width: 780px; } /* on a phone it 
 .resume-upload > .hint { margin: var(--s3) 0 0; }
 .resume-problem { display: flex; gap: var(--s2); margin: var(--s3) 0 0; font: 400 14px/20px var(--font-sans); color: var(--negative); }
 .resume-problem .icon { flex: none; margin-top: 2px; }
+
+/* Sandhyā: its condensed headings, the structural light on the main button, and Sūkṣma's square buttons */
+:root[data-paint-choice="sandhya"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
+  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .an-tile dd) {
+  font-weight: var(--display-weight); font-stretch: 75%; letter-spacing: var(--display-tracking);
+}
+:root[data-paint-choice="sandhya"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 600; font-stretch: 87.5%; }
+:root[data-paint-choice="sandhya"] .button.primary { background: var(--paint); color: var(--on-paint); }
+:root[data-paint-choice="sandhya"] .button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--paint) 92%, var(--text)); }
+:root[data-paint-choice="sandhya"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
+:root[data-paint-choice="sandhya"][data-theme="dark"] :is(.button, .badge) { border-radius: var(--r-s); }
+:root[data-paint-choice="sandhya"]:not([data-theme="dark"]) :is(.eyebrow, .badge) { font-size: 12px; letter-spacing: 0.01em; text-transform: none; }
+:root[data-paint-choice="sandhya"][data-theme="dark"] :is(.eyebrow, .badge) { letter-spacing: 0.08em; }
+/* captions reach 4.5:1 on tinted grounds too */
+:root[data-paint-choice="sandhya"] :is(.segmented, .query-help, .search-list li, .data tbody tr:hover, .data tbody tr.is-selected) { --text-tertiary: var(--text-secondary); }
+
+/* Utthāna: ExtraBold headings, and lift on the one main button */
+:root[data-paint-choice="utthana"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
+  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .an-tile dd) { font-weight: 800; letter-spacing: -0.015em; }
+:root[data-paint-choice="utthana"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 700; }
+:root[data-paint-choice="utthana"] .button.primary { background: var(--paint); color: var(--on-paint); }
+:root[data-paint-choice="utthana"] .button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--paint) 90%, var(--text)); }
+:root[data-paint-choice="utthana"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
+:root[data-paint-choice="utthana"] :is(.eyebrow, .badge) { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
+:root[data-paint-choice="utthana"]:not([data-theme="dark"]) :is(.segmented, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected) { --text-secondary: #5E5C62; --text-tertiary: #5E5C62; }

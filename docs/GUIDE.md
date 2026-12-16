@@ -44,7 +44,7 @@ Settings has seven tabs:
 | **Runs and alerts** | When it runs by itself, whether it keeps running after you close it, desktop pop-ups, "since last check" and phone alerts |
 | **Claude and email** | What Claude can see, fit scores, a monthly limit, your resume files, recruiter emails and people you know |
 | **Keys** | Your keys, saved in your computer's password store |
-| **Appearance** | Light, dark, or match your computer |
+| **Appearance** | Light, dark, or match your computer, and a theme: Kanso, one of its colours, [Sandhyā](design/README.md#sandhyā) or [Utthāna](design/README.md#utthāna) |
 | **Updates** | Your version, what's new and the Update button |
 
 **Years of experience.** Set yours, and postings asking for more (for example "8+ years of experience") are left out. **Stretch allowance** lets through jobs asking for a little more than you have: with 5 years and an allowance of 1, a 6+ year job counts and a 7+ doesn't. Choose **flag** instead of **skip** to keep those jobs, marked with the years they ask for.
@@ -332,7 +332,7 @@ These builds aren't code-signed, so Windows SmartScreen warns about them. They a
   python -m pytest -q tests
   ```
 
-- **Design:** the interface follows [Kanso](design/README.md) ([PDF](design/Kanso-Design-Language.pdf)). Its tokens are CSS custom properties at the top of `ui/src/styles.css`, and the shared pieces are in `ui/src/components/bits.tsx`. Use only those values; where the PDF is silent, follow its ten principles and note the choice in `docs/design/README.md`.
+- **Design:** the interface follows [Kanso](design/README.md) ([PDF](design/Kanso-Design-Language.pdf)), with [Sandhyā](design/README.md#sandhyā) ([PDF](design/Sandhya-Design-Language.pdf)) and Mridul Sharma's [Utthāna](design/README.md#utthāna) as themes. The tokens are CSS custom properties at the top of `ui/src/styles.css`, and the shared pieces are in `ui/src/components/bits.tsx`. Use only those values; where the PDF is silent, follow its ten principles and note the choice in `docs/design/README.md`.
 - **Interface:** React and TypeScript in `ui/` (Node 20+):
 
   ```bash

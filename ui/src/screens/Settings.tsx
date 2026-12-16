@@ -688,8 +688,8 @@ export function Regions({ value, onChange }: { value: RegionValue[]; onChange: (
 
 const THEME_CHOICES: { id: ThemeChoice; label: string; note: string }[] = [
   { id: "system", label: "Match my computer", note: "Light or dark, whichever your computer is set to, and it changes when your computer does." },
-  { id: "light", label: "Light", note: "Warm paper and ink, whatever your computer is set to." },
-  { id: "dark", label: "Dark", note: "Ink and soft light, whatever your computer is set to." },
+  { id: "light", label: "Light", note: "Always light, whatever your computer is set to." },
+  { id: "dark", label: "Dark", note: "Always dark, whatever your computer is set to." },
 ];
 
 const PAINT_CHOICES: { id: PaintChoice; label: string; note: string }[] = [
@@ -699,6 +699,8 @@ const PAINT_CHOICES: { id: PaintChoice; label: string; note: string }[] = [
   { id: "infrared", label: "Infrared", note: "Blush paper and carmine red. In dark, a red-tinged black. Losses and errors keep their own red, with a sign or an icon." },
   { id: "nori", label: "Nori", note: "Pale sage and dusky green. In dark, a deep forest green with ivory light." },
   { id: "sumi", label: "Sumi", note: "Paper and ink only, no colour at all." },
+  { id: "sandhya", label: "Sandhyā", note: "Twilight, drawn from photographs, with its own typeface. Light is Ekānta: cool mist and ember, soft and slow. Dark is Sūkṣma: warm night and amber, square and exact." },
+  { id: "utthana", label: "Utthāna", note: "Rising up, by Mridul Sharma for EmotionallyElevated. Light is Prasāda: warm paper and one purple light. Dark is Āvega: midnight blue and lilac." },
 ];
 
 type AppearanceChoice = { theme: ThemeChoice; paint: PaintChoice };
@@ -740,7 +742,7 @@ function Appearance() {
       </div>
 
       <h3 className="theme-group" id="appearance-paint">Theme</h3>
-      <p className="hint">The whole look: page, cards, text and accent. Each theme comes from one colour combination in the Kanso design language, and has a light and a dark version.</p>
+      <p className="hint">The whole look: page, cards, text and accent. Each has a light and a dark version. Sandhyā and Utthāna are design languages of their own; the rest come from Kanso.</p>
       <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-paint">
         {PAINT_CHOICES.map((c) => (
           <label key={c.id} className={`theme-choice ${paint === c.id ? "is-on" : ""}`}>
