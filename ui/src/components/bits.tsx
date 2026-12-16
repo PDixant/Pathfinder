@@ -101,7 +101,8 @@ export function Tabs<T extends string>({ items, active, onPick, label }: {
     measure();
     // the width changes when the fonts arrive or a count updates
     const watch = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    watch?.observe(el);
+    // any tab: a count arriving on an earlier one moves this one along
+    for (const tab of Object.values(refs.current)) if (tab) watch?.observe(tab);
     return () => watch?.disconnect();
   }, [active, items.length]);
   return (

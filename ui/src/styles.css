@@ -1308,3 +1308,27 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
   font: 500 13px/18px var(--font-sans); }
 .run-pill-text .quiet { font-weight: 400; color: var(--text-secondary); }
 @media (max-width: 720px) { .run-pill { min-width: 0; max-width: 60vw; } }
+
+/* Jobs: found on Google */
+.google-hint { margin: 0 0 var(--s5); }
+.google-why { white-space: normal; }
+table.data[aria-label="Found on Google"] { min-width: 780px; } /* on a phone it scrolls sideways */
+
+/* Settings, Finding companies: the search builder */
+.search-builder .builder-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); margin: var(--s4) 0 var(--s5); }
+.builder-field { display: flex; flex-direction: column; gap: var(--s2); margin: 0 0 var(--s5); padding: 0; border: 0; min-width: 0; }
+.builder-field legend, .builder-title { font: 500 14px/20px var(--font-sans); color: var(--text); padding: 0; margin-bottom: var(--s1); }
+.builder-field small { font: 400 13px/18px var(--font-sans); color: var(--text-secondary); margin-bottom: var(--s1); }
+.query-help .builder-more { margin-bottom: var(--s5); }
+.query-help .builder-more[open] > summary { margin-bottom: var(--s4); }
+.builder-result { padding-top: var(--s5); border-top: 1px solid var(--line-hair); }
+.builder-result h4 { font: 500 14px/20px var(--font-sans); margin: 0 0 var(--s3); }
+.builder-tips { list-style: none; margin: 0 0 var(--s5); padding: 0; display: grid; gap: var(--s3); }
+.builder-tips li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--s3); }
+.builder-tips .icon { margin-top: 2px; }
+.builder-tips .tone-bad { color: var(--negative); }
+.builder-searches { list-style: none; margin: 0 0 var(--s5); padding: 0; display: grid; gap: var(--s3); }
+.query-help .builder-searches li { padding: var(--s4); border-radius: var(--r-s); background: var(--surface); max-width: none; }
+.builder-searches code { overflow-wrap: anywhere; }
+.builder-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s4); margin-top: var(--s3); font: 400 13px/18px var(--font-sans); }
+.builder-meta .is-over { color: var(--negative); font-weight: 500; }

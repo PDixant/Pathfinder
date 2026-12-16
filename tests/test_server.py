@@ -797,3 +797,14 @@ def test_companies_with_nothing_to_read_can_be_removed_and_are_kept_to_add_back(
     assert sorted(k["company"] for k in kept) == sorted(missing) and kept[0]["removed"] and "board" in kept[0]
     # saved postings: the past week, or any time
     assert client.get("/api/postings", params={"days": 7}).json()["total"] == client.get("/api/postings").json()["total"]
+
+
+def test_found_on_google_and_the_search_builder(client):
+    state = jw.load_json(jw.STATE_PATH, {})
+    state.setdefault("search", {})["history"] = [{"at": FRESH.isoformat(), "searches": [
+        {"query": "q", "results": [{"url": "https://example.com/job", "title": "Frontend", "board": "", "outcome": "not_board"}]}]}]
+    jw.save_json(jw.STATE_PATH, state)
+    got = client.get("/api/found-on-google").json()
+    assert got["searches"] == 1 and got["jobs"][0]["why"] == "Pathfinder can't read this job site"
+    built = client.post("/api/search/build", json={"sites": ["lever"], "titles": ["Frontend"], "places": ["Canada"]}).json()
+    assert built["searches"][0]["query"] == 'site:jobs.lever.co (intitle:"Frontend") ("Canada")'

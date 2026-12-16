@@ -6,13 +6,32 @@ from .signals import years_required
 
 
 # ----------------------------------------------------------------- filtering
+def _plain_place(text):
+    """A place with its punctuation as spaces: "Remote - US", "Remote (US)" and "Remote, US" are the same."""
+    return " ".join(re.sub(r"[\s\-\u2013\u2014/,()|:;]+", " ", str(text)).split())
+
+
+class Places:
+    """One region's places. A place starting with = has to be everything the job says about where
+    it is: "=Remote" keeps a job that only says Remote, and not one that says Remote, Germany."""
+
+    def __init__(self, terms):
+        terms = [str(t).strip() for t in terms]
+        self.parts = compile_terms([_plain_place(t) for t in terms if not t.startswith("=")])
+        self.whole = {_plain_place(t[1:]).lower() for t in terms if t.startswith("=")} - {""}
+
+    def match(self, places):
+        return any(any_match(self.parts, p) for p in places) or bool(
+            self.whole and places and all(p.lower() in self.whole for p in places))
+
+
 class Rules:
     def __init__(self, cfg):
         self.title_in = compile_terms(cfg["titles_include"])
         self.title_out = compile_terms(cfg["titles_exclude"])
         self.stack = compile_terms(cfg["stack_keywords"])
         self.loc_out = compile_terms(cfg.get("locations_exclude", []))
-        self.regions = [(r["name"], compile_terms(r["match"])) for r in cfg["regions"]]
+        self.regions = [(r["name"], Places(r["match"])) for r in cfg["regions"]]
         self.require_stack = cfg.get("require_stack_match", True)
         self.my_years = float(cfg.get("years_experience") or 0)
         self.years_over = float(cfg.get("years_over_ok") or 0)
@@ -31,8 +50,13 @@ class Rules:
 
     def region_for(self, locations):
         kept = [l for l in locations if l and not any_match(self.loc_out, l)]
-        for name, matchers in self.regions:
-            if any(any_match(matchers, l) for l in kept):
+        places = [p for p in map(_plain_place, kept) if p]
+        # Some boards list "Remote" and the country apart: read together they say "Remote United States".
+        others = [p for p in places if p.lower() != "remote"]
+        if len(others) < len(places):
+            places += [f"Remote {p}" for p in others if "remote" not in p.lower()]
+        for name, region in self.regions:
+            if region.match(places):
                 return name
         return None
 
@@ -53,35 +77,72 @@ def level_for(title):
 
 
 
+def check_posting(r, text_of, rules, now, max_age, window_start=None):
+    """One saved posting against your rules, as (why not, what decided it, match). "why not" is
+    None when it fits. The one place these rules are applied, so what Found on Google says
+    about a job is what a run really did with it."""
+    if not rules.title_ok(r["title"]):
+        return "title", r["title"], None
+    posted = parse_date(r["posted"])
+    # Undated postings count from when they first appeared, unless they were already
+    # up the first time their board was read.
+    appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
+    if appeared is None:
+        return "undated", None, None
+    if now - appeared > max_age or (window_start and appeared < window_start):
+        return "old", appeared, None
+    locations = json.loads(r["locations"] or "[]")
+    region = rules.region_for(locations)
+    if not region:
+        return "region", locations, None
+    text = text_of(r["key"]) if r["has_text"] else None
+    if text is None and rules.require_stack:
+        return "no_text", None, None  # description not downloaded yet; it is fetched on the next run
+    stack = rules.stack_for(r["title"], text)
+    if rules.require_stack and not stack:
+        return "stack", None, None
+    years = years_required(text)
+    if rules.skip_too_many_years and rules.too_many_years(years):
+        return "years", years, None  # asks for more experience than you have
+    return None, None, {"key": r["key"], "company": r["company"], "provider": r["provider"], "title": r["title"],
+                        "locations": locations, "region": region, "stack": stack, "url": r["url"],
+                        "posted": posted}
+
+
+def why_not(code, detail, rules, max_age):
+    """check_posting's answer as a sentence."""
+    if code == "title":
+        skipped = next((t for t, p in rules.title_out if p.search(detail or "")), None)
+        return f'Its title has "{skipped}", which you skip' if skipped else "Its title has none of your job titles"
+    if code == "undated":
+        return "It has no posting date and was already up when Pathfinder first read this company"
+    if code == "old":
+        when = detail.astimezone()
+        return f"Posted {when:%b} {when.day}, past your {max_age.total_seconds() / 3600:g} hour limit"
+    if code == "region":
+        places = [x for x in dict.fromkeys(detail) if x]
+        if not places:
+            return "It doesn't say where it is"
+        more = f" and {len(places) - 3} more" if len(places) > 3 else ""
+        return f"Not in your regions: {'; '.join(places[:3])}{more}"
+    if code == "no_text":
+        return "Its description hasn't been read yet"
+    if code == "stack":
+        return "Its description mentions none of the skills you need it to"
+    if code == "years":
+        return f"Asks for {detail:g} years and you set {rules.my_years:g}"
+    return ""
+
+
 def find_new_matches(store, state, rules, now, max_age, window_start):
     """The local filter: checks every saved open posting against your rules. No requests."""
     matches = []
     for r in store.open_postings():
-        key = r["key"]
-        if key in state["jobs"] or not rules.title_ok(r["title"]):
+        if r["key"] in state["jobs"]:
             continue
-        posted = parse_date(r["posted"])
-        # Undated postings count from when they first appeared, unless they were already
-        # up the first time their board was read.
-        appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
-        if appeared is None or now - appeared > max_age or (window_start and appeared < window_start):
-            continue
-        locations = json.loads(r["locations"] or "[]")
-        region = rules.region_for(locations)
-        if not region:
-            continue
-        text = store.text_of(key) if r["has_text"] else None
-        if text is None and rules.require_stack:
-            continue  # description not downloaded yet; it is fetched on the next run
-        stack = rules.stack_for(r["title"], text)
-        if rules.require_stack and not stack:
-            continue
-        years = years_required(text)
-        if rules.skip_too_many_years and rules.too_many_years(years):
-            continue  # asks for more experience than you have (Which jobs, years of experience)
-        matches.append({"key": key, "company": r["company"], "provider": r["provider"], "title": r["title"],
-                        "locations": locations, "region": region, "stack": stack, "url": r["url"],
-                        "posted": posted})
+        match = check_posting(r, store.text_of, rules, now, max_age, window_start)[2]
+        if match:
+            matches.append(match)
     return matches
 
 

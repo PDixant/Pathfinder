@@ -20,7 +20,8 @@ FIELDS = {
                                                "years they ask for"),
     ],
     "places": [
-        ("region", "regions", "A job must be in one of these regions. The first region that matches wins"),
+        ("region", "regions", "A job must be in one of these regions. The first region that matches wins. "
+                              "Start a place with = when it has to be all the job says: =Remote"),
         ("skip", "list", "A job listed only in these places is skipped"),
     ],
     "search": [
@@ -34,7 +35,8 @@ FIELDS = {
         ("titles", "list", "Titles to search for when the switch above is off"),
         ("places", "list", "The posting must mention one of these places. Leave it empty to search everywhere: "
                            "your regions (Which jobs) still decide which jobs reach your tracker"),
-        ("skip_words", "list", "Leave out postings that contain any of these words"),
+        ("skip_words", "list", "Leave out postings that contain any of these words anywhere. Best left empty: a word like India also hides "
+                               "a Toronto job at a company with an office there. Places you skip (Which jobs) already cover this"),
         ("built_queries", "bool", "Build searches from the sites, titles, places and skip words above: as few as cover them all, asking several sites at once where they fit"),
         ("sites_per_search", "number", "Job sites one search can ask at once. They share its result pages, so fewer "
                                        "per search finds more companies but uses more queries. 2 is a good balance; 1 = a search per site"),

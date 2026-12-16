@@ -12,6 +12,7 @@ import { go, useRoute } from "../router";
 import { useMeta } from "../queries";
 import { applyPaint, applyTheme, currentChoice, currentPaint, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
+import { SearchBuilder } from "./SearchBuilder";
 import { UpdatesPanel } from "../components/Update";
 
 const LABELS: Record<string, string> = {
@@ -172,7 +173,11 @@ export function Settings() {
                 <Fragment key={f.key}>
                   <Field field={f} value={value(s.id, f)} changed={Boolean(changes[s.id] && f.key in changes[s.id])}
                     onChange={(v) => set(s.id, f.key, v)} />
-                  {s.id === "search" && f.key === "my_queries" && <QueryHelp />}
+                  {s.id === "search" && f.key === "my_queries" && <><SearchBuilder
+                    start={() => ({ sites: listValue(s, "sites"), places: listValue(s, "places"),
+                      titles: listValue(s, "titles") })}
+                    own={listValue(s, "my_queries")}
+                    onAdd={(added) => set("search", "my_queries", [...listValue(s, "my_queries"), ...added])} /><QueryHelp /></>}
                 </Fragment>
               ))}
               {s.id === "alerts" && <PhoneAlerts />}
@@ -589,11 +594,11 @@ function QueryHelp() {
           <tr><td><code>intitle:"Frontend"</code></td><td>The words must be in the page title, which is usually the job title.</td></tr>
           <tr><td><code>"Toronto" OR "Remote"</code></td><td>Either one. OR must be in capitals.</td></tr>
           <tr><td><code>( … )</code></td><td>Groups OR choices, so they don't mix with the rest.</td></tr>
-          <tr><td><code>-India</code></td><td>Leave out results with this word. Put a phrase in quotes: <code>-"Senior Staff"</code>.</td></tr>
+          <tr><td><code>-intitle:Staff</code></td><td>Leave out results with this word in the title. Without <code>intitle:</code> it hides any page that mentions the word, so use that rarely.</td></tr>
         </tbody>
       </table>
       <p>Put together:</p>
-      <pre><code>{'site:jobs.ashbyhq.com (intitle:"Frontend" OR intitle:"React") ("Vancouver" OR "Remote") -Senior'}</code></pre>
+      <pre><code>{'site:jobs.ashbyhq.com (intitle:"Frontend" OR intitle:"React") ("Vancouver" OR "Remote") -intitle:Staff'}</code></pre>
       <p>Job boards you can use with <code>site:</code></p>
       <ul className="query-help-sites">
         {HELP_SITES.map(([name, host]) => <li key={host}>{name}: <code>{host}</code></li>)}

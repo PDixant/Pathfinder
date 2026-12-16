@@ -123,7 +123,7 @@ match = ["North America", "Americas"]
 # ---------------------------------------------------------------------
 # Searches for fresh postings on job-board sites, the same as typing this
 # into Google:
-#   site:jobs.ashbyhq.com (intitle:"Software Engineer" OR ...) ("Toronto" OR ...) -India
+#   site:jobs.ashbyhq.com (intitle:"Software Engineer" OR ...) ("Toronto" OR ...)
 # Every company in the results that you are not watching yet is added to
 # companies.csv, and from then on its whole job board is read directly.
 [search]
@@ -160,8 +160,10 @@ titles = ["Software Engineer", "Software Developer", "Web Developer"]
 # jobs reach your tracker, so this only widens which companies get found.
 places = ["Toronto", "Vancouver", "Ottawa", "Canada"]
 
-# Leave out postings that contain any of these words.
-skip_words = ["India"]
+# Leave out postings that contain any of these words. Best left empty: it looks at the whole
+# posting, so "India" also hides a Toronto job at a company with an office in India. Jobs
+# in places you don't want are already skipped by [places] above.
+skip_words = []
 
 # Job sites one search can ask at once. They share the search's result pages,
 # so fewer per search finds more companies but uses more queries. 1 = one

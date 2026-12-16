@@ -57,7 +57,7 @@ Settings has seven tabs:
 Your list only covers companies you already know. To find more, Pathfinder runs the same search you'd type into Google, once or twice a day, for postings from the past day:
 
 ```text
-site:jobs.ashbyhq.com (intitle:"Frontend" OR intitle:"Full Stack") ("Vancouver" OR "Canada") -India
+site:jobs.ashbyhq.com (intitle:"Frontend" OR intitle:"Full Stack") ("Vancouver" OR "Canada")
 ```
 
 Every result links to a company's job board, so new companies are added and read directly from then on.
@@ -71,12 +71,16 @@ Every result links to a company's job board, so new companies are added and read
 - **Places** can be left empty to search everywhere. Your regions under **Which jobs** still decide which jobs reach your tracker, so an empty list only widens which companies get found. Repeated titles are left out ("Front-End" after "Front End", or "Senior Frontend Engineer" when "Frontend" is there), and the rest are split so no search passes 32 words, the most Google reads.
 - **Same titles as Which jobs** searches for your job titles instead of a separate list.
 - **Your own searches**: one per line, in Google's search syntax. Keep a `site:` part so results link to job boards. **How to write a search**, under the box, explains the syntax.
+- **Search builder**, under the box, writes searches for you. Pick job boards, titles and places; it splits them so none passes 32 words, says how many queries they use, and points out anything that would waste them. **Try in Google** opens one in your browser for free.
+- **Leave out words** is best left empty. It looks at the whole posting, so "India" also hides a Toronto job at a company with an office there.
 - **Edit** on any search puts it in **Your own searches**, selected and ready to change, and takes the built one out so it doesn't run twice. **Remove** turns a search off; removed built searches wait under **Removed searches** to be brought back. Turn off **Built searches** to run only yours.
 
 > [!IMPORTANT]
 > Each search reads up to **Pages per search** result pages, so a run uses about *searches × pages* queries. 3 pages is plenty. **Monthly search limit** is a hard stop.
 
 **How each search is doing.** **Companies → Finding new companies → How each search is doing** keeps a running score for every search: how many runs it has had, the new companies it found, how many of its results were companies you already watch, and how many matches have come from the companies it found. **Results** shows every link from its latest run and what became of it: a company added, one you already watch, one an earlier search had, or a link that isn't a job board.
+
+**Every job Google found.** **Jobs → Found on Google** lists each job from your latest web searches with what happened to it: in your matches, left out (and which of your settings left it out), or not read. Google hides the address of most results behind its own redirect; with a Serper key, Pathfinder asks Serper for the real one, which is free.
 
 **Searches that stop paying off are taken out.** A search gets 6 runs (**Runs before a search is judged**) to find a new company. One that finds none is taken out. One that finds companies, but none that ever has a job for you, gets twice as many runs. A search with any match from its companies stays. Taken-out searches wait under **Taken out for not paying off**, with the reason, both on Companies and in **Settings → Finding companies**. **Bring back** runs one again with a fresh start. Turn this off with **Take out weak searches**.
 

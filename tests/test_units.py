@@ -1474,3 +1474,138 @@ def test_analytics_counts_matches_choices_runs_and_boards():
     assert len(got["runs"]) == 1 and got["runs"][0]["new_matches"] == 2 and got["runs"][0]["paused"] == 7
     assert {b["label"]: b["value"] for b in got["results"]} == {"Read": 1, "Paused, read next run": 1}
     assert got["postings_by_day"][-1]["value"] == 900 and len(got["days"]) == 14
+
+
+GOTO = "https://www.google.com/goto?url=CAES"
+
+
+class SerperSession:
+    """Serper's two endpoints: a search with hidden links, and /resolve."""
+    def __init__(self, links, resolved): self.links, self.resolved, self.asked = links, resolved, []
+    def post(self, url, **kw):
+        if url.endswith("/search"):
+            return FakeResp(200, {"organic": [{"link": u, "title": f"Job {i}"} for i, u in enumerate(self.links)]})
+        assert url == "https://google.serper.dev/resolve" and kw["headers"]["X-API-KEY"] == "k"
+        self.asked.append([o["link"] for o in kw["json"]["organic"]])
+        answer = self.resolved.pop(0)
+        return answer if isinstance(answer, FakeResp) else FakeResp(200, {"organic": [{"link": u} for u in answer], "credits": 0})
+
+
+def test_google_redirects_are_turned_back_into_job_links(monkeypatch):
+    direct, real = "https://jobs.lever.co/a/1", "https://jobs.ashbyhq.com/nango/9f"
+    fs = SerperSession([direct, GOTO + "1", GOTO + "2"], [[real, GOTO + "2"]])
+    monkeypatch.setattr(discovery, "session", lambda: fs)
+    out = jw.search_page("serper", "k", "q", 1, "day")
+    assert [u for u, _ in out] == [direct, real, GOTO + "2"]  # one it couldn't turn back stays as it was
+    assert fs.asked == [[GOTO + "1", GOTO + "2"]]  # links that are fine aren't sent
+
+
+def test_a_search_still_works_when_links_cant_be_resolved(monkeypatch):
+    for answers, tries in (([FakeResp(500, {}), FakeResp(500, {})], 2), ([FakeResp(403, {})], 1),
+                           ([["https://x.com/only-one"], FakeResp(500, {})], 2),  # wrong count: can't tell which is which
+                           ([FakeResp(500, {}), ["https://jobs.lever.co/b/1", "https://jobs.lever.co/b/2"]], 2)):
+        good = len(answers) == 2 and isinstance(answers[1], list)
+        fs = SerperSession([GOTO + "1", GOTO + "2"], list(answers))
+        monkeypatch.setattr(discovery, "session", lambda fs=fs: fs)
+        out = [u for u, _ in jw.search_page("serper", "k", "q", 1, "day")]
+        assert len(fs.asked) == tries
+        assert out == (["https://jobs.lever.co/b/1", "https://jobs.lever.co/b/2"] if good else [GOTO + "1", GOTO + "2"])
+
+
+def test_redirects_are_only_googles_own():
+    assert discovery.is_google_redirect(GOTO)
+    for url in ("https://google.com.evil.io/goto?url=x", "https://www.google.com/search?q=goto", "https://x.io/goto", "", None):
+        assert not discovery.is_google_redirect(url)
+
+
+def test_places_ignore_punctuation_and_remote_can_be_a_country():
+    cfg = jw.load_config()
+    rules = jw.filters.Rules({**cfg, "locations_exclude": ["India"], "regions": [
+        {"name": "Canada", "match": ["Canada", "BC", "Alberta"]},
+        {"name": "Remote US", "match": ["Remote US", "Remote USA", "Remote United States", "US Remote", "USA Remote",
+                                        "United States Remote", "=Remote"]}]})
+    for place in ("Remote - US", "Remote (US)", "USA - Remote", "Remote-USA", "US-Remote", "United States (Remote)", "remote"):
+        assert rules.region_for([place]) == "Remote US", place
+    assert rules.region_for(["Remote", "United States"]) == "Remote US"
+    assert rules.region_for(["Remote", "Vancouver, BC"]) == "Canada"
+    assert rules.region_for(["Lethbridge, Alberta"]) == "Canada"
+    for places in (["United States"], ["Remote - Germany"], ["Remote", "Munich, Germany"], ["Remote, India"], ["Austin, United States"], []):
+        assert rules.region_for(places) is None, places
+
+
+def test_the_link_names_the_job():
+    from jobwatcher.found import job_in_link
+    for url, job in {
+        "https://jobs.ashbyhq.com/nango/AB-12": "ab-12",
+        "https://job-boards.greenhouse.io/acme/jobs/123?gh_src=x": "123",
+        "https://jobs.lever.co/acme/ff-1/apply": "ff-1",
+        "https://apply.workable.com/raydar/j/4D36F1E9AA": "4d36f1e9aa",
+        "https://jobs.smartrecruiters.com/Acme/7440-senior-dev": "7440",
+        "https://acme.wd1.myworkdayjobs.com/en-US/Ext/job/Toronto/Dev_R1": "dev_r1",
+        "https://acme.wd1.myworkdayjobs.com/Ext/job/Toronto/Dev_R1-2/apply/applyManually": "dev_r1",
+        "https://job-boards.greenhouse.io/acme/jobs/5272-29": "5272",
+        "https://ats.rippling.com/en-CA/acme/jobs/u-1": "u-1",
+        "https://jobs.ashbyhq.com/nango": "", "https://example.com/jobs/1": "",
+    }.items():
+        assert job_in_link(url) == job, url
+
+
+def test_found_on_google_says_why(tmp_path):
+    from jobwatcher.found import found_on_google
+    cfg = jw.load_config()
+    now = dt.datetime(2026, 12, 16, 12, tzinfo=dt.timezone.utc)
+    rules = jw.filters.Rules({**cfg, "titles_include": ["Engineer"], "titles_exclude": ["Staff"], "stack_keywords": ["React"],
+                   "require_stack_match": True, "max_posted_age_hours": 24, "years_experience": 5, "years_over_ok": 1,
+                   "regions": [{"name": "ON", "match": ["Toronto"]}]})
+    store = jw.PostingStore(tmp_path / "p.db")
+    fresh, old = now - dt.timedelta(hours=3), now - dt.timedelta(days=9)
+
+    def job(i, title="Engineer", loc="Toronto", posted=fresh, text="React"):
+        return {"key": f"ashby:Acme:{i}", "title": title, "locations": [loc], "url": f"https://jobs.ashbyhq.com/Acme/{i}",
+                "posted": posted, "text": text}
+    store.save_board("ashby:Acme", "Acme", "ashby", [
+        job("ok"), job("tracked"), job("staff", "Staff Engineer"), job("sales", "Sales"), job("far", loc="Berlin"), job("old", posted=old),
+        job("stack", text="Cobol"), job("years", text="React. 9+ years of experience"), job("notext", text=None)], now, True, False)
+    hit = lambda url, title="A job": {"url": url, "title": title, "board": "", "outcome": ""}  # noqa: E731
+    ids = ["ok", "tracked", "staff", "sales", "far", "old", "stack", "years", "notext", "gone"]
+    run = {"at": now.isoformat(), "searches": [{"query": "q", "results": [
+        *[hit(f"https://jobs.ashbyhq.com/acme/{i}?utm=1") for i in ids], hit("https://jobs.ashbyhq.com/acme/ok"),
+        hit("https://jobs.ashbyhq.com/acme"), hit("https://jobs.lever.co/new/1"), hit("https://jobs.lever.co/off/1"), hit("https://jobs.lever.co/acme/1"),
+        hit("https://example.com/x"), hit(GOTO, "Hidden"), hit(GOTO + "2", "Hidden")]}]}
+    rows = [{"company": "Acme", "board": "ashby", "slug": "Acme", "enabled": "yes"},
+            {"company": "Off", "board": "lever", "slug": "off", "enabled": "no"}]
+    got = found_on_google([run], store.db, {"ashby:Acme:tracked"}, rows, {"Acme": {"result": "OK"}}, rules, now)
+    assert len(got) == len(ids) + 6  # a job two links name, and a hidden result seen twice, are each listed once
+    assert [(g["kind"], g["why"]) for g in got[:10]] == [
+        ("match", "Fits your settings, so your next run adds it"), ("match", "In your matches"),
+        ("filtered", 'Its title has "Staff", which you skip'), ("filtered", "Its title has none of your job titles"),
+        ("filtered", "Not in your regions: Berlin"), ("filtered", "Posted Dec 7, past your 24 hour limit"),
+        ("filtered", "Its description mentions none of the skills you need it to"),
+        ("filtered", "Asks for 9 years and you set 5"), ("unread", "Its description hasn't been read yet"),
+        ("filtered", "No longer on the company's job board")]
+    assert [g["kind"] for g in got[10:]] == ["unread"] * 6
+    assert got[13]["why"] == "Pathfinder reads this company's Ashby board, not its Lever one"
+    matched = {m["key"] for m in jw.find_new_matches(store, {"jobs": {"ashby:Acme:tracked": {}}}, rules, now, rules.max_age, None)}
+    assert matched == {"ashby:Acme:ok"}  # the same rules decide both
+    assert found_on_google([run], None, set(), [], {}, rules, now)  # before the first run
+    store.close()
+
+
+def test_search_builder_writes_efficient_searches():
+    from jobwatcher.searchbuilder import build
+    cfg = jw.load_config()
+    many = build({"sites": ["ashby", "greenhouse", "lever", "workday", "nope"], "places": ["Toronto", "Remote"],
+                  "titles": ["Software Engineer", "Senior Software Engineer", "Full Stack", "Frontend", "UX Engineer", "Product Engineer",
+                             "Web Developer", "UI Engineer", "Design Engineer"], "skip_titles": ["Staff", "New Grad"]}, cfg)
+    assert many["searches"] and all(s["words"] <= 32 for s in many["searches"])
+    assert all('-intitle:Staff -intitle:"New Grad"' in s["query"] for s in many["searches"])
+    assert many["searches"][0]["url"].startswith("https://www.google.com/search?q=") and "tbs=qdr%3Ad" in many["searches"][0]["url"]
+    assert any("Senior Software Engineer" in t["text"] for t in many["tips"])
+    assert build({"sites": []}, cfg)["searches"] == []
+    tips = " ".join(t["text"] for t in build({"sites": ["ashby"], "titles": ["Integration"], "places": ["Berlin"],
+                                              "skip_words": ["India"]}, cfg)["tips"])
+    assert "too broad" in tips and "Berlin: not in your regions" in tips and "hides any page" in tips
+    fine = build({"sites": ["ashby"], "titles": ["Software Engineer"], "places": ["Toronto"]}, cfg)
+    assert [t["tone"] for t in fine["tips"]] == ["good"]
+    long = build({"sites": ["ashby"], "titles": ["Software Engineer"], "places": [f"Town {i}" for i in range(20)]}, cfg)
+    assert any(t["tone"] == "bad" for t in long["tips"])

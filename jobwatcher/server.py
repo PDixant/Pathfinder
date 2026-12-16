@@ -30,7 +30,9 @@ from .discovery import (add_company, bring_back_search, companies_without_boards
 from .openlists import progress as explore_progress
 from .runner import run_once, refresh_scores
 from .scheduler import Scheduler
+from . import searchbuilder
 from .filters import Rules
+from .found import found_on_google
 from .ranking import Ranker, same_job_groups
 from . import analytics
 from . import ai, alerts, feedback, outreach_app, referrals, signals, system, updates
@@ -652,6 +654,23 @@ def create_app(token, dev=False, schedule=False):
                 "remove_weak": bool(cfg["search"].get("remove_weak_searches", True)),
 }
 
+    @app.get("/api/found-on-google")
+    def google_jobs():
+        """Every job the latest web searches returned, and why each is or isn't in your matches."""
+        cfg = config_or_fail()
+        state = files.state()
+        search = state.get("search", {})
+        runs = [run for run in search.get("history", []) if any("results" in p for p in run.get("searches", []))]
+        db = postings_db(cfg)
+        try:
+            jobs = found_on_google(runs, db, set(files.jobs(cfg)), files.company_rows(cfg),
+                                   state.get("companies") or {}, Rules(cfg), dt.datetime.now(dt.timezone.utc))
+        finally:
+            if db is not None:
+                db.close()
+        return {"jobs": jobs, "searches": len(runs), "since": runs[0]["at"] if runs else None,
+                "enabled": bool(cfg["search"]["enabled"])}
+
     @app.post("/api/search/bring-back")
     def search_bring_back(body: dict = Body(...)):
         """Run a search Pathfinder removed for not paying off. It's judged afresh."""
@@ -1204,6 +1223,11 @@ def create_app(token, dev=False, schedule=False):
             raise HTTPException(400, str(exc)) from None
         return {"explain": describe_config(cfg), "summary": summarize_config(cfg), "searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
                 "pages_per_query": cfg["search"]["pages_per_query"]}
+
+    @app.post("/api/search/build")
+    def build_searches(body: dict = Body(...)):
+        """The search builder: searches for these job boards, titles and places. Sends nothing."""
+        return searchbuilder.build(body, config_or_fail())
 
     @app.get("/api/search/queries")
     def search_list():

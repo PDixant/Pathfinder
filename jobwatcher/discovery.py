@@ -11,10 +11,49 @@ from .ranking import AGENCY_NAME
 
 # ----------------------------------------------------------------- finding new companies
 # A web search for fresh postings on the job-board sites, the same as typing
-#   site:jobs.ashbyhq.com (intitle:"Software Engineer" OR ...) ("Toronto" OR ...) -India
+#   site:jobs.ashbyhq.com (intitle:"Software Engineer" OR ...) ("Toronto" OR ...)
 # into Google. Each result link names the company's board, and any board you are not
 # already watching is added to companies.csv. From then on the whole board is read through
 # its own feed, which gives exact posting dates and full descriptions.
+
+def is_google_redirect(url):
+    """Google's own link to a result (google.com/goto?url=...), which hides where it goes."""
+    try:
+        p = urlparse(url or "")
+    except ValueError:
+        return False
+    host = (p.hostname or "").lower()
+    return p.path == "/goto" and (host == "google.com" or host.endswith(".google.com"))
+
+
+def resolve_google_links(key, links):
+    """Where Google's redirect links really go, as {redirect: address}. Since 30 October 2026 Google
+    gives results past the top three as redirects; Serper turns them back at no charge. Links it
+    can't turn back are left out, so a search never fails because of this step."""
+    links = list(dict.fromkeys(links))
+    if not links:
+        return {}
+    endpoint = "https://google.serper.dev/resolve"
+    for attempt in range(2):
+        LIMITER.wait(urlparse(endpoint).hostname)
+        try:
+            r = session().post(endpoint, json={"organic": [{"link": u} for u in links]}, timeout=30,
+                               headers={"X-API-KEY": key, "Content-Type": "application/json"})
+            if r.status_code in (401, 402, 403):
+                break  # asking again won't change the answer
+            got = r.json().get("organic") if r.status_code < 400 else None
+        except (requests.RequestException, ValueError, AttributeError):
+            got = None
+        if isinstance(got, list) and len(got) == len(links):  # answers come back in the order sent
+            out = {}
+            for asked, item in zip(links, got):
+                real = item.get("link") if isinstance(item, dict) else None
+                if isinstance(real, str) and real.startswith(("http://", "https://")) and not is_google_redirect(real):
+                    out[asked] = real
+            return out
+    log.warning("Web search: %d result links stayed hidden behind Google redirects.", len(links))
+    return {}
+
 
 def search_page(provider, key, query, page, look_back, country=""):
     """One page of results as [(url, title)]."""
@@ -61,6 +100,8 @@ def search_page(provider, key, query, page, look_back, country=""):
         raise SearchError(f"{provider} sent a reply that is not JSON") from None
     if provider == "serper":
         items = [(o.get("link"), o.get("title", "")) for o in data.get("organic") or []]
+        real = resolve_google_links(key, [u for u, _ in items if is_google_redirect(u)])
+        items = [(real.get(u, u), t) for u, t in items]
     elif provider == "brave":
         items = [(o.get("url"), o.get("title", "")) for o in (data.get("web") or {}).get("results") or []]
     else:
@@ -243,7 +284,7 @@ def run_search(cfg, state, rows, now, look_back=None):
                     else:
                         hit["outcome"] = "repeat"  # an earlier search in this run already had it
                 else:
-                    hit["outcome"] = "not_board"
+                    hit["outcome"] = "hidden" if is_google_redirect(link) else "not_board"
                 if len(mine["results"]) < RESULTS_PER_SEARCH:
                     mine["results"].append(hit)
             if len(results) < SEARCH_PAGE_SIZE[provider]:

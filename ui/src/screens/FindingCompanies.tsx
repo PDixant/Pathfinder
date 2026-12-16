@@ -17,7 +17,7 @@ export function siteFor(c: { company: string; home_page: string }) {
 
 type Day = { day: string; added: number; boards: number; queries: number; runs: number };
 type Search = { query: string; mine: boolean; queries: number; boards: number; added: number };
-type Hit = { url: string; title: string; board: string; outcome: "added" | "watched" | "repeat" | "not_board"; company?: string };
+type Hit = { url: string; title: string; board: string; outcome: "added" | "watched" | "repeat" | "not_board" | "hidden"; company?: string };
 type Scored = {
   query: string; retired: string | null; retired_at: string | null; runs: number; results: number; boards: number;
   new: number; overlap: number; matches: number; companies: string[]; last: { at: string; results: Hit[] } | null;
@@ -36,7 +36,7 @@ type Discovery = {
 };
 
 const OUTCOME: Record<Hit["outcome"], string> = {
-  added: "Added", watched: "Already watched", repeat: "In an earlier search", not_board: "Not a job board",
+  added: "Added", watched: "Already watched", repeat: "In an earlier search", not_board: "Not a job board", hidden: "Address hidden by Google",
 };
 
 const SKIP: Record<string, string> = {

@@ -1,0 +1,170 @@
+"""Found on Google: every job the latest web searches returned, and what became of each one.
+
+Web search only tells Pathfinder which companies to read; your settings then decide which of
+their jobs you see. This puts the two together, so a job you can find in Google yourself is never
+missing here without a reason."""
+from __future__ import annotations
+
+from .base import *  # noqa: F401,F403
+from .boards import board_from_url, board_key
+from .companies import is_enabled
+from .discovery import is_google_redirect
+from .filters import check_posting, why_not
+
+
+def job_in_link(url):
+    """The job's own id in a job-board link, lower case, or "" for a link to the whole board."""
+    board = board_from_url(url)
+    if not board:
+        return ""
+    p = urlparse(url)
+    segs = [unquote(x) for x in p.path.split("/") if x]
+    low = [x.lower() for x in segs]
+
+    def after(word):
+        return low[low.index(word) + 1] if word in low and low.index(word) + 1 < len(low) else ""
+
+    provider = board[0]
+    if provider == "greenhouse":
+        query = parse_qs(p.query)
+        found = re.match(r"\d+", after("jobs") or (query.get("gh_jid") or query.get("token") or [""])[0])
+        return found.group(0) if found else ""
+    if provider in ("ashby", "lever", "gem"):
+        return low[1] if len(low) > 1 else ""
+    if provider == "workable":
+        return after("j")
+    if provider == "smartrecruiters":
+        return low[1].split("-")[0] if len(low) > 1 else ""
+    if provider == "workday":
+        path = low[low.index("job") + 1:] if "job" in low else []
+        path = path[:path.index("apply")] if "apply" in path else path  # .../Developer_R1/apply/applyManually
+        return _workday_id(path[-1]) if path else ""
+    if provider == "bamboohr":
+        return next((x for x in low if x.isdigit()), "")
+    if provider == "breezy":
+        return after("p").split("-")[0]
+    if provider == "rippling":
+        return after("jobs")
+    return ""
+
+
+def _workday_id(name):
+    """Workday adds -1, -2 to a job's address when it's posted again: the same job."""
+    return re.sub(r"(_[\w-]*\d)-\d{1,2}$", r"\1", name)
+
+
+def _same_board(provider, slug):
+    k = board_key(provider, slug)
+    return k[:2] if provider == "workday" else k  # a Workday company's sites list the same jobs
+
+
+def _is_job(key, provider, job):
+    """Whether a saved posting (by its key) is the job a link names."""
+    own = key.lower()
+    return _workday_id(own.rsplit("/", 1)[-1]) == job if provider == "workday" else own.split(":", 2)[-1] == job
+
+
+class Saved:
+    """The postings saved for each board, read once per board."""
+
+    def __init__(self, db):
+        self.db, self.rows = db, {}
+        self.boards = defaultdict(list)
+        for (board,) in db.execute("SELECT DISTINCT board FROM postings") if db else []:
+            provider, _, slug = (board or "").partition(":")
+            if slug and provider != "website":
+                self.boards[_same_board(provider, slug)].append(board)
+
+    def find(self, board, job):
+        rows = self.rows.get(board)
+        if rows is None:
+            names = self.boards.get(board, [])
+            rows = self.rows[board] = self.db.execute(
+                "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
+                f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(names))})"
+                " ORDER BY open DESC", names).fetchall() if names else []
+        return next((r for r in rows if _is_job(r["key"], board[0], job)), None)
+
+    def text_of(self, key):
+        row = self.db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
+        return zlib.decompress(row[0]).decode("utf-8") if row and row[0] is not None else None
+
+
+def found_on_google(history, db, tracked, rows, companies, rules, now):
+    """[{title, company, url, at, kind, why, key}], newest search first, each job once.
+    kind: "match" (it's in your matches, or will be), "filtered" (your settings left it out) or
+    "unread" (Pathfinder couldn't look at it)."""
+    saved = Saved(db)
+    watched, named = {}, {}
+    for r in rows:
+        named.setdefault(norm_name(r["company"]), r)
+        if r.get("slug") and r.get("board"):
+            watched.setdefault(_same_board(r["board"].lower(), r["slug"]), r)
+            named.setdefault(norm_name(r["slug"]), r)
+    out, seen, titles, hidden = [], set(), set(), []
+    for run in reversed(history):
+        at = parse_date(run.get("at")) or now
+        for search in run.get("searches", []):
+            for hit in search.get("results", []):
+                url, title = hit.get("url") or "", " ".join((hit.get("title") or "").split())
+                if is_google_redirect(url):
+                    hidden.append((url, title, run.get("at")))
+                    continue
+                provider_slug = board_from_url(url)
+                job = job_in_link(url)
+                board = _same_board(*provider_slug) if provider_slug else None
+                same = (board, job) if job else url.split("?")[0].rstrip("/").lower()
+                if same in seen:
+                    continue
+                seen.add(same)
+                titles.add(title.lower())
+                entry = {"title": title or url, "company": "", "url": url, "at": run.get("at"), "key": None}
+                out.append({**entry, **_verdict(saved, board, job, tracked, watched, named, companies, rules, at, now)})
+    for url, title, at in hidden:  # Google hid the address; its title may also be on a result that has one
+        if title.lower() not in titles:
+            titles.add(title.lower())
+            out.append({"title": title or "Untitled result", "company": "", "url": url, "at": at, "key": None,
+                        "kind": "unread", "why": "Google hid its address, so Pathfinder couldn't tell which job it is"})
+    out.sort(key=lambda j: j["at"] or "", reverse=True)
+    return out
+
+
+def _verdict(saved, board, job, tracked, watched, named, companies, rules, at, now):
+    if not board:
+        return {"kind": "unread", "why": "Pathfinder can't read this job site"}
+    row = watched.get(board)
+    company = row["company"] if row else ""
+    r = saved.find(board, job) if job else None
+    if r is not None:
+        known = {"title": r["title"], "company": r["company"], "key": r["key"]}
+        if r["key"] in tracked:
+            return {**known, "kind": "match", "why": "In your matches"}
+        if not r["open"]:
+            return {**known, "kind": "filtered", "why": "Taken down by the company"}
+        # Judged as of its search, so a job that was fresh then isn't called old only because time passed.
+        code, detail, _ = check_posting(r, saved.text_of, rules, at, rules.max_age)
+        if code is None:
+            code, detail, _ = check_posting(r, saved.text_of, rules, now, rules.max_age)
+        if code is None:
+            return {**known, "kind": "match", "why": "Fits your settings, so your next run adds it"}
+        return {**known, "kind": "unread" if code == "no_text" else "filtered",
+                "why": why_not(code, detail, rules, rules.max_age)}
+    if not job:
+        return {"company": company, "kind": "unread", "why": "A link to the company's job list, not to one job"}
+    if row is None:
+        other = named.get(norm_name(board[1]))
+        if other is not None and other.get("slug") and is_enabled(other):
+            return {"company": other["company"], "kind": "unread",
+                    "why": f"Pathfinder reads this company's {other['board'].title()} board, not its {board[0].title()} one"}
+        return {"kind": "unread", "why": "Its company isn't in your list yet"}
+    if not is_enabled(row):
+        return {"company": company, "kind": "unread", "why": "You aren't watching this company (it's turned off)"}
+    result = (companies.get(company) or {}).get("result")
+    if result in ("OK", "SAME BOARD"):
+        if board[0] in ("workday", "smartrecruiters"):  # big boards are read newest first, back to your hour limit
+            return {"company": company, "kind": "filtered", "why": "Past your hour limit, or taken down"}
+        return {"company": company, "kind": "filtered", "why": "No longer on the company's job board"}
+    return {"company": company, "kind": "unread", "why": "Pathfinder hasn't been able to read this company's jobs yet"}
+
+
+__all__ = ["found_on_google", "job_in_link"]

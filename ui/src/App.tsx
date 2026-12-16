@@ -25,9 +25,9 @@ import { Analytics } from "./screens/Analytics";
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
 const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", outreach: "nori", settings: "sumi" };
 // Screens built around wide tables and boards get more room; the rest keep Kanso's 1200 px measure.
-const WIDE = new Set<Screen>(["jobs", "postings", "pipeline", "companies", "analytics"]);
+const WIDE = new Set<Screen>(["jobs", "postings", "google", "pipeline", "companies", "analytics"]);
 const TITLES: Record<Screen, string> = {
-  dashboard: "Today", jobs: "Jobs", postings: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
+  dashboard: "Today", jobs: "Jobs", postings: "Jobs", google: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
   companies: "Companies", analytics: "Analytics", activity: "Activity", settings: "Settings",
 };
 
@@ -95,7 +95,7 @@ export function App() {
   const groups: { label: string; items: NavItem[] }[] = [
     { label: "Find", items: [
       { screen: "dashboard", label: "Today" },
-      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open, also: ["postings"] },
+      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open, also: ["postings", "google"] },
       { screen: "companies", label: "Companies", count: companies.data?.length },
     ] },
     { label: "Apply", items: [
@@ -143,7 +143,7 @@ export function App() {
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
           {route.screen === "dashboard" && <Dashboard />}
-          {(route.screen === "jobs" || route.screen === "postings") && <JobsScreen view={route.screen} />}
+          {(route.screen === "jobs" || route.screen === "postings" || route.screen === "google") && <JobsScreen view={route.screen} />}
           {route.screen === "analytics" && <Analytics />}
           {route.screen === "companies" && <Companies />}
           {route.screen === "settings" && <Settings />}

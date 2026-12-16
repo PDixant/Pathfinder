@@ -46,7 +46,7 @@ DEFAULTS = {
         "sites": ["ashby", "greenhouse", "lever"],
         "titles": ["Software Engineer", "Software Developer", "Web Developer"],
         "places": ["Toronto", "Vancouver", "Ottawa", "Canada"],
-        "skip_words": ["India"],
+        "skip_words": [],
         "pages_per_query": 3, "monthly_query_limit": 1000, "new_companies": "watch",
         "country": "", "career_page_lookups_per_run": 50,
         "same_titles_as_jobs": True, "built_queries": True, "my_queries": [], "skipped_queries": [],
@@ -785,11 +785,11 @@ def search_titles(cfg):
     return list(cfg.get("titles_include") or []) if s.get("same_titles_as_jobs", True) else list(s["titles"])
 
 
-def _title_groups(hosts, titles, places, skip_words):
+def _title_groups(hosts, titles, places, skip_words, extra=""):
     """Titles split into as few groups as fit the word limit alongside these sites."""
     groups, group = [], []
     for t in titles:
-        if group and query_words(build_query(hosts, group + [t], places, skip_words)) > MAX_QUERY_WORDS:
+        if group and query_words(build_query(hosts, group + [t], places, skip_words, extra)) > MAX_QUERY_WORDS:
             groups.append(group)
             group = []
         group.append(t)
@@ -797,7 +797,7 @@ def _title_groups(hosts, titles, places, skip_words):
     return groups
 
 
-def built_searches(hosts, titles, places, skip_words, sites_per_search=2):
+def built_searches(hosts, titles, places, skip_words, sites_per_search=2, extra=""):
     """As few searches as cover every job site and every title. Results only tell Pathfinder which
     companies exist (each link names its own job board), so one search can ask several sites at once:
     (site:a OR site:b). Repeated and already-covered titles and places are dropped first, then sites
@@ -816,10 +816,10 @@ def built_searches(hosts, titles, places, skip_words, sites_per_search=2):
     most = len(hosts) if not sites_per_search or sites_per_search < 1 else min(int(sites_per_search), len(hosts))
     for size in range(1, most + 1):
         site_groups = [hosts[i:i + size] for i in range(0, len(hosts), size)]
-        plan = [(sg, tg) for sg in site_groups for tg in _title_groups(sg, titles, places, skip)]
+        plan = [(sg, tg) for sg in site_groups for tg in _title_groups(sg, titles, places, skip, extra)]
         if best is None or len(plan) < len(best):
             best = plan
-    return [build_query(sg, tg, places, skip) for sg, tg in best]
+    return [build_query(sg, tg, places, skip, extra) for sg, tg in best]
 
 
 def search_queries(cfg, include_removed=False, retired=None):
@@ -855,8 +855,9 @@ def search_queries(cfg, include_removed=False, retired=None):
     return out
 
 
-def build_query(hosts, titles, places, skip_words):
-    """One search: a site (or several, ORed), any of the titles, any of the places, none of the skip words."""
+def build_query(hosts, titles, places, skip_words, extra=""):
+    """One search: a site (or several, ORed), any of the titles, any of the places, none of the skip words.
+    extra goes in as it is, before the skip words."""
     def quoted(t):
         return '"' + str(t).replace('"', "").strip() + '"'
     hosts = [hosts] if isinstance(hosts, str) else list(hosts)
@@ -865,6 +866,8 @@ def build_query(hosts, titles, places, skip_words):
         parts.append("(" + " OR ".join(f"intitle:{quoted(t)}" for t in titles) + ")")
     if places:
         parts.append("(" + " OR ".join(quoted(p) for p in places) + ")")
+    if extra:
+        parts.append(extra)
     for w in skip_words:
         w = str(w).strip()
         if w:

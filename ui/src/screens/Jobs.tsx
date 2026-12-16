@@ -12,9 +12,10 @@ import { ago, day, foundAt, fromRun, n, plural, when, withinDay } from "../forma
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
 import { go, useRoute } from "../router";
 import { useRunActions } from "../components/RunControls";
+import { FoundOnGoogle } from "./FoundOnGoogle";
 
 /** Jobs: your matches, or every saved posting. The tabs share one header so the line can slide. */
-export function JobsScreen({ view }: { view: "jobs" | "postings" }) {
+export function JobsScreen({ view }: { view: "jobs" | "postings" | "google" }) {
   const jobs = useJobs();
   const summary = useSummary();
   return (
@@ -24,10 +25,11 @@ export function JobsScreen({ view }: { view: "jobs" | "postings" }) {
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
           { id: "jobs", label: "Your matches", count: jobs.data ? n(jobs.data.filter((j) => j.open).length) : "" },
           { id: "postings", label: "All saved postings", count: summary.data ? n(summary.data.postings.open) : "" },
+          { id: "google", label: "Found on Google", count: "" },
         ]} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
-      {view === "jobs" ? <Matches /> : <Postings />}
+      {view === "jobs" ? <Matches /> : view === "google" ? <FoundOnGoogle /> : <Postings />}
     </>
   );
 }
