@@ -31,6 +31,7 @@ from .openlists import progress as explore_progress
 from .runner import run_once, refresh_scores
 from .scheduler import Scheduler
 from . import searchbuilder
+from . import skills as skills_module
 from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
@@ -1212,6 +1213,45 @@ def create_app(token, dev=False, schedule=False):
     def get_settings():
         cfg = config_or_fail()
         return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg)}
+
+    def resume_status(cfg):
+        def about(path):
+            path = Path(path)
+            path = path if path.is_absolute() else BASE / path
+            try:
+                return {"name": path.name, "saved": dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc).isoformat()}
+            except OSError:
+                return None
+        return {"pdf": about(cfg["outreach"]["resume"]), "tex": about(cfg["ai"]["resume_tex"]),
+                "skills": cfg["resume"]["skills"], "min_skills": cfg["resume"]["min_skills"]}
+
+    @app.get("/api/resume")
+    def resume_now():
+        return resume_status(config_or_fail())
+
+    @app.post("/api/resume")
+    async def resume_upload(request: Request, filename: str):
+        """Save a resume where everything that uses it looks, and read your skills from it. It stays
+        on this computer: Claude only gets it with a request you've agreed to."""
+        cfg = config_or_fail()
+        if int(request.headers.get("content-length") or 0) > 20_000_000:
+            raise HTTPException(400, "That file is larger than 4.5 MB. Save a smaller copy and choose that.")
+        data = await request.body()
+        try:
+            kind, text = skills_module.read_resume(filename, data)
+            found = skills_module.skills_in(text)
+            where = skills_module.store(kind, data)
+            changes = {"outreach": {"resume": where}} if kind == "pdf" else {"ai": {"resume_tex": where}}
+            if found and (kind == "pdf" or not cfg["resume"]["skills"]):  # a .tex doesn't undo what your PDF said
+                changes["resume"] = {"skills": skills_module.merged(found, cfg["resume"]["skills"])}
+            cfg = settings_module.save(changes)
+        except skills_module.ResumeProblem as exc:
+            raise HTTPException(400, str(exc)) from None
+        except ConfigError as exc:
+            raise HTTPException(400, str(exc)) from None
+        files.forget("config")
+        hub.publish("job_changed", {})
+        return {**resume_status(cfg), "kind": kind, "found": found if "resume" in changes else [], "readable": bool(found)}
 
     @app.post("/api/settings/preview")
     def preview_settings(body: dict = Body(...)):

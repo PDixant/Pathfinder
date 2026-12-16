@@ -586,7 +586,7 @@ function ResumePanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.resume_tex_found
-            ? `Put your base LaTeX resume in the Pathfinder folder as ${ai.data.resume_tex} and Claude rewrites it for this posting.`
+            ? "Upload your LaTeX resume (.tex) in Settings, under Which jobs, and Claude rewrites it for this posting."
             : "Claude rewrites your base LaTeX resume for this posting, using only facts already in it, and saves a .tex (and a PDF when LaTeX is installed)."}
         </p>
       )}

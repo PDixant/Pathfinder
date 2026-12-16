@@ -6,3 +6,4 @@ fastapi>=0.110
 uvicorn>=0.29
 httpx
 tomlkit>=0.12
+pypdf>=5

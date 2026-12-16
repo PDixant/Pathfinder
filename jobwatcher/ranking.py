@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
 from .signals import norm_title
+from .skills import mentioned, patterns
 
 # Statuses that mean you wanted the job, and the one that means you didn't.
 WANTED = {"Applied", "Interviewing", "Offer", "Rejected"}
@@ -27,7 +28,8 @@ PLAIN_WORDS = {"software", "engineer", "engineering", "developer", "development"
                "new", "team", "a", "an", "or", "on", "us", "usa", "canada", "staff"}
 
 POINTS = {"good_title": 3.0, "poor_title": -3.0, "senior": -3.0, "mid": 0.5, "years_ok": 1.0, "years_close": -0.5,
-          "years_over": -2.0, "words_each": 0.75, "words_most": 3.0, "region_best": 3.0, "agency": -2.0,
+          "years_over": -2.0, "words_each": 0.75, "words_most": 3.0,
+          "resume_each": 0.5, "resume_most": 4.0, "region_best": 3.0, "agency": -2.0,
           "pay": 0.5, "stale": -0.5, "learned_most": 2.5}
 
 
@@ -47,13 +49,15 @@ class Ranker:
         step = POINTS["region_best"] / max(1, len(names) - 1)
         self.region_points = {n: round(POINTS["region_best"] - i * step, 2) for i, n in enumerate(names)}
         # What the description is checked for: when this changes, saved readings are read again.
-        self.signature = "|".join(t for t, _ in self.prefer)
+        self.resume = patterns((cfg.get("resume") or {}).get("skills") or [])
+        self.signature = "|".join([t for t, _ in self.prefer] + ["resume"] + [t for t, _ in self.resume])
 
     # ------------------------------------------------------------------ the description
     def read_text(self, text):
         """What the score needs from a description, kept with the other signals."""
         text = text or ""
-        return {"words": all_matches(self.prefer, text), "agency_text": bool(AGENCY_TEXT.search(text))}
+        return {"words": all_matches(self.prefer, text), "skills": mentioned(self.resume, text),
+                "agency_text": bool(AGENCY_TEXT.search(text))}
 
     # ------------------------------------------------------------------ learning
     def tokens(self, job, words):
@@ -113,9 +117,17 @@ class Ranker:
             else:
                 add(f"asks {years}+ years", POINTS["years_over"])
         words = (sig.get("rank") or {}).get("words") or []
-        if words:
-            shown = ", ".join(words[:3]) + (f" and {len(words) - 3} more" if len(words) > 3 else "")
-            add(f"mentions {shown}", min(POINTS["words_most"], POINTS["words_each"] * len(words)))
+        skills = (sig.get("rank") or {}).get("skills") or []
+        if skills:
+            add(f"{len(skills)} resume {'skill' if len(skills) == 1 else 'skills'}: " + ", ".join(skills[:4]) + (" and more" if len(skills) > 4 else ""),
+                min(POINTS["resume_most"], POINTS["resume_each"] * len(skills)))
+            counted = {s.lower() for s in skills}
+            extra = [w for w in words if w.lower() not in counted]  # each skill counts once
+        else:
+            extra = words
+        if extra:
+            shown = ", ".join(extra[:3]) + (f" and {len(extra) - 3} more" if len(extra) > 3 else "")
+            add(f"mentions {shown}", min(POINTS["words_most"], POINTS["words_each"] * len(extra)))
         region = job.get("region") or ""
         if self.region_points.get(region):
             add(f"in {region}", self.region_points[region])

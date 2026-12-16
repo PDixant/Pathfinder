@@ -200,7 +200,7 @@ def fit(cfg, key):
     job, text = _posting(cfg, key)
     resume, about = _resume_block(cfg), _about(cfg)
     if not resume and not about:
-        raise AIProblem("Claude needs your resume (resume.pdf, set under Recruiter emails) or about_me.md to judge fit.")
+        raise AIProblem("Claude needs your resume (upload it in Settings, Which jobs) or about_me.md to judge fit.")
     content = [resume] if resume else []
     content.append({"type": "text", "text": (
         posting_block(job, text) + "\n\n"
@@ -310,7 +310,7 @@ def tailor(cfg, key):
     base = Path(a["resume_tex"])
     base = base if base.is_absolute() else BASE / base
     if not base.exists():
-        raise AIProblem(f"Put your base LaTeX resume in the Pathfinder folder as {base.name} "
+        raise AIProblem(f"Upload your LaTeX resume (.tex) in Settings, Which jobs "
                         "(or set its name under Settings, AI help) to make tailored resumes.")
     rules_path = BASE / a["resume_rules"]
     rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else DEFAULT_RESUME_RULES

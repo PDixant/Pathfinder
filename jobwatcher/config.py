@@ -54,7 +54,9 @@ DEFAULTS = {
     },
     # 3b. Companies from open lists of job boards
     "explore": {"enabled": True, "boards_per_run": 1000, "recheck_days": 60},
-    # 3c. Putting the best matches first
+    # 3c. What your resume says you know
+    "resume": {"skills": [], "min_skills": 2},
+    # 3d. Putting the best matches first
     "ranking": {
         "enabled": True,
         "good_title_words": ["Frontend", "Front End", "Front-End", "Full Stack", "Full-Stack", "Fullstack", "Web",
@@ -123,6 +125,7 @@ CONFIG_LAYOUT = {
     "places": {"skip": "locations_exclude", "region": "regions"},
     "search": {k: ("search", k) for k in DEFAULTS["search"]},
     "explore": {k: ("explore", k) for k in DEFAULTS["explore"]},
+    "resume": {k: ("resume", k) for k in DEFAULTS["resume"]},
     "ranking": {k: ("ranking", k) for k in DEFAULTS["ranking"]},
     "career_sites": {"enabled": ("career_sites", "enabled"),
                      "new_pages_per_site_per_run": ("career_sites", "max_new_pages_per_site")},
@@ -621,6 +624,9 @@ def describe_config(cfg):
         lines.append(f"  - the description mentions one of: {', '.join(cfg['stack_keywords'])}")
     else:
         lines.append("  - any tech stack (no keyword check)")
+    if cfg["resume"]["skills"] and cfg["resume"]["min_skills"] > 0:
+        lines.append(f"  - the description mentions at least {cfg['resume']['min_skills']:g} of your resume's skills: "
+                     + ", ".join(cfg["resume"]["skills"]))
     lines.append("  - the location is in one of your regions:")
     for r in cfg["regions"]:
         lines.append(f"      {r['name']}: {', '.join(r['match'])}")
@@ -685,6 +691,9 @@ def summarize_config(cfg):
         checks.append({"id": "stack", "label": "Description mentions one of", "words": list(cfg["stack_keywords"])})
     else:
         checks.append({"id": "stack", "label": "Tech stack", "text": "Any stack. Descriptions aren't checked for keywords."})
+    if cfg["resume"]["skills"] and cfg["resume"]["min_skills"] > 0:
+        checks.append({"id": "resume", "label": f"Description mentions {cfg['resume']['min_skills']:g} or more of your resume's skills",
+                       "words": list(cfg["resume"]["skills"])})
     checks.append({"id": "places", "label": "Located in",
                    "groups": [{"name": r["name"], "words": list(r["match"])} for r in cfg["regions"]],
                    "except": list(cfg["locations_exclude"])})

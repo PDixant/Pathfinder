@@ -65,7 +65,22 @@ export function Flags({ job }: { job: Job }) {
 
 export const WORKPLACES = WORKPLACE;
 
-/** How well a job fits: strong, good, fair or weak, from its score. */
+// The score is a sum of points (about -5 to 14 in practice). It's shown out of 100, with the words at
+// even marks: 75 and up is strong, 60 good, 40 fair.
+const SCALE: [points: number, shown: number][] = [[-5, 0], [1.5, 40], [4.5, 60], [7, 75], [14, 100]];
+
+/** The match score out of 100. Higher points never show as a lower score. */
+export function outOf100(points: number): number {
+  if (points <= SCALE[0][0]) return 0;
+  for (let i = 1; i < SCALE.length; i++) {
+    const [from, a] = SCALE[i - 1], [to, b] = SCALE[i];
+    // rounded down, so a score just short of a mark doesn't show as having reached it
+    if (points < to) return Math.floor(a + ((points - from) / (to - from)) * (b - a));
+  }
+  return 100;
+}
+
+/** How well a job fits: strong, good, fair or weak, from its points. */
 export function matchWord(score: number): { label: string; tone: string } {
   if (score >= 7) return { label: "Strong", tone: "positive" };
   if (score >= 4.5) return { label: "Good", tone: "info" };
@@ -79,8 +94,8 @@ export function MatchCell({ job }: { job: Job }) {
   const { label, tone } = matchWord(job.rank.score);
   const top = job.rank.reasons[0];
   return (
-    <span className="cell-stack match-cell" title={job.rank.reasons.map(([t, p]) => `${p > 0 ? "+" : ""}${p}  ${t}`).join("\n")}>
-      <span className={`match-word ${tone}`}>{label} <span className="num">{job.rank.score}</span></span>
+    <span className="cell-stack match-cell" title={`${outOf100(job.rank.score)} out of 100, from these points:\n` + job.rank.reasons.map(([t, p]) => `${p > 0 ? "+" : ""}${p}  ${t}`).join("\n")}>
+      <span className={`match-word ${tone}`}>{label} <span className="num">{outOf100(job.rank.score)}</span></span>
       {top && <span className="cell-sub">{top[0]}</span>}
     </span>
   );
@@ -92,7 +107,7 @@ export function MatchReasons({ job }: { job: Job }) {
   const { label } = matchWord(job.rank.score);
   return (
     <div className="match-reasons">
-      <span className="eyebrow">How it ranks: {label.toLowerCase()} match, {job.rank.score}</span>
+      <span className="eyebrow">How it ranks: {label.toLowerCase()} match, {outOf100(job.rank.score)} out of 100</span>
       <ul>
         {job.rank.reasons.map(([text, pts]) => (
           <li key={text}><span className={`num ${pts > 0 ? "up" : "down"}`}>{pts > 0 ? "+" : "−"}{Math.abs(pts)}</span> {text}</li>

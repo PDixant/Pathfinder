@@ -30,29 +30,30 @@ def resolve_google_links(key, links):
     """Where Google's redirect links really go, as {redirect: address}. Since 30 October 2026 Google
     gives results past the top three as redirects; Serper turns them back at no charge. Links it
     can't turn back are left out, so a search never fails because of this step."""
-    links = list(dict.fromkeys(links))
-    if not links:
+    left, out = list(dict.fromkeys(links)), {}
+    if not left:
         return {}
     endpoint = "https://google.serper.dev/resolve"
     for attempt in range(2):
         LIMITER.wait(urlparse(endpoint).hostname)
         try:
-            r = session().post(endpoint, json={"organic": [{"link": u} for u in links]}, timeout=30,
+            r = session().post(endpoint, json={"organic": [{"link": u} for u in left]}, timeout=30,
                                headers={"X-API-KEY": key, "Content-Type": "application/json"})
             if r.status_code in (401, 402, 403):
                 break  # asking again won't change the answer
             got = r.json().get("organic") if r.status_code < 400 else None
         except (requests.RequestException, ValueError, AttributeError):
             got = None
-        if isinstance(got, list) and len(got) == len(links):  # answers come back in the order sent
-            out = {}
-            for asked, item in zip(links, got):
+        if isinstance(got, list) and len(got) == len(left):  # answers come back in the order sent
+            for asked, item in zip(left, got):
                 real = item.get("link") if isinstance(item, dict) else None
                 if isinstance(real, str) and real.startswith(("http://", "https://")) and not is_google_redirect(real):
                     out[asked] = real
-            return out
-    log.warning("Web search: %d result links stayed hidden behind Google redirects.", len(links))
-    return {}
+            left = [u for u in left if u not in out]
+            if not left:
+                return out
+    log.info("Web search: %d of %d result links stayed hidden behind Google redirects.", len(left), len(left) + len(out))
+    return out
 
 
 def search_page(provider, key, query, page, look_back, country=""):

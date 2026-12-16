@@ -1493,11 +1493,11 @@ class SerperSession:
 
 def test_google_redirects_are_turned_back_into_job_links(monkeypatch):
     direct, real = "https://jobs.lever.co/a/1", "https://jobs.ashbyhq.com/nango/9f"
-    fs = SerperSession([direct, GOTO + "1", GOTO + "2"], [[real, GOTO + "2"]])
+    fs = SerperSession([direct, GOTO + "1", GOTO + "2"], [[real, GOTO + "2"], [GOTO + "2"]])
     monkeypatch.setattr(discovery, "session", lambda: fs)
     out = jw.search_page("serper", "k", "q", 1, "day")
     assert [u for u, _ in out] == [direct, real, GOTO + "2"]  # one it couldn't turn back stays as it was
-    assert fs.asked == [[GOTO + "1", GOTO + "2"]]  # links that are fine aren't sent
+    assert fs.asked == [[GOTO + "1", GOTO + "2"], [GOTO + "2"]]  # links that are fine aren't sent; a miss is asked once more
 
 
 def test_a_search_still_works_when_links_cant_be_resolved(monkeypatch):
@@ -1609,3 +1609,61 @@ def test_search_builder_writes_efficient_searches():
     assert [t["tone"] for t in fine["tips"]] == ["good"]
     long = build({"sites": ["ashby"], "titles": ["Software Engineer"], "places": [f"Town {i}" for i in range(20)]}, cfg)
     assert any(t["tone"] == "bad" for t in long["tips"])
+
+
+def test_skills_are_read_without_mistaking_everyday_words():
+    from jobwatcher.skills import mentioned, patterns, skills_in
+    assert skills_in("Skills: TypeScript, React.js, C#, Node, WCAG, Postgres, role-based access") == [
+        "TypeScript", "React", "C#", "Node.js", "Accessibility", "PostgreSQL", "RBAC"]
+    everyday = ("We express interest, go to market swiftly, show at an expo, let rust never sleep, and offer an accessible "
+                "workplace. Visit example.net. Scalable, reactive, a sanity check, JavaScript.")
+    assert skills_in(everyday) == ["JavaScript"]
+    mine = patterns(["React", "Java", "C++", "Kanso", "Go", "react"])
+    assert mentioned(mine, "ReactJS and C++ with Go, plus kanso") == ["React", "C++", "Kanso", "Go", "react"]
+    assert mentioned(mine, "JavaScript, C#") == []
+
+
+def test_an_uploaded_resume_is_checked_and_the_old_one_kept(tmp_path, monkeypatch):
+    from jobwatcher import skills
+    monkeypatch.setattr(skills, "BASE", tmp_path)
+    tex = b"\\documentclass{article}\n\\begin{document}\n% Ruby\n\\textbf{Languages}{: TypeScript, C\\#, React}\n\\end{document}"
+    kind, text = skills.read_resume("My CV.TEX", tex)
+    assert kind == "tex" and skills.skills_in(text) == ["TypeScript", "C#", "React"]
+    for name, data, says in (("cv.docx", b"x", "PDF first"), ("cv.exe", b"x", "as a PDF"), ("cv.pdf", b"", "empty"),
+                             ("cv.pdf", b"MZ not a pdf", "isn't really a PDF"), ("cv.pdf", b"%PDF-1.4 broken", "couldn't be read"),
+                             ("cv.pdf", b"%PDF-" + b"0" * 5_000_000, "4.5 MB"), ("cv.tex", b"hello", "documentclass")):
+        with pytest.raises(skills.ResumeProblem, match=jw.re.escape(says)):
+            skills.read_resume(name, data)
+    assert skills.store("tex", b"one") == "resume/resume.tex"
+    skills.store("tex", b"one")
+    skills.store("tex", b"two")
+    assert (tmp_path / "resume/resume.tex").read_bytes() == b"two"
+    assert [f.read_bytes() for f in (tmp_path / "resume/previous").iterdir()] == [b"one"]
+    assert skills.merged(["React"], ["Ruby", "react", "Kanso"]) == ["React", "Kanso"]  # only skills of your own are carried over
+
+
+def test_resume_skills_filter_and_order_matches(tmp_path):
+    cfg = jw.load_config()
+    cfg = {**cfg, "titles_include": ["Engineer"], "titles_exclude": [], "require_stack_match": False, "years_experience": 0,
+           "regions": [{"name": "ON", "match": ["Toronto"]}], "resume": {"skills": ["React", "TypeScript", "Figma"], "min_skills": 2}}
+    now = dt.datetime(2026, 12, 16, 12, tzinfo=dt.timezone.utc)
+    store = jw.PostingStore(tmp_path / "p.db")
+    store.save_board("ashby:a", "A", "ashby", [
+        {"key": f"ashby:a:{i}", "title": "Engineer", "locations": ["Toronto"], "url": "u", "posted": now, "text": text}
+        for i, text in enumerate(["React and TypeScript", "React only", "Python", None])], now, True, False)
+    rules = jw.filters.Rules(cfg)
+    keys = lambda r: {m["key"] for m in jw.find_new_matches(store, {"jobs": {}}, r, now, r.max_age, None)}  # noqa: E731
+    assert keys(rules) == {"ashby:a:0"}
+    why = {r["key"][-1]: jw.filters.check_posting(r, store.text_of, rules, now, rules.max_age) for r in store.open_postings()}
+    assert "only 1 of your resume's skills (React), and you ask for 2" in jw.filters.why_not(*why["1"][:2], rules, rules.max_age)
+    assert "none of your resume's skills" in jw.filters.why_not(*why["2"][:2], rules, rules.max_age)
+    assert why["3"][0] == "no_text"  # not judged on a description it hasn't read
+    for resume in ({"skills": [], "min_skills": 2}, {"skills": ["React"], "min_skills": 0}):
+        assert len(keys(jw.filters.Rules({**cfg, "resume": resume}))) == 4  # no resume, or only used for the order
+    assert jw.filters.Rules({**cfg, "resume": {"skills": ["React"], "min_skills": 5}}).min_skills == 1
+    store.close()
+    from jobwatcher.ranking import Ranker
+    ranker = Ranker({**cfg, "ranking": {**cfg["ranking"], "prefer_words": ["React", "CSS"]}})
+    job = {"title": "Engineer", "company": "A", "level": "", "region": ""}
+    got = ranker.score(job, {"rank": ranker.read_text("React, TypeScript and CSS")})["reasons"]
+    assert got == [["2 resume skills: React, TypeScript", 1.0], ["mentions CSS", 0.8]]
