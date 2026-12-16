@@ -5,6 +5,22 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Two more design languages
+
+**Added**
+
+- **Sandhyā**, by Dixant Patel, as a theme under Settings, Appearance: cool mist and ember in the light, warm night and
+  amber in the dark, with its own typeface, corners and motion. The [PDF](docs/design/Sandhya-Design-Language.pdf) and
+  [how it's used](docs/design/README.md#sandhyā) are in the repo.
+- **Utthāna**, by [Mridul Sharma](https://www.linkedin.com/in/mridulsharma9/), as a theme with his permission: warm
+  paper and purple in the light, midnight blue and lilac in the dark. The design is his and isn't covered by the MIT license.
+- Pathfinder still opens in Kanso until you change it.
+
+**Changed**
+
+- The READMEs now cover resume matching, Found on Google, the search builder, analytics and the themes, and what to do
+  when matches are few.
+
 ### Your resume
 
 **Added**
