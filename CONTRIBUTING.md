@@ -54,3 +54,9 @@ Every test runs against a throwaway folder, never yours, and no test reaches a r
 - One change per pull request, with a test when it fixes a bug.
 - Plain words in anything a user reads: say what happens, not how it's built.
 - Never commit keys, personal files or your own settings.
+
+## Say what changed
+
+Open a pull request rather than pushing to `main`, so anyone can see what changed and why. If people using
+Pathfinder would notice the change, add a line to `CHANGELOG.md` under **Unreleased**. Say so there too if it
+sends anything new to another service.

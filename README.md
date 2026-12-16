@@ -14,7 +14,7 @@ by [Dixant Patel](https://github.com/PDixant)
 [![Design: Kanso](https://img.shields.io/badge/design-Kanso-111314)](docs/design/README.md)
 [![MIT license](https://img.shields.io/badge/license-MIT-437742)](LICENSE)
 
-[Get started](#get-started) · [What it does](#what-it-does) · [A look inside](#a-look-inside) · [Design](#designed-to-be-calm) · [Why I built this](#why-i-built-this) · [Full guide](docs/GUIDE.md)
+[Get started](#get-started) · [What it does](#what-it-does) · [A look inside](#a-look-inside) · [Design](#designed-to-be-calm) · [Why I built this](#why-i-built-this) · [Full guide](docs/GUIDE.md) · [What's changed](CHANGELOG.md)
 
 <img src="docs/screenshots/dashboard.png" alt="Today in Pathfinder: the number of open matches, how the last run went across every company, new matches from your last run and earlier in the day, and what to do next" width="900">
 
