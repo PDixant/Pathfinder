@@ -70,7 +70,8 @@ function Matches() {
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
   useEffect(() => savePrefs("jobFilters", filters), [filters]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
-  const [order, setOrder] = useState<"match" | "found">(() => (loadPrefs("jobOrder", { by: "match" }).by === "found" ? "found" : "match"));
+  // Newest first unless you pick Best match, which is remembered.
+  const [order, setOrder] = useState<"match" | "found">(() => (loadPrefs("jobOrder", { by: "found" }).by === "match" ? "match" : "found"));
   const orderBy = (by: "match" | "found") => { setOrder(by); savePrefs("jobOrder", { by }); };
   const { start, busy } = useRunActions();
 
@@ -140,8 +141,8 @@ function Matches() {
         <MoreFilters filters={filters} set={set} />
         <span className="toolbar-end">
           <span className="segmented" role="group" aria-label="Order">
-            <button aria-pressed={order === "match"} onClick={() => orderBy("match")}>Best match</button>
             <button aria-pressed={order === "found"} onClick={() => orderBy("found")}>Newest</button>
+            <button aria-pressed={order === "match"} onClick={() => orderBy("match")}>Best match</button>
           </span>
           {jobs.data && <span className="num">{n(shown.length)} of {n(filters.closed ? jobs.data.length : jobs.data.filter((j) => j.open).length)}</span>}
           {filtered && <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, closed: filters.closed })}>Clear filters</button>}
