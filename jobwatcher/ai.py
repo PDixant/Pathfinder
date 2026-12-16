@@ -310,7 +310,7 @@ def tailor(cfg, key):
     base = Path(a["resume_tex"])
     base = base if base.is_absolute() else BASE / base
     if not base.exists():
-        raise AIProblem(f"Upload your LaTeX resume (.tex) in Settings, Which jobs "
+        raise AIProblem(f"There's no {base.name} yet. Upload your LaTeX resume (.tex) in Settings, Which jobs "
                         "(or set its name under Settings, AI help) to make tailored resumes.")
     rules_path = BASE / a["resume_rules"]
     rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else DEFAULT_RESUME_RULES
