@@ -4,6 +4,8 @@ fastapi>=0.110
 uvicorn>=0.29
 pywebview>=5.0
 tomlkit>=0.12
+# Reads your skills from an uploaded resume
+pypdf>=5
 keyring>=24
 # The icon by the clock that keeps automatic runs going when the window is closed
 pystray>=0.19

@@ -808,3 +808,26 @@ def test_found_on_google_and_the_search_builder(client):
     assert got["searches"] == 1 and got["jobs"][0]["why"] == "Pathfinder can't read this job site"
     built = client.post("/api/search/build", json={"sites": ["lever"], "titles": ["Frontend"], "places": ["Canada"]}).json()
     assert built["searches"][0]["query"] == 'site:jobs.lever.co (intitle:"Frontend") ("Canada")'
+
+
+def test_uploading_a_resume_sets_everything_that_uses_it(client):
+    original = (HOME / "my_settings.toml").read_text(encoding="utf-8") if (HOME / "my_settings.toml").exists() else None
+    tex = b"\\documentclass{article}\\begin{document}React, TypeScript, Figma\\end{document}"
+    try:
+        assert client.get("/api/resume").status_code == 200
+        bad = client.post("/api/resume", params={"filename": "cv.docx"}, content=b"x")
+        assert bad.status_code == 400 and "PDF" in bad.json()["detail"]
+        got = client.post("/api/resume", params={"filename": "../../My CV.tex"}, content=tex).json()
+        assert got["found"] == ["React", "TypeScript", "Figma"] and got["tex"]["name"] == "resume.tex"
+        assert (HOME / "resume" / "resume.tex").read_bytes() == tex
+        cfg = jw.load_config()
+        assert cfg["ai"]["resume_tex"] == "resume/resume.tex" and cfg["resume"]["skills"] == got["found"]
+        assert client.get("/api/ai").json()["resume_tex_found"]
+        again = client.post("/api/resume", params={"filename": "b.tex"}, content=tex.replace(b"Figma", b"Ruby")).json()
+        assert again["skills"] == got["found"] and again["found"] == [] and again["readable"]
+        checks = client.get("/api/settings").json()["summary"]["checks"]
+        assert any(c["id"] == "resume" and "2 or more" in c["label"] for c in checks)
+    finally:
+        shutil.rmtree(HOME / "resume", ignore_errors=True)
+        if original is not None:
+            (HOME / "my_settings.toml").write_text(original, encoding="utf-8")

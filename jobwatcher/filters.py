@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
 from .signals import years_required
+from .skills import mentioned, patterns
 
 
 # ----------------------------------------------------------------- filtering
@@ -36,6 +37,9 @@ class Rules:
         self.my_years = float(cfg.get("years_experience") or 0)
         self.years_over = float(cfg.get("years_over_ok") or 0)
         self.skip_too_many_years = cfg.get("too_many_years", "skip") == "skip"
+        resume = cfg.get("resume") or {}
+        self.resume = patterns(resume.get("skills") or [])
+        self.min_skills = min(int(resume.get("min_skills") or 0), len(self.resume))
         hours = cfg.get("max_posted_age_hours")
         if hours is None and cfg.get("max_posted_age_days"):
             hours = cfg["max_posted_age_days"] * 24
@@ -96,11 +100,15 @@ def check_posting(r, text_of, rules, now, max_age, window_start=None):
     if not region:
         return "region", locations, None
     text = text_of(r["key"]) if r["has_text"] else None
-    if text is None and rules.require_stack:
+    if text is None and (rules.require_stack or rules.min_skills > 0):
         return "no_text", None, None  # description not downloaded yet; it is fetched on the next run
     stack = rules.stack_for(r["title"], text)
     if rules.require_stack and not stack:
         return "stack", None, None
+    if rules.min_skills > 0:
+        skills = mentioned(rules.resume, f"{r['title']}\n{text}")
+        if len(skills) < rules.min_skills:
+            return "resume", skills, None
     years = years_required(text)
     if rules.skip_too_many_years and rules.too_many_years(years):
         return "years", years, None  # asks for more experience than you have
@@ -129,6 +137,9 @@ def why_not(code, detail, rules, max_age):
         return "Its description hasn't been read yet"
     if code == "stack":
         return "Its description mentions none of the skills you need it to"
+    if code == "resume":
+        named = f"only {len(detail)} of your resume's skills ({', '.join(detail)})" if detail else "none of your resume's skills"
+        return f"Its description mentions {named}, and you ask for {rules.min_skills}"
     if code == "years":
         return f"Asks for {detail:g} years and you set {rules.my_years:g}"
     return ""

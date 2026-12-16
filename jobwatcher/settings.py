@@ -7,6 +7,11 @@ from .config import *  # noqa: F401,F403
 # The fields the Settings screen shows, in config.toml's own section and key names.
 # kind: list (of words), number, bool, choice, choices (several), text, regions
 FIELDS = {
+    "resume": [
+        ("skills", "list", "Read from your resume when you upload it. Add or remove any: matches that mention more of them come first"),
+        ("min_skills", "number", "A posting has to mention at least this many of them to be a match. 2 drops jobs outside "
+                                 "your field; higher is stricter. 0 = only use them for the order"),
+    ],
     "jobs": [
         ("titles", "list", "A job title must contain at least one of these"),
         ("skip_titles", "list", "Skip any title that contains one of these"),
@@ -111,7 +116,7 @@ FIELDS = {
         ("ntfy_server", "text", "The ntfy server (leave as https://ntfy.sh unless you run your own)"),
     ],
 }
-SECTION_TITLES = {"jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
+SECTION_TITLES = {"resume": "Your resume", "jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
                   "explore": "Open company lists", "ranking": "Best matches first",
                   "career_sites": "Careers websites", "tracker": "Runs and alerts", "outreach": "Recruiter emails",
                   "schedule": "Automatic runs", "ai": "AI help (Claude)", "alerts": "Phone alerts"}

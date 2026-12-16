@@ -16,7 +16,7 @@ Everything in detail. New here? Start with the [README](../README.md).
 - **Two lists.** Every open posting is saved in `postings.db` (and `all_postings.csv` for Excel, which lists only postings first seen in the last 24 hours, or since the run before if that was longer ago, so it stays small; change that with `all_postings_hours` under `[advanced]`, or set `all_postings_csv = ""` to stop writing it). Only postings that pass your filters become your **matches**. Filtering happens on your computer, so after changing a filter, **Re-filter saved postings** (offered right after you save, and under **Other ways to run**) applies it instantly without asking any website again.
 - **Why it's here.** Open any match to see which of your titles, regions and skills it matched, so you can tune your filters.
 - **A week of detail.** `postings.db` keeps descriptions for a week. After each run, postings taken down more than 7 days ago are deleted, and open postings first seen more than 7 days ago keep only their title, place and link: enough for Pathfinder to know them, so they never come back as new. Jobs in your tracker keep everything. When enough space is freed, the file is made smaller. Change the window with `keep_postings_days` under `[advanced]` (0 keeps everything). **Jobs → All saved postings** shows the past week, or **Any time**.
-- **Best matches first.** Every match gets a score from plain rules, no AI: title words (front end, full stack and web move a job up; backend, platform, data or hardware move it down), Senior or Lead roles (lower), the years it asks against yours, how many of your skills the description mentions, your regions in the order you listed them, recruiting agencies (lower), a listed pay range, and reposted or long-open jobs. **Match** shows the score with its biggest reason, and opening a job lists every reason. The list starts newest first; **Best match** puts the highest scores first, and Pathfinder remembers your choice. Tune it under **Settings → Which jobs → Best matches first**.
+- **Best matches first.** Every match gets a score from plain rules, no AI: title words (front end, full stack and web move a job up; backend, platform, data or hardware move it down), Senior or Lead roles (lower), the years it asks against yours, how many of your skills the description mentions, your regions in the order you listed them, recruiting agencies (lower), a listed pay range, and reposted or long-open jobs. **Match** shows the score out of 100 (75 and up is Strong, 60 Good, 40 Fair) with its biggest reason, and opening a job lists every reason. The list starts newest first; **Best match** puts the highest scores first, and Pathfinder remembers your choice. Tune it under **Settings → Which jobs → Best matches first**.
 - **It learns from you.** Jobs you mark Applied (or Interviewing, Offer, Rejected) teach it what you want and jobs you mark Skipped teach it what you don't, by company, title words and skills. Opening a posting from Pathfinder counts as half an application's worth of interest. Place and level keep their own rules, so applying to one California job doesn't move every California job up.
 - **Postings you open.** Every click on a posting's link is logged in `postings.db` with the screen it came from. A job you opened but never marked shows **Opened**, and **More → Only → Opened, still marked New** lists them so you can mark the ones you applied to.
 - **The same job once.** A job posted several times (same company, same title) shows once, marked "Posted 8 times". **More → Show every posting of the same job** lists them all.
@@ -51,6 +51,17 @@ Settings has seven tabs:
 
 > [!TIP]
 > Prefer a text editor? `my_settings.toml` has a note above every setting. A typo stops the run and names the line.
+
+## Your resume
+
+**Settings → Which jobs → Your resume → Upload resume.** Choose a PDF, and Pathfinder saves it as `resume/resume.pdf`, where fit scores and recruiter emails look for it. Add a `.tex` as well for tailored resumes. Replacing one keeps the old file in `resume/previous`.
+
+Pathfinder then reads your skills from it, on your computer and without AI:
+
+- **As a filter.** A posting has to mention at least **2** of your skills to be a match (**Skills a job must mention**). Raise it to be stricter, or set 0 to turn the filter off. Jobs already in your matches stay.
+- **For the order.** Matches that mention more of your skills come first, and opening a job lists them.
+
+Check the list after an upload: add a skill it missed, or remove one you'd rather not be matched on. **Jobs → Found on Google** says when a job was left out for this.
 
 ## Finding new companies
 
@@ -150,7 +161,7 @@ Your settings, company list, jobs and keys are never touched.
 Add your Anthropic key under **Settings → Keys**. Each use sends one posting plus your resume and `about_me.md` to Anthropic, and never more than your monthly limit (300 by default).
 
 - **Fit scores.** Claude marks each requirement **Have it**, **Partly** or **Missing**, and gives a verdict: **Apply**, **Stretch** (one gap you can bridge) or **Skip**. New matches are scored after each run.
-- **Tailored resumes.** Put your LaTeX resume in the folder as `resume.tex` (and your own rules as `resume_rules.md`, starting from `resume_rules.example.md`). **Tailor my resume** rewrites it for one posting without inventing anything. Numbers that would help come back as a "numbers to find" list. With [MiKTeX](https://miktex.org) or [Tectonic](https://tectonic-typesetting.github.io) installed you get a PDF too, and Outreach attaches it.
+- **Tailored resumes.** Upload your LaTeX resume (`.tex`) under **Settings → Which jobs** (and your own rules as `resume_rules.md`, starting from `resume_rules.example.md`). **Tailor my resume** rewrites it for one posting without inventing anything. Numbers that would help come back as a "numbers to find" list. With [MiKTeX](https://miktex.org) or [Tectonic](https://tectonic-typesetting.github.io) installed you get a PDF too, and Outreach attaches it.
 
 ## The fine print
 
@@ -184,7 +195,7 @@ Applying and then writing to a recruiter usually gets more attention than applyi
 4. Edit, then **Open in mail app** (resume attached) or **Gmail draft**. Press **I sent it** after sending, and Pathfinder reminds you to follow up.
 
 > [!NOTE]
-> Nothing is ever sent for you. Fill in `about_me.md` first (copy `about_me.example.md`), and put your resume in the folder as `resume.pdf`.
+> Nothing is ever sent for you. Fill in `about_me.md` first (copy `about_me.example.md`), and upload your resume under **Settings → Which jobs**.
 
 ## Analytics
 
@@ -280,7 +291,7 @@ Your own files are listed in `.gitignore`, so they never reach GitHub and update
 | `config.toml`, `companies.csv` | The starting settings and company list everyone shares | Yes |
 | `my_settings.toml`, `my_companies.csv` | **Your** settings and company list | No |
 | `.env` | Keys, only if your computer has no password store, or you keep them in a file yourself | No |
-| `about_me.md`, `resume.pdf`, `resume.tex`, `resume_rules.md`, `resumes/` | You, your resumes and your tailoring rules | No |
+| `about_me.md`, `resume/`, `resume_rules.md`, `resumes/` | You, your resumes and your tailoring rules | No |
 | `outreach/` | Email drafts and the contacts cache | No |
 | `postings.db`, `job_tracker.xlsx`, `all_postings.csv`, `job_watcher_state.json`, `job_watcher.log`, `open_company_list.json` | Saved postings, your tracker, run history and the log | No |
 

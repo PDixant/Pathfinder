@@ -64,6 +64,20 @@ too_many_years = "skip"
 
 
 # ---------------------------------------------------------------------
+# 1b. Your resume
+# ---------------------------------------------------------------------
+# Upload it in the app (Settings, Which jobs) and this fills itself in.
+[resume]
+
+# The skills read from your resume. Matches that mention more of them come first.
+skills = []
+
+# A posting has to mention at least this many of them. 0 = only use them for the order.
+# With no skills above, nothing is checked.
+min_skills = 2
+
+
+# ---------------------------------------------------------------------
 # 2. Where
 # ---------------------------------------------------------------------
 [places]

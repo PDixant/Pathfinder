@@ -12,6 +12,7 @@ import { go, useRoute } from "../router";
 import { useMeta } from "../queries";
 import { applyPaint, applyTheme, currentChoice, currentPaint, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
+import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
 import { UpdatesPanel } from "../components/Update";
 
@@ -34,13 +35,14 @@ const LABELS: Record<string, string> = {
   boards_per_run: "Boards per run", recheck_days: "Check again after (days)",
   good_title_words: "Title words that move a job up", poor_title_words: "Title words that move a job down",
   prefer_words: "Skills that move a job up", senior: "Senior and Lead roles", learn_from_choices: "Learn from Applied and Skipped",
+  skills: "Your skills", min_skills: "Skills a job must mention",
   years_experience: "Your years of experience", years_over_ok: "Stretch allowance (years)", too_many_years: "Jobs asking for more",
 };
 const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
 
 type TabId = "jobs" | "search" | "runs" | "claude" | "keys" | "appearance" | "updates";
 const TABS: { id: TabId; label: string; sections: string[] }[] = [
-  { id: "jobs", label: "Which jobs", sections: ["jobs", "places", "ranking"] },
+  { id: "jobs", label: "Which jobs", sections: ["resume", "jobs", "places", "ranking"] },
   { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
   { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts"] },
   { id: "claude", label: "Claude and email", sections: ["ai", "outreach"] },
@@ -169,6 +171,7 @@ export function Settings() {
           {sections.map((s) => (
             <section key={s.id} className="card settings-section" aria-labelledby={`sec-${s.id}`}>
               <h2 id={`sec-${s.id}`}>{s.title}</h2>
+              {s.id === "resume" && <ResumeUpload />}
               {s.fields.filter((f) => !hidden(s, f)).map((f) => (
                 <Fragment key={f.key}>
                   <Field field={f} value={value(s.id, f)} changed={Boolean(changes[s.id] && f.key in changes[s.id])}

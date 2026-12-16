@@ -5,6 +5,26 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Your resume
+
+**Added**
+
+- **Upload your resume** (Settings, Which jobs): Pathfinder saves it where fit scores, emails and tailored resumes look,
+  and keeps the one it replaces.
+- It reads your skills from the resume, on your computer and without AI. A posting has to mention at least two of them
+  to be a match, and matches that mention more come first. Change the number, or set 0 to turn the filter off. Nothing
+  changes until you upload a resume or add skills.
+- Reading PDFs needs a new part, `pypdf`. Pathfinder's Update button installs it; from a terminal, run `pip install -e ".[app]"`.
+
+**Changed**
+
+- The match score shows out of 100 instead of as raw points: 75 and up is Strong, 60 Good and 40 Fair. The order of your
+  matches and what counts as Strong or Good stay the same.
+
+**Fixed**
+
+- Google links Serper couldn't look up the first time are asked for once more.
+
 ### 2026-12-16
 
 [Every line changed](https://github.com/PDixant/findJobApplications/compare/5b8ce64...d9750fe)
