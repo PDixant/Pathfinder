@@ -1630,7 +1630,7 @@ def test_an_uploaded_resume_is_checked_and_the_old_one_kept(tmp_path, monkeypatc
     kind, text = skills.read_resume("My CV.TEX", tex)
     assert kind == "tex" and skills.skills_in(text) == ["TypeScript", "C#", "React"]
     for name, data, says in (("cv.docx", b"x", "PDF first"), ("cv.exe", b"x", "as a PDF"), ("cv.pdf", b"", "empty"),
-                             ("cv.pdf", b"MZ not a pdf", "isn't really a PDF"), ("cv.pdf", b"%PDF-1.4 broken", "couldn't be read"),
+                             ("cv.pdf", b"MZ not a pdf", "isn't really a PDF"),
                              ("cv.pdf", b"%PDF-" + b"0" * 5_000_000, "4.5 MB"), ("cv.tex", b"hello", "documentclass")):
         with pytest.raises(skills.ResumeProblem, match=jw.re.escape(says)):
             skills.read_resume(name, data)
@@ -1640,6 +1640,18 @@ def test_an_uploaded_resume_is_checked_and_the_old_one_kept(tmp_path, monkeypatc
     assert (tmp_path / "resume/resume.tex").read_bytes() == b"two"
     assert [f.read_bytes() for f in (tmp_path / "resume/previous").iterdir()] == [b"one"]
     assert skills.merged(["React"], ["Ruby", "react", "Kanso"]) == ["React", "Kanso"]  # only skills of your own are carried over
+
+
+def test_a_resume_pdf_that_cant_be_read_says_so(monkeypatch):
+    import sys
+    from jobwatcher import skills
+    with monkeypatch.context() as m:
+        m.setitem(sys.modules, "pypdf", None)  # the command line alone doesn't install it
+        with pytest.raises(skills.ResumeProblem, match="pip install pypdf"):
+            skills.read_resume("cv.pdf", b"%PDF-1.4 anything")
+    pytest.importorskip("pypdf")
+    with pytest.raises(skills.ResumeProblem, match="couldn't be read"):
+        skills.read_resume("cv.pdf", b"%PDF-1.4 broken")
 
 
 def test_resume_skills_filter_and_order_matches(tmp_path):
