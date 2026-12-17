@@ -27,6 +27,7 @@ FILES = ("companies.csv", "job_watcher_state.json", "postings.db", "postings.db-
          "job_tracker.xlsx", "all_postings.csv", "job_watcher_state.before-database.json", "companies_removed.csv")
 FRESH = jw.dt.datetime.now(jw.dt.timezone.utc) - jw.dt.timedelta(hours=2)
 SLOW = threading.Event()
+STUCK = threading.Event()
 
 
 def board(slug, n, title, loc, text):
@@ -37,6 +38,8 @@ def board(slug, n, title, loc, text):
 def fake_greenhouse(slug, host=None, auto=False):
     if SLOW.is_set():
         time.sleep(0.4)
+    if STUCK.is_set():
+        jw.base.pause(300)  # what a site's "slow down" asks for at most
     if slug == "maple":
         return jw.result(slug, board("maple", 1, "Senior Frontend Developer", "Vancouver, BC",
                                      "React and TypeScript on the web app. The salary range is $120,000 to "
@@ -244,6 +247,23 @@ def test_edit_a_job(client):
     job = client.get("/api/jobs").json()[0]
     assert (job["status"], job["notes"], job["outreach"]) == ("Applied", "Referred by Sam", "Sent")
     assert jw.read_excel_edits(HOME / "job_tracker.xlsx")[key]["status"] == "Applied"
+
+
+def test_stop_doesnt_wait_for_a_board_that_is_stuck(client):
+    before = {j["key"] for j in client.get("/api/jobs").json() if j["open"]}
+    STUCK.set()
+    try:
+        client.post("/api/runs", json={"mode": "full"})
+        deadline = time.monotonic() + 10
+        while client.get("/api/runs/current").json()["phase"] != "boards" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        began = time.monotonic()
+        client.delete("/api/runs/current")
+        run = wait_for_run(client)
+    finally:
+        STUCK.clear()
+    assert run["status"] == "cancelled" and time.monotonic() - began < 8
+    assert {j["key"] for j in client.get("/api/jobs").json() if j["open"]} == before  # nothing marked as taken down
 
 
 def test_edits_made_during_a_run_survive_it(client):

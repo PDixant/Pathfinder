@@ -1755,3 +1755,111 @@ def test_every_search_request_carries_the_look_back_limit(monkeypatch, provider,
     cfg["search"]["look_back"] = "week"
     discovery.run_search(cfg, {"companies": {}, "jobs": {}}, [], now)
     assert {s.get(field) for s in sent} == {week}
+
+
+class _Stopping:
+    """Inside the with, this thread is a run's, and Stop is pressed after a moment."""
+    def __init__(self, after=0.3): self.after = after
+
+    def __enter__(self):
+        import threading
+        import time
+        jw.CANCEL.clear()
+        jw.base.part_of_run()
+        self.timer, self.began = threading.Timer(self.after, jw.CANCEL.set), time.monotonic()
+        self.timer.start()
+        return self
+
+    def __exit__(self, *exc):
+        import time
+        self.took = time.monotonic() - self.began
+        self.timer.cancel()
+        jw.base.part_of_run(False)
+        jw.CANCEL.clear()
+
+
+def test_stop_ends_a_web_search_that_is_waiting(monkeypatch):
+    import threading
+    sent, never = [], threading.Event()
+
+    class Slow:
+        def post(self, url, **kw):
+            sent.append(kw["json"]["q"])
+            never.wait(10)
+    monkeypatch.setattr(discovery, "session", Slow)
+    monkeypatch.setenv("SERPER_API_KEY", "k")
+    cfg = jw.load_config()
+    cfg["search"] = {**cfg["search"], "enabled": True, "provider": "serper", "my_queries": ["one", "two", "three"]}
+    state, now = {"companies": {}, "jobs": {}}, dt.datetime.now(dt.timezone.utc)
+    with _Stopping() as stop:
+        discovery.run_search(cfg, state, [], now)
+    never.set()
+    assert stop.took < 3 and len(sent) == 1  # the searches after it are never sent, or paid for
+    assert discovery._queries_left(cfg, state, now)[2] and sum(discovery._queries_left(cfg, state, now)[2].values()) == 1
+    assert "last_run" not in state["search"] and not state["search"].get("scores")  # still due, and nothing judged on it
+
+
+def test_stop_ends_a_sites_long_pause_but_only_for_the_run():
+    import threading
+    import time
+    limiter = jw.base.HostLimiter()
+    limiter.cool_down("busy.example", 300)
+    with _Stopping() as stop, pytest.raises(jw.base.Stopped):
+        limiter.wait("busy.example")
+    assert stop.took < 3
+    jw.CANCEL.set()  # a run was stopped; you add a company meanwhile
+    try:
+        t = threading.Thread(target=lambda: (limiter.wait("calm.example"), out.append(jw.base.unless_stopped(lambda: "page"))))
+        out, began = [], time.monotonic()
+        t.start()
+        t.join(5)
+        assert out == ["page"] and time.monotonic() - began < 3
+    finally:
+        jw.CANCEL.clear()
+
+
+def test_a_request_passes_on_its_answer_or_its_error_during_a_run():
+    def refuse():
+        raise ValueError("no")
+    with _Stopping(after=60):
+        assert jw.base.unless_stopped(lambda: 7) == 7
+        with pytest.raises(ValueError):
+            jw.base.unless_stopped(refuse)
+
+
+def test_hidden_links_cant_hold_up_a_run(monkeypatch):
+    fs = SerperSession([GOTO + "1"], [])
+    monkeypatch.setattr(discovery, "session", lambda: fs)
+    monkeypatch.setitem(discovery._resolving, "spent", discovery.RESOLVE_SECONDS)
+    assert [u for u, _ in jw.search_page("serper", "k", "q", 1, "day")] == [GOTO + "1"] and not fs.asked
+
+
+def test_a_careers_site_stopped_part_way_is_read_in_full_next_time(monkeypatch):
+    from jobwatcher import website
+    home = "https://acme.example/careers"
+    links = [f"{home}/jobs/{i}-frontend-developer" for i in range(1, 5)]
+    page = "".join(f'<a href="{u}">Frontend Developer {i}</a>' for i, u in enumerate(links))
+    posting = ('<script type="application/ld+json">{"@type":"JobPosting","title":"Frontend Developer",'
+               '"datePosted":"2026-12-16","description":"React"}</script>')
+    reads = []
+
+    def get_page(url, *a, **k):
+        if url == home:
+            return home, page
+        reads.append(url)
+        if len(reads) == 3 and stop_at_third:
+            raise jw.base.Stopped
+        return url, posting
+    monkeypatch.setattr(website, "get_page", get_page)
+    monkeypatch.setattr(website, "robots_allow", lambda url: True)
+    monkeypatch.setattr(website, "sitemap_job_links", lambda *a: {})
+    monkeypatch.setattr(website, "robots_for", lambda url: None)
+    monkeypatch.setitem(jw.SETTINGS, "website_pages", {})
+    monkeypatch.setitem(jw.SETTINGS, "rules", None)
+    stop_at_third = True
+    with pytest.raises(jw.base.Stopped):
+        website.fetch_website(home)
+    assert jw.SETTINGS["website_pages"] == {}
+    stop_at_third = False
+    got = website.fetch_website(home)
+    assert len(got["jobs"]) == 4 and all(j.get("text") for j in got["jobs"])

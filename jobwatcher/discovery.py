@@ -26,6 +26,10 @@ def is_google_redirect(url):
     return p.path == "/goto" and (host == "google.com" or host.endswith(".google.com"))
 
 
+RESOLVE_SECONDS = 60  # the longest a run spends turning hidden links back; past that they're left hidden
+_resolving = {"spent": 0.0}
+
+
 def resolve_google_links(key, links):
     """Where Google's redirect links really go, as {redirect: address}. Since 30 October 2026 Google
     gives results past the top three as redirects; Serper turns them back at no charge. Links it
@@ -35,15 +39,20 @@ def resolve_google_links(key, links):
         return {}
     endpoint = "https://google.serper.dev/resolve"
     for attempt in range(2):
+        if _resolving["spent"] >= RESOLVE_SECONDS:
+            break
         LIMITER.wait(urlparse(endpoint).hostname)
+        web, body, asked_at = session(), {"organic": [{"link": u} for u in left]}, time.monotonic()
         try:
-            r = session().post(endpoint, json={"organic": [{"link": u} for u in left]}, timeout=30,
-                               headers={"X-API-KEY": key, "Content-Type": "application/json"})
+            r = unless_stopped(lambda: web.post(endpoint, json=body, timeout=10,
+                                                headers={"X-API-KEY": key, "Content-Type": "application/json"}))
             if r.status_code in (401, 402, 403):
                 break  # asking again won't change the answer
             got = r.json().get("organic") if r.status_code < 400 else None
         except (requests.RequestException, ValueError, AttributeError):
             got = None
+        finally:
+            _resolving["spent"] += time.monotonic() - asked_at
         if isinstance(got, list) and len(got) == len(left):  # answers come back in the order sent
             for asked, item in zip(left, got):
                 real = item.get("link") if isinstance(item, dict) else None
@@ -63,6 +72,7 @@ def search_page(provider, key, query, page, look_back, country=""):
                 "brave": "https://api.search.brave.com/res/v1/web/search",
                 "serpapi": "https://serpapi.com/search.json"}[provider]
     LIMITER.wait(urlparse(endpoint).hostname)
+    web = session()
     try:
         if provider == "serper":
             body = {"q": query, "num": 10, "page": page}
@@ -70,23 +80,23 @@ def search_page(provider, key, query, page, look_back, country=""):
                 body["tbs"] = tbs
             if country:
                 body["gl"] = country
-            r = session().post(endpoint, json=body, timeout=30,
-                               headers={"X-API-KEY": key, "Content-Type": "application/json"})
+            r = unless_stopped(lambda: web.post(endpoint, json=body, timeout=30,
+                                                headers={"X-API-KEY": key, "Content-Type": "application/json"}))
         elif provider == "brave":
             params = {"q": query, "count": 20, "offset": page - 1}
             if freshness:
                 params["freshness"] = freshness
             if country:
                 params["country"] = country
-            r = session().get(endpoint, params=params, timeout=30,
-                              headers={"X-Subscription-Token": key, "Accept": "application/json"})
+            r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=30,
+                                               headers={"X-Subscription-Token": key, "Accept": "application/json"}))
         else:
             params = {"engine": "google", "q": query, "num": 10, "start": (page - 1) * 10, "api_key": key}
             if tbs:
                 params["tbs"] = tbs
             if country:
                 params["gl"] = country
-            r = session().get(endpoint, params=params, timeout=45)
+            r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=45))
     except requests.RequestException as exc:
         raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})") from None
     if r.status_code in (401, 403):
@@ -101,7 +111,10 @@ def search_page(provider, key, query, page, look_back, country=""):
         raise SearchError(f"{provider} sent a reply that is not JSON") from None
     if provider == "serper":
         items = [(o.get("link"), o.get("title", "")) for o in data.get("organic") or []]
-        real = resolve_google_links(key, [u for u, _ in items if is_google_redirect(u)])
+        try:
+            real = resolve_google_links(key, [u for u, _ in items if is_google_redirect(u)])
+        except Stopped:  # this search is done and paid for, so keep what it did show
+            real = {}
         items = [(real.get(u, u), t) for u, t in items]
     elif provider == "brave":
         items = [(o.get("url"), o.get("title", "")) for o in (data.get("web") or {}).get("results") or []]
@@ -235,6 +248,9 @@ def _skipped(state, now, reason):
     state.setdefault("search", {})["last_skip"] = {"at": now.isoformat(), "reason": reason}
 
 
+STOPPED_SEARCH = "you stopped the run"
+
+
 def run_search(cfg, state, rows, now, look_back=None):
     """Search for fresh postings and add their companies. Returns True if companies.csv changed.
     Each run is remembered (search.history): what every search found, so dead searches can be
@@ -251,7 +267,8 @@ def run_search(cfg, state, rows, now, look_back=None):
         _skipped(state, now, "limit")
         return False
     look_back = look_back or s["look_back"]
-    found, queries, failed = {}, 0, None
+    found, queries, failed, started = {}, 0, None, time.monotonic()
+    _resolving["spent"] = 0.0
     retired = state.setdefault("search", {}).get("retired") or {}
     searches = search_queries(cfg, retired=retired)
     if not searches:
@@ -271,6 +288,10 @@ def run_search(cfg, state, rows, now, look_back=None):
                 results = search_page(provider, key, query, page, look_back, s.get("country", ""))
             except SearchError as exc:
                 failed = str(exc)
+                break
+            except Stopped as exc:
+                failed = STOPPED_SEARCH
+                queries += exc.sent  # it had gone out, so count it as used
                 break
             queries += 1
             mine["queries"] += 1
@@ -293,8 +314,10 @@ def run_search(cfg, state, rows, now, look_back=None):
     used[month] = used.get(month, 0) + queries
     if failed:
         log.warning("Web search stopped: %s.", failed)
-    if queries:
+    if queries and failed != STOPPED_SEARCH:  # stopped part way: still due next run
         state["search"]["last_run"] = now.isoformat()
+    log.info("Web search took %.0f s, %.0f s of it turning Google's hidden links back.",
+             time.monotonic() - started, _resolving["spent"])
     today = now.astimezone().date().isoformat()
     added, updated = merge_found_boards(state, rows, list(found.values()), today,
                                         mode=s["new_companies"])
@@ -600,6 +623,9 @@ def boards_from_open_list(state, rows, now, todo, limit=100):
                 res = FETCHERS[provider](slug, None, False)
             except RateLimited:
                 return found
+            except Stopped:
+                checked.pop(r["company"], None)  # not checked after all
+                return found
             except Exception:
                 res = None
             if res is not None:
@@ -637,6 +663,8 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         missing.setdefault(r["company"], {})["reason"] = why
         waiting.append(r)
     changed = bool(cfg["explore"].get("enabled") and boards_from_open_list(state, rows, now, waiting))
+    if stopping():
+        return changed
     waiting = [r for r in waiting if _missing(r, state)]
 
     provider = cfg["search"]["provider"]
@@ -667,6 +695,8 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         except SearchError as exc:
             stop.set()
             return r, None, None, str(exc)
+        except Stopped as exc:
+            return r, "stopped", exc.sent, None
         except Exception as exc:
             log.info("  SKIP   %s: %s", r["company"], exc)
             return r, None, None, None
@@ -684,12 +714,12 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
             try:
                 page = get_page(r["careers_url"]) if robots_allow(r["careers_url"]) else None
                 system = system_on_page(*(page or (r["careers_url"], "")))
-            except Exception:  # slow or refusing site: the system just goes unnamed
+            except (Exception, Stopped):  # slow or refusing site: the system just goes unnamed
                 pass
         return r, ("hit", hit, system), True, None
 
     queries = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=4, initializer=part_of_run) as pool:
         for done, (r, outcome, searched, failed) in enumerate(pool.map(look_up, todo), 1):
             emit("step_progress", name="career_pages", done=done, total=len(todo))
             if failed:
@@ -697,6 +727,8 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
             if not searched:
                 continue
             queries += 1
+            if outcome == "stopped":
+                continue  # used a search, but its answer never came: looked up again next run
             tried[r["company"]] = today
             info = missing.setdefault(r["company"], {})
             info["looked_up"] = today

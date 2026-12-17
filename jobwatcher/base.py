@@ -163,6 +163,67 @@ def session():
 
 
 
+# ----------------------------------------------------------------- stopping a run
+CANCEL = threading.Event()  # set it to stop the run that's going
+
+
+class Stopped(BaseException):
+    """You stopped the run. Raised at the next wait or request, so the board being read is left for the
+    next run. Not an Exception on purpose: code that carries on after a failed request would otherwise
+    take the board as read, and its unread postings as taken down.
+    sent: a request had already gone out when you stopped, so it may have been charged."""
+
+    def __init__(self, sent=False):
+        super().__init__("the run was stopped")
+        self.sent = sent
+
+
+def part_of_run(on=True):
+    """Marks this thread as doing a run's work, so Stop reaches it. Anything else the app is doing
+    (adding a company, say) carries on when a run is stopped."""
+    _local.in_run = on
+
+
+def stopping():
+    return getattr(_local, "in_run", False) and CANCEL.is_set()
+
+
+def pause(seconds):
+    """time.sleep that ends the moment you stop the run."""
+    if not getattr(_local, "in_run", False):
+        time.sleep(seconds)
+    elif CANCEL.wait(seconds):
+        raise Stopped
+
+
+def unless_stopped(request):
+    """What request() returns, without waiting for a slow site once you stop the run: the request is
+    left to end by itself and its answer is thrown away."""
+    if not getattr(_local, "in_run", False):
+        return request()
+    if CANCEL.is_set():
+        raise Stopped
+    got, done, left = {}, threading.Event(), threading.Event()
+
+    def work():
+        try:
+            got["answer"] = request()
+        except BaseException as exc:  # handed to the run's own thread below
+            got["error"] = exc
+        done.set()
+        if left.is_set() and hasattr(got.get("answer"), "close"):
+            got["answer"].close()
+
+    threading.Thread(target=work, name="jobwatcher-request", daemon=True).start()
+    while not done.wait(0.2):
+        if CANCEL.is_set():
+            left.set()
+            raise Stopped(sent=True)
+    if "error" in got:
+        raise got["error"]
+    return got["answer"]
+
+
 # ----------------------------------------------------------------- helpers
 def compile_terms(terms):
     """Whole-word, case-insensitive matchers. Short all-caps terms (BC, ON, CA) are case-sensitive."""
@@ -294,7 +355,9 @@ class HostLimiter:
             self.next_slot[site] = slot + gap
             self.counts[site] += 1
         if slot > now:
-            time.sleep(slot - now)
+            pause(slot - now)
+        elif stopping():
+            raise Stopped
 
     def cool_down(self, site, seconds):
         with self.lock:
@@ -322,15 +385,16 @@ def _request(method, url, params=None, body=None, retries=3):
         if site in LIMITER.blocked:
             raise RateLimited(f"{site} asked to slow down")  # no request sent
         LIMITER.wait(site)
+        web = session()
         try:
             if method == "POST":
-                r = session().post(url, json=body, timeout=25, stream=True)
+                r = unless_stopped(lambda: web.post(url, json=body, timeout=25, stream=True))
             else:
-                r = session().get(url, params=params, timeout=25, stream=True)
+                r = unless_stopped(lambda: web.get(url, params=params, timeout=25, stream=True))
         except requests.RequestException:
             if last:
                 raise
-            time.sleep(2)
+            pause(2)
             continue
         if r.status_code == 429:
             r.close()
@@ -344,7 +408,7 @@ def _request(method, url, params=None, body=None, retries=3):
             r.close()
             if last:
                 r.raise_for_status()
-            time.sleep(5)
+            pause(5)
             continue
         if r.status_code >= 400:
             r.close()
@@ -353,10 +417,10 @@ def _request(method, url, params=None, body=None, retries=3):
             r.close()
             if last:
                 return None
-            time.sleep(2)
+            pause(2)
             continue
         try:
-            return json.loads(read_capped(r, MAX_JSON_BYTES))
+            return json.loads(unless_stopped(lambda: read_capped(r, MAX_JSON_BYTES)))
         except TooBig as exc:
             raise requests.RequestException(str(exc)) from None
         except ValueError:
@@ -474,7 +538,6 @@ def norm_name(s):
 # A run reports what it is doing as events. The command line logs them; the desktop app
 # streams them to its window. Listeners are called on the thread that emits.
 _LISTENERS = []
-CANCEL = threading.Event()  # set it to stop a run after the boards being read now
 
 
 def on_event(listener):

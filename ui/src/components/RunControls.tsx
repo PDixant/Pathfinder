@@ -18,7 +18,7 @@ export const PHASES: Record<string, string> = {
   filter: "Finding your matches",
   export: "Writing all_postings.csv",
   save: "Saving your tracker",
-  cancelling: "Stopping after the boards being read now",
+  cancelling: "Stopping",
 };
 
 /** What each step is called while it happens and once it's done. */
@@ -152,7 +152,8 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
         </div>
         <LineProgress share={boards && !run.cancelled ? run.done / boards : null} label="Run progress" />
         {finishing ? (
-          <span className="run-box-note">The boards are read. Finishing up, which can't be stopped now.</span>
+          <span className="run-box-note">{run.cancelled ? "Stopped. Saving what was found so far."
+            : "The boards are read. Finishing up, which can't be stopped now."}</span>
         ) : (
           <button className="button small wide" onClick={cancel} disabled={busy || run.cancelled}>
             {run.cancelled ? "Stopping" : "Cancel run"}

@@ -208,10 +208,12 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         if CANCEL.is_set():
             return {"row": row, "deferred": "the run was cancelled"}
         try:
-            return fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap)
-        finally:
-            if delay:
-                time.sleep(delay)
+            out = fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap)
+        except Stopped:
+            return {"row": row, "deferred": "the run was cancelled"}
+        if delay:
+            CANCEL.wait(delay)
+        return out
 
     log.info("Reading %d company boards (%d skipped as not found recently, %d waiting for detection%s)...",
              len(todo), stats["skipped"], stats["waiting"],
@@ -219,7 +221,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
              if stats["unreadable"] else "")
     emit("boards_started", total=len(todo))
     results, started, last_note = [None] * len(todo), time.monotonic(), time.monotonic()
-    with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel_requests", 8)))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel_requests", 8))), initializer=part_of_run) as pool:
         futures = {pool.submit(work, row): i for i, row in enumerate(todo)}
         for done, future in enumerate(as_completed(futures), start=1):
             results[futures[future]] = out = future.result()
@@ -353,6 +355,7 @@ def run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, of
     record = _try(start_run_record, cfg, label, source)
     emit("run_started", offline=offline, label=label)
     summary = {}
+    part_of_run()
     try:
         found = _run_once(cfg, since_check, hours, verify, refresh, offline, search, look_back, find_pages,
                           only, summary)
@@ -367,6 +370,7 @@ def run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, of
         emit("run_failed", error=str(exc))
         raise
     finally:
+        part_of_run(False)
         lock.release()
 
 
@@ -480,15 +484,19 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
     if not offline:  # step 0: look for companies you are not watching yet
-        if search is True or (search is None and search_due(cfg, state, now)):
-            emit("phase", name="search")
-            found_dirty = run_search(cfg, state, all_rows, now, look_back)
-        if find_pages or (only is None and search is not False):
-            emit("phase", name="career_pages")  # companies with no job board: find one
-            found_dirty = find_career_pages(cfg, state, all_rows, now, all_now=find_pages) or found_dirty
-        if only is None and cfg["explore"].get("enabled"):
-            emit("phase", name="explore")
-            found_dirty = explore(cfg, state, all_rows, rules, now) or found_dirty
+        # Once you stop the run, the steps left are skipped and what was found so far is saved.
+        try:
+            if search is True or (search is None and search_due(cfg, state, now)):
+                emit("phase", name="search")
+                found_dirty = run_search(cfg, state, all_rows, now, look_back)
+            if not stopping() and (find_pages or (only is None and search is not False)):
+                emit("phase", name="career_pages")  # companies with no job board: find one
+                found_dirty = find_career_pages(cfg, state, all_rows, now, all_now=find_pages) or found_dirty
+            if not stopping() and only is None and cfg["explore"].get("enabled"):
+                emit("phase", name="explore")
+                found_dirty = explore(cfg, state, all_rows, rules, now) or found_dirty
+        except Stopped:
+            pass
         emit("phase", name="metrics")
     csv_dirty = False if offline or only is not None else refresh_metrics(cfg, all_rows, force=refresh)
     csv_dirty = csv_dirty or found_dirty
@@ -555,7 +563,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         saved_total, saved_open = store.counts()
     finally:
         store.close()
-    if megabytes >= 20:
+    if megabytes >= 20 and not stopping():  # can take a while, so a stopped run leaves it for the next
         # Give the freed space back to the disk. Skipped quietly if the app is busy with the file.
         try:
             db = sqlite3.connect(BASE / cfg.get("postings_db", "postings.db"), timeout=5)
@@ -577,7 +585,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         report.sort(key=lambda j: j.get("posted") or j["found"], reverse=True)
         state["last_check_report"] = {"from": window_start.isoformat(), "to": now.isoformat(),
                                       "keys": [j["key"] for j in report]}
-        if not hours:
+        if not hours and not stopping():  # stopped part way: the next check still covers this stretch
             state["last_check"] = now.isoformat()
             for j in report:
                 j["reported"] = now.isoformat()
