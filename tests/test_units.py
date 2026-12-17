@@ -743,6 +743,41 @@ def test_edits_to_the_shared_files_move_into_yours(tmp_path):
     assert keep_shared_file_edits(home, force=True) == []  # nothing left to move
 
 
+def test_an_update_leaves_your_places_alone_on_windows(tmp_path, monkeypatch):
+    """git's answer was read in Windows' own encoding, so "Montr\u00e9al" in config.toml looked edited and the
+    shared places replaced yours. And a config.toml from another version of Pathfinder isn't your edit."""
+    pytest.importorskip("tomlkit")
+    import subprocess
+    from jobwatcher.config import config_from_text, keep_shared_file_edits, make_my_copies
+    home = tmp_path / "clone"
+    home.mkdir()
+    shared = (Path(jw.__file__).resolve().parent.parent / "config.toml").read_text(encoding="utf-8")
+    assert "Montr\u00e9al" in shared
+    write = lambda name, text: (home / name).write_text(text, encoding="utf-8", newline="\n")  # noqa: E731
+    git = lambda *a: subprocess.run(["git", "-C", str(home), "-c", "user.email=t@t", "-c", "user.name=t", "-c",  # noqa: E731
+                                     "core.autocrlf=false", *a], check=True, capture_output=True)
+    git("init", "-q")
+    for text in (shared.replace("contacts_per_company = 2", "contacts_per_company = 3"), shared):
+        write("config.toml", text)
+        git("add", "config.toml")
+        git("commit", "-qm", "shared")
+    make_my_copies(home)
+    mine = home / "my_settings.toml"
+    write("my_settings.toml", mine.read_text(encoding="utf-8").replace('"Victoria", "Kelowna"]', '"Victoria", "Kelowna", "Whistler"]'))
+    before = mine.read_text(encoding="utf-8")
+    run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: run(*a, **({"encoding": "cp1252", **k} if k.get("text") else k)))
+
+    write("config.toml", shared.replace("contacts_per_company = 2", "contacts_per_company = 3"))  # the earlier version
+    assert keep_shared_file_edits(home, force=True) == [] and mine.read_text(encoding="utf-8") == before
+    assert (home / "config.toml").read_text(encoding="utf-8") == shared
+
+    write("config.toml", shared.replace("contacts_per_company = 2", "contacts_per_company = 4"))  # a real edit
+    assert keep_shared_file_edits(home, force=True) == ["config.toml"]
+    cfg, _ = config_from_text(mine.read_text(encoding="utf-8"))
+    assert cfg["outreach"]["contacts_per_company"] == 4 and "Whistler" in cfg["regions"][0]["match"]
+
+
 def test_sites_per_search_caps_how_many_sites_share_a_search():
     """Sites in one search share its result pages, so too many per search finds fewer companies.
     sites_per_search caps it (2 by default); every site and title is still searched, and places can

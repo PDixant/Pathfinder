@@ -5,6 +5,14 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Updating keeps your places
+
+**Fixed**
+
+- On Windows, an update could replace your places (Settings, Which jobs) with the shared ones after `config.toml` had
+  changed in any way, because "Montréal" was misread as an edit. If yours look different, check Settings. An older or newer
+  `config.toml` from Pathfinder itself is no longer taken for something you typed.
+
 ### Recruiters on the Jobs page
 
 **Added**
