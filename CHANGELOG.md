@@ -5,6 +5,14 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Report a problem and Suggest a feature work again
+
+**Fixed**
+
+- **Report a problem** opened an empty GitHub issue. What you wrote, your version and the log are now in it.
+- **Suggest a feature** led to a page that didn't exist. It now opens a GitHub issue with your idea filled in.
+- A log message that repeats is included once with a count, so the useful lines fit.
+
 ### Updating keeps your places
 
 **Fixed**

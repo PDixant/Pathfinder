@@ -703,6 +703,23 @@ def test_feedback_details_leave_out_keys_and_your_name(client, monkeypatch):
     assert home not in got["log"] and "~/Pathfinder" in got["log"]
 
 
+def test_a_repeating_log_line_is_kept_once():
+    from jobwatcher.feedback import _without_repeats
+    log = ["2026-12-16 19:10  same", "2026-12-16 19:11  same", "2026-12-16 19:12  same", "2026-12-16 19:13  other", "", "x"]
+    assert _without_repeats(log) == ["2026-12-16 19:12  same (x3)", "2026-12-16 19:13  other", "", "x"]
+    assert _without_repeats([]) == [] and _without_repeats(["a", "a"]) == ["a (x2)"]
+
+
+def test_feedback_needs_nothing_set_up_on_github():
+    """Reports leaned on an issue template and Discussions that the repository didn't have: an empty
+    issue and a 404. The link must only use what every repository has."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    built = (root / "jobwatcher" / "ui_dist" / "assets" / "app.js").read_text(encoding="utf-8")
+    assert "/issues/new?title=" in built
+    assert "/discussions" not in built and "bug_report.yml" not in built
+
+
 def test_a_half_merged_settings_file_stops_with_how_to_fix_it(client):
     """git can leave <<<<<<< markers in a settings file. Pathfinder used to quietly fall back to the
     defaults, and people lost their settings without knowing why; now it says what's wrong and waits."""

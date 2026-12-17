@@ -6,60 +6,79 @@ import { toast } from "../live";
 import { External, Icon } from "./bits";
 
 // Report a problem or suggest a feature. Pathfinder holds no GitHub key and posts nothing itself: it
-// fills in GitHub's own form and opens it in your browser, where you add screenshots and press Submit.
-// Problems become issues (the bug_report.yml form); ideas become posts in Discussions, Ideas, where
-// people upvote them and the most wanted rise to the top.
+// opens a new GitHub issue in your browser with everything already written in it, and you press Submit.
+// The text goes in the link itself (title and body), which works on any repository. It used to rely on
+// an issue template and on Discussions, and neither was set up, so reports arrived empty and ideas got a 404.
 
 type Info = { repo: string; details: string; log: string };
 type Kind = "problem" | "idea";
 
-const MAX_URL = 7500; // GitHub refuses very long links; the log is trimmed first to fit
+// GitHub refuses very long links. Signed out, it carries the link inside its sign-in page's own address,
+// where every % is written again, so that longer form is the one that has to fit.
+const MAX_LINK = 7500;
+const fits = (link: string) => encodeURIComponent(link).length <= MAX_LINK;
 
-function url(base: string, params: Record<string, string>) {
-  const q = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
-  return `${base}?${q}`;
+const newIssue = (repo: string, title: string, body: string) =>
+  `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title.trim())}&body=${encodeURIComponent(body)}`;
+
+const sections = (parts: [heading: string, text: string][]) =>
+  parts.filter(([, text]) => text.trim()).map(([heading, text]) => `### ${heading}\n\n${text.trim()}`).join("\n\n");
+
+/** In a code block, longer than any run of backticks inside it, so a log can't break out of it. */
+function codeBlock(text: string) {
+  const fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+  return `${fence}\n${text}\n${fence}`;
 }
 
-function detailsBlock(info: Info, withLog: boolean, logLines?: string[]) {
-  const log = withLog ? (logLines ?? info.log.split("\n")).join("\n").trim() : "";
-  return info.details + (log ? `\n\nRecent log:\n${log}` : "");
+function problemBody(info: Info, f: ProblemFields, logLines: string[]) {
+  const log = logLines.join("\n").trim();
+  return sections([
+    ["What happened", f.what], ["How to make it happen", f.steps], ["What I expected", f.expected],
+    ["Version and system", f.withDetails && info.details ? codeBlock(info.details) : ""],
+    ["Recent log", log ? codeBlock(log) : ""],
+  ]);
 }
 
-/** The issue link, with the log shortened from its oldest lines until the link fits. */
-export function problemUrl(info: Info, f: ProblemFields) {
-  const base = `https://github.com/${info.repo}/issues/new`;
-  let lines = f.withLog ? info.log.split("\n") : [];
-  for (;;) {
-    const link = url(base, {
-      template: "bug_report.yml", labels: "bug", title: f.title.trim(),
-      "what-happened": f.what.trim(), steps: f.steps.trim(), expected: f.expected.trim(),
-      details: f.withDetails ? detailsBlock(info, f.withLog, lines) : "",
-    });
-    if (link.length <= MAX_URL || lines.length === 0) return link;
-    lines = lines.slice(Math.ceil(lines.length / 4));
+const ideaBody = (f: IdeaFields) => sections([["The idea", f.idea], ["How it would help", f.why]]);
+const ideaTitle = (f: IdeaFields) => `Idea: ${f.title.trim()}`;
+const logOf = (info: Info, f: ProblemFields) => (f.withDetails && f.withLog && info.log.trim() ? info.log.trim().split("\n") : []);
+
+/** Cut what you typed only when it alone is too long for a link, and say so in the issue. */
+function cutToFit(repo: string, title: string, body: string) {
+  const note = "\n\n(The rest didn't fit in the link. Please paste it here.)";
+  // half an emoji can't go in a link, so a cut never ends inside one
+  const upTo = (end: number) => newIssue(repo, title, body.slice(0, end).replace(/[\uD800-\uDBFF]$/, "") + note);
+  let end = body.length;
+  while (end > 0 && !fits(upTo(end))) end = Math.floor(end * 0.9);
+  return upTo(end);
+}
+
+/** The issue link. cut: "log" when only older log lines were left out, "text" when your own words were. */
+export function problemLink(info: Info, f: ProblemFields): { link: string; cut: "" | "log" | "text" } {
+  const all = logOf(info, f);
+  for (let lines = all; ; lines = lines.slice(Math.ceil(lines.length / 6))) {
+    const body = problemBody(info, f, lines);
+    const link = newIssue(info.repo, f.title, body);
+    if (fits(link)) return { link, cut: lines.length < all.length ? "log" : "" };
+    if (!lines.length) return { link: cutToFit(info.repo, f.title, body), cut: "text" };
   }
 }
 
-export function ideaUrl(info: Info, f: IdeaFields) {
-  const body = [`**The idea**\n${f.idea.trim()}`, f.why.trim() && `**Why it would help**\n${f.why.trim()}`]
-    .filter(Boolean).join("\n\n");
-  return url(`https://github.com/${info.repo}/discussions/new`, { category: "ideas", title: f.title.trim(), body });
+export function ideaLink(info: Info, f: IdeaFields): { link: string; cut: "" | "log" | "text" } {
+  const link = newIssue(info.repo, ideaTitle(f), ideaBody(f));
+  return fits(link) ? { link, cut: "" } : { link: cutToFit(info.repo, ideaTitle(f), ideaBody(f)), cut: "text" };
 }
 
 type ProblemFields = { title: string; what: string; steps: string; expected: string; withDetails: boolean; withLog: boolean };
 type IdeaFields = { title: string; idea: string; why: string };
 
-function reportText(kind: Kind, info: Info, p: ProblemFields, i: IdeaFields) {
-  if (kind === "idea") return `Idea: ${i.title}\n\n${i.idea}${i.why ? `\n\nWhy it would help:\n${i.why}` : ""}`;
-  return [`Problem: ${p.title}`, `What happened:\n${p.what}`, p.steps && `Steps:\n${p.steps}`,
-    p.expected && `What I expected:\n${p.expected}`, p.withDetails && detailsBlock(info, p.withLog)]
-    .filter(Boolean).join("\n\n");
-}
+const reportText = (kind: Kind, info: Info, p: ProblemFields, i: IdeaFields) =>
+  kind === "idea" ? `${ideaTitle(i)}\n\n${ideaBody(i)}` : `${p.title.trim()}\n\n${problemBody(info, p, logOf(info, p))}`;
 
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Copied. Paste it into an email or message to Dixant.", "good");
+    toast("Copied in full. Paste it into the GitHub issue, or a message to Dixant.", "good");
   } catch {
     toast("Couldn't reach the clipboard. Select the text and press Ctrl+C instead.", "bad");
   }
@@ -94,9 +113,9 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
   }, [onClose, kind]);
 
   const ready = kind === "problem" ? Boolean(p.title.trim() && p.what.trim()) : Boolean(i.title.trim() && i.idea.trim());
-  const link = useMemo(() => {
-    if (!info.data || !ready) return "";
-    return kind === "problem" ? problemUrl(info.data, p) : ideaUrl(info.data, i);
+  const { link, cut } = useMemo(() => {
+    if (!info.data || !ready) return { link: "", cut: "" as const };
+    return kind === "problem" ? problemLink(info.data, p) : ideaLink(info.data, i);
   }, [info.data, ready, kind, p, i]);
   const repo = info.data?.repo ?? "PDixant/findJobApplications";
 
@@ -107,7 +126,7 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
         <p className="feedback-lede">
           {kind === "problem"
             ? "Tell Dixant what went wrong. It becomes an issue on Pathfinder's GitHub, where you can follow the fix."
-            : "Tell Dixant what would make Pathfinder better. Others can upvote it, and the most wanted get built first."}
+            : "Tell Dixant what would make Pathfinder better. Others can give it a thumbs up, so he can see what's most wanted."}
         </p>
 
         {kind === "problem" ? (
@@ -139,13 +158,13 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
             {p.withDetails && info.data && (
               <details className="feedback-preview">
                 <summary>See exactly what's included</summary>
-                <pre>{detailsBlock(info.data, p.withLog)}</pre>
+                <pre>{[info.data.details, ...logOf(info.data, p)].join("\n")}</pre>
                 <p className="hint">Keys, passwords and your user folder's name are taken out. The log can name companies and job titles from your runs.</p>
               </details>
             )}
             <p className="hint feedback-next">
               <Icon name="info" size={16} /><span>Next, GitHub opens in your browser with this filled in. Add screenshots or files there:
-              drag them into any box, or paste a screenshot with Ctrl+V (Windows+Shift+S takes one). Then press Submit.
+              drag them into the box, or paste a screenshot with Ctrl+V (Windows+Shift+S takes one). Then press Submit.
               You need a free GitHub account.</span>
             </p>
           </div>
@@ -162,13 +181,18 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
               <textarea rows={3} value={i.why} onChange={(e) => setI({ ...i, why: e.target.value })} />
             </label>
             <p className="hint feedback-next">
-              <Icon name="info" size={16} /><span>Ideas go to Pathfinder's Ideas board on GitHub, where anyone can upvote them. The most
-              wanted rise to the top. Before posting, <External href={`https://github.com/${repo}/discussions/categories/ideas?discussions_q=is%3Aopen+category%3AIdeas+sort%3Atop`}>
-              see what others have asked for</External>: if yours is there, an upvote counts too.</span>
+              <Icon name="info" size={16} /><span>Next, GitHub opens in your browser with this filled in. Press Submit there. You need a
+              free GitHub account. Before posting, <External href={`https://github.com/${repo}/issues?q=${encodeURIComponent("is:issue is:open Idea in:title sort:reactions-+1-desc")}`}>
+              see what others have asked for</External>: if yours is there, a thumbs up on it counts too.</span>
             </p>
           </div>
         )}
 
+        {cut && (
+          <p className="hint" role="status">{cut === "log"
+            ? "The log is too long for a link, so its newest lines are included. Copy everything has all of it, if you want to paste it in."
+            : "This is too long to send through a link. Press Copy everything first, then paste it into the GitHub issue."}</p>
+        )}
         <div className="card-foot feedback-foot">
           {link ? (
             <External href={link} className="button primary">Continue on GitHub</External>
@@ -178,7 +202,7 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
           <button type="button" className="text-button" disabled={!ready || !info.data}
             onClick={() => info.data && copy(reportText(kind, info.data, p, i))}
             title="No GitHub account? Copy it and send it to Dixant another way">
-            Copy instead
+            {cut ? "Copy everything" : "Copy instead"}
           </button>
           <button type="button" className="text-button" onClick={onClose}>Cancel</button>
         </div>
