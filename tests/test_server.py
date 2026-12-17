@@ -532,7 +532,7 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     assert u["installed"] and not u["can_update"]
     r = client.post("/api/update/apply")
     assert r.status_code == 400 and "installer" in r.json()["detail"]
-    monkeypatch.setattr(updates, "apply", lambda: {"from": "abc1234", "to": "def5678", "files": 3, "packages": False})
+    monkeypatch.setattr(updates, "apply", lambda **kw: {"from": "abc1234", "to": "def5678", "files": 3, "packages": False})
     assert client.post("/api/update/apply").json() == {"from": "abc1234", "to": "def5678", "files": 3,
                                                        "packages": False, "restart": False}
     # Run now's "Update, then run": the new version starts that run once it opens
@@ -701,6 +701,59 @@ def test_feedback_details_leave_out_keys_and_your_name(client, monkeypatch):
     assert got["details"].startswith("Pathfinder ") and "System:" in got["details"]
     assert "serper-secret-123456" not in got["log"] and "abcdef123" not in got["log"]
     assert home not in got["log"] and "~/Pathfinder" in got["log"]
+
+
+def test_today_never_waits_for_descriptions(client, monkeypatch):
+    from jobwatcher.server import Signals
+    full = [j for j in client.get("/api/jobs").json() if j["open"]]
+
+    def reading(*a, **k):
+        raise AssertionError("Today read the descriptions")
+    monkeypatch.setattr(Signals, "for_jobs", reading)
+    today = client.get("/api/jobs/today").json()
+    assert today and {j["key"] for j in today} == {j["key"] for j in full}
+    same = {j["key"]: j for j in full}
+    assert all(j[k] == same[j["key"]][k] for j in today for k in j)
+
+
+def test_what_was_read_is_kept_until_something_changes(client, monkeypatch):
+    import sqlite3
+    from jobwatcher import server, signals
+    cfg = server.load_config()
+    tracked, reads, real = server.load_jobs(cfg), [], signals.read
+    monkeypatch.setattr(signals, "read", lambda job, text: (reads.append(job["key"]), real(job, text))[1])
+    first, _ = server.Signals().for_jobs(cfg, tracked)
+    assert first and server.Signals().for_jobs(cfg, tracked)[0] == first
+    reads.clear()
+    server.Signals().for_jobs(cfg, tracked)  # as if the app had just opened
+    assert reads == []
+    key = next(iter(first))
+    server.Signals().for_jobs(cfg, {**tracked, key: {**tracked[key], "title": "Another title"}})
+    assert reads == [key]
+    reads.clear()
+    db = sqlite3.connect(server.db_path(cfg))
+    with db:
+        db.execute("UPDATE readings SET value='{broken' WHERE key=?", (key,))
+    db.close()
+    server.Signals().for_jobs(cfg, {**tracked, key: {**tracked[key], "title": "Another title"}})
+    assert reads == [key]  # a damaged entry is read again, not shown
+
+
+def test_a_repeating_log_line_is_kept_once():
+    from jobwatcher.feedback import _without_repeats
+    log = ["2026-12-16 19:10  same", "2026-12-16 19:11  same", "2026-12-16 19:12  same", "2026-12-16 19:13  other", "", "x"]
+    assert _without_repeats(log) == ["2026-12-16 19:12  same (x3)", "2026-12-16 19:13  other", "", "x"]
+    assert _without_repeats([]) == [] and _without_repeats(["a", "a"]) == ["a (x2)"]
+
+
+def test_feedback_needs_nothing_set_up_on_github():
+    """Reports leaned on an issue template and Discussions that the repository didn't have: an empty
+    issue and a 404. The link must only use what every repository has."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    built = (root / "jobwatcher" / "ui_dist" / "assets" / "app.js").read_text(encoding="utf-8")
+    assert "/issues/new?title=" in built
+    assert "/discussions" not in built and "bug_report.yml" not in built
 
 
 def test_a_half_merged_settings_file_stops_with_how_to_fix_it(client):

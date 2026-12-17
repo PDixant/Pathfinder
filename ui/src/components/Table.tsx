@@ -8,7 +8,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { Icon, Skeleton } from "./bits";
+import { Icon, Loading } from "./bits";
 import { n } from "../format";
 import { loadPrefs, savePrefs } from "../queries";
 
@@ -166,10 +166,6 @@ export function Table<T>({
 }
 
 /** The table's shape while it loads. */
-export function TableSkeleton({ rows = 6 }: { rows?: number }) {
-  return (
-    <div style={{ display: "grid", gap: 24, paddingTop: 16 }} aria-label="Loading">
-      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} height={40} />)}
-    </div>
-  );
+export function TableSkeleton({ rows = 6, label = "Loading", slow }: { rows?: number; label?: string; slow?: string }) {
+  return <Loading label={label} slow={slow} rows={rows} gap={24} />;
 }

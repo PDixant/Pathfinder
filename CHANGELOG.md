@@ -5,6 +5,26 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Updating without git trouble, and a faster start
+
+**Changed**
+
+- **Updating no longer stops because files changed.** Documents and pictures that another program touched, and files from
+  another version of Pathfinder, are simply replaced. If program files were edited, Pathfinder asks once, saves copies of
+  yours in a folder ending in `.your-edits`, and updates. No git commands needed.
+- **Jobs load much faster when you open Pathfinder.** What's read from each job description is kept between launches, and
+  matching your resume's skills takes a fraction of the time.
+- **Today shows your latest matches straight away**, without waiting for every job description to be read.
+- Anything still loading now says so.
+
+### Report a problem and Suggest a feature work again
+
+**Fixed**
+
+- **Report a problem** opened an empty GitHub issue. What you wrote, your version and the log are now in it.
+- **Suggest a feature** led to a page that didn't exist. It now opens a GitHub issue with your idea filled in.
+- A log message that repeats is included once with a count, so the useful lines fit.
+
 ### Updating keeps your places
 
 **Fixed**

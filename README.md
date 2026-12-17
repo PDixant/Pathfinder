@@ -189,7 +189,7 @@ Open **Jobs → Found on Google** to see what's leaving jobs out. The usual caus
 
 </details>
 
-**Found a bug, or have an idea?** Under **Help** in the side menu, press **Report a problem** or **Suggest a feature**. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), already filled in with your app's version and recent log (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea goes to the [Ideas board](https://github.com/PDixant/findJobApplications/discussions/categories/ideas), where everyone can upvote it, so the most wanted get built first. Both need a free GitHub account; **Copy instead** works without one.
+**Found a bug, or have an idea?** Under **Help** in the side menu, press **Report a problem** or **Suggest a feature**. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
 
 ## Learn more
 

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, type Job, type ScheduleStatus } from "../api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Job, type TodayJob, type ScheduleStatus } from "../api";
 import { CompanyStatus } from "../components/BoardMap";
-import { Empty, ErrorNote, Icon, Meter, Skeleton } from "../components/bits";
+import { Empty, ErrorNote, Icon, Loading, Meter, Skeleton } from "../components/bits";
 import { ago, fromRun, n, plural, when, withinDay } from "../format";
 import { useLive } from "../live";
-import { useCompanies, useJobs, useSummary } from "../queries";
+import { useCompanies, useSummary, useTodayJobs } from "../queries";
 import { go } from "../router";
 import { FitBadge } from "../components/Fit";
 import { useRunActions } from "../components/RunControls";
@@ -39,7 +39,12 @@ function useCountTo(value: number | undefined) {
 
 export function Dashboard() {
   const summary = useSummary();
-  const jobs = useJobs();
+  const jobs = useTodayJobs();
+  const client = useQueryClient();
+  const here = Boolean(jobs.data);
+  useEffect(() => { // Today is showing: get the full list ready, so Jobs opens without a wait
+    if (here) client.prefetchQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("jobs"), staleTime: 60_000 });
+  }, [here, client]);
   const companies = useCompanies();
   const live = useLive();
   const schedule = useQuery({ queryKey: ["schedule", live.version], queryFn: () => api<ScheduleStatus>("schedule") });
@@ -78,11 +83,11 @@ export function Dashboard() {
           <span className="eyebrow">Open matches</span>
           {s ? <span className="t-figure">{n(openCount ?? s.jobs.open)}</span> : <Skeleton width={180} height={64} />}
           <p className="hero-change">
-            {!jobs.data || !s ? <Skeleton width={360} height={24} />
+            {!jobs.data || !s ? !(jobs.error || summary.error) && <Skeleton width={360} height={24} />
               : !lastRun ? "No runs yet. Press Run now to check every company."
               : <>
-                  {latestRun.length ? <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun)}.</>
-                    : <>Nothing new from your last run, {when(lastRun)}.{quiet && <> <span className="quiet">{quiet}</span></>}</>}
+                  {latestRun.length ? <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun).replace(/\.$/, "")}.</>
+                    : <>Nothing new from your last run, {when(lastRun).replace(/\.$/, "")}.{quiet && <> <span className="quiet">{quiet}</span></>}</>}
                   {" "}<span className="quiet">{plural(dayTotal, "new match", "new matches")} in the last day.</span>
                 </>}
           </p>
@@ -100,7 +105,7 @@ export function Dashboard() {
             <h2 id="matches-title">{latestRun.length || earlier.length ? "New matches" : "Latest matches"}</h2>
             <button className="text-button" onClick={() => go("jobs")}>All matches</button>
           </header>
-          {!jobs.data ? <MatchList jobs={[]} loading /> : latestRun.length || earlier.length ? (
+          {!jobs.data ? (jobs.error ? <ErrorNote error={jobs.error} /> : <Loading label="Loading your latest matches" />) : latestRun.length || earlier.length ? (
             <>
               {lastRun && (
                 <MatchGroup title="From your last run" when={when(lastRun)} jobs={latestRun} limit={10}
@@ -110,7 +115,7 @@ export function Dashboard() {
                 <MatchGroup title="Earlier in the last day" jobs={earlier} limit={latestRun.length ? 6 : 10} />
               )}
             </>
-          ) : <MatchList jobs={latest} loading={false} />}
+          ) : <MatchList jobs={latest} />}
         </section>
 
         <div className="side-stack">
@@ -159,7 +164,7 @@ function quietReason(lastRun: string, companies: { enabled: boolean; result: str
 }
 
 /** What to do next: follow-ups that are due, and strong fits you haven't acted on. */
-function NextUp({ jobs }: { jobs: Job[] }) {
+function NextUp({ jobs }: { jobs: TodayJob[] }) {
   const pipeline = usePipeline();
   const best = jobs.filter((j) => j.open && j.fit?.verdict === "APPLY" && (j.status || "New") === "New")
     .sort((a, b) => (b.fit?.score ?? 0) - (a.fit?.score ?? 0)).slice(0, 4);
@@ -194,7 +199,7 @@ function NextUp({ jobs }: { jobs: Job[] }) {
 
 /** One group of new matches, under its own label, so your latest run stands apart from the rest of the day. */
 function MatchGroup({ title, when: at, jobs, limit, empty }: {
-  title: string; when?: string; jobs: Job[]; limit: number; empty?: string;
+  title: string; when?: string; jobs: TodayJob[]; limit: number; empty?: string;
 }) {
   return (
     <div className="match-group">
@@ -203,7 +208,7 @@ function MatchGroup({ title, when: at, jobs, limit, empty }: {
         {at && <span className="quiet">{at}</span>}
         <span className="num">{n(jobs.length)}</span>
       </h3>
-      {jobs.length ? <MatchList jobs={jobs.slice(0, limit)} loading={false} /> : <p className="hint group-empty">{empty}</p>}
+      {jobs.length ? <MatchList jobs={jobs.slice(0, limit)} /> : <p className="hint group-empty">{empty}</p>}
       {jobs.length > limit && (
         <button className="text-button" style={{ marginTop: 8 }} onClick={() => go("jobs", { found: title.startsWith("From") ? "run" : "day" })}>
           {plural(jobs.length - limit, "more")} in Jobs
@@ -213,11 +218,8 @@ function MatchGroup({ title, when: at, jobs, limit, empty }: {
   );
 }
 
-function MatchList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
+function MatchList({ jobs }: { jobs: TodayJob[] }) {
   const { start, busy } = useRunActions();
-  if (loading) {
-    return <div style={{ display: "grid", gap: 16 }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={40} />)}</div>;
-  }
   if (!jobs.length) {
     return (
       <Empty small title="No open matches yet"

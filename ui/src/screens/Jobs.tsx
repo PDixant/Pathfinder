@@ -159,7 +159,7 @@ function Matches() {
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks} />}
       <ErrorNote error={jobs.error} />
-      {!jobs.data ? <TableSkeleton /> : shown.length === 0 ? (
+      {!jobs.data ? !jobs.error && <TableSkeleton label="Loading your matches" slow="The first time after an update takes longer, because every saved job description is read again." /> : shown.length === 0 ? (
         jobs.data.length ? (
           <Empty title="Nothing fits these filters"
             action={<button className="button" onClick={() => setFilters({ ...NO_FILTERS, closed: filters.closed })}>Clear filters</button>}>
@@ -309,7 +309,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 96,
+      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 112,
       cell: (c) => {
         const latest = fromRun(c.row.original.found, lastRun);
         return (
@@ -715,7 +715,7 @@ function Postings() {
       <p className="hint" style={{ marginBottom: 16 }}>Every posting from every board, matched or not. Details are kept for a
         week: after that, postings taken down are deleted and older ones keep only their title and link, so the file stays small.</p>
       <ErrorNote error={postings.error} />
-      {!data ? <TableSkeleton /> : data.rows.length ? (
+      {!data ? <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
         <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false} />
       ) : (
         <Empty small title="No saved postings fit this search">Try fewer words, or a nearby place.</Empty>

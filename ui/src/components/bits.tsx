@@ -261,6 +261,23 @@ export function Skeleton({ width = "100%", height = 20, style }: { width?: numbe
   return <span className="skeleton" style={{ display: "block", width, height, ...style }} aria-hidden="true" />;
 }
 
+export const Spinner = () => <span className="spinner" aria-hidden="true" />;
+
+/** Something is on its way: what it is, in words, above its skeleton. slow: added after a few seconds. */
+export function Loading({ label, slow, rows = 4, gap = 16 }: { label: string; slow?: string; rows?: number; gap?: number }) {
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setWaited(true), 3000);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    <div className="loading">
+      <p role="status"><Spinner /><span>{label}{waited && slow ? <>. <span className="quiet">{slow}</span></> : "…"}</span></p>
+      <div style={{ display: "grid", gap }}>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} height={40} />)}</div>
+    </div>
+  );
+}
+
 /** A small card that follows the pointer, for charts. */
 export function useTip() {
   const [tip, setTip] = useState<{ x: number; y: number; body: ReactNode } | null>(null);

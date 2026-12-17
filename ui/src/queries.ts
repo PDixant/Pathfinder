@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, send, type Company, type Job, type JobEdit, type Meta, type Summary } from "./api";
+import { api, send, type Company, type Job, type TodayJob, type JobEdit, type Meta, type Summary } from "./api";
 import { toast } from "./live";
 
 // checked every 15 s, so a fixed settings file or new files on disk show without a reload
@@ -15,6 +15,10 @@ export const useSummary = () =>
   });
 
 export const useJobs = () => useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("jobs"), refetchInterval: 60_000 });
+
+// Today's list doesn't wait for every description to be read. Its key sits under "jobs", so whatever refreshes one refreshes both.
+export const useTodayJobs = () =>
+  useQuery({ queryKey: ["jobs", "today"], queryFn: () => api<TodayJob[]>("jobs/today"), refetchInterval: 60_000 });
 
 export const useCompanies = () =>
   useQuery({ queryKey: ["companies"], queryFn: () => api<Company[]>("companies"), refetchInterval: 120_000 });
@@ -76,7 +80,10 @@ export function useEditJob() {
       const back: JobEdit = "status" in changes ? { status: old.status } : { outreach: old.outreach };
       toast(`${what} for ${old.title}.`, "info", { label: "Undo", run: () => undo({ key, changes: back, quiet: true }) });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ["summary"] }),
+    onSettled: () => {
+      client.invalidateQueries({ queryKey: ["jobs", "today"] });
+      client.invalidateQueries({ queryKey: ["summary"] });
+    },
   });
   const undo = mutation.mutate;
   return mutation;
