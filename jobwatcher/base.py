@@ -145,6 +145,7 @@ SETTINGS = {"search_terms": ["software engineer", "software developer", "fronten
             # Companies' own careers websites get more room than the job-board APIs.
             "website_interval": 1.0,
             "career_sites": True, "site_pages_per_run": 15, "rules": None,
+            "countries": None,  # the countries your places are in, when they're all known
             # How often to re-guess board names for a company with no board found (None = always).
             "guess_every": None}
 

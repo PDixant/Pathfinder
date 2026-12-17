@@ -73,6 +73,13 @@ export function App() {
   useEffect(() => {
     if (live.version > 0) client.invalidateQueries();
   }, [live.version, client]);
+  // A run still going found something: show it now, so you can apply while the rest is read.
+  useEffect(() => {
+    if (live.saved > 0) {
+      client.invalidateQueries({ queryKey: ["jobs"] });
+      client.invalidateQueries({ queryKey: ["summary"] });
+    }
+  }, [live.saved, client]);
   useEffect(() => {
     if (wasBusy.current && !busyElsewhere) client.invalidateQueries();
     wasBusy.current = busyElsewhere;

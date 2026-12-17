@@ -22,6 +22,7 @@ class PostingStore:
         self.keep_days = keep_days  # descriptions are kept for postings first seen within this many days
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS postings (
                 key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
@@ -36,7 +37,9 @@ class PostingStore:
     def boards(self):
         return {r[0] for r in self.db.execute("SELECT DISTINCT board FROM postings")}
 
-    def save_board(self, board, company, provider, postings, now, complete, first_time):
+    def save_board(self, board, company, provider, postings, now, complete, first_time, commit=True, closes=None):
+        """Save one board's list. commit=False leaves it to the caller, to save many boards in one go.
+        closes(locations): whether a posting missing from a complete list is really gone (None = always)."""
         stamp = now.isoformat()
         existing = {r["key"]: r for r in self.db.execute(
             "SELECT key, locations, first_seen, text IS NOT NULL AS has_text FROM postings WHERE board = ?", (board,))}
@@ -67,15 +70,23 @@ class PostingStore:
                     (p["key"], board, company, provider, p["title"], locations, p["url"], posted,
                      stamp, stamp, 1 if first_time else 0, text))
         if complete:  # a full list proves anything missing from it was taken down
-            self.db.execute("UPDATE postings SET open=0, closed=? WHERE board=? AND open=1 AND last_seen<?",
-                            (stamp, board, stamp))
-        self.db.commit()
+            gone = [r["key"] for r in self.db.execute(
+                "SELECT key, locations FROM postings WHERE board=? AND open=1 AND last_seen<?", (board, stamp))
+                if closes is None or closes(json.loads(r["locations"] or "[]"))]
+            self.db.executemany("UPDATE postings SET open=0, closed=? WHERE key=?", [(stamp, k) for k in gone])
+        if commit:
+            self.db.commit()
         return new
 
-    def open_postings(self):
-        return self.db.execute(
-            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
-            " text IS NOT NULL AS has_text FROM postings WHERE open=1").fetchall()
+    def open_postings(self, boards=None):
+        """Open postings, from these boards only when given."""
+        q = ("SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+             " text IS NOT NULL AS has_text FROM postings WHERE open=1")
+        if boards is None:
+            return self.db.execute(q).fetchall()
+        boards = list(boards)
+        return [r for i in range(0, len(boards), 500) for r in self.db.execute(
+            f"{q} AND board IN ({','.join('?' * len(boards[i:i + 500]))})", boards[i:i + 500])]
 
     def text_of(self, key):
         row = self.db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()

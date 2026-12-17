@@ -1,6 +1,8 @@
 """One run: read every board and careers page, filter, update the tracker."""
 from __future__ import annotations
 
+import queue
+
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
@@ -11,6 +13,7 @@ from .filters import *  # noqa: F401,F403
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from .countries import places_in_countries
 from .openlists import explore
 
 
@@ -153,9 +156,26 @@ def board_owners(readers):
     return owners
 
 
-def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify):
+# Each job site has its own queue, so a slow one (Workday spaces its requests half a second apart) never holds
+# up the rest. How many of its boards are read at once; never more than parallel_requests.
+LANES = {"workday": 3, "website": 8, "other": 4}
+SAVE_EVERY = 10  # seconds between saving what was read and showing new matches
+
+
+def lane_of(row, state):
+    """Which queue a company waits in: its job site's, or "other" when its board isn't known yet."""
+    entry = entry_for(row)
+    known = state["resolved"].get(entry)
+    if known:
+        return known["provider"]
+    prefix = entry.split(":", 1)[0] if ":" in entry else ""
+    return prefix if prefix in FETCHERS else "other"
+
+
+def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, on_saved=None):
     """Step 1: download each board's full list into the local store, one board per request
-    wherever possible. Returns (companies.csv changed?, stats)."""
+    wherever possible. Boards are saved a batch at a time as they're read, and on_saved(boards)
+    is called after each batch. Returns (companies.csv changed?, stats)."""
     check_all = cfg.get("check_all_every_run", True)
     # check_all: every company is read on every run, including ones with no board found yet
     recheck = dt.timedelta(0) if check_all else dt.timedelta(days=cfg.get("recheck_not_found_days", 14))
@@ -220,35 +240,23 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
              f", {stats['unreadable']} careers sites with nothing readable rechecked daily"
              if stats["unreadable"] else "")
     emit("boards_started", total=len(todo))
-    results, started, last_note = [None] * len(todo), time.monotonic(), time.monotonic()
-    with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel_requests", 8))), initializer=part_of_run) as pool:
-        futures = {pool.submit(work, row): i for i, row in enumerate(todo)}
-        for done, future in enumerate(as_completed(futures), start=1):
-            results[futures[future]] = out = future.result()
-            outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
-                       else "missing" if out.get("missing") else "read")
-            emit("board_done", done=done, total=len(todo), company=out["row"]["company"],
-                 ok=outcome == "read", outcome=outcome)
-            if done == len(todo) or time.monotonic() - last_note >= 30:
-                last_note = time.monotonic()
-                log.info("  ...%d of %d boards read (%.1f min)", done, len(todo), (last_note - started) / 60)
-    if CANCEL.is_set():
-        log.info("Run cancelled: boards not read yet were left for the next run.")
-
-    emit("phase", name="postings")  # the boards are read; saving what they listed takes a moment
     csv_dirty, today = False, now.astimezone().date().isoformat()
     # One board, one company: two companies reading the same board list every job twice, under
-    # two names (or under the wrong one).
-    readers = defaultdict(list)
-    for out in results:
-        if out.get("provider") and out["provider"] != "website":
-            readers[same_board(out["provider"], out["res"]["slug"])].append(out["row"])
-    owners = board_owners(readers)
-    for out in results:
+    # two names (or under the wrong one). Companies known to share a board aren't read; when a run
+    # finds out about a pair, the second waits until the end, when it's clear which one keeps it.
+    owners, keeper, held = {}, {}, []
+
+    def board_of(out):
+        shared = out.get("provider") and out["provider"] != "website"
+        return same_board(out["provider"], out["res"]["slug"]) if shared else None
+
+    def settle(out):
+        """Record what reading one company found, and save its postings."""
+        nonlocal csv_dirty
         row = out["row"]
         company = row["company"]
         prev = state["companies"].get(company, {})
-        board_id = same_board(out["provider"], out["res"]["slug"]) if out.get("provider") else None
+        board_id = board_of(out)
         owner = owners.get(board_id)
         if owner and owner != company:
             state["companies"][company] = {
@@ -265,7 +273,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                 log.info("  SAME BOARD  %s reads %s's job board (%s); listed once, under %s.",
                          company, owner, out["provider"].title(), owner)
             stats["same_board"] += 1
-            continue
+            return
         record = {"checked": now.isoformat(), "priority": priority_of(row),
                   "region": row.get("region", ""), "careers_url": row.get("careers_url", ""),
                   "last_ok": prev.get("last_ok")}  # checked = the last attempt; last_ok = the last good read
@@ -275,12 +283,12 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                           before=prev.get("before") if prev.get("result") == "RETRY" else prev.get("result"))
             state["companies"][company] = record
             stats["deferred"] += 1
-            continue
+            return
         if out.get("error"):
             record.update(result="ERROR", error=str(out["error"])[:200])
             state["companies"][company] = record
             log.warning("%s: %s", company, out["error"])
-            continue
+            return
         if out.get("missing"):
             if reads_website(row) or (SETTINGS["career_sites"] and row.get("careers_url")):
                 why = ("The careers page could not be loaded (it may be down or block scripts). "
@@ -293,7 +301,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             if row.get("status") != "not_found":
                 row.update(status="not_found", verified=today)
                 csv_dirty = True
-            continue
+            return
 
         provider, res = out["provider"], out["res"]
         slug = res["slug"]
@@ -307,7 +315,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             csv_dirty = True
         board = f"{provider}:{slug}"
         stats["new_postings"] += store.save_board(board, company, provider, out["postings"], now,
-                                                  res.get("complete", True), board not in known_boards)
+                                                  res.get("complete", True), board not in known_boards, commit=False,
+                                                  closes=rules.region_for if res.get("places_only") else None)
         stats["fetched"] += 1
         stats["details"] += out["details"]
         nothing_read = provider == "website" and not out["postings"]
@@ -329,6 +338,78 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                 stats["turned_off"] += 1
                 log.info("  TURNED OFF  %s: no jobs in your places in %d runs.", company, AWAY_RUNS)
         state["companies"][company] = record
+
+    def save(batch):
+        """Save these boards in one go, then let the caller look for matches in them."""
+        saved = []
+        for out in batch:
+            board_id = board_of(out)
+            if board_id and keeper.setdefault(board_id, out["row"]) is not out["row"]:
+                held.append(out)
+                continue
+            settle(out)
+            if out.get("provider"):
+                saved.append(f"{out['provider']}:{out['res']['slug']}")
+            out["postings"] = None  # saved: no need to keep them in memory
+        store.db.commit()
+        if saved and on_saved:
+            on_saved(saved)
+
+    started = last_note = last_save = time.monotonic()
+    lanes = defaultdict(list)
+    for row in todo:
+        lanes[lane_of(row, state)].append(row)
+    at_once = max(1, int(cfg.get("parallel_requests", 8)))
+    answers, batch, done = queue.Queue(), [], 0
+    pools = [ThreadPoolExecutor(max_workers=min(at_once, LANES.get(lane, 2)), initializer=part_of_run) for lane in lanes]
+    try:
+        for pool, waiting in zip(pools, lanes.values()):
+            for row in waiting:
+                pool.submit(work, row).add_done_callback(answers.put)
+        while done < len(todo):
+            try:
+                out = answers.get(timeout=1).result()
+            except queue.Empty:
+                out = None
+            if out:
+                done += 1
+                batch.append(out)
+                outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
+                           else "missing" if out.get("missing") else "read")
+                emit("board_done", done=done, total=len(todo), company=out["row"]["company"],
+                     ok=outcome == "read", outcome=outcome)
+                if done == len(todo) or time.monotonic() - last_note >= 30:
+                    last_note = time.monotonic()
+                    log.info("  ...%d of %d boards read (%.1f min)", done, len(todo), (last_note - started) / 60)
+            if batch and done < len(todo) and time.monotonic() - last_save >= SAVE_EVERY and not CANCEL.is_set():
+                save(batch)
+                batch, last_save = [], time.monotonic()
+    finally:
+        for pool in pools:
+            pool.shutdown(wait=True, cancel_futures=True)
+    if CANCEL.is_set():
+        log.info("Run cancelled: boards not read yet were left for the next run.")
+
+    emit("phase", name="postings")  # the boards are read; saving the last of what they listed
+    save(batch)
+    if held:
+        readers = defaultdict(list)
+        for out in held:
+            readers[board_of(out)] = readers[board_of(out)] or [keeper[board_of(out)]]
+            readers[board_of(out)].append(out["row"])
+        owners.update(board_owners(readers))
+        # The winner first if it was waiting, then everyone else is listed as sharing its board.
+        for out in sorted(held, key=lambda o: owners.get(board_of(o)) != o["row"]["company"]):
+            settle(out)
+        for board_id in readers:
+            first = keeper[board_id]
+            if owners.get(board_id) not in (None, first["company"]):
+                was = state["companies"][first["company"]]
+                settle({"row": first, "provider": was["provider"], "res": {"slug": was["slug"]}, "postings": []})
+                stats["fetched"] -= 1
+        store.db.commit()
+        if on_saved:
+            on_saved([f"{o['provider']}:{o['res']['slug']}" for o in held])
     return csv_dirty, stats
 
 
@@ -429,6 +510,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         _ROBOTS.clear()
     rules = Rules(cfg)
     SETTINGS["rules"] = rules
+    SETTINGS["countries"], unknown = places_in_countries(cfg["regions"])
+    if unknown and not offline:
+        log.info("Workday companies are read in full: Pathfinder doesn't know which country \"%s\" is in.", unknown)
     excel_path = BASE / cfg.get("excel_file", "job_tracker.xlsx")
     state = load_state(cfg)  # tracked jobs come from postings.db; Excel edits apply until the app is used
     SETTINGS["website_pages"] = state.setdefault("website_pages", {})
@@ -519,9 +603,28 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         log.info("Removed %d saved postings from job feeds Pathfinder no longer reads.", gone)
     share = megabytes = 0
     try:
-        stats = Counter()
+        stats, new_jobs = Counter(), []
+
+        def track_new(boards=None):
+            """Put new matches in your tracker. During a run (boards given) they're saved at once, so
+            you can open them and apply while the rest is still being read."""
+            fresh = {}
+            for m in find_new_matches(store, state, rules, now, max_age, window_start, boards):
+                fresh[m["key"]] = state["jobs"][m["key"]] = {
+                    **m, "found": now.isoformat(), "status": "New", "notes": "", "open": True,
+                    "level": level_for(m["title"]), "posted": m["posted"].isoformat() if m["posted"] else None,
+                    "allowed_age_h": round(max_age.total_seconds() / 3600, 1)}
+                new_jobs.append(f"{m['company']}: {m['title']} ({m['region']})")
+                summary.setdefault("new_keys", []).append(m["key"])
+            if fresh and boards is not None:
+                add_found(cfg, fresh)
+            for line in new_jobs[len(new_jobs) - len(fresh):]:
+                emit("new_match", text=line)
+            if fresh and boards is not None:
+                emit("matches_saved", count=len(fresh))
+
         if not offline:  # step 1: download
-            changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify)
+            changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, track_new)
             csv_dirty = changed or csv_dirty
         csv_dirty = take_pending_company_edits(cfg, all_rows) or csv_dirty  # edits made in the app meanwhile
         if csv_dirty:
@@ -529,14 +632,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
 
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")
-        new_jobs = []
-        for m in find_new_matches(store, state, rules, now, max_age, window_start):
-            state["jobs"][m["key"]] = {
-                **m, "found": now.isoformat(), "status": "New", "notes": "", "open": True,
-                "level": level_for(m["title"]), "posted": m["posted"].isoformat() if m["posted"] else None,
-                "allowed_age_h": round(max_age.total_seconds() / 3600, 1)}
-            new_jobs.append(f"{m['company']}: {m['title']} ({m['region']})")
-            summary.setdefault("new_keys", []).append(m["key"])
+        track_new()
         status = store.status_of(state["jobs"].keys())  # keep open/closed in step with the boards
         for key, j in state["jobs"].items():
             if key in status:
@@ -614,7 +710,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
              len(new_jobs), open_total, (time.monotonic() - started) / 60)
     for line in new_jobs:
         log.info("  NEW  %s", line)
-        emit("new_match", text=line)
     off_event(note_added)
     if new_jobs and not offline:
         from .alerts import new_matches as phone_alert

@@ -1863,3 +1863,160 @@ def test_a_careers_site_stopped_part_way_is_read_in_full_next_time(monkeypatch):
     stop_at_third = False
     got = website.fetch_website(home)
     assert len(got["jobs"]) == 4 and all(j.get("text") for j in got["jobs"])
+
+
+class FakeWorkday:
+    """One Workday site: 20 jobs a page, newest first, with its own filters."""
+    def __init__(self, jobs, facets, refuses=False):
+        self.jobs, self.facets, self.refuses, self.asked = jobs, facets, refuses, []
+
+    def __call__(self, url, body, retries=3):
+        only = {i for ids in body["appliedFacets"].values() for i in ids}
+        self.asked.append((sorted(only), body["offset"], body["searchText"]))
+        if only and self.refuses:
+            return None
+        jobs = [j for j in self.jobs if not only or j["c"] in only]
+        at = body["offset"]
+        return {"total": len(jobs) if not at else 0, "facets": self.facets, "jobPostings": [
+            {"title": j["t"], "externalPath": f"/job/{j['n']}", "locationsText": j["c"], "postedOn": j["p"]} for j in jobs[at:at + 20]]}
+
+
+def _workday(monkeypatch, counts, facets, countries=frozenset({"united states", "canada"}), posted="Posted Today", **kw):
+    from jobwatcher import boards
+    jobs, left = [], dict(counts)
+    while any(left.values()):  # mixed together, as a real list is
+        for c in left:
+            if left[c]:
+                left[c] -= 1
+                jobs.append({"n": len(jobs), "t": "Software Engineer", "c": c, "p": posted})
+    site = FakeWorkday(jobs, facets, **kw)
+    monkeypatch.setattr(boards, "post_json", site)
+    monkeypatch.setitem(jw.SETTINGS, "countries", set(countries) if countries else None)
+    monkeypatch.setitem(jw.SETTINGS, "window_days", 1.0)
+    return site, boards.fetch_workday("acme/wd5/Ext")
+
+
+def _choices(**counts):
+    return [{"descriptor": name.replace("_", " "), "id": name.replace("_", " "), "count": n} for name, n in counts.items()]
+
+
+def test_workday_is_asked_only_for_jobs_in_your_countries(monkeypatch):
+    counts = {"United States": 50, "India": 300, "Canada": 10, "Remote": 5}
+    facet = {"facetParameter": "locationCountry", "values": _choices(**{k.replace(" ", "_"): n for k, n in counts.items()})}
+    for facets in ([{"facetParameter": "jobFamily", "values": _choices(Sales=365)}, facet],
+                   [{"facetParameter": "locationMainGroup", "values": [facet]}]):  # on its own, or grouped under another
+        site, got = _workday(monkeypatch, counts, facets)
+        assert len(site.asked) == 1 + 4  # 19 pages without the filter
+        assert all(a[0] == ["Canada", "Remote", "United States"] for a in site.asked[1:])
+        where = Counter(j["locations"][0] for j in got["jobs"])
+        assert where["United States"] == 50 and where["Canada"] == 10 and where["Remote"] == 5 and where["India"] < 20
+        assert got["complete"] and got["places_only"] and "your countries" in got["note"]
+
+
+def test_workday_is_read_in_full_when_the_filter_isnt_certain(monkeypatch):
+    counts = {"United States": 30, "India": 70}
+    good = _choices(United_States=30, India=70)
+    for facets, countries in (
+            ([], {"united states"}),                                                             # no filters at all
+            ([{"facetParameter": "locationCountry", "values": good}], None),                     # a place it doesn't know
+            ([{"facetParameter": "locationCountry", "values": _choices(United_States=20, India=70)}], {"united states"}),  # 10 jobs uncounted
+            ([{"facetParameter": "state", "values": _choices(Georgia=40, Texas=30, Ohio=20, India=10)}], {"united states"}),
+            ([{"facetParameter": "locationCountry", "values": _choices(United_States=100)}], {"united states"})):
+        site, got = _workday(monkeypatch, counts, facets, countries)
+        assert len(got["jobs"]) == 100 and len(site.asked) == 5 and not got["places_only"], facets
+        assert not any(a[0] for a in site.asked)
+    site, got = _workday(monkeypatch, counts, [{"facetParameter": "locationCountry", "values": good}], refuses=True)
+    assert len(got["jobs"]) == 100 and not got["places_only"]  # it wouldn't take the filter
+
+
+def test_workday_stops_after_one_page_when_it_can(monkeypatch):
+    facet = [{"facetParameter": "c", "values": _choices(India=200, Poland=100)}]
+    site, got = _workday(monkeypatch, {"India": 200, "Poland": 100}, facet)
+    assert len(site.asked) == 1 and len(got["jobs"]) == 20 and not got["complete"]  # nothing in your countries
+    facet = [{"facetParameter": "c", "values": _choices(India=200, Canada=100)}]
+    site, got = _workday(monkeypatch, {"India": 200, "Canada": 100}, facet, posted="Posted 9 Days Ago")
+    assert len(site.asked) == 1 and not got["places_only"]  # all of it is older than you look back
+
+
+def test_which_countries_your_places_are_in():
+    from jobwatcher.countries import country_of, places_in_countries
+    from jobwatcher.config import DEFAULTS
+    R = lambda *m: [{"name": "x", "match": list(m)}]  # noqa: E731
+    assert places_in_countries(R("British Columbia", "BC", "Vancouver"))[0] == {"united states", "canada"}
+    assert places_in_countries(R("Alberta", "AB", "Montréal"))[0] == {"canada"}
+    assert places_in_countries(R("Remote US", "=Remote", "Palo Alto"))[0] == {"united states"}
+    assert places_in_countries(R("Germany", "Zurich")) == (None, "Zurich")  # unknown: read everything, miss nothing
+    assert places_in_countries(R("=Remote"))[0] is None
+    assert places_in_countries(DEFAULTS["regions"])[0] == {"united states", "canada", "mexico"}  # what Pathfinder comes with
+    assert country_of("United States of America") == "united states" and country_of("Georgia") is None
+
+
+def test_a_filtered_list_only_closes_jobs_it_would_have_shown(tmp_path):
+    from jobwatcher.store import PostingStore
+    store, now = PostingStore(tmp_path / "p.db"), dt.datetime(2026, 12, 17, 12, tzinfo=dt.timezone.utc)
+    post = lambda k, where: {"key": k, "title": "Dev", "locations": [where], "url": "u"}  # noqa: E731
+    store.save_board("workday:a", "A", "workday", [post("1", "Toronto, ON"), post("2", "Toronto, ON"), post("3", "Pune")], now, True, True)
+    rules = jw.filters.Rules(jw.load_config())
+    store.save_board("workday:a", "A", "workday", [post("1", "Toronto, ON")], now + dt.timedelta(hours=1), True, False,
+                     closes=rules.region_for)
+    assert store.status_of(["1", "2", "3"]) == {"1": True, "2": False, "3": True}
+    store.close()
+
+
+def test_a_slow_site_doesnt_hold_up_the_others(tmp_path, monkeypatch):
+    import threading
+    from jobwatcher import runner
+    from jobwatcher.store import PostingStore
+    cfg, others, saved = jw.load_config(), threading.Event(), []
+    monkeypatch.setattr(runner, "SAVE_EVERY", 0)
+    quick = Counter()
+
+    def fake_board(row, *args):
+        if row["board"] == "workday":
+            assert others.wait(10), "the other sites waited for Workday"
+        else:
+            quick[row["board"]] += 1
+            if quick["lever"] == 20:
+                others.set()
+        return {"row": row, "provider": row["board"], "res": {"slug": row["slug"]}, "details": 0, "postings": [
+            {"key": f"{row['board']}:{row['slug']}:1", "title": "Dev", "url": "u", "locations": ["Toronto"]}]}
+    monkeypatch.setattr(runner, "fetch_board", fake_board)
+    rows = [{"company": f"W{i}", "board": "workday", "slug": f"w{i}/wd1/x", "enabled": "yes"} for i in range(12)]
+    rows += [{"company": f"L{i}", "board": "lever", "slug": f"l{i}", "enabled": "yes"} for i in range(20)]
+    store, now = PostingStore(tmp_path / "p.db"), dt.datetime.now(dt.timezone.utc)
+    state = {"companies": {}, "resolved": {}, "jobs": {}}
+    _, stats = runner.fetch_all(cfg, state, store, rows, jw.filters.Rules(cfg), now, dt.timedelta(days=1), None, False, saved.append)
+    assert stats["fetched"] == 32 and len(store.open_postings()) == 32 and len(saved) > 1
+    assert sorted(b for batch in saved for b in batch) == sorted(f"{r['board']}:{r['slug']}" for r in rows)
+    assert len(store.open_postings(["lever:l1", "lever:l2"])) == 2
+    store.close()
+
+
+def test_a_shared_board_found_late_still_goes_to_the_right_company(tmp_path, monkeypatch):
+    from jobwatcher import runner
+    from jobwatcher.store import PostingStore
+    cfg = jw.load_config()
+    monkeypatch.setattr(runner, "SAVE_EVERY", 0)
+    order = iter(("xAI", "SpaceX"))
+
+    def fake_board(row, *args):
+        import time
+        if row["company"] == "SpaceX":
+            time.sleep(1.5)  # xAI is saved, and its match shown, before SpaceX turns out to share the board
+        return {"row": row, "provider": "greenhouse", "res": {"slug": "spacex"}, "details": 0, "postings": [
+            {"key": "greenhouse:spacex:1", "title": "Dev", "url": "u", "locations": ["Toronto"]}]}
+    monkeypatch.setattr(runner, "fetch_board", fake_board)
+    rows = [{"company": n, "region": "California", "board": "greenhouse", "slug": "spacex", "enabled": "yes"} for n in order]
+    rows.append({"company": "Z", "board": "lever", "slug": "z", "enabled": "yes"})
+    store, now = PostingStore(tmp_path / "p.db"), dt.datetime.now(dt.timezone.utc)
+    state = {"companies": {}, "resolved": {}, "jobs": {}}
+
+    def found(boards):
+        for r in store.open_postings(boards):
+            state["jobs"].setdefault(r["key"], {"company": r["company"], "title": r["title"]})
+    rows.pop()
+    runner.fetch_all(cfg, state, store, rows, jw.filters.Rules(cfg), now, dt.timedelta(days=1), None, False, found)
+    assert state["companies"]["SpaceX"]["result"] == "OK" and state["companies"]["xAI"]["result"] == "SAME BOARD"
+    assert state["jobs"]["greenhouse:spacex:1"]["company"] == "SpaceX"
+    assert [r["company"] for r in store.open_postings()] == ["SpaceX"]
+    store.close()

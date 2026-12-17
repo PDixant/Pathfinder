@@ -906,3 +906,33 @@ def test_uploading_a_resume_sets_everything_that_uses_it(client):
         shutil.rmtree(HOME / "resume", ignore_errors=True)
         if original is not None:
             (HOME / "my_settings.toml").write_text(original, encoding="utf-8")
+
+
+def test_you_can_apply_to_a_match_while_the_run_goes_on(client, monkeypatch):
+    from jobwatcher import runner
+    monkeypatch.setattr(runner, "SAVE_EVERY", 0)
+    real, hold = jw.FETCHERS["greenhouse"], threading.Event()
+
+    def boards(slug, host=None, auto=False):
+        if slug == "maple":
+            return jw.result(slug, board("maple", 3, "Senior Frontend Developer", "Vancouver, BC",
+                                         "React and TypeScript on the web app."))
+        hold.wait(20)
+        return real(slug, host, auto)
+    monkeypatch.setitem(jw.FETCHERS, "greenhouse", boards)
+    before = {j["key"] for j in client.get("/api/jobs").json()}
+    client.post("/api/runs", json={"mode": "full"})
+    try:
+        deadline, new = time.monotonic() + 15, []
+        while not new and time.monotonic() < deadline:
+            new = [j for j in client.get("/api/jobs/today").json() if j["key"] not in before]
+            time.sleep(0.1)
+        run = client.get("/api/runs/current").json()
+        assert len(new) == 2 and run["status"] == "running" and len(run["new"]) == 2
+        assert client.patch("/api/jobs", params={"key": new[0]["key"]}, json={"status": "Applied"}).status_code == 200
+    finally:
+        hold.set()
+    run = wait_for_run(client)
+    assert run["status"] == "finished" and len(run["new"]) == 2  # each is announced once
+    jobs = {j["key"]: j for j in client.get("/api/jobs").json()}
+    assert jobs[new[0]["key"]]["status"] == "Applied" and jobs[new[1]["key"]]["status"] == "New"

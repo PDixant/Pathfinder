@@ -148,7 +148,11 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
         <div className="run-box-status">
           <span className="run-box-phase">{phaseText(run)}</span>
           <span className="run-box-note num">{note}</span>
-          {run.new.length > 0 && <span className="run-box-note">{plural(run.new.length, "new match", "new matches")} so far</span>}
+          {run.new.length > 0 && (
+            <button className="text-button" style={{ justifySelf: "start", alignSelf: "flex-start" }} onClick={() => go("jobs", { found: "run" })}>
+              {plural(run.new.length, "new match", "new matches")} so far
+            </button>
+          )}
         </div>
         <LineProgress share={boards && !run.cancelled ? run.done / boards : null} label="Run progress" />
         {finishing ? (

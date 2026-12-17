@@ -4,7 +4,7 @@ import { api, type Job, type TodayJob, type ScheduleStatus } from "../api";
 import { CompanyStatus } from "../components/BoardMap";
 import { Empty, ErrorNote, Icon, Loading, Meter, Skeleton } from "../components/bits";
 import { ago, fromRun, n, plural, when, withinDay } from "../format";
-import { useLive } from "../live";
+import { useLive, useLatestRun } from "../live";
 import { useCompanies, useSummary, useTodayJobs } from "../queries";
 import { go } from "../router";
 import { FitBadge } from "../components/Fit";
@@ -53,7 +53,8 @@ export function Dashboard() {
 
   // Your latest run, and the rest of the last day, kept apart: run at night, run again in the
   // morning, and the morning's finds sit on top.
-  const lastRun = s?.last_run ?? null;
+  const lastRun = useLatestRun(s?.last_run ?? null);
+  const during = Boolean(lastRun) && lastRun !== s?.last_run; // showing what the run going now has found
   const { latestRun, earlier, latest } = useMemo(() => {
     const open = (jobs.data ?? []).filter((j) => j.open);
     const byFound = [...open].sort((a, b) => (b.found ?? "").localeCompare(a.found ?? ""));
@@ -86,7 +87,8 @@ export function Dashboard() {
             {!jobs.data || !s ? !(jobs.error || summary.error) && <Skeleton width={360} height={24} />
               : !lastRun ? "No runs yet. Press Run now to check every company."
               : <>
-                  {latestRun.length ? <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun).replace(/\.$/, "")}.</>
+                  {latestRun.length ? during ? <><span className="up">▲ +{n(latestRun.length)}</span> so far in this run.</>
+                    : <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun).replace(/\.$/, "")}.</>
                     : <>Nothing new from your last run, {when(lastRun).replace(/\.$/, "")}.{quiet && <> <span className="quiet">{quiet}</span></>}</>}
                   {" "}<span className="quiet">{plural(dayTotal, "new match", "new matches")} in the last day.</span>
                 </>}
@@ -108,7 +110,7 @@ export function Dashboard() {
           {!jobs.data ? (jobs.error ? <ErrorNote error={jobs.error} /> : <Loading label="Loading your latest matches" />) : latestRun.length || earlier.length ? (
             <>
               {lastRun && (
-                <MatchGroup title="From your last run" when={when(lastRun)} jobs={latestRun} limit={10}
+                <MatchGroup title={during ? "Found so far in this run" : "From your last run"} run when={during ? undefined : when(lastRun)} jobs={latestRun} limit={10}
                   empty="Nothing new this time. Everything below was already here." />
               )}
               {earlier.length > 0 && (
@@ -198,8 +200,8 @@ function NextUp({ jobs }: { jobs: TodayJob[] }) {
 }
 
 /** One group of new matches, under its own label, so your latest run stands apart from the rest of the day. */
-function MatchGroup({ title, when: at, jobs, limit, empty }: {
-  title: string; when?: string; jobs: TodayJob[]; limit: number; empty?: string;
+function MatchGroup({ title, when: at, jobs, limit, empty, run }: {
+  title: string; when?: string; jobs: TodayJob[]; limit: number; empty?: string; run?: boolean;
 }) {
   return (
     <div className="match-group">
@@ -210,7 +212,7 @@ function MatchGroup({ title, when: at, jobs, limit, empty }: {
       </h3>
       {jobs.length ? <MatchList jobs={jobs.slice(0, limit)} /> : <p className="hint group-empty">{empty}</p>}
       {jobs.length > limit && (
-        <button className="text-button" style={{ marginTop: 8 }} onClick={() => go("jobs", { found: title.startsWith("From") ? "run" : "day" })}>
+        <button className="text-button" style={{ marginTop: 8 }} onClick={() => go("jobs", { found: run ? "run" : "day" })}>
           {plural(jobs.length - limit, "more")} in Jobs
         </button>
       )}

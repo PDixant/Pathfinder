@@ -7,7 +7,7 @@ import { Drawer, Empty, ErrorNote, External, Icon, PillSelect, SearchInput, Tabs
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
 import { FitBadge, Flags, MatchCell, MatchReasons, payRange, payText, payUnit, WORKPLACES } from "../components/Fit";
-import { toast } from "../live";
+import { toast, useLatestRun } from "../live";
 import { Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
 import { ago, day, foundAt, fromRun, n, plural, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
@@ -45,7 +45,7 @@ const NO_FILTERS: Filters = {
   text: "", regions: [], level: "", status: "", outreach: "", fit: "", workplace: "", only: "", closed: false, found: "",
   repeats: false,
 };
-const FOUND_CHOICES: Record<string, string> = { run: "Your last run", day: "Last 24 hours" };
+const FOUND_CHOICES: Record<string, string> = { run: "Latest run", day: "Last 24 hours" };
 const FIT_CHOICES: Record<string, string> = { APPLY: "Apply", STRETCH: "Stretch", SKIP: "Skip", none: "Not scored" };
 const ONLY: Record<string, (j: Job) => boolean> = {
   "With a pay range": (j) => Boolean(j.pay),
@@ -64,13 +64,15 @@ function Matches() {
   const picked = route.params.get("job");
   const foundParam = route.params.get("found");
   const summary = useSummary();
-  const lastRun = summary.data?.last_run ?? null;
+  const lastRun = useLatestRun(summary.data?.last_run ?? null);
   const [filters, setFilters] = useState<Filters>(() => {
     const saved = loadPrefs("jobFilters", NO_FILTERS);
     return foundParam && foundParam in FOUND_CHOICES ? { ...NO_FILTERS, found: foundParam } : saved;
   });
   const [selected, setSelected] = useState<string | null>(picked);
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
+  // A link to the latest run's matches works from this screen too.
+  useEffect(() => { if (foundParam && foundParam in FOUND_CHOICES) setFilters({ ...NO_FILTERS, found: foundParam }); }, [foundParam]);
   useEffect(() => savePrefs("jobFilters", filters), [filters]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   // Newest first unless you pick Best match, which is remembered.
