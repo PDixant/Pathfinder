@@ -532,7 +532,7 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     assert u["installed"] and not u["can_update"]
     r = client.post("/api/update/apply")
     assert r.status_code == 400 and "installer" in r.json()["detail"]
-    monkeypatch.setattr(updates, "apply", lambda: {"from": "abc1234", "to": "def5678", "files": 3, "packages": False})
+    monkeypatch.setattr(updates, "apply", lambda **kw: {"from": "abc1234", "to": "def5678", "files": 3, "packages": False})
     assert client.post("/api/update/apply").json() == {"from": "abc1234", "to": "def5678", "files": 3,
                                                        "packages": False, "restart": False}
     # Run now's "Update, then run": the new version starts that run once it opens

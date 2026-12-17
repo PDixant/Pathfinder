@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, send, type UpdateInfo, type UpdateResult } from "../api";
+import { api, ApiError, send, type UpdateInfo, type UpdateResult } from "../api";
 import { External, Jewels, Logo, useDismiss } from "./bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "../brand";
 import { toast } from "../live";
@@ -21,27 +21,64 @@ export function useUpdate() {
 export function useApplyUpdate() {
   const client = useQueryClient();
   const [state, setState] = useState<"idle" | "working" | "restarting" | "reopen">("idle");
-  async function run(thenRun?: string) {
+  // program files were edited on this computer: the update waits for a yes
+  const [question, setQuestion] = useState<{ text: string; answer: (yes: boolean) => void } | null>(null);
+  async function run(thenRun?: string, saveChanges = false): Promise<boolean> {
     setState("working");
     try {
-      const r = await send<UpdateResult>("update/apply", "POST", thenRun ? { then_run: thenRun } : {});
+      const r = await send<UpdateResult>("update/apply", "POST", { ...(thenRun ? { then_run: thenRun } : {}), save_changes: saveChanges });
       setState(r.restart ? "restarting" : "reopen");
       client.invalidateQueries({ queryKey: ["update"] });
       return true;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 428 && !saveChanges) {
+        const yes = await new Promise<boolean>((resolve) => setQuestion({ text: e.message, answer: resolve }));
+        setQuestion(null);
+        if (yes) return run(thenRun, true);
+        setState("idle");
+        return false;
+      }
       setState("idle");
       toast(e instanceof Error ? e.message : "The update didn't go through. Nothing changed.", "bad");
       return false;
     }
   }
-  return { state, run };
+  return { state, question, run };
 }
 
 export const changeCount = (u: UpdateInfo) =>
   u.behind ? `${u.behind} ${u.behind === 1 ? "change" : "changes"}` : "a new version";
 
-/** While Pathfinder restarts on the new version. */
-export function UpdatingNote({ state }: { state: string }) {
+function SaveChangesAsk({ text, answer }: { text: string; answer: (yes: boolean) => void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation(); // only this question closes, not the window under it
+      answer(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [answer]);
+  return createPortal(
+    <div className="scrim">
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="save-changes-title" aria-describedby="save-changes-text">
+        <h2 id="save-changes-title">Update anyway?</h2>
+        <p id="save-changes-text">{text}</p>
+        <div className="card-foot" style={{ marginTop: 28 }}>
+          <button ref={first} className="button primary" onClick={() => answer(true)}>Save copies and update</button>
+          <button className="text-button" onClick={() => answer(false)}>Not now</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** What an update shows on top of the window: a question about files you changed, then the restart. */
+export function UpdatingNote({ apply: { state, question } }: { apply: ReturnType<typeof useApplyUpdate> }) {
+  if (question) return <SaveChangesAsk {...question} />;
   if (state !== "restarting" && state !== "reopen") return null;
   return (
     <div className="scrim" role="status">
@@ -67,7 +104,7 @@ export function UpdateNotice() {
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, open, () => setOpen(false));
   const u = update.data;
-  if (!u?.newer || u.latest === dismissed) return <UpdatingNote state={apply.state} />;
+  if (!u?.newer || u.latest === dismissed) return <UpdatingNote apply={apply} />;
   const later = () => {
     setDismissed(u.latest ?? "");
     setOpen(false);
@@ -99,7 +136,7 @@ export function UpdateNotice() {
           </div>
         </div>
       )}
-      <UpdatingNote state={apply.state} />
+      <UpdatingNote apply={apply} />
     </div>
   );
 }
@@ -164,7 +201,7 @@ export function UpdatesPanel() {
           : "This is the portable app: download the new portable ZIP from the release page and unzip it over this folder."}{" "}
         Your settings, company list, jobs and keys are never touched. Checked {new Date(u.checked).toLocaleString()}.
       </p>
-      <UpdatingNote state={apply.state} />
+      <UpdatingNote apply={apply} />
     </section>
   );
 }
@@ -230,7 +267,7 @@ export function UpdateBeforeRun() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [ask, apply.state]);
-  if (apply.state === "restarting" || apply.state === "reopen") return <UpdatingNote state={apply.state} />;
+  if (apply.state === "restarting" || apply.state === "reopen") return <UpdatingNote apply={apply} />;
   if (!ask) return null;
   const u = ask.info;
   const shown = u.changes.slice(0, 12);
@@ -274,6 +311,7 @@ export function UpdateBeforeRun() {
           <button className="text-button" onClick={() => answer("cancel")} disabled={apply.state !== "idle"}>Cancel</button>
         </div>
       </div>
+      <UpdatingNote apply={apply} />
     </div>,
     document.body,
   );

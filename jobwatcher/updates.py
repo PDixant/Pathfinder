@@ -203,16 +203,17 @@ def check(current, force=False):
 
 
 # ----------------------------------------------------------------- updating
-def apply():
+def apply(save_changes=False):
     """Bring this folder up to date. Returns what changed; the app then restarts to use it (or, for
-    the installed app, closes while the checked installer puts the new version in and reopens it)."""
+    the installed app, closes while the checked installer puts the new version in and reopens it). save_changes: you said
+    yes to keeping copies of program files you edited, and updating anyway."""
     how = kind()
     if how == "portable":
         raise UpdateProblem("Download the new portable ZIP from the release page and unzip it over this one.")
     if how == "installed":
         return _apply_installed()
     make_my_copies()  # your settings and companies are in your own files before anything changes
-    result = _apply_git() if how == "git" else _apply_download()
+    result = _apply_git(save_changes) if how == "git" else _apply_download()
     if result["packages"]:
         packages_flag().parent.mkdir(parents=True, exist_ok=True)
         packages_flag().write_text("pyproject.toml changed", encoding="utf-8")
@@ -221,33 +222,98 @@ def apply():
     return result
 
 
-def _apply_git():
+class ChangedCode(UpdateProblem):
+    """Program files were edited here. The update waits for a yes, then keeps copies and carries on."""
+
+
+def _changed_files():
+    """Pathfinder's own files that differ from git's copy, as (path, is it staged)."""
+    out = git("status", "--porcelain", "-z", "--no-renames", "--untracked-files=no").stdout or ""
+    return [(entry[3:], entry[0] != " ") for entry in out.split("\0") if len(entry) > 3]
+
+
+def _is_program(name):
+    """Whether an edit to this file could be somebody's own work on Pathfinder. Documents and pictures
+    aren't: other programs touch those (a sync service, an image viewer), and the app doesn't run on them."""
+    path = Path(name)
+    return not (path.parts[0] == "docs" or path.suffix.lower() in (".md", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".pdf")
+                or name == "LICENSE")
+
+
+def _from_another_version(name):
+    """Whether this file is exactly one git already has, from an older or newer Pathfinder."""
+    from .config import _published
+    return (ROOT / name).exists() and _published(ROOT, name)
+
+
+def _same_as_new(name):
+    """Whether a file already here is the very one the update brings."""
+    here = git("hash-object", "--", name)
+    return here.returncode == 0 and here.stdout.strip() == _out(git("rev-parse", f"@{{u}}:{name}"))
+
+
+def _set_aside(names, folder):
+    """Copy these files into folder (git ignores it). Returns the folder when anything was copied."""
+    kept = None
+    for name in names:
+        source = ROOT / name
+        if source.is_file():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, folder / name)
+            kept = folder
+    return kept
+
+
+def _apply_git(save_changes=False):
     if (ROOT / ".git" / "MERGE_HEAD").exists():
         raise UpdateProblem("A git merge is half done in this folder. In the Pathfinder folder run "
                             "git merge --abort, then press Update again.")
-    status = git("status", "--porcelain", "--untracked-files=no").stdout or ""
-    dirty = [line[3:].strip().strip('"') for line in status.splitlines() if len(line) > 3]
+    changed_here = _changed_files()
+    dirty = [name for name, _ in changed_here]
     if any(d in SHARED_FILES for d in dirty):
         # edits typed into the shared files move into yours first (my_settings.toml, my_companies.csv),
         # so the update never throws them away
         from .config import keep_shared_file_edits, make_my_copies
         make_my_copies(ROOT)
         keep_shared_file_edits(ROOT, force=True)
-    for name in [d for d in dirty if d in SHARED_FILES]:
-        git("checkout", "--", name)  # the shared copy goes back; your edits are in my_settings.toml / my_companies.csv
     others = [d for d in dirty if d not in SHARED_FILES]
-    if others:
-        listed = ", ".join(others[:5]) + (" and more" if len(others) > 5 else "")
-        raise UpdateProblem(f"You've changed {listed} in the Pathfinder folder. Updating would overwrite that, "
-                            "so it stopped. Commit or undo those changes (git stash), then press Update again.")
+    mine = [d for d in others if not _from_another_version(d)]
+    code = [d for d in mine if _is_program(d)]
+    if code and not save_changes:
+        listed = ", ".join(code[:3]) + (f" and {len(code) - 3} more" if len(code) > 3 else "")
+        raise ChangedCode(f"Pathfinder's program files were changed on this computer: {listed}. Updating puts the new version "
+                          "in their place. Copies of yours are saved first.")
     old = _out(git("rev-parse", "HEAD"))
-    pulled = git("pull", "--ff-only", "--quiet", timeout=300)
-    if pulled.returncode != 0:
-        said = (pulled.stderr or pulled.stdout or "").strip()
-        if "fast-forward" in said or "diverg" in said:
-            raise UpdateProblem("This folder has commits that aren't on GitHub, so it can't update by itself. "
-                                "Run git pull in the Pathfinder folder.")
+    fetched = git("fetch", "--quiet", timeout=300)
+    if fetched.returncode != 0:
+        said = (fetched.stderr or fetched.stdout or "").strip()
         raise UpdateProblem("git couldn't download the update: " + (said.splitlines()[-1] if said else "no reason given"))
+    if git("merge-base", "--is-ancestor", "HEAD", "@{u}").returncode != 0:
+        raise UpdateProblem("This folder has its own commits that aren't on GitHub, so it can't update by itself. "
+                            "Run git pull in the Pathfinder folder.")
+    # files the new version adds that are already here, for example copied in by hand
+    added = [n for n in (git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "@{u}").stdout or "").split("\0")
+             if n and (ROOT / n).is_file() and n not in dirty]
+    folder = ROOT / f"{dt.datetime.now():%Y-%m-%d %H%M%S}.your-edits"
+    try:
+        kept = _set_aside(mine + [n for n in added if not _same_as_new(n)], folder)
+        if any(staged for _, staged in changed_here):
+            git("reset", "--quiet")
+        for i in range(0, len(dirty), 50):
+            git("checkout", "--quiet", "HEAD", "--", *dirty[i:i + 50])  # the shared copies go back too; yours are in my_ files
+        for name in added:
+            (ROOT / name).unlink()
+    except OSError as exc:
+        raise UpdateProblem(f"Couldn't replace {getattr(exc, 'filename', None) or 'a file'}. Close anything that has it open, "
+                            "then press Update again.") from None
+    merged = git("merge", "--ff-only", "--quiet", "@{u}", timeout=300)
+    if merged.returncode != 0:
+        if kept:
+            shutil.copytree(kept, ROOT, dirs_exist_ok=True)  # as it was
+        said = (merged.stderr or merged.stdout or "").strip()
+        raise UpdateProblem("git couldn't put the update in: " + (said.splitlines()[-1] if said else "no reason given"))
+    if kept:
+        log.info("Kept copies of %d changed files in %s before updating.", len(mine) + len(added), kept.name)
     new = _out(git("rev-parse", "HEAD"))
     changed = _out(git("diff", "--name-only", old, new)).splitlines()
     return {"from": old[:7], "to": new[:7], "files": len(changed),
@@ -400,4 +466,4 @@ def install_packages_if_needed():
     return True
 
 
-__all__ = ["check", "apply", "install_packages_if_needed", "kind", "UpdateProblem", "REPO", "BRANCH", "OFFICIAL_REPO"]
+__all__ = ["check", "apply", "install_packages_if_needed", "kind", "UpdateProblem", "ChangedCode", "REPO", "BRANCH", "OFFICIAL_REPO"]

@@ -309,7 +309,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 96,
+      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 112,
       cell: (c) => {
         const latest = fromRun(c.row.original.found, lastRun);
         return (

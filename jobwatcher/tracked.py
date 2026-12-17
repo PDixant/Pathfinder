@@ -48,6 +48,7 @@ def connect(cfg):
             company TEXT NOT NULL, email TEXT NOT NULL, name TEXT, position TEXT, kind TEXT, verification TEXT,
             added TEXT, PRIMARY KEY (company, email));
         CREATE TABLE IF NOT EXISTS my_websites (company TEXT PRIMARY KEY, domain TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS readings (key TEXT PRIMARY KEY, stamp TEXT NOT NULL, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS opens (
             id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, at TEXT NOT NULL, place TEXT,
             company TEXT, title TEXT);

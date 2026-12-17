@@ -418,43 +418,84 @@ class Runs:
 
 
 # ----------------------------------------------------------------- signals from descriptions
+def _readers_version():
+    """Changes whenever the code that reads descriptions does, so an update never shows old readings."""
+    from . import base, contacts, ranking, skills
+    seen = zlib.crc32(__version__.encode())
+    for module in (signals, contacts, ranking, skills, base):
+        try:
+            seen = zlib.crc32(Path(module.__file__).read_bytes(), seen)
+        except (OSError, TypeError):
+            pass  # the installed app has no source files; its version number changes instead
+    return seen
+
+
 class Signals:
-    """Pay, work authorization, workplace and relocation read from each saved description, kept
-    until the description changes."""
+    """Pay, work authorization, workplace and relocation read from each saved description. Reading a
+    thousand of them takes seconds, so what was read is kept in postings.db until the description, the
+    job's title or place, or what's looked for changes."""
 
     def __init__(self):
         self._cache = {}
         self._lock = threading.Lock()
+        self._reading = threading.Lock()  # two screens asking at once: the second waits and reuses the first's work
+        self._version = _readers_version()
 
     def for_jobs(self, cfg, jobs, ranker=None):
         db = postings_db(cfg)
         if db is None:
             return {}, {}
-        out = {}
-        sign = ranker.signature if ranker else ""
         try:
-            keys = list(jobs)
-            for i in range(0, len(keys), 500):
-                chunk = keys[i:i + 500]
-                for r in db.execute(f"SELECT key, text FROM postings WHERE key IN ({','.join('?' * len(chunk))})", chunk):
-                    blob = r["text"]
-                    stamp = zlib.crc32(blob) if blob is not None else None
-                    with self._lock:
-                        hit = self._cache.get(r["key"])
-                    if hit and hit[0] == (stamp, sign):
-                        out[r["key"]] = hit[1]
-                        continue
-                    text = zlib.decompress(blob).decode("utf-8", "replace") if blob is not None else ""
-                    value = signals.read(jobs[r["key"]], text)
-                    if ranker:
-                        value["rank"] = ranker.read_text(text)
-                    with self._lock:
-                        self._cache[r["key"]] = ((stamp, sign), value)
-                    out[r["key"]] = value
+            with self._reading:
+                out = self._read(db, jobs, ranker)
             history = signals.posting_history(db, list(jobs.values()))
         finally:
             db.close()
         return out, history
+
+    def _read(self, db, jobs, ranker):
+        out, fresh = {}, []
+        sign = f"{self._version}|{ranker.signature if ranker else ''}"
+        sign = zlib.crc32(sign.encode())
+        keys = list(jobs)
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            saved = {r["key"]: (r["stamp"], r["value"])
+                     for r in db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)}
+            for r in db.execute(f"SELECT key, text FROM postings WHERE key IN ({marks})", chunk):
+                key, blob, job = r["key"], r["text"], jobs[r["key"]]
+                about = json.dumps([job.get("title"), job.get("region"), job.get("locations")])
+                stamp = f"{sign}.{zlib.crc32(about.encode())}.{zlib.crc32(blob) if blob is not None else ''}"
+                with self._lock:
+                    hit = self._cache.get(key)
+                if hit and hit[0] == stamp:
+                    out[key] = hit[1]
+                    continue
+                value = None
+                if key in saved and saved[key][0] == stamp:
+                    try:
+                        value = json.loads(saved[key][1])
+                    except ValueError:
+                        value = None  # read it again
+                if value is None:
+                    text = zlib.decompress(blob).decode("utf-8", "replace") if blob is not None else ""
+                    value = signals.read(job, text)
+                    if ranker:
+                        value["rank"] = ranker.read_text(text)
+                    fresh.append((key, stamp, json.dumps(value)))
+                with self._lock:
+                    self._cache[key] = (stamp, value)
+                out[key] = value
+        if fresh:
+            try:
+                with db:
+                    db.executemany("INSERT INTO readings (key, stamp, value) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE "
+                                   "SET stamp=excluded.stamp, value=excluded.value", fresh)
+                    db.execute("DELETE FROM readings WHERE key NOT IN (SELECT key FROM jobs)")
+            except sqlite3.Error:
+                log.debug("Couldn't keep what was read from descriptions", exc_info=True)
+        return out
 
 
 def follow_ups(cfg, jobs, now=None):
@@ -1667,7 +1708,9 @@ def create_app(token, dev=False, schedule=False):
         if runs.active():
             raise HTTPException(409, "A run is going. Update when it finishes.")
         try:
-            result = updates.apply()
+            result = updates.apply(save_changes=body.get("save_changes") is True)
+        except updates.ChangedCode as exc:
+            raise HTTPException(428, str(exc)) from None  # the window asks, then sends save_changes
         except updates.UpdateProblem as exc:
             raise HTTPException(400, str(exc)) from None
         then_run = str(body.get("then_run") or "")

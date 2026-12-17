@@ -81,8 +81,8 @@ export function Dashboard() {
             {!jobs.data || !s ? <Skeleton width={360} height={24} />
               : !lastRun ? "No runs yet. Press Run now to check every company."
               : <>
-                  {latestRun.length ? <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun)}.</>
-                    : <>Nothing new from your last run, {when(lastRun)}.{quiet && <> <span className="quiet">{quiet}</span></>}</>}
+                  {latestRun.length ? <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun).replace(/\.$/, "")}.</>
+                    : <>Nothing new from your last run, {when(lastRun).replace(/\.$/, "")}.{quiet && <> <span className="quiet">{quiet}</span></>}</>}
                   {" "}<span className="quiet">{plural(dayTotal, "new match", "new matches")} in the last day.</span>
                 </>}
           </p>

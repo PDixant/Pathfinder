@@ -3,6 +3,8 @@ relocation, and whether it was reposted or has been open a long time. Read local
 saved description; no requests."""
 from __future__ import annotations
 
+import functools
+
 from .base import *  # noqa: F401,F403
 from .contacts import posting_emails
 
@@ -187,6 +189,7 @@ def read(job, text):
             "years": years_required(text), "emails": posting_emails(text)}
 
 
+@functools.lru_cache(maxsize=200_000)
 def norm_title(title):
     t = re.sub(r"\(.*?\)|\[.*?\]|\b(req|job)\s*#?\s*\w*\d\w*", " ", (title or "").lower())
     return re.sub(r"[^a-z0-9]+", " ", t).strip()

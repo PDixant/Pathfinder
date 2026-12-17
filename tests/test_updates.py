@@ -62,15 +62,66 @@ def test_a_clone_sees_and_installs_new_versions(github):
     assert updates.check("0.6.0")["newer"] is False  # the update cleared the remembered check
 
 
-def test_a_clone_with_your_own_code_changes_is_left_alone(github):
-    mine, maintainer = github
-    (maintainer / "jobwatcher" / "app.py").write_text("v2\n")
-    _git(maintainer, "commit", "-qam", "New")
+def _publish(maintainer, **files):
+    for name, text in files.items():
+        path = maintainer / name.replace("__", "/").replace("_dot_", ".")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    _git(maintainer, "add", ".")
+    _git(maintainer, "commit", "-qm", "New")
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
+
+
+def _kept(mine):
+    return {str(p.relative_to(d)).replace("\\", "/"): p.read_text()
+            for d in mine.glob("*.your-edits") for p in d.rglob("*") if p.is_file()}
+
+
+def test_your_own_code_changes_wait_for_a_yes_then_are_kept(github):
+    mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
     (mine / "jobwatcher" / "app.py").write_text("my experiment\n")
-    with pytest.raises(updates.UpdateProblem, match="jobwatcher/app.py"):
+    with pytest.raises(updates.ChangedCode, match="jobwatcher/app.py"):
         updates.apply()
-    assert (mine / "jobwatcher" / "app.py").read_text() == "my experiment\n"
+    assert (mine / "jobwatcher" / "app.py").read_text() == "my experiment\n" and not _kept(mine)
+    updates.apply(save_changes=True)
+    assert (mine / "jobwatcher" / "app.py").read_text() == "v2\n"
+    assert _kept(mine) == {"jobwatcher/app.py": "my experiment\n"}
+
+    _publish(maintainer, jobwatcher__app_dot_py="v3\n")  # staged and deleted files don't block it either
+    (mine / "jobwatcher" / "app.py").write_text("again\n")
+    _git(mine, "add", "jobwatcher/app.py")
+    (mine / "pyproject.toml").unlink()
+    updates.apply(save_changes=True)
+    assert (mine / "jobwatcher" / "app.py").read_text() == "v3\n" and (mine / "pyproject.toml").exists()
+    assert not _git(mine, "status", "--porcelain", "--untracked-files=no")
+
+
+def test_documents_and_other_versions_files_never_stop_an_update(github):
+    """Pictures a sync service touched, program files from another version, and new files already
+    copied in all used to stop the update with a git message."""
+    mine, maintainer = github
+    _publish(maintainer, docs__cover_dot_png="picture", jobwatcher__app_dot_py="v2\n")
+    updates.apply()
+    _publish(maintainer, jobwatcher__app_dot_py="v3\n", jobwatcher__new_dot_py="new\n", jobwatcher__extra_dot_py="extra\n")
+    (mine / "docs" / "cover.png").write_text("picture, tagged")
+    (mine / "jobwatcher" / "app.py").write_text("v1\n")
+    (mine / "jobwatcher" / "new.py").write_text("new\n")
+    (mine / "jobwatcher" / "extra.py").write_text("something of mine\n")
+    updates.apply()
+    read = lambda name: (mine / name).read_text()  # noqa: E731
+    assert (read("docs/cover.png"), read("jobwatcher/app.py"), read("jobwatcher/new.py"), read("jobwatcher/extra.py")) == (
+        "picture", "v3\n", "new\n", "extra\n")
+    assert _kept(mine) == {"docs/cover.png": "picture, tagged", "jobwatcher/extra.py": "something of mine\n"}
+
+
+def test_nothing_is_touched_when_github_cant_be_reached(github):
+    mine, maintainer = github
+    (mine / "pyproject.toml").write_text("mine\n")
+    _git(mine, "remote", "set-url", "origin", str(mine / "nowhere"))
+    with pytest.raises(updates.UpdateProblem, match="couldn't download"):
+        updates.apply(save_changes=True)
+    assert (mine / "pyproject.toml").read_text() == "mine\n" and not _kept(mine)
 
 
 class Reply:

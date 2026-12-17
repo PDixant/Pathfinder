@@ -57,6 +57,12 @@ SKILLS = {
 LISTED_ONLY = {"Go", "Java", "Rust", "Swift", "Dart", "Lit", "Expo", "Express", "Jest", "Oracle", "Stripe", ".NET", "Accessibility"}
 
 
+def _needle(text):
+    """The longest plain word of a spelling, in lower case. A text without it can't match, and looking
+    for it is far quicker than the full pattern."""
+    return max(text.removeprefix("=").lower().split(), key=len)
+
+
 def _spelling(text):
     keep = text.startswith("=")
     text = text[1:] if keep else text
@@ -67,20 +73,22 @@ def _spelling(text):
 
 
 def patterns(skills):
-    """[(skill, [patterns])] for these skills: every spelling of a known one, a new one as written."""
+    """[(skill, [(needle, pattern)])] for these skills: every spelling of a known one, a new one as written."""
     known = {k.lower(): k for k in SKILLS}
     out = []
     for skill in dict.fromkeys(str(s).strip() for s in skills):
         if skill:
             name = known.get(skill.lower())
             own = [] if name in LISTED_ONLY else [name or skill]
-            out.append((skill, [_spelling(x) for x in own + (SKILLS[name] if name else [])]))
+            out.append((skill, [(_needle(x), _spelling(x)) for x in own + (SKILLS[name] if name else [])]))
     return out
 
 
 def mentioned(compiled, text):
     """The skills a text names, in your order."""
-    return [skill for skill, spellings in compiled if any(p.search(text or "") for p in spellings)]
+    text = text or ""
+    low = text.lower()
+    return [skill for skill, spellings in compiled if any(needle in low and p.search(text) for needle, p in spellings)]
 
 
 _ALL = None
@@ -92,7 +100,7 @@ def skills_in(text):
     _ALL = _ALL or patterns(SKILLS)
     found = []
     for skill, spellings in _ALL:
-        at = min((m.start() for p in spellings if (m := p.search(text or ""))), default=None)
+        at = min((m.start() for _, p in spellings if (m := p.search(text or ""))), default=None)
         if at is not None:
             found.append((at, skill))
     return [skill for _, skill in sorted(found)]
