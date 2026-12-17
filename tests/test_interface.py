@@ -65,6 +65,7 @@ def _nav(page, screen):
 def test_every_screen_fits_and_runs_clean(app_url, browser, size, theme):
     import requests
     requests.put(f"{app_url}/api/appearance", json={"theme": theme}, headers={"X-Token": TOKEN}, timeout=5)
+    requests.post(f"{app_url}/api/news/seen", headers={"X-Token": TOKEN}, timeout=5)  # the What's new note covers the app too
     width, height = SIZES[size]
     page = browser.new_page(viewport={"width": width, "height": height})
     page.set_default_timeout(8000)

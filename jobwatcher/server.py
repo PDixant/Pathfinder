@@ -36,7 +36,7 @@ from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
 from . import analytics
-from . import ai, alerts, feedback, outreach_app, referrals, signals, system, updates
+from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
 from . import __version__
 from . import keys as keystore
 from . import settings as settings_module
@@ -276,7 +276,7 @@ class Runs:
                 "label": f"Check {company}" if mode == "check" else RUN_MODES[mode], "status": "running",
                 "phase": "starting", "started": dt.datetime.now(dt.timezone.utc).isoformat(), "finished": None,
                 "done": 0, "total": None, "last_company": "", "failed_boards": 0, "new": [],
-                "rate_limited": [], "error": "", "cancelled": False}
+                "rate_limited": [], "waiting": [], "error": "", "cancelled": False}
             # Not a daemon: closing the window waits for a run to save before the app exits.
             self.thread = threading.Thread(target=self._work, args=(mode, search, company, source),
                                            name="jobwatcher-run")
@@ -395,9 +395,11 @@ class Runs:
                     run.update(phase="boards", total=data.get("total", 0), done=0)
                 elif kind == "board_done":
                     run.update(done=data.get("done", 0), total=data.get("total"),
-                               last_company=data.get("company", ""))
+                               last_company=data.get("company", ""), waiting=[])
                     if data.get("outcome", "read" if data.get("ok") else "error") == "error":
                         run["failed_boards"] += 1  # a board with none found yet, or paused, isn't a failure
+                elif kind == "waiting":
+                    run["waiting"] = list(data.get("companies") or [])
                 elif kind == "rate_limited":
                     run["rate_limited"] = (run["rate_limited"] + [data.get("site", "")])[-20:]
                 elif kind == "new_match":
@@ -421,7 +423,7 @@ class Runs:
 def _readers_version():
     """Changes whenever the code that reads descriptions does, so an update never shows old readings."""
     from . import base, contacts, ranking, skills
-    seen = zlib.crc32(__version__.encode())
+    seen = zlib.crc32(__version__.encode() if getattr(sys, "frozen", False) else b"")
     for module in (signals, contacts, ranking, skills, base):
         try:
             seen = zlib.crc32(Path(module.__file__).read_bytes(), seen)
@@ -1723,6 +1725,29 @@ def create_app(token, dev=False, schedule=False):
     def update(force: bool = False):
         return updates.check(__version__, force=force)
 
+    @app.get("/api/news")
+    def whats_new():
+        """What's new since you last looked, for the note after an update. Nothing on a first visit."""
+        cfg, _ = files.config()
+        if cfg is None:
+            return {"version": __version__, "news": []}
+        try:
+            text = (defaults_dir() / "CHANGELOG.md").read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        seen = meta_value(cfg, "seen_version")
+        if not seen and not files.state().get("last_run"):
+            set_meta_value(cfg, "seen_version", __version__)  # just installed: all of it is new
+            return {"version": __version__, "news": []}
+        # From before this was remembered: the newest version only
+        return {"version": __version__, "news": news.since(text, seen) if seen else news.since(text, "0")[:1]}
+
+    @app.post("/api/news/seen")
+    def news_seen():
+        cfg = config_or_fail()
+        set_meta_value(cfg, "seen_version", __version__)
+        return {"ok": True}
+
     @app.post("/api/update/apply")
     def update_apply(body: dict = Body(default={})):
         """Install the newer version, then close and open the app again so it runs. then_run: a run
@@ -1730,7 +1755,8 @@ def create_app(token, dev=False, schedule=False):
         if runs.active():
             raise HTTPException(409, "A run is going. Update when it finishes.")
         try:
-            result = updates.apply(save_changes=body.get("save_changes") is True)
+            result = updates.apply(save_changes=body.get("save_changes") is True,
+                                   step=lambda text: hub.publish("update_step", {"text": text}))
         except updates.ChangedCode as exc:
             raise HTTPException(428, str(exc)) from None  # the window asks, then sends save_changes
         except updates.UpdateProblem as exc:

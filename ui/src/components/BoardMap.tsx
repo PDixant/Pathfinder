@@ -119,7 +119,9 @@ function RunProgress({ run, boards, since, reading, phases }: {
       </div>
       <LineProgress share={run.cancelled ? null : run.done / run.total} label="Job boards checked" />
       <p className="run-facts">
-        {run.last_company && <span>Just read {run.last_company}</span>}
+        {run.waiting?.length
+          ? <span>Waiting for {run.waiting.slice(0, 3).join(", ")}{run.waiting.length > 3 ? ` and ${run.waiting.length - 3} more` : ""} to answer</span>
+          : run.last_company && <span>Just read {run.last_company}</span>}
         {left && <span>{left[0].toUpperCase() + left.slice(1)}</span>}
         {run.new.length > 0 && <span>{plural(run.new.length, "new match", "new matches")} so far</span>}
         {noBoard > 0 && <span>{plural(noBoard, "company", "companies")} with no board yet</span>}

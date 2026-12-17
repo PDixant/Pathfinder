@@ -317,3 +317,88 @@ def test_the_installed_app_lists_every_change_since_its_version(tmp_path, monkey
     u = updates.check("1.0.0", force=True)
     assert u["behind"] == 3 and [c["message"] for c in u["changes"]] == ["Change 3", "Change 2", "Change 1"]
     updates.cache_path().unlink(missing_ok=True)
+
+
+OLD_LOG = "# Changelog\n\n## 1.0.0 (2026-11-25)\n\n- First.\n"
+NEW_LOG = """# Changelog
+
+## 1.10.0 (2027-01-02): Two things
+
+**Added**
+
+- **Maps of jobs**, with `pins` and a [guide](docs/x.md)
+  over two lines.
+
+**Fixed**
+
+- A small thing.
+
+## 1.9.0 (2027-01-01)
+
+**Changed**
+
+- Colours.
+
+""" + OLD_LOG[len("# Changelog\n\n"):]
+
+
+def test_the_changelog_reads_as_news():
+    from jobwatcher import news
+    got = news.since(NEW_LOG, "1.0.0")
+    assert [(r["version"], r["title"]) for r in got] == [("1.10.0", "Two things"), ("1.9.0", "")]
+    assert got[0]["items"] == [
+        {"kind": "Added", "lead": "Maps of jobs", "text": "Maps of jobs, with pins and a guide over two lines."},
+        {"kind": "Fixed", "lead": "", "text": "A small thing."}]
+    assert [r["version"] for r in news.since(NEW_LOG, "v1.9.0")] == ["1.10.0"]  # 1.10 is newer than 1.9
+    assert news.since(NEW_LOG, "1.10.0") == [] and news.since("", "1.0.0") == []
+
+
+def test_an_update_says_whats_new_not_what_was_merged(github):
+    mine, maintainer = github
+    _publish(maintainer, CHANGELOG_dot_md=OLD_LOG)
+    _git(mine, "pull", "-q")
+    _git(maintainer, "checkout", "-q", "-b", "maps")
+    (maintainer / "CHANGELOG.md").write_text(NEW_LOG)
+    _git(maintainer, "commit", "-qam", "Maps")
+    _git(maintainer, "checkout", "-q", "-")
+    _git(maintainer, "merge", "-q", "--no-ff", "maps", "-m", "Merge pull request #12 from x/maps")
+    _git(maintainer, "push", "-q", "origin", "HEAD:main")
+    u = updates.check("1.0.0", force=True)
+    assert u["newer"] and u["version"] == "1.10.0" and [r["version"] for r in u["news"]] == ["1.10.0", "1.9.0"]
+    assert [c["message"] for c in u["changes"]] == ["Maps"] and "changelog" not in u
+    said = []
+    result = updates.apply(step=said.append)
+    assert said[0].startswith("Making sure your settings") and any("Downloading" in s for s in said) and "in place" in said[-1]
+    assert result["packages"] is False
+
+
+def test_a_new_version_number_alone_installs_no_packages(github):
+    mine, maintainer = github
+    package = '[project]\nname = "x"\nversion = "{}"\ndependencies = [{}]\n'
+    _publish(maintainer, pyproject_dot_toml=package.format("1.0.0", '"requests"'))
+    _git(mine, "pull", "-q")
+    _publish(maintainer, pyproject_dot_toml=package.format("1.1.0", '"requests"'))
+    assert updates.apply()["packages"] is False and not updates.packages_flag().exists()
+    _publish(maintainer, pyproject_dot_toml=package.format("1.2.0", '"requests", "pypdf"'))
+    assert updates.apply()["packages"] is True
+    updates.packages_flag().unlink()
+
+
+def test_a_release_has_this_version_and_its_notes(tmp_path):
+    """The release workflow runs this: the version number and the changelog always go up together."""
+    import importlib.util
+    from pathlib import Path
+    import jobwatcher
+    here = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("release", here / "packaging" / "release.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    version, title, notes = tool.release()
+    assert version == jobwatcher.__version__ and title.startswith(f"Pathfinder {version}") and "- " in notes
+    assert "## Unreleased" not in (here / "CHANGELOG.md").read_text(encoding="utf-8")
+    (tmp_path / "jobwatcher").mkdir()
+    (tmp_path / "jobwatcher" / "__init__.py").write_text('__version__ = "1.11.0"\n')
+    (tmp_path / "pyproject.toml").write_text('version = "1.11.0"\n')
+    (tmp_path / "CHANGELOG.md").write_text(NEW_LOG)
+    with pytest.raises(SystemExit, match="CHANGELOG.md 1.10.0"):
+        tool.release(tmp_path)

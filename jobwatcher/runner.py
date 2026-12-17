@@ -159,6 +159,7 @@ def board_owners(readers):
 # Each job site has its own queue, so a slow one (Workday spaces its requests half a second apart) never holds
 # up the rest. How many of its boards are read at once; never more than parallel_requests.
 LANES = {"workday": 3, "website": 8, "other": 4}
+WAITING_AFTER = 5  # seconds without any board answering before the run says who it's waiting for
 SAVE_EVERY = 10  # seconds between saving what was read and showing new matches
 
 
@@ -224,13 +225,18 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
     detail_cap = int(cfg.get("max_detail_requests_per_board", 25))
     delay = cfg.get("request_delay_seconds", 0)
 
+    reading = {}  # company -> when its board was started, for saying who a run is waiting for
+
     def work(row):
         if CANCEL.is_set():
             return {"row": row, "deferred": "the run was cancelled"}
+        reading[row["company"]] = time.monotonic()
         try:
             out = fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap)
         except Stopped:
             return {"row": row, "deferred": "the run was cancelled"}
+        finally:
+            reading.pop(row["company"], None)
         if delay:
             CANCEL.wait(delay)
         return out
@@ -355,7 +361,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         if saved and on_saved:
             on_saved(saved)
 
-    started = last_note = last_save = time.monotonic()
+    started = last_note = last_save = last_answer = time.monotonic()
     lanes = defaultdict(list)
     for row in todo:
         lanes[lane_of(row, state)].append(row)
@@ -371,8 +377,14 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                 out = answers.get(timeout=1).result()
             except queue.Empty:
                 out = None
+                if time.monotonic() - last_answer >= WAITING_AFTER and not CANCEL.is_set():
+                    last_answer = time.monotonic()
+                    slow = [c for c, _ in sorted(list(reading.items()), key=lambda x: x[1])]
+                    if slow:
+                        emit("waiting", companies=slow[:10])
+                        log.info("  Waiting for %s to answer.", ", ".join(slow[:5]) + (f" and {len(slow) - 5} more" if len(slow) > 5 else ""))
             if out:
-                done += 1
+                done, last_answer = done + 1, time.monotonic()
                 batch.append(out)
                 outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
                            else "missing" if out.get("missing") else "read")

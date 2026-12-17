@@ -15,12 +15,13 @@ type LiveState = {
   step: { name: string; done: number; total: number } | null; // how far the current step has got, when it says
   log: string[];
   toasts: Toast[];
+  updateStep: string; // what an update is doing right now
   version: number; // bumps when a run ends, so screens refetch
   saved: number; // bumps when a run that is still going saves new matches, so you see them right away
 };
 
 let state: LiveState = {
-  connected: false, run: null, boards: {}, boardsStartedAt: null, phases: [], step: null, log: [], toasts: [], version: 0, saved: 0,
+  connected: false, run: null, boards: {}, boardsStartedAt: null, phases: [], step: null, log: [], toasts: [], updateStep: "", version: 0, saved: 0,
 };
 const listeners = new Set<() => void>();
 let toastId = 0;
@@ -52,6 +53,10 @@ export function toast(text: string, tone: Toast["tone"] = "info", action?: Toast
   const id = ++toastId;
   set({ toasts: [...state.toasts, { id, text, tone, action }].slice(-3) });
   if (tone !== "bad") window.setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), action ? 6000 : 4000);
+}
+
+export function clearUpdateStep() {
+  set({ updateStep: "" });
 }
 
 export function dismissToast(id: number) {
@@ -151,10 +156,17 @@ function handle(m: Message) {
               done: Number(m.done),
               total: Number(m.total),
               last_company: String(m.company),
+              waiting: [],
               failed_boards: run.failed_boards + ((m.outcome ?? (m.ok ? "read" : "error")) === "error" ? 1 : 0),
             }
           : run,
       });
+      break;
+    case "update_step":
+      set({ updateStep: String(m.text) });
+      break;
+    case "waiting":
+      if (run) set({ run: { ...run, waiting: (m.companies as string[]) ?? [] } });
       break;
     case "rate_limited":
       if (run) set({ run: { ...run, rate_limited: [...run.rate_limited, String(m.site)].slice(-20) } });

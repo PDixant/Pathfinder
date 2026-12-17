@@ -2072,3 +2072,29 @@ def test_a_search_too_long_to_be_read_says_so(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger="job_watcher"):
         _paged(monkeypatch, lambda q, p: [], my_queries=["site:jobs.lever.co " + " ".join(f"word{i}" for i in range(40))])
     assert "longer than Google reads" in caplog.text
+
+
+def test_a_run_says_who_its_waiting_for(tmp_path, monkeypatch):
+    import threading
+    from jobwatcher import runner
+    from jobwatcher.store import PostingStore
+    told, go_on = [], threading.Event()
+    monkeypatch.setattr(runner, "WAITING_AFTER", 0.1)
+
+    def emit(kind, **data):
+        if kind == "waiting":
+            told.append(data["companies"])
+            go_on.set()
+    monkeypatch.setattr(runner, "emit", emit)
+
+    def fake_board(row, *args):
+        if row["company"] == "Slow Co":
+            assert go_on.wait(15)
+        return {"row": row, "provider": "lever", "res": {"slug": row["slug"]}, "details": 0, "postings": []}
+    monkeypatch.setattr(runner, "fetch_board", fake_board)
+    cfg, store = jw.load_config(), PostingStore(tmp_path / "p.db")
+    rows = [{"company": c, "board": "lever", "slug": c[:4].lower(), "enabled": "yes"} for c in ("Quick Co", "Slow Co")]
+    runner.fetch_all(cfg, {"companies": {}, "resolved": {}, "jobs": {}}, store, rows, jw.filters.Rules(cfg),
+                     dt.datetime.now(dt.timezone.utc), dt.timedelta(days=1), None, False)
+    assert told and told[-1] == ["Slow Co"]
+    store.close()

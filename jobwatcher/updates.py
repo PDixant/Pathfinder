@@ -18,12 +18,14 @@ downloaded folder's files are swapped in all at once, and put back as they were 
 """
 from __future__ import annotations
 
+import base64
 import io
 import subprocess
 import tempfile
 import zipfile
 
 from .base import *  # noqa: F401,F403
+from . import news
 from .config import find_git, make_my_copies
 
 OFFICIAL_REPO = "PDixant/findJobApplications"
@@ -102,6 +104,20 @@ def _change(sha, date, message):
     return {"sha": sha[:7], "date": date, "message": (message or "").strip().splitlines()[0][:200] if message else ""}
 
 
+def _worth_showing(changes):
+    """Commits without the merges, whose messages say nothing to anyone using the app."""
+    return [c for c in changes if c["message"] and not re.match(r"Merge (pull request|branch|remote-tracking)", c["message"])]
+
+
+def changelog_at(ref):
+    """CHANGELOG.md as it is on GitHub at this commit or tag."""
+    body = _github(f"repos/{REPO}/contents/CHANGELOG.md?ref={ref}")
+    try:
+        return base64.b64decode(body["content"]).decode("utf-8")
+    except (TypeError, KeyError, ValueError):
+        return ""
+
+
 # ----------------------------------------------------------------- checking
 def _check_git():
     head = _out(git("rev-parse", "HEAD"))
@@ -121,6 +137,7 @@ def _check_git():
         problem = ("This folder has commits that aren't on GitHub, so it can't update by itself. "
                    "Run git pull in the Pathfinder folder.")
     return {"commit": head[:7], "date": date, "latest": latest[:7], "newer": behind > 0, "behind": behind,
+            "changelog": git("show", f"{upstream}:CHANGELOG.md").stdout if behind else "",
             "changes": changes, "can_update": behind > 0 and not ahead, "problem": problem,
             "url": f"https://github.com/{REPO}/compare/{head[:12]}...{latest[:12]}" if behind else None}
 
@@ -150,11 +167,11 @@ def _check_download():
         changes = [_change(c["sha"], ((c.get("commit") or {}).get("committer") or {}).get("date"),
                            (c.get("commit") or {}).get("message")) for c in commits]
         return {**out, "newer": True, "behind": compare.get("ahead_by") or len(changes), "changes": changes,
-                "can_update": True, "url": compare.get("html_url") or out["url"]}
+                "can_update": True, "url": compare.get("html_url") or out["url"], "changelog": changelog_at(sha)}
     # A folder from before updates were tracked: compare its files' age with GitHub's latest.
     code_time, remote = _newest_code_time(), parse_date(when)
     newer = bool(remote and (code_time is None or remote - code_time > dt.timedelta(minutes=10)))
-    return {**out, "newer": newer, "behind": None, "can_update": True,
+    return {**out, "newer": newer, "behind": None, "can_update": True, "changelog": changelog_at(sha) if newer else "",
             "changes": [_change(sha, when, info.get("message"))] if newer else []}
 
 
@@ -179,7 +196,7 @@ def _check_release(current, how):
         behind = compare.get("ahead_by") or (len(changes) or None)
         changes = changes or [_change("", body.get("published_at"), body.get("name") or latest)]
     return {"latest": latest, "newer": newer, "url": body.get("html_url"), "can_update": can,
-            "behind": behind, "changes": changes}
+            "behind": behind, "changes": changes, "changelog": changelog_at(latest) if newer else ""}
 
 
 def check(current, force=False):
@@ -194,7 +211,11 @@ def check(current, force=False):
                      else _check_release(current, how))
         except UpdateProblem as exc:
             found = {"newer": False, "problem": str(exc)}
-        data = {"newer": False, "behind": None, "changes": [], "can_update": False, "problem": None, "url": None,
+        # What's new in plain words, for the versions after this one; commit messages only when there's none.
+        fresh_news = news.since(found.pop("changelog", "") or "", current)
+        found["changes"] = _worth_showing(found.get("changes") or [])
+        data = {"news": fresh_news, "version": fresh_news[0]["version"] if fresh_news else None,
+                "newer": False, "behind": None, "changes": [], "can_update": False, "problem": None, "url": None,
                 "commit": None, "date": None, "latest": None, **found, "kind": how,
                 "checked": dt.datetime.now(dt.timezone.utc).isoformat()}
         cache_path().parent.mkdir(parents=True, exist_ok=True)
@@ -203,17 +224,20 @@ def check(current, force=False):
 
 
 # ----------------------------------------------------------------- updating
-def apply(save_changes=False):
+def apply(save_changes=False, step=lambda text: None):
     """Bring this folder up to date. Returns what changed; the app then restarts to use it (or, for
     the installed app, closes while the checked installer puts the new version in and reopens it). save_changes: you said
-    yes to keeping copies of program files you edited, and updating anyway."""
+    yes to keeping copies of program files you edited, and updating anyway. step(text) is told what's
+    happening, in words for the window."""
     how = kind()
     if how == "portable":
         raise UpdateProblem("Download the new portable ZIP from the release page and unzip it over this one.")
     if how == "installed":
+        step("Downloading the new version")
         return _apply_installed()
+    step("Making sure your settings and company list are safe")
     make_my_copies()  # your settings and companies are in your own files before anything changes
-    result = _apply_git(save_changes) if how == "git" else _apply_download()
+    result = _apply_git(save_changes, step) if how == "git" else _apply_download(step)
     if result["packages"]:
         packages_flag().parent.mkdir(parents=True, exist_ok=True)
         packages_flag().write_text("pyproject.toml changed", encoding="utf-8")
@@ -264,7 +288,7 @@ def _set_aside(names, folder):
     return kept
 
 
-def _apply_git(save_changes=False):
+def _apply_git(save_changes=False, step=lambda text: None):
     if (ROOT / ".git" / "MERGE_HEAD").exists():
         raise UpdateProblem("A git merge is half done in this folder. In the Pathfinder folder run "
                             "git merge --abort, then press Update again.")
@@ -284,6 +308,7 @@ def _apply_git(save_changes=False):
         raise ChangedCode(f"Pathfinder's program files were changed on this computer: {listed}. Updating puts the new version "
                           "in their place. Copies of yours are saved first.")
     old = _out(git("rev-parse", "HEAD"))
+    step("Downloading the new version from GitHub")
     fetched = git("fetch", "--quiet", timeout=300)
     if fetched.returncode != 0:
         said = (fetched.stderr or fetched.stdout or "").strip()
@@ -294,6 +319,7 @@ def _apply_git(save_changes=False):
     # files the new version adds that are already here, for example copied in by hand
     added = [n for n in (git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "@{u}").stdout or "").split("\0")
              if n and (ROOT / n).is_file() and n not in dirty]
+    step("Putting the new version in place")
     folder = ROOT / f"{dt.datetime.now():%Y-%m-%d %H%M%S}.your-edits"
     try:
         kept = _set_aside(mine + [n for n in added if not _same_as_new(n)], folder)
@@ -317,7 +343,16 @@ def _apply_git(save_changes=False):
     new = _out(git("rev-parse", "HEAD"))
     changed = _out(git("diff", "--name-only", old, new)).splitlines()
     return {"from": old[:7], "to": new[:7], "files": len(changed),
-            "packages": any(name in PACKAGE_FILES for name in changed)}
+            "packages": any(name in PACKAGE_FILES and not (name == "pyproject.toml" and _only_the_version(
+                git("show", f"{old}:{name}").stdout, git("show", f"{new}:{name}").stdout)) for name in changed)}
+
+
+def _only_the_version(old, new):
+    """Whether two pyproject.toml differ in nothing but Pathfinder's own version number, which needs no
+    packages installed."""
+    def rest(text):
+        return re.sub(r'(?m)^version = "[^"]*"$', "", text or "")
+    return bool(old) and rest(old) == rest(new)
 
 
 def _get(url, limit, timeout=120):
@@ -340,13 +375,14 @@ def _is_commit(archive, sha):
     return len(tops) == 1 and next(iter(tops)).endswith("-" + sha)
 
 
-def _apply_download():
+def _apply_download(step=lambda text: None):
     latest = _github(f"repos/{REPO}/commits/{BRANCH}")
     if not latest:
         raise UpdateProblem("Couldn't reach GitHub. Check the internet connection and try again.")
     sha = str(latest.get("sha") or "")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise UpdateProblem("GitHub's answer didn't name a version. Try again in a minute.")
+    step("Downloading the new version from GitHub")
     try:
         archive = zipfile.ZipFile(io.BytesIO(_get(f"https://codeload.github.com/{REPO}/zip/{sha}", MAX_ZIP_BYTES)))
     except zipfile.BadZipFile:
@@ -374,10 +410,15 @@ def _apply_download():
             data = staged.read_bytes()
             if not (target.exists() and target.read_bytes() == data):
                 changes.append((rel, target, data))
+        mine, theirs = ROOT / "pyproject.toml", tmp / "pyproject.toml"
+        same_packages = mine.exists() and theirs.exists() and _only_the_version(
+            mine.read_text(encoding="utf-8"), theirs.read_text(encoding="utf-8"))
+        step("Putting the new version in place")
         _swap_in(changes, tmp)
     when = ((latest.get("commit") or {}).get("committer") or {}).get("date")
     save_json(version_file(), {"commit": sha, "date": when})
-    packages = any(str(rel).replace("\\", "/") in PACKAGE_FILES for rel, _, _ in changes)
+    names = {str(rel).replace("\\", "/") for rel, _, _ in changes} & set(PACKAGE_FILES)
+    packages = bool(names - {"pyproject.toml"} or ("pyproject.toml" in names and not same_packages))
     return {"from": (old or "")[:7] or None, "to": sha[:7], "files": len(changes), "packages": packages}
 
 

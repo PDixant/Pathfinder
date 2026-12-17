@@ -3,9 +3,23 @@
 What changed in Pathfinder, newest first, in plain words. The full detail is in the
 [commit history](https://github.com/PDixant/findJobApplications/commits/main).
 
-## Unreleased
+Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
-### Fewer, fuller web searches
+## 1.8.0 (2026-12-17): Updates you can read
+
+**Added**
+
+- **Updates say what's new in plain words**, version by version, instead of listing messages written for developers.
+- **You can follow an update as it happens**: what Pathfinder is doing, and whether opening again will take longer than usual.
+- **A What's new note** after an update, so you know it worked and what to try.
+- **A run says who it's waiting for** when the last few companies are slow to answer, so it never looks stuck.
+- **Every version is a release on GitHub**, with the same notes.
+
+**Fixed**
+
+- **The version number goes up.** It had said 1.0.0 since November, whatever was new.
+
+## 1.7.0 (2026-12-17): Fewer, fuller web searches
 
 **Added**
 
@@ -20,7 +34,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 - A result page that comes back one or two short no longer ends a search early.
 - Built searches fit Brave's own limits when you search with Brave.
 
-### See new matches while a run is still going
+## 1.6.0 (2026-12-17): See new matches while a run is still going
 
 **Added**
 
@@ -34,7 +48,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
   clearly cover every job, or one of your places isn't one Pathfinder knows the country of, everything is read as before.
 - What a run reads is saved in batches instead of once per company.
 
-### Stopping a run stops it
+## 1.5.1 (2026-12-17): Stopping a run stops it
 
 **Fixed**
 
@@ -44,7 +58,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 - Turning Google's hidden links back can no longer hold up a run: a slow answer is dropped after 10 seconds, and a run
   spends about a minute on it at most. The log says how long web searches took.
 
-### Updating without git trouble, and a faster start
+## 1.5.0 (2026-12-17): A faster start, and updates without git trouble
 
 **Changed**
 
@@ -56,15 +70,13 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 - **Today shows your latest matches straight away**, without waiting for every job description to be read.
 - Anything still loading now says so.
 
-### Report a problem and Suggest a feature work again
-
 **Fixed**
 
 - **Report a problem** opened an empty GitHub issue. What you wrote, your version and the log are now in it.
 - **Suggest a feature** led to a page that didn't exist. It now opens a GitHub issue with your idea filled in.
 - A log message that repeats is included once with a count, so the useful lines fit.
 
-### Updating keeps your places
+## 1.4.1 (2026-12-16): Updating keeps your places
 
 **Fixed**
 
@@ -72,7 +84,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
   changed in any way, because "Montréal" was misread as an edit. If yours look different, check Settings. An older or newer
   `config.toml` from Pathfinder itself is no longer taken for something you typed.
 
-### Recruiters on the Jobs page
+## 1.4.0 (2026-12-16): Recruiters on the Jobs page
 
 **Added**
 
@@ -93,11 +105,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
   up your best new matches in the background, one lookup per company, and spreads your Hunter credits over the month.
   Jobs shows which ones it's still looking up, and you can keep browsing while it works.
 
-**Tests**
-
-- A web search that goes out without its look-back limit, such as the past day, now fails a test.
-
-### Two more design languages
+## 1.3.0 (2026-12-16): Two more design languages
 
 **Added**
 
@@ -113,7 +121,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 - The READMEs now cover resume matching, Found on Google, the search builder, analytics and the themes, and what to do
   when matches are few.
 
-### Your resume
+## 1.2.0 (2026-12-16): Your resume
 
 **Added**
 
@@ -133,7 +141,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 - Google links Serper couldn't look up the first time are asked for once more.
 
-### 2026-12-16
+## 1.1.0 (2026-12-16): Jobs found on Google, and a search builder
 
 [Every line changed](https://github.com/PDixant/findJobApplications/compare/5b8ce64...d9750fe)
 
@@ -163,6 +171,6 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 - With a Serper key, the hidden Google links from your searches are sent back to Serper to get the real addresses. They
   go to the service that returned them, with the same key, and nothing about you is added.
 
-## 1.0.0
+## 1.0.0 (2026-11-25)
 
 First public release, 2026-11-25. Changes between it and 2026-12-16 are in the commit history.

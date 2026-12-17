@@ -101,6 +101,7 @@ export type Run = {
   failed_boards: number;
   new: string[];
   rate_limited: string[];
+  waiting?: string[]; // companies slow to answer, when nothing else is coming in
   requests?: Record<string, number>;
   error: string;
   cancelled: boolean;
@@ -409,5 +410,7 @@ export type UpdateInfo = {
   current: string; kind: "git" | "download" | "installed" | "portable"; commit: string | null; date: string | null;
   latest: string | null; url: string | null; newer: boolean; behind: number | null; changes: UpdateChange[];
   can_update: boolean; problem: string | null; installed: boolean; checked: string;
+  news?: Release[]; version?: string | null; // what's new in plain words, and the version it's for
 };
+export type Release = { version: string; date: string | null; title: string; items: { kind: string; lead: string; text: string }[] };
 export type UpdateResult = { from: string | null; to: string; files: number; packages: boolean; restart: boolean };
