@@ -22,8 +22,9 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
         if site in LIMITER.blocked:
             raise RateLimited(f"{site} asked to slow down")
         LIMITER.wait(site, SETTINGS["website_interval"])
+        web = session()
         try:
-            r = session().get(url, headers={"Accept": accept}, timeout=25, stream=True)
+            r = unless_stopped(lambda: web.get(url, headers={"Accept": accept}, timeout=25, stream=True))
             if r.status_code == 429:
                 r.close()
                 LIMITER.cool_down(site, retry_after(r))
@@ -36,13 +37,16 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
                 r.close()
                 if last:
                     return None
-                time.sleep(3)
+                pause(3)
                 continue
             if r.status_code >= 400:
                 r.close()
                 return None
             body = bytearray()
             for chunk in r.iter_content(65536):
+                if stopping():
+                    r.close()
+                    raise Stopped
                 body.extend(chunk)
                 if len(body) > max_bytes:
                     break  # a page this big is cut short; what was read is still used
@@ -50,7 +54,7 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
         except requests.RequestException:
             if last:
                 return None
-            time.sleep(2)
+            pause(2)
             continue
         raw = bytes(body)
         if url.lower().endswith(".gz") or raw[:2] == b"\x1f\x8b":
@@ -483,6 +487,7 @@ def fetch_website(url, host=None, auto=False, _hop=0):
 
     to_read.sort(reverse=True)  # newest first when the sitemap says when pages changed
     read = no_data = left = 0
+    fresh = []  # pages read just now
     for _, link, key, title in to_read:
         if read >= SETTINGS["site_pages_per_run"]:
             jobs[key] = {"key": key, "title": title, "posted": None, "locations": [], "url": link,
@@ -496,7 +501,13 @@ def fetch_website(url, host=None, auto=False, _hop=0):
         except BlockedAddress as exc:
             log.info("Job page skipped: %s", exc)
             continue
+        except Stopped:  # this site isn't saved, so forget the pages just read or their descriptions are lost
+            with _PAGES_LOCK:
+                for k in fresh:
+                    cache.pop(k, None)
+            raise
         read += 1
+        fresh.append(key)
         found = jobs_on_page(parse_page(got[1]), got[0]) if got else []
         if found:
             j = found[0]

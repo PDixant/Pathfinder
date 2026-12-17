@@ -250,7 +250,7 @@ def open_app(argv):
         app.state.scheduler.stop.set()
         if runs.active():
             CANCEL.set()
-            log.info("Closing: finishing the boards being read now, then saving. This can take a minute.")
+            log.info("Closing: stopping the run, then saving what it found. This can take a minute.")
             runs.wait()
         server.should_exit = True
         try:
@@ -361,8 +361,8 @@ def open_window(url, app, runs, base, start_hidden=False):
             return True
         return window.create_confirmation_dialog(
             "A run is going",
-            "Quit Pathfinder and stop the run? The boards being read now finish first, then "
-            "everything found so far is saved.")
+            "Quit Pathfinder and stop the run? Everything found so far is saved first. Boards not read yet "
+            "are read next run.")
 
     window.events.closing += on_closing
     if tray:

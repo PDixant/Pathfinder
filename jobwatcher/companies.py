@@ -173,7 +173,7 @@ def refresh_metrics(cfg, rows, force=False):
             r["metrics_updated"] = today.isoformat()
         except Exception as exc:
             log.warning("Metrics for %s (%s) failed: %s", r["company"], r["ticker"], exc)
-        time.sleep(cfg.get("metrics_delay_seconds", 0.5))
+        CANCEL.wait(cfg.get("metrics_delay_seconds", 0.5))
     return True
 
 

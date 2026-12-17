@@ -5,6 +5,16 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Stopping a run stops it
+
+**Fixed**
+
+- **Cancel run** now takes effect at once, in every step. Web searches used to carry on to the last one, using your
+  search credits, and job boards finished all their pages and waits first. Only saving what was found is left.
+- A board that was part way through is read again next run, so none of its jobs are marked as taken down by mistake.
+- Turning Google's hidden links back can no longer hold up a run: a slow answer is dropped after 10 seconds, and a run
+  spends about a minute on it at most. The log says how long web searches took.
+
 ### Updating without git trouble, and a faster start
 
 **Changed**
