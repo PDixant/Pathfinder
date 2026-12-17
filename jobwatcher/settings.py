@@ -84,7 +84,7 @@ FIELDS = {
     "tracker": [
         ("desktop_notifications", "bool", "Pop-up on your desktop when new matches arrive"),
         ("since_last_check_by_default", "bool", "Every run lists what appeared since your last check"),
-        ("check_all_companies_every_run", "bool", "Read every company on every run"),
+        ("check_all_companies_every_run", "bool", "Read every company on every run. Ones with no job board found, or nothing readable, are tried once a day either way"),
         ("retry_board_search_hours", "number", "Hours between guesses for companies with no board found"),
         ("check_every_minutes", "number", "Minutes between checks with --loop"),
     ],

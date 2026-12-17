@@ -185,6 +185,10 @@ def part_of_run(on=True):
     _local.in_run = on
 
 
+def in_run():
+    return getattr(_local, "in_run", False)
+
+
 def stopping():
     return getattr(_local, "in_run", False) and CANCEL.is_set()
 
@@ -323,12 +327,14 @@ class HostLimiter:
         self.next_slot = {}
         self.counts = Counter()
         self.blocked = set()  # sites that kept refusing this run; left alone until the next run
+        self.silent = set()  # careers sites that didn't answer twice running: not asked again this run
         self.strikes = Counter()
 
     def reset(self):
         with self.lock:
             self.counts.clear()
             self.blocked.clear()
+            self.silent.clear()
             self.strikes.clear()
 
     def refused(self, site):

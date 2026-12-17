@@ -277,7 +277,8 @@ since_last_check_by_default = false
 # Minutes between checks when running with --loop.
 check_every_minutes = 30
 
-# Read every company's job board and careers page on every run. Nothing is skipped.
+# Read every company's job board and careers page on every run. Companies with no job
+# board found, or nothing readable, are slow and rarely change, so they're tried once a day.
 # false = companies with no job board found are only retried every recheck_not_found_days.
 check_all_companies_every_run = true
 

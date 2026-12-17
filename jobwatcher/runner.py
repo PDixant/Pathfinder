@@ -59,6 +59,9 @@ def fetch_board(row, state, rules, has_text, now, max_age, window_start, known_b
     except Exception as exc:
         return {"row": row, "error": exc}
     if loaded is None:
+        site = HostLimiter.site(careers) if careers else ""
+        if site in LIMITER.silent and (state["companies"].get(row["company"]) or {}).get("result") in ("OK", "RETRY"):
+            return {"row": row, "deferred": f"{site} took too long to answer"}  # it was fine before: not lost, just slow
         return {"row": row, "missing": True}
     provider, res = loaded
     first_check = f"{provider}:{res['slug']}" not in known_boards
@@ -160,6 +163,7 @@ def board_owners(readers):
 # up the rest. How many of its boards are read at once; never more than parallel_requests.
 LANES = {"workday": 3, "website": 8, "other": 4}
 WAITING_AFTER = 5  # seconds without any board answering before the run says who it's waiting for
+ONCE_A_DAY = dt.timedelta(hours=20)  # a little under a day, so a daily run never just misses it
 SAVE_EVERY = 10  # seconds between saving what was read and showing new matches
 
 
@@ -173,13 +177,14 @@ def lane_of(row, state):
     return prefix if prefix in FETCHERS else "other"
 
 
-def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, on_saved=None):
+def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, on_saved=None, everyone=False):
     """Step 1: download each board's full list into the local store, one board per request
     wherever possible. Boards are saved a batch at a time as they're read, and on_saved(boards)
-    is called after each batch. Returns (companies.csv changed?, stats)."""
+    is called after each batch. everyone: also the companies that gave nothing earlier today (when you
+    ask for one by name). Returns (companies.csv changed?, stats)."""
     check_all = cfg.get("check_all_every_run", True)
-    # check_all: every company is read on every run, including ones with no board found yet
-    recheck = dt.timedelta(0) if check_all else dt.timedelta(days=cfg.get("recheck_not_found_days", 14))
+    # Companies with no board, or nothing readable, are tried once a day at most: they're slow, and rarely change
+    recheck = ONCE_A_DAY if check_all else dt.timedelta(days=cfg.get("recheck_not_found_days", 14))
     cap = int(cfg.get("max_detections_per_run", 40))
     detections_left = float("inf") if check_all or cap <= 0 else cap
     stats = Counter()
@@ -195,11 +200,14 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             continue
         missing = prev.get("result") == "NOT FOUND" or (not prev and r.get("status") == "not_found")
         last = parse_date(prev.get("checked")) or parse_date(r.get("verified"))
-        if missing and not verify and last and now - last < recheck:
+        # asked for, or changed in your company list since it was last tried
+        again = verify or everyone or (prev.get("entry") or entry_for(r)) != entry_for(r) \
+            or (prev.get("careers_url") or "") != (r.get("careers_url") or "")
+        if missing and not again and last and now - last < recheck:
             stats["skipped"] += 1
             continue
-        if (prev.get("result") == "NO JOBS READ" and not verify and not check_all and last
-                and now - last < dt.timedelta(hours=20) and reads_website(r)):
+        if (prev.get("result") == "NO JOBS READ" and not again and last
+                and now - last < ONCE_A_DAY and reads_website(r)):
             stats["unreadable"] += 1  # a careers site with nothing readable is tried once a day
             continue
         entry = entry_for(r)
@@ -241,9 +249,9 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             CANCEL.wait(delay)
         return out
 
-    log.info("Reading %d company boards (%d skipped as not found recently, %d waiting for detection%s)...",
+    log.info("Reading %d company boards (%d with no job board found yet are tried once a day, %d waiting for detection%s)...",
              len(todo), stats["skipped"], stats["waiting"],
-             f", {stats['unreadable']} careers sites with nothing readable rechecked daily"
+             f", {stats['unreadable']} careers sites with nothing readable are too"
              if stats["unreadable"] else "")
     emit("boards_started", total=len(todo))
     csv_dirty, today = False, now.astimezone().date().isoformat()
@@ -298,11 +306,11 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         if out.get("missing"):
             if reads_website(row) or (SETTINGS["career_sites"] and row.get("careers_url")):
                 why = ("The careers page could not be loaded (it may be down or block scripts). "
-                       "Retried in a few days.")
+                       "Tried again once a day.")
             else:
                 why = ("No job board found yet (board names are guessed again once a day). Add the "
                        "careers_url or slug in your company list (Companies screen), or run --find-career-pages.")
-            record.update(result="NOT FOUND", error=why)
+            record.update(result="NOT FOUND", error=why, entry=entry_for(row))
             state["companies"][company] = record
             if row.get("status") != "not_found":
                 row.update(status="not_found", verified=today)
@@ -329,6 +337,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         record.update(result="NO JOBS READ" if nothing_read else "OK", provider=provider, slug=slug,
                       open=len(out["postings"]), error=res.get("note", ""), partial=bool(res.get("partial")),
                       last_ok=now.isoformat())
+        if nothing_read:
+            record["entry"] = entry_for(row)
         if res.get("system"):
             record["system"] = res["system"]
         if row.get("region") in ADDED_BY_RUN and AWAY_RUNS:
@@ -636,7 +646,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
                 emit("matches_saved", count=len(fresh))
 
         if not offline:  # step 1: download
-            changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, track_new)
+            changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, track_new,
+                                       everyone=only is not None)
             csv_dirty = changed or csv_dirty
         csv_dirty = take_pending_company_edits(cfg, all_rows) or csv_dirty  # edits made in the app meanwhile
         if csv_dirty:
