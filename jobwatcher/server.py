@@ -855,6 +855,21 @@ def create_app(token, dev=False, schedule=False):
         return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
                                files.state().get("companies") or {}, files.company_rows(cfg), days=days)
 
+    @app.get("/api/jobs/today")
+    def jobs_today():
+        """Open matches for the Today page: only what it shows, all of it already in the tracker. The full
+        list also reads and scores every description, which Today has no use for and shouldn't wait on."""
+        out = []
+        for j in files.jobs(config_or_fail()).values():
+            if j.get("open"):
+                fit = j.get("fit") or {}
+                out.append({"key": j["key"], "company": j.get("company", ""), "title": j.get("title", ""), "open": True,
+                            "region": j.get("region", ""), "level": j.get("level", ""), "found": j.get("found"),
+                            "posted": j.get("posted"), "status": j.get("status") or "New",
+                            "fit": {k: fit.get(k) for k in ("verdict", "score", "summary")} if fit else None})
+        out.sort(key=lambda j: (j["found"] or "", j["posted"] or ""), reverse=True)
+        return out
+
     @app.get("/api/jobs")
     def jobs():
         cfg = config_or_fail()

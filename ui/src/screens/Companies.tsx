@@ -128,7 +128,7 @@ export function Companies() {
       </div>
       {result !== null && <p className="hint" style={{ marginBottom: 16 }}>{resultInfo(result).explain}</p>}
       <ErrorNote error={companies.error} />
-      {!companies.data ? <TableSkeleton /> : !shown.length ? (
+      {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
         <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
       ) : (
         <Table label="Companies" data={shown} columns={columns} rowKey={(c) => c.company} selected={selected}

@@ -6,7 +6,7 @@ import { ago, day, n, plural } from "../format";
 import { toast } from "../live";
 import { go } from "../router";
 import { attempt, DraftForm, useRefresh } from "../screens/Outreach";
-import { ErrorNote, External, Icon, Skeleton } from "./bits";
+import { ErrorNote, External, Icon, Skeleton, Spinner } from "./bits";
 import { useClaudeConsent } from "./ClaudeConsent";
 
 const copyEmail = (email: string) =>
@@ -44,8 +44,6 @@ export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => v
     </button>
   );
 }
-
-const Spinner = () => <span className="spinner" aria-hidden="true" />;
 
 /** Above the table while lookups run: how many are left, and that nothing has to wait for them. */
 export function LookingUp({ jobs }: { jobs: Job[] }) {

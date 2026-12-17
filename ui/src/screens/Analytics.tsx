@@ -36,7 +36,7 @@ export function Analytics() {
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       <ErrorNote error={q.error} />
-      {!d ? <TableSkeleton /> : (
+      {!d ? <TableSkeleton label="Working out your charts" /> : (
         <>
           <dl className="an-tiles">
             <Tile label="Open matches" value={d.totals.open_matches} />

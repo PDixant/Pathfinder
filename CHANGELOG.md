@@ -14,6 +14,8 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
   yours in a folder ending in `.your-edits`, and updates. No git commands needed.
 - **Jobs load much faster when you open Pathfinder.** What's read from each job description is kept between launches, and
   matching your resume's skills takes a fraction of the time.
+- **Today shows your latest matches straight away**, without waiting for every job description to be read.
+- Anything still loading now says so.
 
 ### Report a problem and Suggest a feature work again
 

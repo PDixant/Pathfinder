@@ -703,6 +703,42 @@ def test_feedback_details_leave_out_keys_and_your_name(client, monkeypatch):
     assert home not in got["log"] and "~/Pathfinder" in got["log"]
 
 
+def test_today_never_waits_for_descriptions(client, monkeypatch):
+    from jobwatcher.server import Signals
+    full = [j for j in client.get("/api/jobs").json() if j["open"]]
+
+    def reading(*a, **k):
+        raise AssertionError("Today read the descriptions")
+    monkeypatch.setattr(Signals, "for_jobs", reading)
+    today = client.get("/api/jobs/today").json()
+    assert today and {j["key"] for j in today} == {j["key"] for j in full}
+    same = {j["key"]: j for j in full}
+    assert all(j[k] == same[j["key"]][k] for j in today for k in j)
+
+
+def test_what_was_read_is_kept_until_something_changes(client, monkeypatch):
+    import sqlite3
+    from jobwatcher import server, signals
+    cfg = server.load_config()
+    tracked, reads, real = server.load_jobs(cfg), [], signals.read
+    monkeypatch.setattr(signals, "read", lambda job, text: (reads.append(job["key"]), real(job, text))[1])
+    first, _ = server.Signals().for_jobs(cfg, tracked)
+    assert first and server.Signals().for_jobs(cfg, tracked)[0] == first
+    reads.clear()
+    server.Signals().for_jobs(cfg, tracked)  # as if the app had just opened
+    assert reads == []
+    key = next(iter(first))
+    server.Signals().for_jobs(cfg, {**tracked, key: {**tracked[key], "title": "Another title"}})
+    assert reads == [key]
+    reads.clear()
+    db = sqlite3.connect(server.db_path(cfg))
+    with db:
+        db.execute("UPDATE readings SET value='{broken' WHERE key=?", (key,))
+    db.close()
+    server.Signals().for_jobs(cfg, {**tracked, key: {**tracked[key], "title": "Another title"}})
+    assert reads == [key]  # a damaged entry is read again, not shown
+
+
 def test_a_repeating_log_line_is_kept_once():
     from jobwatcher.feedback import _without_repeats
     log = ["2026-12-16 19:10  same", "2026-12-16 19:11  same", "2026-12-16 19:12  same", "2026-12-16 19:13  other", "", "x"]

@@ -49,7 +49,7 @@ export function FoundOnGoogle() {
     { id: "at", header: "Found", accessorKey: "at", size: 110, cell: (c) => <span title={when(c.row.original.at)}>{ago(c.row.original.at)}</span> },
   ], []);
 
-  if (found.isPending) return <TableSkeleton />;
+  if (found.isPending) return <TableSkeleton label="Loading what Google found" />;
   if (found.error) return <ErrorNote error={found.error} />;
   if (!all.length) {
     return (
