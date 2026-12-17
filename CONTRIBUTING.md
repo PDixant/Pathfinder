@@ -58,5 +58,14 @@ Every test runs against a throwaway folder, never yours, and no test reaches a r
 ## Say what changed
 
 Open a pull request rather than pushing to `main`, so anyone can see what changed and why. If people using
-Pathfinder would notice the change, add a line to `CHANGELOG.md` under **Unreleased**. Say so there too if it
-sends anything new to another service.
+Pathfinder would notice the change, give it a version:
+
+1. Add a heading at the top of `CHANGELOG.md`, like `## 1.9.0 (2026-12-20): What it's about`, with what changed under
+   **Added**, **Changed** or **Fixed**. Start each line with the short version in bold. These words are what the app
+   shows when it offers the update, so write them for the person using it. Say so there too if it sends anything new to
+   another service.
+2. Put the same number in `jobwatcher/__init__.py` and `pyproject.toml`. Raise the last number for fixes, the middle one
+   for something new, and the first when people have to change something themselves. A test checks that all three agree.
+
+Once it's merged into `main` and the tests pass, `.github/workflows/release.yml` publishes that version as a release on
+GitHub with the same notes. A change nobody would notice needs no new version, and no release is made.

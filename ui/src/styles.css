@@ -1115,8 +1115,6 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .old-task { display: flex; justify-content: space-between; gap: var(--s4); align-items: center; }
 .topic-made { margin-top: var(--s4); font: 400 14px/20px var(--font-sans); }
 .topic-made code { font: 400 12px/18px var(--font-mono); padding: var(--s2) var(--s3); border-radius: var(--r-xs); background: var(--surface-sunken); user-select: all; }
-.update-changes { margin: var(--s4) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s3); font: 400 14px/20px var(--font-sans); }
-.update-changes li { display: flex; justify-content: space-between; gap: var(--s4); }
 .updating { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: var(--scrim); }
 
 /* ================================================================ welcome */
@@ -1238,11 +1236,18 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 .theme-preview::before { content: ""; position: absolute; left: 8px; top: 7px; right: 0; bottom: 0; border-radius: 4px 0 0 0; background: var(--pv-surface); }
 .theme-preview::after { content: ""; position: absolute; left: 14px; top: 15px; width: 20px; height: 2px; border-radius: 1px; background: var(--pv-light); }
 
-/* Run now's update question */
-.update-ask .versions { margin-top: var(--s5); }
-.change-list { margin-top: var(--s3); padding-left: 0; display: grid; gap: var(--s2); max-height: 240px; overflow: auto; }
-.change-list li { display: flex; justify-content: space-between; gap: var(--s5); font: 400 15px/22px var(--font-sans); color: var(--text); }
-.change-list li > span:first-child { min-width: 0; }
+/* What's new: each version, then what changed */
+.news { display: grid; gap: var(--s5); margin-top: var(--s4); }
+.news-title { font: 500 15px/22px var(--font-sans); color: var(--text); }
+.news-title .num { display: inline-block; min-width: 44px; color: var(--text-tertiary); font-weight: 400; }
+.news ul { margin: var(--s3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s3); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.news li { position: relative; padding-left: var(--s5); }
+.news li::before { content: ""; position: absolute; left: 0; top: 9px; width: 8px; height: 1px; background: var(--line-strong); }
+.news b { font-weight: 500; color: var(--text); }
+.news-scroll { max-height: min(46vh, 420px); overflow: auto; margin-top: var(--s4); padding-right: var(--s4); }
+.popover .news { gap: var(--s3); }
+.popover .news-title { font-size: 14px; line-height: 20px; }
+.update-step { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s4); }
 
 /* Settings: every field's whole value can be copied, as one CSV line for lists */
 .field-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }

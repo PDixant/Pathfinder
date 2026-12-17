@@ -759,6 +759,16 @@ def test_what_was_read_is_kept_until_something_changes(client, monkeypatch):
     assert reads == [key]  # a damaged entry is read again, not shown
 
 
+def test_whats_new_shows_once_after_an_update(client):
+    from jobwatcher.server import set_meta_value
+    first = client.get("/api/news").json()
+    assert first["version"] == jw.__version__ and [r["version"] for r in first["news"]] == [jw.__version__]
+    set_meta_value(jw.load_config(), "seen_version", "1.5.0")
+    assert "1.7.0" in [r["version"] for r in client.get("/api/news").json()["news"]]
+    client.post("/api/news/seen")
+    assert client.get("/api/news").json()["news"] == []
+
+
 def test_a_repeating_log_line_is_kept_once():
     from jobwatcher.feedback import _without_repeats
     log = ["2026-12-16 19:10  same", "2026-12-16 19:11  same", "2026-12-16 19:12  same", "2026-12-16 19:13  other", "", "x"]

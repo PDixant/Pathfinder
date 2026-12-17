@@ -5,7 +5,7 @@ import { External, Icon, Logo } from "./components/bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "./brand";
 import { Welcome } from "./components/Welcome";
 import { RunControls, RunPill } from "./components/RunControls";
-import { UpdateBeforeRun, UpdateNotice } from "./components/Update";
+import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
 import { FeedbackNav } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
@@ -163,6 +163,7 @@ export function App() {
       {setup.data?.needed && !welcomed && <Welcome companies={setup.data.companies} onDone={() => setWelcomed(true)} />}
 
       <UpdateBeforeRun />
+      {setup.data && !setup.data.needed && <WhatsNew />}
       <div className="toasts" aria-live="polite">
         {live.toasts.map((t) => (
           <div key={t.id} className={`toast tone-${t.tone}`} role={t.tone === "bad" ? "alert" : "status"}>

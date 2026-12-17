@@ -1,0 +1,49 @@
+# Publishes a release on GitHub when a new version reaches main and its tests pass.
+# The version is in jobwatcher/__init__.py and pyproject.toml, and the notes come from CHANGELOG.md.
+# A push that doesn't change the version releases nothing.
+name: release
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    # Only for pushes to this repository's own main, never for a pull request
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # to make the tag and the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: version
+        run: python packaging/release.py "$RUNNER_TEMP/notes.md" >> "$GITHUB_OUTPUT"
+      - name: Publish it, unless this version is already out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TITLE: ${{ steps.version.outputs.title }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/v$VERSION" --silent 2>/dev/null; then
+            echo "Pathfinder $VERSION is already released."
+            exit 0
+          fi
+          gh release create "v$VERSION" --target "$COMMIT" --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest

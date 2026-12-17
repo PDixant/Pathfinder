@@ -146,6 +146,8 @@ Want it checking all day? Turn on **Keep running after closing**. Closing the wi
 
 When a new version is on GitHub, **New version ready** appears at the top right of the app, with what changed. **Update now** downloads it, installs anything new it needs, and reopens Pathfinder on it. **Settings → Updates** shows your version and has **Check for updates**.
 
+After an update, Pathfinder opens with a short note on what's new. Versions are numbered, and each one is also a [release on GitHub](https://github.com/PDixant/findJobApplications/releases).
+
 **Run now** checks first. If GitHub has a newer version, it lists what changed since yours and asks: **Update, then run** installs it, reopens Pathfinder and starts the run by itself, or **Run this version** runs as you are (and doesn't ask again about that version until Pathfinder reopens). Offline, or if GitHub takes more than 10 seconds to answer, the run just starts. Scheduled runs never stop to ask.
 
 | How you got Pathfinder | How it updates |
@@ -344,7 +346,7 @@ pyinstaller --noconfirm packaging/pathfinder.spec   # dist/Pathfinder/Pathfinder
 iscc packaging\pathfinder.iss                       # optional installer, with Inno Setup 6
 ```
 
-These builds aren't code-signed, so Windows SmartScreen warns about them. They aren't published as releases.
+These builds aren't code-signed, so Windows SmartScreen warns about them. They aren't attached to the releases on GitHub, which have the source code and what's new.
 
 ## For developers
 
@@ -352,6 +354,7 @@ These builds aren't code-signed, so Windows SmartScreen warns about them. They a
 - **Packages:** `pyproject.toml` is the one list. `requirements.txt` has only what a run needs, `requirements-app.txt` adds the desktop app, `requirements-extras.txt` the optional stock metrics and pop-ups, and `requirements-dev.txt` the tests.
 - **Data folder:** `JOBWATCHER_HOME` overrides it. By default it's the source folder, or `%APPDATA%\JobWatcher` for an installed copy.
 - **Checks on GitHub:** `.github/workflows/tests.yml` runs the tests on Windows, macOS and Linux with Python 3.10 and 3.13, runs the real installer and uninstaller on each, checks the committed interface is up to date, and looks for known security problems in the packages (pip-audit and npm audit) every push and every Monday. Dependabot (`.github/dependabot.yml`) proposes package updates weekly.
+- **Releases:** a new version number merged into `main` becomes a release once the tests pass, with its notes from `CHANGELOG.md`. [CONTRIBUTING](../CONTRIBUTING.md#say-what-changed) says how to number a change.
 - **Tests** use fake job boards, a fake search service and a fake Claude, so they make no outside requests:
 
   ```bash

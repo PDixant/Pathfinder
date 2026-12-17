@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, ApiError, send, type UpdateInfo, type UpdateResult } from "../api";
-import { External, Jewels, Logo, useDismiss } from "./bits";
+import { api, ApiError, send, type Release, type UpdateInfo, type UpdateResult } from "../api";
+import { External, Jewels, Logo, Spinner, useDismiss } from "./bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "../brand";
-import { toast } from "../live";
+import { clearUpdateStep, toast, useLive } from "../live";
 import { go } from "../router";
 
 const THREE_HOURS = 3 * 60 * 60 * 1000;
@@ -23,10 +23,13 @@ export function useApplyUpdate() {
   const [state, setState] = useState<"idle" | "working" | "restarting" | "reopen">("idle");
   // program files were edited on this computer: the update waits for a yes
   const [question, setQuestion] = useState<{ text: string; answer: (yes: boolean) => void } | null>(null);
+  const [packages, setPackages] = useState(false); // this version needs more installed, so opening takes longer
   async function run(thenRun?: string, saveChanges = false): Promise<boolean> {
+    clearUpdateStep();
     setState("working");
     try {
       const r = await send<UpdateResult>("update/apply", "POST", { ...(thenRun ? { then_run: thenRun } : {}), save_changes: saveChanges });
+      setPackages(r.packages);
       setState(r.restart ? "restarting" : "reopen");
       client.invalidateQueries({ queryKey: ["update"] });
       return true;
@@ -43,11 +46,48 @@ export function useApplyUpdate() {
       return false;
     }
   }
-  return { state, question, run };
+  return { state, question, packages, run };
 }
 
-export const changeCount = (u: UpdateInfo) =>
-  u.behind ? `${u.behind} ${u.behind === 1 ? "change" : "changes"}` : "a new version";
+/** The new version by name, or just "A new version" when GitHub doesn't say. */
+export const newVersion = (u: UpdateInfo) =>
+  u.version ? `Pathfinder ${u.version}`
+    : u.kind === "installed" || u.kind === "portable" ? `Pathfinder ${(u.latest ?? "").replace(/^v/, "")}` : "A new version";
+
+/** What's new, version by version, in the changelog's own words. brief: only each version's title and opening words. */
+export function News({ releases, brief, limit = 99 }: { releases: Release[]; brief?: boolean; limit?: number }) {
+  const shown = releases.slice(0, limit);
+  return (
+    <div className="news">
+      {shown.map((r) => (
+        <section key={r.version}>
+          <p className="news-title"><span className="num">{r.version}</span>{r.title && <> {r.title}</>}</p>
+          {!brief && (
+            <ul>
+              {r.items.map((i) => (
+                <li key={i.text}>{i.lead && i.text.startsWith(i.lead) ? <><b>{i.lead}</b>{i.text.slice(i.lead.length)}</> : i.text}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+      {releases.length > shown.length && <p className="quiet">and {releases.length - shown.length} earlier {releases.length - shown.length === 1 ? "version" : "versions"}</p>}
+    </div>
+  );
+}
+
+/** What changed: the news when there is some, else the plain list of changes. */
+function WhatChanged({ u, brief, limit }: { u: UpdateInfo; brief?: boolean; limit?: number }) {
+  if (u.news?.length) return <News releases={u.news} brief={brief} limit={limit} />;
+  const shown = u.changes.slice(0, 5);
+  if (!shown.length) return <p className="hint">Small fixes.</p>;
+  return (
+    <ul className="update-list">
+      {shown.map((c) => <li key={c.sha + c.message}>{c.message}</li>)}
+      {u.changes.length > shown.length && <li>and {u.changes.length - shown.length} more</li>}
+    </ul>
+  );
+}
 
 function SaveChangesAsk({ text, answer }: { text: string; answer: (yes: boolean) => void }) {
   const first = useRef<HTMLButtonElement>(null);
@@ -77,19 +117,35 @@ function SaveChangesAsk({ text, answer }: { text: string; answer: (yes: boolean)
 }
 
 /** What an update shows on top of the window: a question about files you changed, then the restart. */
-export function UpdatingNote({ apply: { state, question } }: { apply: ReturnType<typeof useApplyUpdate> }) {
+export function UpdatingNote({ apply: { state, question, packages } }: { apply: ReturnType<typeof useApplyUpdate> }) {
+  const { updateStep } = useLive();
   if (question) return <SaveChangesAsk {...question} />;
-  if (state !== "restarting" && state !== "reopen") return null;
-  return (
+  if (state === "idle") return null;
+  if (state === "working") {
+    return createPortal(
+      <div className="scrim" role="status">
+        <div className="modal">
+          <h2>Updating Pathfinder</h2>
+          <p className="update-step"><Spinner />{updateStep || "Getting ready"}</p>
+          <p className="hint" style={{ marginTop: 16 }}>Pathfinder closes and opens again by itself when it's done. Your settings, jobs and keys stay as they are.</p>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+  return createPortal(
     <div className="scrim" role="status">
       <div className="modal">
         <h2>{state === "restarting" ? "Updated" : "Updated. Open it again"}</h2>
         <p>{state === "restarting"
-          ? "Pathfinder closes and opens on the new version in a few seconds. Your settings and jobs are as you left them."
+          ? packages
+            ? "Pathfinder closes now and opens on the new version. This one needs a few more parts installed first, so it can take a minute or two."
+            : "Pathfinder closes and opens on the new version in a few seconds. Your settings and jobs are as you left them."
           : "Close Pathfinder and open it again to use the new version."}</p>
         {state === "restarting" && <p style={{ marginTop: 24 }}><Jewels lit /></p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -117,13 +173,8 @@ export function UpdateNotice() {
       </button>
       {open && (
         <div className="popover" role="dialog" aria-label="New version">
-          <p className="t-title-s">Pathfinder has {changeCount(u)}</p>
-          {u.changes.length > 0 && (
-            <ul className="update-list">
-              {u.changes.slice(0, 4).map((c) => <li key={c.sha + c.message}>{c.message || "Changes"}</li>)}
-              {u.changes.length > 4 && <li>and {u.changes.length - 4} more</li>}
-            </ul>
-          )}
+          <p className="t-title-s">{newVersion(u)} is ready</p>
+          <WhatChanged u={u} brief limit={4} />
           <p className="hint" style={{ marginTop: 16 }}>Your settings, company list, jobs and keys stay as they are.</p>
           <div className="card-foot" style={{ marginTop: 20 }}>
             {u.can_update ? (
@@ -169,21 +220,9 @@ export function UpdatesPanel() {
           <p className="hint">{have}. Made by <External href={REPO_URL}>{AUTHOR}</External>; the code is on GitHub.</p>
         </div>
       </div>
-      <p style={{ marginTop: 16 }}>{!u.newer ? "You have the latest version."
-        : u.behind ? `There's a newer version: ${changeCount(u)}.`
-        : `Pathfinder ${(u.latest ?? "").replace(/^v/, "")} is ready.`}</p>
+      <p style={{ marginTop: 16 }}>{u.newer ? `${newVersion(u)} is ready. Here's what's new since yours.` : "You have the latest version."}</p>
       {u.problem && <p className="hint" style={{ marginTop: 8 }}>{u.problem}</p>}
-      {u.newer && u.changes.length > 0 && (
-        <ul className="update-changes">
-          {u.changes.slice(0, 10).map((c) => (
-            <li key={c.sha + c.message}>
-              <span>{c.message || "Changes"}</span>
-              {c.date && <span className="quiet num">{new Date(c.date).toLocaleDateString()}</span>}
-            </li>
-          ))}
-          {u.changes.length > 10 && <li className="quiet">and {u.changes.length - 10} more</li>}
-        </ul>
-      )}
+      {u.newer && <WhatChanged u={u} />}
       <div className="card-foot">
         {u.newer && u.can_update && (
           <button className="button primary" onClick={() => apply.run()} disabled={apply.state !== "idle"}>
@@ -192,7 +231,7 @@ export function UpdatesPanel() {
         )}
         {u.newer && !u.can_update && u.url && <External href={u.url}>Download the new version</External>}
         <button className="button" onClick={checkNow} disabled={checking}>{checking ? "Checking" : "Check for updates"}</button>
-        {u.url && u.newer && u.can_update && <External href={u.url}>See the changes on GitHub</External>}
+        {u.url && u.newer && u.can_update && <External href={u.url}>See the code changes</External>}
       </div>
       <p className="hint" style={{ marginTop: 24 }}>
         {u.kind === "git" ? "This folder is a git clone, so updating pulls the newest code from GitHub."
@@ -244,17 +283,6 @@ function answer(choice: Choice) {
   tell();
 }
 
-const short = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
-
-function versionLine(u: UpdateInfo, side: "yours" | "new") {
-  if (u.kind === "installed" || u.kind === "portable") {
-    return side === "yours" ? `Pathfinder ${u.current}` : `Pathfinder ${(u.latest ?? "").replace(/^v/, "")}`;
-  }
-  if (side === "yours") return [`Pathfinder ${u.current}`, u.commit, short(u.date)].filter(Boolean).join(", ");
-  const newest = u.changes[0];
-  return [u.latest, newest?.date ? short(newest.date) : ""].filter(Boolean).join(", ") || "the newest version";
-}
-
 /** The question Run now asks when GitHub has a newer version: what changed, and what to do. */
 export function UpdateBeforeRun() {
   const ask = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => asking);
@@ -267,40 +295,26 @@ export function UpdateBeforeRun() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [ask, apply.state]);
-  if (apply.state === "restarting" || apply.state === "reopen") return <UpdatingNote apply={apply} />;
+  if (apply.state !== "idle") return <UpdatingNote apply={apply} />;
   if (!ask) return null;
   const u = ask.info;
-  const shown = u.changes.slice(0, 12);
-  const more = (u.behind ?? u.changes.length) - shown.length;
   const update = async () => {
     if (await apply.run(ask.mode)) answer("update");  // if it didn't go through, the choice stays open
   };
   return createPortal(
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && apply.state === "idle" && answer("cancel")}>
+    <div className="scrim" onClick={(e) => e.target === e.currentTarget && answer("cancel")}>
       <div className="modal update-ask" role="dialog" aria-modal="true" aria-labelledby="update-ask-title">
-        <h2 id="update-ask-title">A new version is ready</h2>
-        <p>Before this run, you can update. Your settings, company list, jobs and keys stay as they are.</p>
-        <dl className="facts versions">
-          <div><dt>You have</dt><dd>{versionLine(u, "yours")}</dd></div>
-          <div><dt>On GitHub</dt><dd>{versionLine(u, "new")}</dd></div>
-        </dl>
-        <p className="t-title-s" style={{ marginTop: 20 }}>
-          What changed{u.behind ? ` (${u.behind} ${u.behind === 1 ? "change" : "changes"})` : ""}
-        </p>
-        <ul className="change-list">
-          {shown.map((c, i) => (
-            <li key={c.sha + i}><span>{c.message || "Changes"}</span>{c.date && <span className="quiet num">{short(c.date)}</span>}</li>
-          ))}
-          {more > 0 && <li className="quiet">and {more} more{u.url ? ", " : ""}{u.url && <External href={u.url}>all of them on GitHub</External>}</li>}
-        </ul>
+        <h2 id="update-ask-title">{newVersion(u)} is ready</h2>
+        <p>You have {u.current}. Update before this run? Your settings, company list, jobs and keys stay as they are.</p>
+        <div className="news-scroll" tabIndex={0} role="region" aria-label="What's new"><WhatChanged u={u} /></div>
         {u.problem && <p className="hint" style={{ marginTop: 16 }}>{u.problem}</p>}
         <div className="card-foot" style={{ marginTop: 28 }}>
           {u.can_update ? (
             <>
-              <button ref={first} className="button primary" onClick={update} disabled={apply.state !== "idle"}>
-                {apply.state === "working" ? "Updating" : "Update, then run"}
+              <button ref={first} className="button primary" onClick={update}>
+                Update, then run
               </button>
-              <button className="button" onClick={() => answer("run")} disabled={apply.state !== "idle"}>Run this version</button>
+              <button className="button" onClick={() => answer("run")}>Run this version</button>
             </>
           ) : (
             <>
@@ -308,10 +322,43 @@ export function UpdateBeforeRun() {
               <button ref={first} className="button primary" onClick={() => answer("run")}>Run this version</button>
             </>
           )}
-          <button className="text-button" onClick={() => answer("cancel")} disabled={apply.state !== "idle"}>Cancel</button>
+          <button className="text-button" onClick={() => answer("cancel")}>Cancel</button>
         </div>
       </div>
-      <UpdatingNote apply={apply} />
+    </div>,
+    document.body,
+  );
+}
+
+/** Once, after an update: what's new in the version now open. */
+export function WhatsNew() {
+  const client = useQueryClient();
+  const got = useQuery({ queryKey: ["news"], queryFn: () => api<{ version: string; news: Release[] }>("news"), staleTime: Infinity });
+  const [closed, setClosed] = useState(false);
+  const first = useRef<HTMLButtonElement>(null);
+  const open = Boolean(got.data?.news.length) && !closed;
+  useEffect(() => {
+    if (!open) return;
+    first.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  if (!open || !got.data) return null;
+  function close() {
+    setClosed(true);
+    send("news/seen", "POST", {}).then(() => client.setQueryData(["news"], { version: got.data?.version ?? "", news: [] })).catch(() => undefined);
+  }
+  return createPortal(
+    <div className="scrim" onClick={(e) => e.target === e.currentTarget && close()}>
+      <div className="modal update-ask" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+        <h2 id="whats-new-title">Pathfinder is now {got.data.version}</h2>
+        <p>Here's what's new.</p>
+        <div className="news-scroll" tabIndex={0} role="region" aria-label="What's new"><News releases={got.data.news} /></div>
+        <div className="card-foot" style={{ marginTop: 28 }}>
+          <button ref={first} className="button primary" onClick={close}>Got it</button>
+        </div>
+      </div>
     </div>,
     document.body,
   );
