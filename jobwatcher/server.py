@@ -1357,6 +1357,13 @@ def create_app(token, dev=False, schedule=False):
         hub.publish("job_changed", {})
         return {**resume_status(cfg), "kind": kind, "found": found if "resume" in changes else [], "readable": bool(found)}
 
+    def _search_cost(cfg):
+        s = cfg["search"]
+        long = [q["query"] for q in search_queries(cfg) if not query_fits(q["query"], s["provider"])]
+        return {"pages_per_query": s["pages_per_query"], "all_results": bool(s.get("all_results")),
+                "queries": most_queries(s, len(search_queries(cfg, retired=files.state().get("search", {}).get("retired")))),
+                "too_long": long}
+
     @app.post("/api/settings/preview")
     def preview_settings(body: dict = Body(...)):
         make_my_copies()
@@ -1366,7 +1373,7 @@ def create_app(token, dev=False, schedule=False):
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
         return {"explain": describe_config(cfg), "summary": summarize_config(cfg), "searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
-                "pages_per_query": cfg["search"]["pages_per_query"]}
+                **_search_cost(cfg)}
 
     @app.post("/api/search/build")
     def build_searches(body: dict = Body(...)):
@@ -1377,7 +1384,7 @@ def create_app(token, dev=False, schedule=False):
     def search_list():
         cfg = config_or_fail()
         return {"searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
-                "pages_per_query": cfg["search"]["pages_per_query"]}
+                **_search_cost(cfg)}
 
     @app.put("/api/settings")
     def put_settings(body: dict = Body(...)):

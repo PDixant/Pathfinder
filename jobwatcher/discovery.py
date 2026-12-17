@@ -275,13 +275,31 @@ def run_search(cfg, state, rows, now, look_back=None):
         log.info("Web search skipped: no searches to run (pick a job site under [search], or add my_queries).")
         _skipped(state, now, "no_searches")
         return False
-    per_search = []  # what each search turned up: its queries, and the boards it saw first
     for search in searches:
+        if not query_fits(search["query"], provider):
+            log.warning("This search is longer than %s reads, so the end of it is ignored. Shorten it in Settings, "
+                        "Finding companies: %s", "Brave" if provider == "brave" else "Google", search["query"][:160])
+    pages = int(s["pages_per_query"])
+    known = {board_key(r["board"], r["slug"]) for r in rows if r.get("board") and r.get("slug")}
+
+    def read_on(page, results, fresh, waiting):
+        """Whether to ask for another page. Google sometimes leaves a result or two off a page that isn't
+        the last, so only a clearly short one ends a search."""
+        if len(results) < SEARCH_PAGE_SIZE[provider] * 0.7:
+            return False
+        if page < pages:
+            return True
+        # All results: past the usual pages, go on while a page still finds a company you don't have, and
+        # never at the cost of the searches still waiting.
+        return bool(s.get("all_results") and fresh and page < ALL_RESULTS_PAGES
+                    and queries + waiting * pages < ALL_RESULTS_PER_RUN)
+    per_search = []  # what each search turned up: its queries, and the boards it saw first
+    for nth, search in enumerate(searches, start=1):
         query = search["query"]
         mine = {"query": query, "mine": bool(search.get("mine")), "queries": 0, "boards": 0, "first": [],
                 "results": []}
         per_search.append(mine)
-        for page in range(1, int(s["pages_per_query"]) + 1):
+        for page in range(1, max(pages, ALL_RESULTS_PAGES) + 1):
             if queries >= left or failed:
                 break
             try:
@@ -295,6 +313,7 @@ def run_search(cfg, state, rows, now, look_back=None):
                 break
             queries += 1
             mine["queries"] += 1
+            fresh = False
             for link, title in results:
                 b = board_from_url(link)
                 hit = {"url": link, "title": (title or "")[:140], "board": board_key(*b) if b else ""}
@@ -303,13 +322,14 @@ def run_search(cfg, state, rows, now, look_back=None):
                     if board_key(*b) not in found:
                         found[board_key(*b)] = (b[0], b[1], title, link)
                         mine["first"].append(board_key(*b))
+                        fresh = fresh or board_key(*b) not in known
                     else:
                         hit["outcome"] = "repeat"  # an earlier search in this run already had it
                 else:
                     hit["outcome"] = "hidden" if is_google_redirect(link) else "not_board"
                 if len(mine["results"]) < RESULTS_PER_SEARCH:
                     mine["results"].append(hit)
-            if len(results) < SEARCH_PAGE_SIZE[provider]:
+            if not read_on(page, results, fresh, len(searches) - nth):
                 break
     used[month] = used.get(month, 0) + queries
     if failed:

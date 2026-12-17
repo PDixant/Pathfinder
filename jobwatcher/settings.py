@@ -55,6 +55,8 @@ FIELDS = {
                                        "if it found companies that haven't had a job for you yet)"),
         ("pages_per_query", "number", "Result pages (10 results each) to read per search. 3 to 5 is plenty: "
                                       "most searches run out of fresh results before page 5"),
+        ("all_results", "bool", "Keep reading past that while a page still finds a company you don't have, up to 10 pages "
+                                "a search and 40 queries a run"),
         ("monthly_query_limit", "number", "Never use more searches than this in a month"),
         ("new_companies", "choice:watch,review", "watch = start watching new companies right away; review = add them turned off"),
         ("career_page_lookups_per_run", "number", "Companies with no job board to look up each run, one search each. "

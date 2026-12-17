@@ -11,7 +11,7 @@ import { Chips } from "./Settings";
 
 type Want = { sites: string[]; titles: string[]; places: string[]; mention: string[]; skip_titles: string[]; skip_words: string[] };
 type Built = {
-  searches: { query: string; words: number; url: string }[]; tips: { tone: "info" | "good" | "bad"; text: string }[];
+  searches: { query: string; words: number; fits: boolean; url: string }[]; tips: { tone: "info" | "good" | "bad"; text: string }[];
   queries_per_run: number; queries_per_month: number; limit: number;
 };
 
@@ -19,7 +19,6 @@ const BOARDS: [string, string][] = [
   ["ashby", "Ashby"], ["greenhouse", "Greenhouse"], ["lever", "Lever"], ["workday", "Workday"], ["workable", "Workable"],
   ["smartrecruiters", "SmartRecruiters"], ["gem", "Gem"], ["rippling", "Rippling"], ["breezy", "Breezy HR"], ["bamboohr", "BambooHR"],
 ];
-const MAX_WORDS = 32;
 const EMPTY: Want = { sites: ["ashby", "greenhouse"], titles: [], places: [], mention: [], skip_titles: [], skip_words: [] };
 const plural = (count: number, one: string, many: string) => `${n(count)} ${count === 1 ? one : many}`;
 
@@ -40,7 +39,7 @@ export function SearchBuilder({ start, own, onAdd }: {
   const change = (patch: Partial<Want>) => setWant((w) => ({ ...w, ...patch }));
   const data = built.data;
   const fresh = (data?.searches ?? []).filter((s) => !own.includes(s.query));
-  const blocked = !data?.searches.length || !want.titles.length || data.searches.some((s) => s.words > MAX_WORDS);
+  const blocked = !data?.searches.length || !want.titles.length || data.searches.some((s) => !s.fits);
 
   function add() {
     onAdd(fresh.map((s) => s.query));
@@ -98,7 +97,7 @@ export function SearchBuilder({ start, own, onAdd }: {
                     <li key={s.query}>
                       <code>{s.query}</code>
                       <span className="builder-meta">
-                        <span className={s.words > MAX_WORDS ? "is-over" : undefined}>{s.words} of {MAX_WORDS} words</span>
+                        <span className={s.fits ? undefined : "is-over"}>{plural(s.words, "word", "words")}{s.fits ? "" : ", too long"}</span>
                         <External href={s.url}>Try in Google</External>
                       </span>
                     </li>
