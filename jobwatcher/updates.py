@@ -87,7 +87,7 @@ def git(*args, timeout=60):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
     try:
         return subprocess.run([exe, "-C", str(ROOT), *args], capture_output=True, text=True,
-                              timeout=timeout, env=env, creationflags=NO_WINDOW)
+                              encoding="utf-8", errors="replace", timeout=timeout, env=env, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise UpdateProblem("git took too long to answer (is the internet connection slow?).") from None
     except OSError as exc:

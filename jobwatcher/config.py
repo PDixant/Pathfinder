@@ -283,7 +283,8 @@ def _git(home, *args):
         return None
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        return subprocess.run([git, "-C", str(home), *args], capture_output=True, text=True, timeout=30, env=env,
+        return subprocess.run([git, "-C", str(home), *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=30, env=env,
                               creationflags=0x08000000 if sys.platform == "win32" else 0)  # no console window
     except (OSError, subprocess.SubprocessError):
         return None
@@ -384,6 +385,16 @@ def _differs(home, name):
     return r is not None and r.returncode == 1
 
 
+def _published(home, name):
+    """Whether this copy of a shared file is one git already has, from another version of Pathfinder:
+    nothing in it was typed by you."""
+    here = _git(home, "hash-object", "--", name)
+    past = _git(home, "log", "--all", "--no-abbrev", "--raw", "--format=", "--", name)
+    if not here or not past or here.returncode or past.returncode:
+        return False
+    return here.stdout.strip() in past.stdout.split()
+
+
 def keep_shared_file_edits(home=None, force=False):
     """Run by an update, just before it puts the shared files back to git's version: edits typed
     straight into config.toml or companies.csv are moved into yours, my_settings.toml and
@@ -402,6 +413,9 @@ def keep_shared_file_edits(home=None, force=False):
     if not (home / ".git").exists():
         return []
     moved = []
+    for name in ("config.toml", "companies.csv"):
+        if tracked_by_git(home, name) and _differs(home, name) and _published(home, name):
+            _git(home, "checkout", "--", name)
     if (home / MY_SETTINGS).exists() and tracked_by_git(home, "config.toml") and _differs(home, "config.toml"):
         if _move_settings_edits(home):
             moved.append("config.toml")
