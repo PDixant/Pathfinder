@@ -112,6 +112,10 @@ function handle(m: Message) {
       }
       break;
     }
+    case "recruiters_done":
+      if (m.problem) toast(`Stopped looking up recruiters. ${m.problem}`, "bad");
+      else toast(`Found someone to write to at ${m.found} of ${m.asked} ${m.asked === 1 ? "company" : "companies"}.`, "good");
+      break;
     case "schedule_changed":
     case "job_changed":
       set({ version: state.version + 1 });

@@ -4,6 +4,7 @@ saved description; no requests."""
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
+from .contacts import posting_emails
 
 _CUR = r"(?:CA\$|C\$|US\$|\$|USD\s?|CAD\s?|EUR\s?|GBP\s?|€|£)"
 _NUM = r"\d{1,3}(?:[,  ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?\s?[kK]\b|\d{2,3}(?:\.\d{1,2})?"
@@ -183,7 +184,7 @@ def read(job, text):
     place = " ".join([job.get("region") or "", *(job.get("locations") or [])])
     return {"pay": pay_range(text, place), "work_auth": work_auth(text),
             "workplace": workplace(job.get("title"), job.get("locations"), text), "relocation": relocation(text),
-            "years": years_required(text)}
+            "years": years_required(text), "emails": posting_emails(text)}
 
 
 def norm_title(title):

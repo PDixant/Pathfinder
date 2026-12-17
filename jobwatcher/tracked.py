@@ -44,6 +44,10 @@ def connect(cfg):
             to_name TEXT, position TEXT, kind TEXT, subject TEXT, body TEXT, linkedin_note TEXT,
             attach TEXT, follow_up INTEGER DEFAULT 0, status TEXT DEFAULT 'draft', created TEXT,
             updated TEXT, sent TEXT);
+        CREATE TABLE IF NOT EXISTS my_contacts (
+            company TEXT NOT NULL, email TEXT NOT NULL, name TEXT, position TEXT, kind TEXT, verification TEXT,
+            added TEXT, PRIMARY KEY (company, email));
+        CREATE TABLE IF NOT EXISTS my_websites (company TEXT PRIMARY KEY, domain TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS opens (
             id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, at TEXT NOT NULL, place TEXT,
             company TEXT, title TEXT);
@@ -198,6 +202,16 @@ def load_state(cfg, excel_edits=True):
     return state
 
 
+def keep_hunter_usage(state):
+    """Hunter credits can be spent in the app while a run works from the count it loaded. Credits
+    only ever go up, so the higher count of each month is the right one."""
+    on_disk = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month") or {}
+    if on_disk:
+        mine = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
+        for month, used in on_disk.items():
+            mine[month] = max(used, mine.get(month, 0))
+
+
 def save_state(cfg, state, since):
     """Save the state. since = when this process loaded it: Status, Notes and Outreach edited in
     the app after that are kept (and copied into state, so the tracker shows them)."""
@@ -219,6 +233,7 @@ def save_state(cfg, state, since):
             db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in gone])
     finally:
         db.close()
+    keep_hunter_usage(state)
     save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
 
 

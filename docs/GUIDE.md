@@ -189,6 +189,32 @@ Every match then shows how many people you know there, with their names in the m
 
 Applying and then writing to a recruiter usually gets more attention than applying alone.
 
+**From Jobs, about one match:** the **Recruiter** column has two buttons once someone has been found.
+
+- **Copy** puts their email address on your clipboard.
+- **The envelope** opens the Message window. Pick a person, then **Write it myself** for a short email to start from, or **Write with Claude**. Edit it, **Open in mail app**, and press **I sent it** once you've sent it.
+- **Find** means nobody has been looked up there yet. It uses one Hunter credit, or none if Hunter knows nobody.
+
+**What it finds without Hunter:**
+
+- **An address in the posting.** Few postings have one that's meant for applicants, and it's often a shared inbox such as careers@. Pathfinder leaves out accommodation and privacy inboxes, and addresses that only appear in a scam warning.
+- **Someone you found yourself,** for example on LinkedIn. In the Message window, press **Work out their email from their name**. If Pathfinder knows how that company writes its addresses, it uses that. Otherwise it says the address is a guess: **Check it** asks Hunter, for half a credit. Some companies accept mail to any address, so even a check can't always tell.
+
+The address is built on the company's website. Pathfinder works that out from your company list and the company's own postings, and you can add or change it in the same window.
+
+**For several at once,** tick the jobs you want. A bar shows how many companies need looking up and how many credits that takes.
+
+1. **Find recruiters** looks up everyone you ticked while you keep browsing. It costs the same as one at a time, one credit for each company, but takes one press.
+2. **Draft emails** starts one email for each company where someone was found, then opens **Outreach** so you can edit and send each one yourself. It skips people you already wrote to or have a draft for.
+
+With nothing ticked, Pathfinder offers to tick your best recent matches: as many as fits today's share of the credits you have left this month.
+
+**To have recruiters ready after each run without picking,** turn on **Settings → Claude and email → Find recruiters after each run**. Pathfinder looks up your best matches from the last three days in the background, one lookup per company, and keeps each answer for 60 days. Your matches are ready to browse right away: **Looking** in the Recruiter column turns into the buttons as each one is found. It splits the Hunter credits you have left over the days left in the month, so a busy day can't use them all. With 50 a month, that's two to four companies on most days. Use **Find** for any others.
+
+Many job boards don't give the company's web address, so Hunter goes by its name. The Message window says when it did: check the email address belongs to the right company.
+
+**From Outreach, for a whole company:**
+
 1. Set **Outreach** to **Email** on a job, then open **Outreach**.
 2. **Find people** finds a recruiter and an engineering lead (one [Hunter](https://hunter.io) credit).
 3. **Write drafts with Claude** writes short emails from your `about_me.md` and resume, never inventing anything.
@@ -233,7 +259,7 @@ Pathfinder has no server or account of its own: your settings, jobs, tracker, re
 | **Job boards and careers sites** (Greenhouse, Lever, Ashby, Workday, companies' own sites and others) | Every run | Ordinary requests for their public job listings. Nothing about you. | Yes, this is how it finds jobs |
 | **[Anthropic](https://www.anthropic.com/legal/privacy)** (Claude) | When you ask for a fit score, a tailored resume or email drafts, and after a run if **score new matches** is on | The posting's text and your `about_me.md`. Fit scores and drafts also get `resume.pdf`; tailoring gets `resume.tex` and `resume_rules.md`. Drafts also get each contact's name, email and role, and your earlier email when following up. | Optional |
 | **Serper**, **Brave** or **SerpApi** (whichever key you add) | Finding new companies, within your monthly query limit, and **Find career pages** | Search phrases built from your job titles and places, or a company's name. Serper also gets back the hidden Google links it returned, to look up their real addresses | Optional |
-| **[Hunter](https://hunter.io)** | Outreach: **Find people** and checking an address | A company's name or web address, and the email addresses being checked | Optional |
+| **[Hunter](https://hunter.io)** | Finding people from **Jobs** or **Outreach**, checking an address, and after a run if **Find recruiters after each run** is on | A company's name or web address, and the email addresses being checked | Optional |
 | **Gmail** | Only when you press **Gmail draft** | That email and its attached resume, saved to your own Drafts folder | Optional |
 | **[ntfy](https://ntfy.sh)** | When a run finds new matches or adds companies, if you set a topic | Each new match's company, title, region and link; the names of added companies | Optional |
 | **Yahoo Finance** (through `yfinance`) | **Refresh signals**, about once a week | The stock tickers in your company list | Optional extra |

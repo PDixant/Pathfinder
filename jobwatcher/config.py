@@ -83,7 +83,7 @@ DEFAULTS = {
     "outreach": {
         "resume": "resume.pdf", "tailored_resumes_folder": "resumes", "about_me": "about_me.md",
         "contacts_per_company": 2, "departments": ["hr", "it", "management", "executive"],
-        "verify_emails": True, "monthly_hunter_credit_limit": 50, "follow_up_after_days": 5,
+        "verify_emails": True, "monthly_hunter_credit_limit": 50, "find_after_runs": False, "follow_up_after_days": 5,
         "imap_server": "imap.gmail.com", "drafts_folder": "[Gmail]/Drafts", "model": "claude-sonnet-5-5",
     },
     # 8. Automatic runs while the desktop app is open (or in the tray)

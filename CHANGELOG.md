@@ -5,6 +5,31 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Recruiters on the Jobs page
+
+**Added**
+
+- **A Recruiter column** on Jobs: copy a recruiter's email, or press the envelope to write to them about that job. If
+  nobody has been looked up yet, **Find** does it with one Hunter credit.
+- **Emails from the job posting, free:** when a posting gives an address to write to, even one written like
+  `jane [at] acme [dot] com`, it shows in the Recruiter column straight away. Accommodation inboxes, privacy inboxes and
+  addresses in scam warnings are left out.
+- **Someone you found yourself:** type a name, and Pathfinder works out their likely address from how the company writes
+  its other addresses. It says when it's only a guess, and you can check it with Hunter for half a credit.
+- **Better Hunter matches:** Pathfinder works out a company's website from what it has already saved, and you can add or
+  correct it. It also skips a paid second search when Hunter has nobody left to find.
+- **Pick who to look up:** tick jobs, see how many Hunter credits it takes, and look them all up together. Pathfinder can
+  tick your best recent matches for you. Then draft an email to everyone found, and review and send each one yourself.
+- **The Message window:** pick who to write to, start from a short email Pathfinder fills in or have Claude write it, edit
+  it, then open it in your own mail app. Nothing is sent for you.
+- **Find recruiters after each run** (Settings, Claude and email), off until you turn it on. After a run, Pathfinder looks
+  up your best new matches in the background, one lookup per company, and spreads your Hunter credits over the month.
+  Jobs shows which ones it's still looking up, and you can keep browsing while it works.
+
+**Tests**
+
+- A web search that goes out without its look-back limit, such as the past day, now fails a test.
+
 ### Two more design languages
 
 **Added**

@@ -244,6 +244,8 @@ class Runs:
         self.current = None
         self.notify = None  # set by the desktop app when it has a tray icon
         self.scoring = None
+        self.finding = None
+        self.ranks = None  # set by create_app: (cfg, tracked jobs) -> Match scores
         on_event(self._on_event)
 
     def active(self):
@@ -332,6 +334,8 @@ class Runs:
                 started = self.current["started"] if self.current else ""
                 keys = [k for k, j in load_jobs(cfg).items() if j.get("open") and (j.get("found") or "") >= started]
                 self.score(cfg, keys)
+            if mode != "refilter" and not CANCEL.is_set():
+                self.find_recruiters(cfg)
         except Busy:
             pass
         except Exception:
@@ -348,6 +352,38 @@ class Runs:
                 ai.score_new(cfg, keys, on_each=lambda key: self.hub.publish("job_changed", {"key": key}))
             self.scoring = threading.Thread(target=work, name="jobwatcher-fit", daemon=True)
             self.scoring.start()
+
+    def find_recruiters(self, cfg):
+        """People to write to at your newest matches, on a side thread, when you've turned it on."""
+        if not cfg["outreach"]["find_after_runs"] or not os.environ.get("HUNTER_API_KEY"):
+            return
+        with self.lock:
+            if self.finding and self.finding.is_alive():
+                return
+
+            def work():
+                try:
+                    ranks = self.ranks(cfg, load_jobs(cfg)) if self.ranks else {}
+                    outreach_app.find_after_run(cfg, lambda key: (ranks.get(key) or {}).get("score", 0),
+                                                on_each=lambda company: self.hub.publish("job_changed", {}))
+                except Exception:
+                    log.exception("Looking up recruiters failed")
+            self.finding = threading.Thread(target=work, name="jobwatcher-recruiters", daemon=True)
+            self.finding.start()
+
+    def find_picked(self, cfg, companies):
+        """The companies you ticked on Jobs, on a side thread so you can carry on."""
+        def work():
+            each = lambda company: self.hub.publish("job_changed", {})  # noqa: E731
+            try:
+                result = outreach_app.find_many(cfg, companies, each)
+            except Exception:
+                log.exception("Looking up recruiters failed")
+                result = {"asked": 0, "found": 0, "problem": "Something went wrong. Activity has the details."}
+            each(None)
+            self.hub.publish("recruiters_done", result)
+        outreach_app.LOOKING.update(companies)  # before answering, so the window shows it at once
+        threading.Thread(target=work, name="jobwatcher-recruiters-picked", daemon=True).start()
 
     def _on_event(self, kind, data):
         with self.lock:
@@ -760,6 +796,8 @@ def create_app(token, dev=False, schedule=False):
         ranks = {k: ranker.score(j, found.get(k) or {}, history.get(k), weights) for k, j in tracked.items()}
         return found, history, opened, ranks
 
+    runs.ranks = lambda cfg, tracked: ranked(cfg, tracked)[3]
+
     @app.get("/api/analytics")
     def analytics_page(days: int = 30):
         """Charts: your matches, what you did with them, and how runs and job boards are doing."""
@@ -785,6 +823,16 @@ def create_app(token, dev=False, schedule=False):
         found, history, opened, ranks = ranked(cfg, tracked)
         known = referrals.counts(cfg, {j.get("company", "") for j in tracked.values()})
         same = same_job_groups(tracked.values(), ranks)
+        asked, mine, posted = outreach_app.looked_up(cfg), outreach_app.my_contacts(cfg), {}
+        for j in tracked.values():
+            posted.setdefault(j.get("company", ""), []).extend((found.get(j["key"]) or {}).get("emails") or [])
+
+        def recruiter(j):
+            company = j.get("company", "")
+            if company in outreach_app.LOOKING and company not in asked:
+                return {"state": "looking"}
+            emails = [*((found.get(j["key"]) or {}).get("emails") or []), *posted.get(company, [])]
+            return outreach_app.card(outreach_app.merge_people(mine.get(company, []), emails, asked.get(company)), asked.get(company))
         out = []
         for j in tracked.values():
             score, tier = scores.get(j.get("company"), ("", ""))
@@ -803,7 +851,7 @@ def create_app(token, dev=False, schedule=False):
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
-                "rank": ranks.get(j["key"]),
+                "rank": ranks.get(j["key"]), "recruiter": recruiter(j),
                 "opened": opened.get(j["key"], (0, None))[0], "last_opened": opened.get(j["key"], (0, None))[1],
                 "same_as": same[j["key"]][0] if j["key"] in same and same[j["key"]][0] != j["key"] else None,
                 "copies": same[j["key"]][1] if j["key"] in same and same[j["key"]][0] == j["key"] else 0})
@@ -1400,15 +1448,105 @@ def create_app(token, dev=False, schedule=False):
 
     @app.post("/api/outreach/contacts")
     def outreach_contacts(body: dict = Body(...)):
-        problem(outreach_app.find_contacts, config_or_fail(), str(body.get("company") or ""))
-        files.forget("state")
+        cfg, company = config_or_fail(), str(body.get("company") or "")
+        outreach_app.LOOKING.add(company)
+        hub.publish("job_changed", {})  # Jobs shows it's looking; the window can be closed meanwhile
+        try:
+            problem(outreach_app.find_contacts, cfg, company)
+        finally:
+            outreach_app.LOOKING.discard(company)
+            files.forget("state")
+            hub.publish("job_changed", {})
         return {"ok": True}
+
+    @app.get("/api/outreach/credits")
+    def outreach_credits():
+        return outreach_app.credits(config_or_fail())
+
+    @app.post("/api/outreach/contacts/picked")
+    def outreach_contacts_picked(body: dict = Body(...)):
+        """Look up several companies at once: the ones behind the matches you ticked."""
+        cfg = config_or_fail()
+        c = outreach_app.credits(cfg)
+        if not c["key_set"]:
+            raise HTTPException(400, "Add your Hunter key in Settings, under Keys, to find contacts.")
+        jobs_, known = files.jobs(cfg), outreach_app.looked_up(cfg)
+        names = list(dict.fromkeys(jobs_[k]["company"] for k in body.get("keys") or [] if k in jobs_))
+        names = [n for n in names if n not in known and n not in outreach_app.LOOKING]
+        if not names:
+            raise HTTPException(400, "Everyone you picked has been looked up already.")
+        if len(names) > c["left"]:
+            raise HTTPException(400, f"That's {len(names)} companies, and you have {c['left']} Hunter credits left this month. "
+                                     "Pick fewer.")
+        runs.find_picked(cfg, names)
+        return {"queued": len(names)}
+
+    @app.post("/api/outreach/drafts/picked")
+    def outreach_drafts_picked(body: dict = Body(...)):
+        """A starting draft for each company behind the matches you ticked. Nothing is sent."""
+        made = problem(outreach_app.start_drafts, config_or_fail(), [str(k) for k in body.get("keys") or []])
+        hub.publish("job_changed", {})
+        return {"made": len(made), "first": made[0]["company"] if made else None}
 
     @app.post("/api/outreach/write")
     def outreach_write(body: dict = Body(...)):
         cfg = config_or_fail()
         return problem(outreach_app.write_drafts, cfg, str(body.get("company") or ""),
-                       [str(e) for e in body.get("emails") or []], bool(body.get("follow_up")))
+                       [str(e) for e in body.get("emails") or []], bool(body.get("follow_up")),
+                       str(body.get("key") or "") or None)
+
+    def tracked_key(cfg, key):
+        if key not in files.jobs(cfg):
+            raise HTTPException(404, "That job is not in your tracker.")
+        return key
+
+    @app.get("/api/jobs/recruiter")
+    def job_recruiter(key: str):
+        """The Message window: who was found, drafts about this match, and who you've written to."""
+        cfg = config_or_fail()
+        month = dt.datetime.now().strftime("%Y-%m")
+        used = files.state().get("hunter", {}).get("credits_by_month", {}).get(month, 0)
+        return {**outreach_app.for_job(cfg, tracked_key(cfg, key)),
+                "hunter": {"used": used, "limit": cfg["outreach"]["monthly_hunter_credit_limit"],
+                           "key_set": bool(os.environ.get("HUNTER_API_KEY")), "auto": cfg["outreach"]["find_after_runs"]},
+                "writer": bool(os.environ.get("ANTHROPIC_API_KEY")),
+                "gmail": bool(os.environ.get("GMAIL_ADDRESS") and os.environ.get("GMAIL_APP_PASSWORD"))}
+
+    @app.get("/api/jobs/recruiter/guess")
+    def recruiter_guess(key: str, name: str = ""):
+        """The likely addresses of a person you name. Free: nothing is sent anywhere."""
+        cfg = config_or_fail()
+        return outreach_app.guess_addresses(cfg, tracked_key(cfg, key), name[:120])
+
+    def recruiter_change(fn, body, *fields):
+        cfg = config_or_fail()
+        out = problem(fn, cfg, tracked_key(cfg, str(body.get("key") or "")), *[str(body.get(f) or "") for f in fields])
+        files.forget("state")
+        hub.publish("job_changed", {})
+        return {"ok": True, "result": out}
+
+    @app.post("/api/jobs/recruiter/person")
+    def recruiter_add(body: dict = Body(...)):
+        return recruiter_change(outreach_app.add_person, body, "name", "position", "email")
+
+    @app.post("/api/jobs/recruiter/remove")
+    def recruiter_remove(body: dict = Body(...)):
+        return recruiter_change(outreach_app.remove_person, body, "email")
+
+    @app.post("/api/jobs/recruiter/check")
+    def recruiter_check(body: dict = Body(...)):
+        return recruiter_change(outreach_app.check_person, body, "email")
+
+    @app.post("/api/jobs/recruiter/website")
+    def recruiter_website(body: dict = Body(...)):
+        return recruiter_change(lambda cfg, key, site: outreach_app.set_website(cfg, files.jobs(cfg)[key]["company"], site),
+                                body, "website")
+
+    @app.post("/api/outreach/draft")
+    def outreach_draft(body: dict = Body(...)):
+        """A starting email you write yourself."""
+        cfg = config_or_fail()
+        return problem(outreach_app.start_draft, cfg, tracked_key(cfg, str(body.get("key") or "")), str(body.get("email") or ""))
 
     @app.patch("/api/outreach/drafts/{draft_id}")
     def outreach_edit(draft_id: int, body: dict = Body(...)):
