@@ -137,7 +137,7 @@ Pathfinder follows **[Kanso](docs/design/README.md)**, a design language for cal
 - 🔑 **Keys are kept in your computer's password store:** Windows Credential Manager, the Mac Keychain or your Linux keyring, never in a file that goes to GitHub. With no password store, Pathfinder asks before saving a key in a plain file.
 - 🛡️ **Careful with what it reads.** It visits only public websites, checks every update before installing it, and treats job postings as text to read, never as instructions to follow.
 - 🤝 **It's polite to job sites.** It spaces out requests and follows each site's rules.
-- ✉️ **Nothing is ever sent for you.** Recruiter emails are drafts you review and send yourself.
+- ✉️ **Nothing is ever sent for you.** Recruiter emails, on **Jobs** and **Outreach**, are drafts you review and send yourself.
 
 ## Something not working?
 

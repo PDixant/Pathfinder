@@ -48,7 +48,7 @@ export function Outreach() {
       {!data.data ? <Skeleton height={320} style={{ borderRadius: 12 }} /> : !companies.length ? (
         <Empty title="Nothing to write yet"
           action={<button className="button primary" onClick={() => go("jobs")}>Open Jobs</button>}>
-          In Jobs, set Outreach to Email on the jobs you want to write about. They show up here.
+          In Jobs, press the envelope on a match to write to someone there, or set its Outreach to Email. They show up here.
         </Empty>
       ) : (
         <div className="outreach-layout">
@@ -98,15 +98,17 @@ function Accounts({ data }: { data: OutreachData }) {
   );
 }
 
-function useRefresh() {
+export function useRefresh() {
   const client = useQueryClient();
   return () => {
     client.invalidateQueries({ queryKey: ["outreach"] });
     client.invalidateQueries({ queryKey: ["jobs"] });
+    client.invalidateQueries({ queryKey: ["hunter-credits"] });
+    return client.invalidateQueries({ queryKey: ["recruiter"] });
   };
 }
 
-async function attempt<T>(fn: () => Promise<T>, done?: string): Promise<T | undefined> {
+export async function attempt<T>(fn: () => Promise<T>, done?: string): Promise<T | undefined> {
   try {
     const out = await fn();
     if (done) toast(done, "good");
@@ -291,7 +293,7 @@ function NoWriter({ data }: { data: OutreachData }) {
   );
 }
 
-function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first: boolean }) {
+export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first: boolean }) {
   const refresh = useRefresh();
   const [subject, setSubject] = useState(d.subject);
   const [body, setBody] = useState(d.body);

@@ -708,6 +708,42 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .modal p + p { margin-top: var(--s4); }
 .consent-list { margin: var(--s4) 0 var(--s5); padding-left: var(--s5); display: grid; gap: var(--s2); color: var(--text); }
 .consent-list li { list-style: disc; }
+/* Message: a match's recruiter, then the draft */
+.recruiter-cell { display: flex; gap: var(--s1); margin: -10px 0 -10px -10px; }
+.pick { display: grid; place-items: center; width: 40px; height: 40px; margin: -10px 0 -10px -12px; cursor: pointer; }
+.data .col-pick { padding-right: 0; overflow: visible; }
+.pick-hint { margin-bottom: var(--s4); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.pick-bar { position: sticky; top: var(--bar, 64px); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-bottom: var(--s4); padding: var(--s3) var(--s5); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--e2); font: 400 14px/20px var(--font-sans); }
+.pick-clear { margin-left: auto; }
+.recruiter-looking { display: inline-flex; align-items: center; gap: var(--s3); padding: 0; border: 0; background: none; color: var(--text-secondary); font: 400 13px/20px var(--font-sans); cursor: pointer; }
+.looking-up { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.spinner { flex: none; width: 14px; height: 14px; border: 2px solid var(--line-hair); border-top-color: var(--paint); border-radius: 50%; animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.recruiter-find { white-space: nowrap; font-size: 13px; }
+.recruiter-address { overflow-wrap: anywhere; }
+.modal.message { width: min(680px, 100%); }
+.modal.message:focus { outline: none; }
+.message-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); margin-bottom: var(--s5); }
+.message-head h2 { margin-bottom: var(--s2); overflow-wrap: anywhere; }
+.message-people { display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: 0; border: 0; }
+.message-people legend { padding: 0; margin-bottom: var(--s3); font: 500 14px/20px var(--font-sans); }
+.message-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2); }
+.message-more { display: grid; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line-hair); }
+.message-more p, .message-more .write-row { margin: 0; }
+.person-actions { display: flex; gap: var(--s4); font-size: 13px; }
+.inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4); }
+.inline-form .field-stack { flex: 1 1 220px; }
+.add-person { display: grid; gap: var(--s4); padding: var(--s5); border-radius: var(--r-m); background: var(--surface-sunken); }
+.add-person h3 { font: 500 15px/20px var(--font-sans); }
+.add-person-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); }
+.add-person-fields > :last-child { grid-column: 1 / -1; }
+.address-choices { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .add-person-fields { grid-template-columns: minmax(0, 1fr); } }
+.message-person .person-tags { overflow-wrap: anywhere; }
+.modal.message .notice { margin-bottom: var(--s5); }
+.modal.message .linkedin-links { margin-top: var(--s5); }
+.message-drafts .draft { border: 0; padding: 0; }
+.message-drafts > .hint { margin-top: var(--s5); }
 .modal code, .consent-list code { font: 400 14px/20px var(--font-mono); }
 
 /* a deliberate second step for things that can't be undone */
@@ -1110,6 +1146,9 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 
 /* ================================================================ smaller windows */
 /* narrower windows drop the least needed columns rather than squeeze titles */
+@media (max-width: 1500px) {
+  .data .col-outreach { display: none; } /* still in each job's details */
+}
 @media (max-width: 1280px) {
   .data .col-found, .data .col-outreach, .data .col-checked, .data .col-matches, .data .col-posted { display: none; }
 }

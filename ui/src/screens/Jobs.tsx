@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { api, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Meta, type PostingPage,
   type Tailored } from "../api";
 import { Drawer, Empty, ErrorNote, External, Icon, PillSelect, SearchInput, Tabs, useDismiss, usePopSide } from "../components/bits";
 import { useClaudeConsent } from "../components/ClaudeConsent";
+import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
 import { FitBadge, Flags, MatchCell, MatchReasons, payRange, payText, payUnit, WORKPLACES } from "../components/Fit";
 import { toast } from "../live";
 import { Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
@@ -108,12 +109,17 @@ function Matches() {
 
   const editJob = useEditJob();
   const onEdit = editJob.mutate;
+  const [picks, setPicks] = useState<string[]>([]); // ticked, to look up or write to together
+  const [writing, setWriting] = useState<string | null>(null); // the match the Message window is about
   // The Fit column is for Claude's fit check; it shows only once some job has one.
   const withFit = Boolean(jobs.data?.some((j) => j.fit));
-  const columns = useMemo(() => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), withFit),
-    [meta.data, lastRun, onEdit, withFit]);
+  const columns = useMemo(() => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), setWriting, withFit, picks, setPicks),
+    [meta.data, lastRun, onEdit, withFit, picks]);
+  const pickedJobs = useMemo(() => shown.filter((j) => picks.includes(j.key)), [shown, picks]);
   const job = jobs.data?.find((j) => j.key === selected) ?? null;
+  const about = jobs.data?.find((j) => j.key === writing) ?? null;
   const filtered = JSON.stringify({ ...filters, closed: false, repeats: false }) !== JSON.stringify(NO_FILTERS);
+  const closeMessage = useCallback(() => setWriting(null), []);
   const close = () => {
     setSelected(null);
     if (picked) history.replaceState(null, "", "#/jobs");
@@ -150,6 +156,8 @@ function Matches() {
           {filtered && <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, closed: filters.closed })}>Clear filters</button>}
         </span>
       </div>
+      {jobs.data && <LookingUp jobs={jobs.data} />}
+      {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks} />}
       <ErrorNote error={jobs.error} />
       {!jobs.data ? <TableSkeleton /> : shown.length === 0 ? (
         jobs.data.length ? (
@@ -171,8 +179,9 @@ function Matches() {
       <Drawer open={Boolean(job)} onClose={close} title={job?.title ?? ""}
         sub={job ? [job.company, job.region, job.posted ? `posted ${ago(job.posted)}` : `found ${ago(job.found)}`].join(" · ") : null}
         foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => onEdit({ key: job.key, changes })} />}>
-        {job && <JobDetails job={job} onEdit={(changes) => onEdit({ key: job.key, changes })} />}
+        {job && <JobDetails job={job} onEdit={(changes) => onEdit({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
       </Drawer>
+      {about && <MessageDialog key={about.key} job={about} onClose={closeMessage} />}
     </>
   );
 }
@@ -273,10 +282,34 @@ function OutreachSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; o
   );
 }
 
-function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void, withFit: boolean): ColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
+  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void): ColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
-      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 104,
+      id: "pick", size: 40, enableSorting: false,
+      header: ({ table }) => {
+        const keys = table.getRowModel().rows.map((r) => r.original.key);
+        const on = keys.filter((k) => picks.includes(k)).length;
+        return (
+          <label className="pick" title="Tick every job on this page">
+            <input type="checkbox" aria-label="Tick every job on this page" checked={on > 0 && on === keys.length}
+              ref={(box) => { if (box) box.indeterminate = on > 0 && on < keys.length; }}
+              onChange={(e) => setPicks(e.target.checked ? [...new Set([...picks, ...keys])] : picks.filter((k) => !keys.includes(k)))} />
+          </label>
+        );
+      },
+      cell: (c) => {
+        const { key, title, company } = c.row.original;
+        return (
+          <label className="pick">
+            <input type="checkbox" aria-label={`Tick ${title} at ${company}`} checked={picks.includes(key)}
+              onChange={(e) => setPicks(e.target.checked ? [...picks, key] : picks.filter((k) => k !== key))} />
+          </label>
+        );
+      },
+    },
+    {
+      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 96,
       cell: (c) => {
         const latest = fromRun(c.row.original.found, lastRun);
         return (
@@ -297,7 +330,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       ),
     },
     {
-      id: "company", header: "Company", accessorFn: (j) => j.company.toLowerCase(), size: 180,
+      id: "company", header: "Company", accessorFn: (j) => j.company.toLowerCase(), size: 152,
       cell: (c) => (
         <span className="cell-stack" title={c.row.original.score ? `Company signal ${c.row.original.score}, a rough read of its public facts` : undefined}>
           <span className="cell-main">{c.row.original.company}</span>
@@ -306,7 +339,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       ),
     },
     {
-      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 168, sortDescFirst: true,
+      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 140, sortDescFirst: true,
       cell: (c) => <MatchCell job={c.row.original} />,
     },
     ...(withFit ? [{
@@ -314,7 +347,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c: { row: { original: Job } }) => <FitBadge fit={c.row.original.fit} />,
     }] : []),
     {
-      id: "pay", header: "Pay", accessorFn: (j) => j.pay?.max ?? -1, size: 120, sortDescFirst: true, meta: { num: true },
+      id: "pay", header: "Pay", accessorFn: (j) => j.pay?.max ?? -1, size: 116, sortDescFirst: true, meta: { num: true },
       cell: (c) => {
         const pay = c.row.original.pay;
         return pay ? (
@@ -326,12 +359,17 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "status", header: "Status", accessorKey: "status", size: 128,
+      id: "status", header: "Status", accessorKey: "status", size: 116,
       cell: (c) => <StatusSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
-      id: "outreach", header: "Outreach", accessorKey: "outreach", size: 120,
+      id: "outreach", header: "Outreach", accessorKey: "outreach", size: 124,
       cell: (c) => <OutreachSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
+    },
+    {
+      id: "recruiter", header: "Recruiter", size: 104, sortDescFirst: true,
+      accessorFn: (j) => (j.recruiter?.state === "found" ? 2 : j.recruiter ? 0 : 1),
+      cell: (c) => <RecruiterCell job={c.row.original} onMessage={() => onMessage(c.row.original.key)} />,
     },
   ];
 }
@@ -372,7 +410,7 @@ function WhyMatched({ job }: { job: Job }) {
   );
 }
 
-function JobDetails({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) => void }) {
+function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit) => void; onMessage: () => void }) {
   const [notes, setNotes] = useState(job.notes);
   useEffect(() => setNotes(job.notes), [job.key, job.notes]);
   const notesChanged = notes !== job.notes;
@@ -416,6 +454,7 @@ function JobDetails({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) => void })
         {notesChanged && <p className="hint" style={{ marginTop: 8 }}>Saved when you click outside the box.</p>}
       </section>
       <ResumePanel job={job} />
+      <RecruiterPanel job={job} onMessage={onMessage} />
       <PeoplePanel job={job} />
       <section className="sheet-section" aria-labelledby="desc-title">
         <h3 id="desc-title">Description</h3>

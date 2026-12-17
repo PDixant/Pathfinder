@@ -124,6 +124,9 @@ export type Summary = {
 };
 
 export type Job = {
+  /** who to write to there; null until the company is looked up */
+  recruiter: ({ state: "found"; by_name: boolean; looked_up: boolean } & Pick<ContactPerson, "name" | "position" | "email" | "kind" | "verification" | "executive" | "source">)
+    | { state: "none" } | { state: "looking" } | null;
   key: string;
   company: string;
   title: string;
@@ -339,6 +342,26 @@ export type Draft = {
   id: number; company: string; job_keys: string[]; to_email: string; to_name: string; position: string; kind: string;
   subject: string; body: string; linkedin_note: string; attach: string; follow_up: number;
   status: "draft" | "opened" | "sent" | "replied"; created: string; updated: string; sent: string | null;
+};
+
+export type HunterCredits = { key_set: boolean; left: number; limit: number; today: number; auto: boolean };
+
+export type ContactPerson = Person & { source: "posting" | "hunter" | "you" };
+export type Guesses = { domain: string | null; addresses: { email: string; known: boolean }[] };
+
+export type JobRecruiter = {
+  company: string;
+  looking: boolean;
+  /** everyone known there, best first; contacts is what Hunter said, null until it is asked */
+  people: ContactPerson[];
+  domain: string | null;
+  contacts: { domain: string | null; by_name: boolean; fetched: string; error: string | null } | null;
+  linkedin: string[];
+  drafts: Draft[];
+  written: Pick<Draft, "to_email" | "to_name" | "sent" | "status">[];
+  hunter: { used: number; limit: number; key_set: boolean; auto: boolean };
+  writer: boolean;
+  gmail: boolean;
 };
 
 export type OutreachCompany = {

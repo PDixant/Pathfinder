@@ -319,6 +319,10 @@ verify_emails = true
 # Never use more Hunter credits than this in a month. The free plan has 50.
 monthly_hunter_credit_limit = 50
 
+# true: after each run, look up recruiters for your best new matches in the background.
+# Uses Hunter credits, spread evenly over what's left of the month.
+find_after_runs = false
+
 # Days after you mark an email Sent before  python outreach.py --follow-ups  offers a follow-up.
 follow_up_after_days = 5
 

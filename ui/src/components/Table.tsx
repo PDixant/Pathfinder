@@ -140,7 +140,7 @@ export function Table<T>({
               aria-selected={onOpen ? row.id === selected : undefined}
               onClick={(e) => {
                 // links open the posting; the inline controls edit in place
-                if ((e.target as HTMLElement).closest("a, select, input, textarea, button")) return;
+                if ((e.target as HTMLElement).closest("a, select, input, textarea, button, label")) return;
                 onOpen?.(row.original);
               }}
               onKeyDown={(e) => {

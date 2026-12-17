@@ -1679,3 +1679,44 @@ def test_resume_skills_filter_and_order_matches(tmp_path):
     job = {"title": "Engineer", "company": "A", "level": "", "region": ""}
     got = ranker.score(job, {"rank": ranker.read_text("React, TypeScript and CSS")})["reasons"]
     assert got == [["2 resume skills: React, TypeScript", 1.0], ["mentions CSS", 0.8]]
+
+
+@pytest.mark.parametrize("provider, field, day, week", [("serper", "tbs", "qdr:d", "qdr:w"), ("serpapi", "tbs", "qdr:d", "qdr:w"),
+                                                        ("brave", "freshness", "pd", "pw")])
+def test_every_search_request_carries_the_look_back_limit(monkeypatch, provider, field, day, week):
+    """The limit is sent beside the query text, on every page of built searches and your own."""
+    from jobwatcher import discovery
+    sent = []
+
+    class Reply:
+        status_code = 200
+
+        def json(self):  # always a full page, so the run asks for the next one
+            links = [{"link": f"https://example.com/{i}", "url": f"https://example.com/{i}", "title": "x"} for i in range(20)]
+            return {"organic": links, "organic_results": links, "web": {"results": links}}
+
+    class Session:
+        def post(self, url, json=None, **_):
+            sent.append(json)
+            return Reply()
+
+        def get(self, url, params=None, **_):
+            sent.append(params)
+            return Reply()
+
+    monkeypatch.setattr(discovery, "session", Session)
+    monkeypatch.setattr(discovery.LIMITER, "wait", lambda host: None)
+    monkeypatch.setenv(discovery.SEARCH_KEYS[provider], "k")
+    cfg = jw.load_config()
+    assert cfg["search"]["look_back"] == "day"  # what Pathfinder comes with
+    cfg["search"] = {**cfg["search"], "enabled": True, "provider": provider, "built_queries": True,
+                     "my_queries": ["site:greenhouse.io react"], "pages_per_query": 2, "monthly_query_limit": 1000}
+    now = dt.datetime(2026, 12, 16, 12, tzinfo=dt.timezone.utc)
+    discovery.run_search(cfg, {"companies": {}, "jobs": {}}, [], now)
+    assert len(sent) == 2 * len(discovery.search_queries(cfg)) > 2
+    assert "site:greenhouse.io react" in {s["q"] for s in sent}
+    assert {s.get(field) for s in sent} == {day}
+    sent.clear()
+    cfg["search"]["look_back"] = "week"
+    discovery.run_search(cfg, {"companies": {}, "jobs": {}}, [], now)
+    assert {s.get(field) for s in sent} == {week}

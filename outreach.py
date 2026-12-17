@@ -44,6 +44,7 @@ from urllib.parse import quote_plus, urlparse
 import requests
 
 import job_watcher as jw
+from jobwatcher import contacts
 
 BASE = jw.BASE
 OUT = BASE / "outreach"
@@ -130,6 +131,25 @@ class Hunter:
             self._spend(1)
         return body
 
+    def count(self, domain=None, company=None):
+        """How many addresses Hunter has for a company, by department, or None when it can't say.
+        Hunter doesn't charge for this one."""
+        try:
+            data = self._get("email-count", {"domain": domain} if domain else {"company": company}).get("data")
+        except OutreachError:
+            return None
+        return data if isinstance(data, dict) and "department" in data else None
+
+    def others_worth_a_credit(self, domain=None, company=None):
+        """After nobody was found in the departments asked for: whether anyone there has no department
+        noted, who might still be a recruiter. Yes when Hunter can't say."""
+        data = self.count(domain, company)
+        if data is None:
+            return True
+        departments = data.get("department")
+        known = sum(v for v in departments.values() if isinstance(v, (int, float))) if isinstance(departments, dict) else 0
+        return (data.get("total") or 0) > known
+
     def verify(self, address):
         if self.left() < 0.5:
             return None
@@ -143,8 +163,8 @@ class Hunter:
 
 # ----------------------------------------------------------------- picking people
 def domain_for(row, jd_text=""):
-    """The company's email domain: the domain column, else the careers page's domain, else an
-    address in the job description. None means 'ask Hunter by company name'."""
+    """The company's email domain: the domain column, else the careers page's domain, else its own
+    domain in the job description. None means 'ask Hunter by company name'."""
     if (row.get("domain") or "").strip():
         return row["domain"].strip().lower().removeprefix("www.")
     url = (row.get("careers_url") or "").strip()
@@ -155,11 +175,7 @@ def domain_for(row, jd_text=""):
             if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "ac", "edu") and len(parts[-1]) == 2:
                 return ".".join(parts[-3:])
             return ".".join(parts[-2:])
-    for address in EMAIL_RE.findall(jd_text or ""):
-        d = address.split("@")[1].lower()
-        if d not in FREE_MAIL and not any(p in d for p in PLATFORM_HOSTS):
-            return d
-    return None
+    return contacts.domain_in(jd_text, row.get("company", ""))
 
 
 def rank_contacts(emails, wanted):
@@ -223,11 +239,12 @@ def find_contacts(hunter, row, jd_text, cfg, cache, now):
     else:
         body = hunter.domain_search(domain=domain, company=None if domain else row["company"],
                                     departments=o["departments"])
-        if not body.get("emails") and o["departments"] and not body.get("error"):
+        if (not body.get("emails") and o["departments"] and not body.get("error")
+                and hunter.others_worth_a_credit(domain, None if domain else row["company"])):
             body = hunter.domain_search(domain=domain, company=None if domain else row["company"])
         body = {"fetched": now.isoformat(), "domain": body.get("domain") or domain,
                 "organization": body.get("organization"), "pattern": body.get("pattern"),
-                "emails": body.get("emails") or [], "error": body.get("error")}
+                "emails": body.get("emails") or [], "error": body.get("error"), "company": row["company"]}
         cache[key] = body
     contacts = rank_contacts(body["emails"], int(o["contacts_per_company"]))
     if o["verify_emails"]:

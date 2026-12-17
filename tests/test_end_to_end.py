@@ -279,6 +279,9 @@ def fake_hunter(url, params=None, timeout=None):
             return Reply(200, {"data": {"domain": "clio.com", "emails": [
                 {"value": "careers@clio.com", "type": "generic", "confidence": 90}]}})
         return Reply(200, {"data": {"emails": []}})
+    if url.endswith("email-count"):  # one address at Clio, with no department noted
+        return Reply(200, {"data": {"total": 1 if params.get("company") == "Clio" else 0, "personal_emails": 0,
+                                    "generic_emails": 1, "department": {"hr": 0, "it": 0}}})
     if url.endswith("email-verifier"):
         return Reply(200, {"data": {"status": "valid"}})
     raise AssertionError(url)

@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 // (except close, search and the link arrow).
 const PATHS: Record<string, ReactNode> = {
   copy: <><rect x="8.25" y="8.25" width="11.5" height="11.5" rx="2" /><path d="M15.75 8.25V4.25H4.25V15.75H8.25" /></>,
+  mail: <><path d="M3.75 5.75H20.25V18.25H3.75Z" /><path d="M4 6l8 7 8-7" /></>,
   folder: <path d="M3.75 6.75V18.25H20.25V8.75H11.5L9.5 6.75Z" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 20 20" /></>,

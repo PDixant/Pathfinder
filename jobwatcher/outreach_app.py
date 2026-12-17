@@ -7,17 +7,22 @@ sent: you send each email from your own mail app.
 from __future__ import annotations
 
 import base64
+import calendar
 import imaplib
+import math
 import subprocess
+import threading
 
 from .base import *  # noqa: F401,F403
-from . import ai
+from . import ai, contacts
 from .tracked import connect, load_jobs, edit_job, update_job
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 EXECUTIVE = re.compile(r"\b(ceo|cto|cfo|coo|cio|cpo|cmo|chief|co-?founder|founder|president|chair(man|woman)?|"
                        r"board|vp|vice president|svp|evp|general manager|managing director)\b|talent intelligence", re.I)
 WAITING = ("Email", "Prepared", "No contact")
+LOOKING = set()  # companies being looked up now or next, so Jobs can show it
+LOOKUP = threading.Lock()  # one Hunter lookup at a time, so two never spend a credit on the same company
 
 
 class OutreachProblem(Exception):
@@ -99,7 +104,7 @@ def overview(cfg):
     now = dt.datetime.now(dt.timezone.utc)
     jobs = load_jobs(cfg)
     rows = _rows(cfg)
-    cache = _cache()
+    cache, known = _cache(), looked_up(cfg)
     days = int(cfg["outreach"]["follow_up_after_days"])
     wanted = int(cfg["outreach"]["contacts_per_company"])
     by_company = {}
@@ -132,9 +137,9 @@ def overview(cfg):
         row = rows.get(company, {"company": company})
         jd = _text_of(cfg, js[0]["key"]) if js else ""
         key, domain = _cache_key(row, jd)
-        hit = cache.get(key)
+        hit = known.get(company) or cache.get(key)
         contacts = None
-        if hit and now - parse_date(hit["fetched"]) < dt.timedelta(days=_out().CACHE_DAYS):
+        if _fresh(hit, now):
             contacts = {"people": people(hit.get("emails") or []), "suggested": suggested(hit.get("emails") or [], wanted),
                         "domain": hit.get("domain") or domain, "pattern": hit.get("pattern"), "fetched": hit["fetched"],
                         "error": hit.get("error")}
@@ -152,30 +157,43 @@ def overview(cfg):
 
 
 # ----------------------------------------------------------------- contacts
-def find_contacts(cfg, company):
-    """Ask Hunter for people at the company (one credit, then cached for 60 days)."""
+def find_contacts(cfg, company, auto=False):
+    """Ask Hunter for people at the company (one credit, then cached for 60 days). auto marks a
+    lookup made after a run, which is what the daily share counts."""
+    LOOKING.add(company)
+    try:
+        with LOOKUP:
+            return _find_contacts(cfg, company, auto)
+    finally:
+        LOOKING.discard(company)
+
+
+def _find_contacts(cfg, company, auto):
     o = _out()
     key_value = os.environ.get("HUNTER_API_KEY", "").strip()
     if not key_value:
         raise OutreachProblem("Add your Hunter key in Settings, under Keys, to find contacts.")
     now = dt.datetime.now(dt.timezone.utc)
     jobs = [j for j in load_jobs(cfg).values() if j["company"] == company]
-    row = _rows(cfg).get(company, {"company": company})
-    jd = _text_of(cfg, jobs[0]["key"]) if jobs else ""
     cache = _cache()
-    key, domain = _cache_key(row, jd)
+    domain = website_of(cfg, company)
+    key = (domain or "company:" + company).lower()
     state = load_json(STATE_PATH, {})
     hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
     try:
         body = hunter.domain_search(domain=domain, company=None if domain else company,
                                     departments=cfg["outreach"]["departments"])
-        if not body.get("emails") and cfg["outreach"]["departments"] and not body.get("error"):
+        if (not body.get("emails") and cfg["outreach"]["departments"] and not body.get("error")
+                and hunter.others_worth_a_credit(domain, None if domain else company)):
+            pattern = body.get("pattern")
             body = hunter.domain_search(domain=domain, company=None if domain else company)
+            body["pattern"] = body.get("pattern") or pattern
     except o.OutreachError as exc:
         raise OutreachProblem(f"Hunter: {exc}") from None
     cache[key] = {"fetched": now.isoformat(), "domain": body.get("domain") or domain,
                   "organization": body.get("organization"), "pattern": body.get("pattern"),
-                  "emails": body.get("emails") or [], "error": body.get("error")}
+                  "emails": body.get("emails") or [], "error": body.get("error"),
+                  "company": company, "by_name": not domain, "auto": auto}
     o.OUT.mkdir(parents=True, exist_ok=True)
     save_json(o.CACHE_PATH, cache)
     _save_hunter_usage(hunter)
@@ -184,6 +202,399 @@ def find_contacts(cfg, company):
             if j.get("outreach") == "Email":
                 update_job(cfg, j["key"], {"outreach": "No contact"})
     return cache[key]
+
+
+# ----------------------------------------------------------------- without spending a credit
+def _company_texts(cfg, company, first=None):
+    """This company's tracked postings, the one you're looking at first."""
+    keys = [k for k, j in load_jobs(cfg).items() if j["company"] == company]
+    keys.sort(key=lambda k: k != first)
+    return [_text_of(cfg, k) for k in keys[:40]]
+
+
+def website_of(cfg, company, texts=None):
+    """The company's domain: the one you typed, else its website or careers page in the company list,
+    else its own domain in its postings. None: not known."""
+    db = connect(cfg)
+    try:
+        row = db.execute("SELECT domain FROM my_websites WHERE company=?", (company,)).fetchone()
+    finally:
+        db.close()
+    if row:
+        return row["domain"]
+    listed = _out().domain_for(_rows(cfg).get(company, {"company": company}), "")
+    if listed and not contacts.careers_only(listed, company):
+        return listed
+    for text in _company_texts(cfg, company) if texts is None else texts:
+        domain = contacts.domain_in(text, company)
+        if domain:
+            return domain
+    return None
+
+
+def set_website(cfg, company, value):
+    domain = contacts.clean_domain(value)
+    if not domain:
+        raise OutreachProblem("That doesn't look like a website. Type it like acme.com.")
+    db = connect(cfg)
+    try:
+        with db:
+            db.execute("INSERT INTO my_websites (company, domain) VALUES (?, ?) ON CONFLICT(company) DO UPDATE SET "
+                       "domain=excluded.domain", (company, domain))
+    finally:
+        db.close()
+    return domain
+
+
+def my_contacts(cfg):
+    """company -> the people you added there yourself, newest first."""
+    db = connect(cfg)
+    try:
+        rows = db.execute("SELECT * FROM my_contacts ORDER BY added DESC").fetchall()
+    finally:
+        db.close()
+    out = {}
+    for r in rows:
+        out.setdefault(r["company"], []).append({
+            "name": r["name"], "position": r["position"], "email": r["email"], "kind": r["kind"], "executive": False,
+            "confidence": 0, "verification": r["verification"], "linkedin": "", "source": "you"})
+    return out
+
+
+def merge_people(mine, posted, hit):
+    """Everyone to write to at a company, one entry for each address, best first: people you added,
+    people named in a posting, whoever Hunter suggests, then shared inboxes and the rest."""
+    found = [{**p, "source": "hunter"} for p in people((hit or {}).get("emails") or [])]
+    picks = suggested((hit or {}).get("emails") or [], 2)
+    posted = [contacts.from_posting(a) for a in posted]
+
+    def place(p):
+        if p["verification"] == "invalid":
+            return 9
+        if p["source"] == "you":
+            return 0
+        if p["email"].lower() in (x.lower() for x in picks):
+            return 2 + picks.index(p["email"])
+        if p["source"] == "posting":
+            return 1 if p["kind"] != "team inbox" else 5
+        return 6
+    out = {}
+    for p in [*mine, *found, *posted]:
+        out.setdefault(p["email"].lower(), p)
+    return sorted(out.values(), key=place)
+
+
+def best_person(everyone):
+    """The one the Jobs table offers, or None. Hunter's also-rans aren't offered without you choosing."""
+    p = everyone[0] if everyone else None
+    if not p or p["verification"] == "invalid" or (p["source"] == "hunter" and p["kind"] in ("other", "team inbox")):
+        return None
+    return p
+
+
+def card(everyone, hit):
+    """What the Jobs table shows for a match. None: nobody known yet, and Hunter hasn't been asked."""
+    best = best_person(everyone)
+    if not best:
+        return {"state": "none"} if hit is not None else None
+    return {"state": "found", "by_name": best["source"] == "hunter" and bool((hit or {}).get("by_name")),
+            "looked_up": hit is not None,
+            **{k: best[k] for k in ("name", "position", "email", "kind", "verification", "executive", "source")}}
+
+
+def people_at(cfg, company, key=None):
+    """(everyone to write to, Hunter's answer or None, the company's domain or None)."""
+    texts = _company_texts(cfg, company, key)
+    posted = [a for t in texts for a in contacts.posting_emails(t)]
+    hit = looked_up(cfg).get(company)
+    domain = website_of(cfg, company, texts) or (hit or {}).get("domain")
+    return merge_people(my_contacts(cfg).get(company, []), posted, hit), hit, domain
+
+
+def guess_addresses(cfg, key, name):
+    """The likely addresses of someone whose name you found yourself, for example on LinkedIn."""
+    company = load_jobs(cfg)[key]["company"]
+    everyone, hit, domain = people_at(cfg, company, key)
+    own = [p for p in everyone if domain and p["email"].lower().endswith("@" + domain) and p["verification"] != "invalid"
+           and (p["source"] != "you" or p["verification"] == "valid")]
+    pattern = (hit or {}).get("pattern") or contacts.format_of(own)
+    return {"domain": domain, "addresses": contacts.guesses(name, domain, pattern)}
+
+
+def add_person(cfg, key, name, position, address):
+    """Keep a person you found yourself. The address is one Pathfinder worked out, or one you typed."""
+    company = load_jobs(cfg)[key]["company"]
+    name, address = " ".join((name or "").split())[:120], (address or "").strip().lower()
+    if not name:
+        raise OutreachProblem("Type the person's name.")
+    if not contacts.EMAIL.fullmatch(address):
+        raise OutreachProblem("That isn't an email address.")
+    position = " ".join((position or "").split())[:120]
+    o = _out()
+    kind = ("recruiter" if o.RECRUITER.search(position) else "engineering leader" if o.LEADER.search(position)
+            else "founder" if o.FOUNDER.search(position) else "added by you")
+    db = connect(cfg)
+    try:
+        with db:
+            db.execute("INSERT INTO my_contacts (company, email, name, position, kind, verification, added) VALUES (?,?,?,?,?,?,?) "
+                       "ON CONFLICT(company, email) DO UPDATE SET name=excluded.name, position=excluded.position, "
+                       "kind=excluded.kind, added=excluded.added",
+                       (company, address, name, position, kind, "not checked", dt.datetime.now(dt.timezone.utc).isoformat()))
+    finally:
+        db.close()
+
+
+def remove_person(cfg, key, address):
+    db = connect(cfg)
+    try:
+        with db:
+            db.execute("DELETE FROM my_contacts WHERE company=? AND email=?", (load_jobs(cfg)[key]["company"], address.lower()))
+    finally:
+        db.close()
+
+
+def check_person(cfg, key, address):
+    """Ask Hunter whether an address you added works (half a credit)."""
+    company, address = load_jobs(cfg)[key]["company"], address.lower()
+    if address not in [p["email"] for p in my_contacts(cfg).get(company, [])]:
+        raise OutreachProblem("Add the person first.")
+    key_value = os.environ.get("HUNTER_API_KEY", "").strip()
+    if not key_value:
+        raise OutreachProblem("Add your Hunter key in Settings, under Keys, to check an address.")
+    o = _out()
+    hunter = o.Hunter(key_value, load_json(STATE_PATH, {}), float(cfg["outreach"]["monthly_hunter_credit_limit"]),
+                      dt.datetime.now(dt.timezone.utc))
+    try:
+        status = hunter.verify(address)
+    except o.OutreachError as exc:
+        raise OutreachProblem(f"Hunter: {exc}") from None
+    _save_hunter_usage(hunter)
+    if not status:
+        raise OutreachProblem("Hunter couldn't check that address. Try again later.")
+    db = connect(cfg)
+    try:
+        with db:
+            db.execute("UPDATE my_contacts SET verification=? WHERE company=? AND email=?", (status, company, address))
+    finally:
+        db.close()
+    return status
+
+
+def _fresh(hit, now):
+    return bool(hit) and now - parse_date(hit["fetched"]) < dt.timedelta(days=_out().CACHE_DAYS)
+
+
+def looked_up(cfg):
+    """company name -> what Hunter said about it, for every company looked up in the last 60 days.
+    Entries from before companies were noted are found by their domain or name."""
+    now = dt.datetime.now(dt.timezone.utc)
+    cache = {k: h for k, h in _cache().items() if _fresh(h, now)}
+    out = {h["company"]: h for h in sorted(cache.values(), key=lambda h: h["fetched"]) if h.get("company")}
+    if any(not h.get("company") for h in cache.values()):
+        for company, row in _rows(cfg).items():
+            if company not in out:
+                hit = cache.get(_cache_key(row, "")[0])
+                if hit and not hit.get("company"):
+                    out[company] = hit
+    return out
+
+
+def best_contact(hit, wanted=2):
+    """The person to write to first, for the Jobs table. None: never looked up."""
+    if hit is None:
+        return None
+    emails = hit.get("emails") or []
+    picks = suggested(emails, wanted)
+    best = next((p for p in people(emails) if picks and p["email"] == picks[0]), None)
+    if not best:
+        return {"state": "none"}
+    return {"state": "found", "by_name": bool(hit.get("by_name")),
+            **{k: best[k] for k in ("name", "position", "email", "kind", "verification", "executive")}}
+
+
+def daily_share(cfg, now=None):
+    """How many credits the lookups after runs may still use today: what's left this month,
+    split over the days left in it."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    local = now.astimezone()
+    used = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month", {}).get(local.strftime("%Y-%m"), 0)
+    left = float(cfg["outreach"]["monthly_hunter_credit_limit"]) - used
+    today = sum(1 for h in _cache().values() if h.get("auto") and h.get("emails")
+                and parse_date(h["fetched"]).astimezone().date() == local.date())
+    days = calendar.monthrange(local.year, local.month)[1] - local.day + 1
+    return int(max(0, min(left, math.ceil((left + today) / days) - today)))
+
+
+AUTO_DAYS = 3  # matches older than this are left for you to look up
+AUTO_TRIES = 12  # companies asked about after one run; asking is free when Hunter knows nobody
+
+
+def find_after_run(cfg, score_of=None, on_each=None):
+    """Look up people for your newest matches, best match first, one lookup per company, within
+    today's share of your credits. Returns the companies where somebody was found."""
+    if not cfg["outreach"]["find_after_runs"] or not os.environ.get("HUNTER_API_KEY", "").strip():
+        return []
+    now = dt.datetime.now(dt.timezone.utc)
+    share, known = daily_share(cfg, now), looked_up(cfg)
+    best = {}
+    for j in load_jobs(cfg).values():
+        found = parse_date(j.get("found"))
+        if (j.get("open") and (j.get("status") or "New") in ("New", "Applied") and not j.get("outreach")
+                and found and now - found <= dt.timedelta(days=AUTO_DAYS) and j["company"] not in known):
+            rank = (score_of(j["key"]) if score_of else 0, j["found"])
+            best[j["company"]] = max(best.get(j["company"], rank), rank)
+    out, line = [], sorted(best, key=best.get, reverse=True)[:AUTO_TRIES]
+    waiting = set()
+    try:
+        _look_up(cfg, line, share, waiting, out, on_each)
+    finally:
+        LOOKING.difference_update(waiting)
+        if on_each:
+            on_each(None)  # whatever was still waiting isn't any more
+    if best:
+        log.info("Recruiters: found people at %d of %d new companies. %d more lookups today.",
+                 len(out), len(best), max(0, share - len(out)))
+    return out
+
+
+def _look_up(cfg, line, share, waiting, out, on_each):
+    for i, company in enumerate(line):
+        if len(out) >= share:
+            break
+        LOOKING.difference_update(waiting)  # show the ones today's share still reaches
+        waiting.clear()
+        waiting.update(line[i:i + share - len(out)])
+        LOOKING.update(waiting)
+        if on_each:
+            on_each(company)
+        run = RunLock()
+        if not run.acquire():
+            break  # a run started: it looks people up again when it finishes
+        run.release()  # only a check; holding it would stop you from starting a run
+        try:
+            hit = find_contacts(cfg, company, auto=True)
+        except OutreachProblem as exc:
+            log.warning("Recruiters: stopped looking. %s", exc)
+            break
+        if hit["emails"]:
+            out.append(company)
+
+
+def credits(cfg):
+    """What choosing who to look up needs to know: credits left, and a fair number for today."""
+    month = dt.datetime.now().strftime("%Y-%m")
+    used = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month", {}).get(month, 0)
+    limit = float(cfg["outreach"]["monthly_hunter_credit_limit"])
+    return {"key_set": bool(os.environ.get("HUNTER_API_KEY", "").strip()), "left": int(max(0, limit - used)),
+            "limit": int(limit), "today": daily_share(cfg), "auto": bool(cfg["outreach"]["find_after_runs"])}
+
+
+def find_many(cfg, companies, on_each=None):
+    """Look up the companies you picked, in your order, until done or Hunter says no. One credit
+    each, like looking them up one by one. Returns {asked, found, problem}."""
+    waiting, asked, found, problem = set(companies), 0, 0, ""
+    LOOKING.update(waiting)
+    try:
+        for company in companies:
+            try:
+                hit = looked_up(cfg).get(company) or find_contacts(cfg, company)
+            except OutreachProblem as exc:
+                problem = str(exc)
+                break
+            waiting.discard(company)
+            LOOKING.discard(company)
+            asked += 1
+            found += best_contact(hit)["state"] == "found"
+            if on_each:
+                on_each(company)
+    finally:
+        LOOKING.difference_update(waiting)
+    return {"asked": asked, "found": found, "problem": problem}
+
+
+def start_drafts(cfg, keys):
+    """A starting email to the best person at each picked match's company. One per company, about
+    the first match picked there, and none to a person you've a draft for or have written to."""
+    jobs = load_jobs(cfg)
+    busy = {d["to_email"].lower() for d in drafts(cfg)}
+    made, done = [], set()
+    for key in keys:
+        job = jobs.get(key)
+        if not job or job["company"] in done:
+            continue
+        best = best_person(people_at(cfg, job["company"], key)[0])
+        if not best or best["email"].lower() in busy:
+            continue
+        done.add(job["company"])
+        busy.add(best["email"].lower())
+        made.append(start_draft(cfg, key, best["email"]))
+    return made
+
+
+def for_job(cfg, key):
+    """Everything the Message window needs about one match."""
+    job = load_jobs(cfg)[key]
+    company = job["company"]
+    everyone, hit, domain = people_at(cfg, company, key)
+    mine = drafts(cfg, company)
+    return {"company": company, "looking": hit is None and company in LOOKING,
+            "people": everyone, "domain": domain,
+            "contacts": hit and {"domain": hit.get("domain"), "by_name": bool(hit.get("by_name")), "fetched": hit["fetched"],
+                                 "error": hit.get("error")},
+            "linkedin": _out().linkedin_links(company),
+            "drafts": [d for d in mine if d["status"] in ("draft", "opened") and key in d["job_keys"]],
+            "written": [{k: d[k] for k in ("to_email", "to_name", "sent", "status")} for d in mine
+                        if d["status"] in ("sent", "replied")]}
+
+
+def start_draft(cfg, key, address):
+    """A short starting email for one person about one match, without Claude. It says only what
+    Pathfinder knows: the role, whether you applied, and skills from your resume the posting asks for."""
+    from .filters import Rules
+    from .skills import mentioned
+    o = _out()
+    job = load_jobs(cfg)[key]
+    company = job["company"]
+    known = {p["email"].lower(): p for p in people_at(cfg, company, key)[0]}
+    person = known.get(address.lower().strip())
+    if not person:
+        raise OutreachProblem("Pick one of the people found at this company.")
+    try:
+        name = o.name_from_about(o.load_about_me(cfg))
+    except o.OutreachError:
+        name = ""
+    name = "" if name == "the job seeker" else name
+    resume, _tailored = o.resume_for(cfg, company)
+    unnamed = person["kind"] == "team inbox" or "@" in person["name"]
+    first = "there" if unnamed else person["name"].split()[0]
+    title = _tidy(job["title"])
+    applied = (job.get("status") or "New") in ("Applied", "Interviewing", "Offer")
+    skills = mentioned(Rules(cfg).resume, f"{title}\n{_text_of(cfg, key)}")[:3]
+    asks = skills[0] if len(skills) == 1 else f"{', '.join(skills[:-1])} and {skills[-1]}" if skills else ""
+    lines = [f"Hi {first},",
+             f"I {'applied for' if applied else 'am interested in'} the {title} role at {company}: {job.get('url', '')}"]
+    if asks:
+        lines.append(f"The posting asks for {asks}, which I work with.")
+    lines.append("Could you tell me whether my background looks like a fit, or point me to the right person to ask?"
+                 + (" My resume is attached." if resume.exists() else ""))
+    lines.append("Thank you," + (f"\n{name}" if name else ""))
+    attach = "" if not resume.exists() else (
+        resume.relative_to(BASE).as_posix() if BASE in resume.parents else str(resume))
+    stamp = dt.datetime.now(dt.timezone.utc).isoformat()
+    db = connect(cfg)
+    try:
+        with db:
+            draft_id = db.execute(
+                "INSERT INTO drafts (company, job_keys, to_email, to_name, position, kind, subject, body, linkedin_note,"
+                " attach, follow_up, status, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (company, json.dumps([key]), person["email"], person["name"], person["position"], person["kind"],
+                 f"{title} at {company}" + (f" - {name}" if name else ""), "\n\n".join(lines), "", attach, 0, "draft",
+                 stamp, stamp)).lastrowid
+    finally:
+        db.close()
+    if not job.get("outreach") or job["outreach"] in ("Email", "No contact"):
+        update_job(cfg, key, {"outreach": "Prepared", "outreach_prepared": stamp})
+    return get_draft(cfg, draft_id)
 
 
 def _save_hunter_usage(hunter):
@@ -202,9 +613,10 @@ def _rules(follow_up, name):
     return section.replace("{name}", name)
 
 
-def write_drafts(cfg, company, emails, follow_up=False):
+def write_drafts(cfg, company, emails, follow_up=False, key=None):
     """Draft one email per chosen contact with Claude, using your about-me file, your resume and
-    the job descriptions, under the same rules your Claude agent follows. Saves them as drafts."""
+    the job descriptions, under the same rules your Claude agent follows. Saves them as drafts.
+    key: write about this match only, whatever its Outreach says."""
     o = _out()
     api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
@@ -218,7 +630,9 @@ def write_drafts(cfg, company, emails, follow_up=False):
     name = o.name_from_about(about)
     now = dt.datetime.now(dt.timezone.utc)
     all_jobs = [j for j in load_jobs(cfg).values() if j["company"] == company]
-    if follow_up:
+    if key:
+        jobs = [j for j in all_jobs if j["key"] == key]
+    elif follow_up:
         jobs = [j for j in all_jobs if j.get("outreach") == "Sent"]
     else:
         jobs = [j for j in all_jobs if j.get("outreach") in WAITING] or all_jobs
@@ -234,8 +648,8 @@ def write_drafts(cfg, company, emails, follow_up=False):
                              "kind": d["kind"] if d else ""})
     else:
         row = _rows(cfg).get(company, {"company": company})
-        hit = _cache().get(_cache_key(row, _text_of(cfg, jobs[0]["key"]))[0]) or {}
-        known = {p["email"].lower(): p for p in people(hit.get("emails") or [])}
+        hit = looked_up(cfg).get(company) or _cache().get(_cache_key(row, _text_of(cfg, jobs[0]["key"]))[0]) or {}
+        known = {p["email"].lower(): p for p in [*people(hit.get("emails") or []), *people_at(cfg, company, key)[0]]}
         for address in emails:
             contacts.append(known.get(address.lower()) or {"email": address, "name": "", "position": "", "kind": "other"})
         _verify(cfg, contacts, now)
@@ -306,7 +720,7 @@ def write_drafts(cfg, company, emails, follow_up=False):
         raise OutreachProblem("Claude didn't return drafts for the people you picked. Try again.")
     if not follow_up:
         for j in jobs:
-            if j.get("outreach") in ("Email", "No contact"):
+            if j.get("outreach") in ("Email", "No contact") or (key and not j.get("outreach")):
                 update_job(cfg, j["key"], {"outreach": "Prepared", "outreach_prepared": stamp})
     return [d for d in drafts(cfg, company) if d["id"] in made]
 
@@ -314,7 +728,8 @@ def write_drafts(cfg, company, emails, follow_up=False):
 def _verify(cfg, contacts, now):
     if not cfg["outreach"]["verify_emails"]:
         return
-    todo = [c for c in contacts if c.get("verification") not in ("valid", "invalid") and c.get("kind") != "team inbox"]
+    todo = [c for c in contacts if c.get("verification") not in ("valid", "invalid") and c.get("kind") != "team inbox"
+            and c.get("source") != "posting"]
     key_value = os.environ.get("HUNTER_API_KEY", "").strip()
     if not todo or not key_value:
         return

@@ -93,6 +93,8 @@ FIELDS = {
         ("departments", "list", "Hunter departments to look in"),
         ("verify_emails", "bool", "Check each address with Hunter before using it"),
         ("monthly_hunter_credit_limit", "number", "Never use more Hunter credits than this in a month"),
+        ("find_after_runs", "bool", "After each run, look up recruiters for your best new matches. Uses Hunter credits, "
+                                    "spread evenly over what's left of the month"),
         ("follow_up_after_days", "number", "Days to wait before a follow-up"),
         ("model", "text", "The Claude model that writes drafts"),
     ],
