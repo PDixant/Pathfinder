@@ -2020,3 +2020,55 @@ def test_a_shared_board_found_late_still_goes_to_the_right_company(tmp_path, mon
     assert state["jobs"]["greenhouse:spacex:1"]["company"] == "SpaceX"
     assert [r["company"] for r in store.open_postings()] == ["SpaceX"]
     store.close()
+
+
+def test_words_are_counted_as_google_counts_them():
+    from jobwatcher.config import build_query, built_searches, query_fits, query_words
+    assert query_words('(site:jobs.ashbyhq.com OR site:my-site.io) (intitle:"Web Developer" OR React) -intitle:staff') == 6
+    assert query_words('"Front-End" "Toronto"') == 3
+    titles = ["Software Engineer", "Software Developer", "Product Engineer", "Full Stack", "Fullstack", "Frontend", "Front End",
+              "UI Engineer", "UX Engineer", "Design Engineer", "Web Developer"]
+    places = ["Canada", "Vancouver", "Toronto", "Ottawa", "Calgary", "Seattle", "Remote"]
+    hosts = ["jobs.ashbyhq.com", "greenhouse.io", "jobs.lever.co", "apply.workable.com"]
+    assert query_words(build_query(hosts[:2], titles, places, [])) == 29
+    assert len(built_searches(hosts, titles, places, [])) == 2  # it took 4 when OR was counted
+    brave = built_searches(hosts, titles, places, [], provider="brave")
+    assert len(brave) > 2 and all(len(q) <= 400 and query_fits(q, "brave") for q in brave)
+    assert all(f'intitle:"{t}"' in " ".join(brave) for t in titles)
+    assert not query_fits(" ".join(["word"] * 33)) and query_fits(" OR ".join(["word"] * 32))
+
+
+def _paged(monkeypatch, pages, **search):
+    """Runs a web search over pretend result pages; returns the pages asked for, per search."""
+    asked = []
+
+    def search_page(provider, key, query, page, look_back, country=""):
+        asked.append((query, page))
+        got = pages(query, page)
+        return [(f"https://jobs.lever.co/{slug}/1", "Dev") for slug in got]
+    monkeypatch.setattr(discovery, "search_page", search_page)
+    monkeypatch.setenv("SERPER_API_KEY", "k")
+    cfg = jw.load_config()
+    cfg["search"] = {**cfg["search"], "provider": "serper", "built_queries": False, "pages_per_query": 3, "my_queries": ["site:jobs.lever.co a"], **search}
+    discovery.run_search(cfg, {"companies": {}, "jobs": {}}, [{"company": "Old", "board": "lever", "slug": "old", "enabled": "yes"}],
+                         dt.datetime.now(dt.timezone.utc))
+    return asked
+
+
+def test_result_pages_are_read_until_they_run_out(monkeypatch):
+    new = lambda n: (lambda q, p: [f"{q[-1]}{p}x{i}" for i in range(10)] if p <= n else ["old"] * 10)  # noqa: E731
+    assert len(_paged(monkeypatch, new(9))) == 3  # your limit
+    assert len(_paged(monkeypatch, new(5), all_results=True)) == 6  # one page with nothing new, then it stops
+    assert len(_paged(monkeypatch, new(50), all_results=True)) == 10
+    assert len(_paged(monkeypatch, lambda q, p: [f"s{p}x{i}" for i in range(8 if p == 1 else 10)])) == 3  # two short isn't the end
+    assert len(_paged(monkeypatch, lambda q, p: ["a", "b", "c"], all_results=True)) == 1
+    many = _paged(monkeypatch, new(50), all_results=True, my_queries=[f"site:jobs.lever.co {c}" for c in "abcdefgh"])
+    assert len(many) <= 40 and {q[-1] for q, p in many if p == 3} == set("abcdefgh")  # every search still gets its own pages
+    assert len(_paged(monkeypatch, new(50), all_results=True, monthly_query_limit=4)) == 4
+
+
+def test_a_search_too_long_to_be_read_says_so(monkeypatch, caplog):
+    import logging
+    with caplog.at_level(logging.WARNING, logger="job_watcher"):
+        _paged(monkeypatch, lambda q, p: [], my_queries=["site:jobs.lever.co " + " ".join(f"word{i}" for i in range(40))])
+    assert "longer than Google reads" in caplog.text

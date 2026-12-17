@@ -5,6 +5,21 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### Fewer, fuller web searches
+
+**Added**
+
+- **All results** (Settings, Finding companies) keeps reading Google's result pages while they still find companies you
+  don't have, up to 10 pages a search and 40 queries a run.
+- A search of your own that's too long to be read in full now says so, in Settings and in the log.
+
+**Changed**
+
+- **More titles fit in each search**, so the same titles and job sites take about half as many searches. Google reads 32
+  words and silently ignores the rest, but `OR` doesn't count, and Pathfinder used to count it.
+- A result page that comes back one or two short no longer ends a search early.
+- Built searches fit Brave's own limits when you search with Brave.
+
 ### See new matches while a run is still going
 
 **Added**

@@ -163,7 +163,7 @@ sites = ["ashby", "greenhouse", "lever"]
 
 # true: search for the same titles as [jobs] titles above. Repeats such as
 # "Front-End" after "Front End" are left out, and a long list is split so no
-# search passes Google's 32-word limit.
+# search passes the 32 words Google reads (OR doesn't count).
 same_titles_as_jobs = true
 
 # The titles to search for when same_titles_as_jobs = false.
@@ -206,6 +206,10 @@ my_queries = []
 # Result pages to read per search (10 results a page). 3 to 5 is plenty: most
 # searches run out of fresh results before page 5.
 pages_per_query = 3
+
+# true: keep reading past that while a page still finds a company you don't have,
+# up to 10 pages a search and 40 queries a run.
+all_results = false
 
 # Never use more queries than this in one calendar month.
 monthly_query_limit = 1000

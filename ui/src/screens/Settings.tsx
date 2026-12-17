@@ -19,7 +19,7 @@ import { UpdatesPanel } from "../components/Update";
 const LABELS: Record<string, string> = {
   titles: "Job titles", skip_titles: "Skip titles with", must_mention: "Stack keywords", max_age_hours: "Posted within (hours)",
   region: "Regions", skip: "Skip places", enabled: "On", provider: "Search service", runs_per_day: "Searches per day",
-  look_back: "Look back", sites: "Job sites", places: "Places", skip_words: "Leave out words", pages_per_query: "Pages per search",
+  look_back: "Look back", sites: "Job sites", places: "Places", skip_words: "Leave out words", pages_per_query: "Pages per search", all_results: "All results",
   monthly_query_limit: "Monthly search limit", new_companies: "New companies",
   new_pages_per_site_per_run: "New pages per site per run", desktop_notifications: "Desktop pop-ups",
   since_last_check_by_default: "Always list since last check", check_all_companies_every_run: "Read every company every run",
@@ -54,7 +54,7 @@ const TABS: { id: TabId; label: string; sections: string[] }[] = [
 
 const id = (section: string, key: string) => `${section}.${key}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number };
+type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
 const tidy = (q: string) => q.split(/\s+/).filter(Boolean).join(" ");
 
 export function Settings() {
@@ -511,13 +511,14 @@ function SearchList({ data, unsaved, onEdit, onRemove, onRestore, onBringBack }:
       <h3>{unsaved ? "Searches with your unsaved changes" : "Searches each run sends"}</h3>
       <p className="hint">
         {count
-          ? `${count} ${count === 1 ? "search" : "searches"}, each reading up to ${data.pages_per_query} result ${data.pages_per_query === 1 ? "page" : "pages"}: up to ${count * data.pages_per_query} queries a run.`
+          ? `${count} ${count === 1 ? "search" : "searches"}, each reading ${data.all_results ? "pages until nothing new turns up" : `up to ${data.pages_per_query} result ${data.pages_per_query === 1 ? "page" : "pages"}`}: up to ${data.queries} queries a run.`
           : "Nothing to search: pick at least one job site, bring back a removed search, or add searches of your own."}
       </p>
       <ol>
         {shown.map((q) => (
           <li key={q.query}>
             <code>{q.query}</code>
+            {data.too_long.includes(q.query) && <span className="hint" style={{ flexBasis: "100%", order: 1 }}>Too long: the search service ignores the end of it.</span>}
             <span className="search-actions">
               {q.mine && <span className="search-yours">Yours</span>}
               <button type="button" className="text-button" onClick={() => onEdit(q.query, q.mine)}
@@ -608,7 +609,7 @@ function QueryHelp() {
         {HELP_SITES.map(([name, host]) => <li key={host}>{name}: <code>{host}</code></li>)}
       </ul>
       <ul className="query-help-tips">
-        <li>Keep a search under 32 words. Longer ones get cut off by the search service.</li>
+        <li>Keep a search to 32 words, not counting OR. Google accepts longer ones but ignores the rest without telling you.</li>
         <li>Each search uses up to one query per result page it reads (Result pages, below), so every search you add counts toward your monthly limit.</li>
         <li>The easiest start: press Edit on a built search below and change it.</li>
       </ul>

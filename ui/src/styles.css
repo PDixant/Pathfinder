@@ -1037,7 +1037,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .search-list { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line-hair); }
 .search-list h3 { font: 500 17px/24px var(--font-sans); margin-bottom: var(--s2); }
 .search-list ol { margin: var(--s4) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s3); counter-reset: q; }
-.search-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4); align-items: start; padding: var(--s4); border-radius: var(--r-s); background: var(--surface-sunken); }
+.search-list li { flex-wrap: wrap; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4); align-items: start; padding: var(--s4); border-radius: var(--r-s); background: var(--surface-sunken); }
 .search-list code { font: 400 12px/18px var(--font-mono); color: var(--text-secondary); overflow-wrap: anywhere; }
 .search-actions { display: flex; align-items: baseline; gap: var(--s4); padding-top: 1px; white-space: nowrap; }
 .search-yours { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }

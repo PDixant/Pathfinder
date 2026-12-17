@@ -5,7 +5,8 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 from .base import *  # noqa: F401,F403
-from .config import (LOOK_BACK, MAX_QUERY_WORDS, SEARCH_SITES, built_searches, distinct_terms, query_words)
+from .config import (LOOK_BACK, MAX_QUERY_WORDS, SEARCH_SITES, built_searches, distinct_terms, most_queries,
+                     query_fits, query_words)
 from .filters import Rules
 
 # Words that, alone in a title, mostly find jobs outside software.
@@ -44,15 +45,17 @@ def build(want, cfg):
         extra.append(_term(mention[0]) if len(mention) == 1 else "(" + " OR ".join(_term(m) for m in mention) + ")")
     extra += [f"-intitle:{_term(t)}" for t in skip_titles]
     queries = built_searches([SEARCH_SITES[x] for x in sites], titles, places, [_term(w).strip('"') for w in skip_words],
-                             int(s.get("sites_per_search", 2) or 0), " ".join(extra))
+                             int(s.get("sites_per_search", 2) or 0), " ".join(extra), s.get("provider", "serper"))
     period = LOOK_BACK[s["look_back"]][0]
-    searches = [{"query": q, "words": query_words(q),
+    searches = [{"query": q, "words": query_words(q), "fits": query_fits(q, s.get("provider", "serper")),
                  "url": "https://www.google.com/search?" + urlencode({"q": q, **({"tbs": period} if period else {})})}
                 for q in queries]
 
-    too_long = sum(1 for x in searches if x["words"] > MAX_QUERY_WORDS)
+    too_long = sum(1 for x in searches if not x["fits"])
     if too_long:
-        tip(f"{too_long} of these pass {MAX_QUERY_WORDS} words, and Google ignores the rest. "
+        what = ("are longer than Brave accepts" if s.get("provider") == "brave"
+                else f"pass {MAX_QUERY_WORDS} words, and Google ignores the rest")
+        tip(f"{too_long} of these {what}. "
             "Use fewer places, words to mention or words to leave out.", "bad")
     if not titles:
         tip("With no titles, most results will be jobs you don't want. Add two or three.", "bad")
@@ -74,7 +77,7 @@ def build(want, cfg):
             "good jobs included. Words to leave out of titles are safer.")
     if mention:
         tip("Words to mention hide every job that doesn't name one of them. Leave this empty unless you get too many results.")
-    per_run = len(searches) * int(s["pages_per_query"])
+    per_run = most_queries(s, len(searches))
     per_month = round(per_run * float(s["runs_per_day"]) * 30)
     limit = int(s["monthly_query_limit"])
     if per_month > limit:

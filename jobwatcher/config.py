@@ -47,7 +47,7 @@ DEFAULTS = {
         "titles": ["Software Engineer", "Software Developer", "Web Developer"],
         "places": ["Toronto", "Vancouver", "Ottawa", "Canada"],
         "skip_words": [],
-        "pages_per_query": 3, "monthly_query_limit": 1000, "new_companies": "watch",
+        "pages_per_query": 3, "all_results": False, "monthly_query_limit": 1000, "new_companies": "watch",
         "country": "", "career_page_lookups_per_run": 50,
         "same_titles_as_jobs": True, "built_queries": True, "my_queries": [], "skipped_queries": [],
         "sites_per_search": 2, "remove_weak_searches": True, "judge_after_runs": 6,
@@ -656,7 +656,7 @@ def describe_config(cfg):
     has_key = bool(os.environ.get(key_name))
     if s["enabled"]:
         searches = search_queries(cfg)
-        per_run = len(searches) * s["pages_per_query"]
+        per_run = most_queries(s, len(searches))
         lines.append(f"New-company search: ON, {s['runs_per_day']:g} times a day through {s['provider']} "
                      f"({key_name} {'found' if has_key else 'MISSING'}).")
         if not has_key:
@@ -730,7 +730,7 @@ def summarize_config(cfg):
     search = {"on": bool(s["enabled"]), "provider": SEARCH_NAMES.get(s["provider"], s["provider"]),
               "key": bool(os.environ.get(key_name)), "key_name": key_name,
               "per_day": _times(s["runs_per_day"]), "searches": len(searches),
-              "queries": len(searches) * s["pages_per_query"], "monthly_limit": s["monthly_query_limit"],
+              "queries": most_queries(s, len(searches)), "monthly_limit": s["monthly_query_limit"],
               "look_back": LOOK_BACK_WORDS.get(s["look_back"], s["look_back"]),
               "watch_new": s["new_companies"] == "watch"}
 
@@ -773,13 +773,39 @@ class SearchError(Exception):
     """The search service refused or failed; the message says why."""
 
 
-MAX_QUERY_WORDS = 32  # Google (and Serper, which uses it) ignores words past the 32nd
+# Google (and Serper and SerpApi, which use it) drops every word past the 32nd without saying so. Its search box
+# takes about 2,000 characters, but the words past 32 do nothing. Checked against Google on 17 December 2026:
+# with made-up titles first and a real one last, the real one was found 28 words in and not 44 words in.
+MAX_QUERY_WORDS = 32
+BRAVE_MAX_WORDS, BRAVE_MAX_CHARACTERS = 50, 400  # past either, Brave refuses the search
 
 
-def query_words(query):
-    """Words as a search engine counts them, erring high: operators and OR count too. An operator
-    joined to its first word (intitle:"Front End", site:jobs.lever.co) counts with that word."""
-    return len(re.sub(r'["()]', " ", query.replace(':"', ":")).split())
+def query_words(query, count_or=False):
+    """Words as Google counts them: OR is free, an operator joined to its first word (intitle:"Front End",
+    site:jobs.lever.co) counts with that word, and a hyphen splits a word in two."""
+    words = re.sub(r'["()]', " ", query.replace(':"', ":")).split()
+    if not count_or:
+        words = [w for w in words if w not in ("OR", "|")]
+    return sum(1 if w.lstrip("-").startswith("site:") else len(re.findall(r"(?<=\w)-(?=\w)", w)) + 1 for w in words)
+
+
+def query_fits(query, provider="serper"):
+    """Whether the search service reads all of it."""
+    if provider == "brave":
+        return len(query) <= BRAVE_MAX_CHARACTERS and query_words(query, count_or=True) <= BRAVE_MAX_WORDS
+    return query_words(query) <= MAX_QUERY_WORDS
+
+
+ALL_RESULTS_PAGES = 10  # with all_results on, the most pages one search reads
+ALL_RESULTS_PER_RUN = 40  # and the most queries a run's searches use between them
+
+
+def most_queries(s, searches):
+    """The most queries one run of this many searches can use."""
+    pages = int(s["pages_per_query"])
+    if not s.get("all_results"):
+        return searches * pages
+    return max(searches * pages, min(searches * ALL_RESULTS_PAGES, ALL_RESULTS_PER_RUN))
 
 
 def _words(text):
@@ -808,11 +834,11 @@ def search_titles(cfg):
     return list(cfg.get("titles_include") or []) if s.get("same_titles_as_jobs", True) else list(s["titles"])
 
 
-def _title_groups(hosts, titles, places, skip_words, extra=""):
+def _title_groups(hosts, titles, places, skip_words, extra="", provider="serper"):
     """Titles split into as few groups as fit the word limit alongside these sites."""
     groups, group = [], []
     for t in titles:
-        if group and query_words(build_query(hosts, group + [t], places, skip_words, extra)) > MAX_QUERY_WORDS:
+        if group and not query_fits(build_query(hosts, group + [t], places, skip_words, extra), provider):
             groups.append(group)
             group = []
         group.append(t)
@@ -820,7 +846,7 @@ def _title_groups(hosts, titles, places, skip_words, extra=""):
     return groups
 
 
-def built_searches(hosts, titles, places, skip_words, sites_per_search=2, extra=""):
+def built_searches(hosts, titles, places, skip_words, sites_per_search=2, extra="", provider="serper"):
     """As few searches as cover every job site and every title. Results only tell Pathfinder which
     companies exist (each link names its own job board), so one search can ask several sites at once:
     (site:a OR site:b). Repeated and already-covered titles and places are dropped first, then sites
@@ -839,7 +865,7 @@ def built_searches(hosts, titles, places, skip_words, sites_per_search=2, extra=
     most = len(hosts) if not sites_per_search or sites_per_search < 1 else min(int(sites_per_search), len(hosts))
     for size in range(1, most + 1):
         site_groups = [hosts[i:i + size] for i in range(0, len(hosts), size)]
-        plan = [(sg, tg) for sg in site_groups for tg in _title_groups(sg, titles, places, skip, extra)]
+        plan = [(sg, tg) for sg in site_groups for tg in _title_groups(sg, titles, places, skip, extra, provider)]
         if best is None or len(plan) < len(best):
             best = plan
     return [build_query(sg, tg, places, skip, extra) for sg, tg in best]
@@ -860,7 +886,7 @@ def search_queries(cfg, include_removed=False, retired=None):
     if s.get("built_queries", True):
         hosts = [SEARCH_SITES[str(site).lower()] for site in s["sites"] if str(site).lower() in SEARCH_SITES]
         for q in built_searches(hosts, search_titles(cfg), s["places"], s["skip_words"],
-                                s.get("sites_per_search", 2)):
+                                s.get("sites_per_search", 2), provider=s.get("provider", "serper")):
             removed = q in skipped or q in retired
             if include_removed or not removed:
                 sites = [name for name, host in SEARCH_SITES.items() if f"site:{host}" in q]
