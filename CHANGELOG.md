@@ -5,6 +5,20 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 ## Unreleased
 
+### See new matches while a run is still going
+
+**Added**
+
+- **New matches show up during a run**, about every 10 seconds. Open them, mark them Applied or copy a recruiter's email
+  while the rest is being read. Today lists them under "Found so far in this run".
+
+**Changed**
+
+- **Every job site has its own queue.** Workday needs a pause between requests, and used to hold up all the other sites.
+- **Workday is asked only for jobs in your countries** when a company's site has a filter for it. If the filter doesn't
+  clearly cover every job, or one of your places isn't one Pathfinder knows the country of, everything is read as before.
+- What a run reads is saved in batches instead of once per company.
+
 ### Stopping a run stops it
 
 **Fixed**

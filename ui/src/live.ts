@@ -16,10 +16,11 @@ type LiveState = {
   log: string[];
   toasts: Toast[];
   version: number; // bumps when a run ends, so screens refetch
+  saved: number; // bumps when a run that is still going saves new matches, so you see them right away
 };
 
 let state: LiveState = {
-  connected: false, run: null, boards: {}, boardsStartedAt: null, phases: [], step: null, log: [], toasts: [], version: 0,
+  connected: false, run: null, boards: {}, boardsStartedAt: null, phases: [], step: null, log: [], toasts: [], version: 0, saved: 0,
 };
 const listeners = new Set<() => void>();
 let toastId = 0;
@@ -37,6 +38,12 @@ export function useLive(): LiveState {
     },
     () => state,
   );
+}
+
+/** When the matches called "latest" were found: the run going now once it has found some, else your last run. */
+export function useLatestRun(lastRun: string | null): string | null {
+  const { run } = useLive();
+  return run?.status === "running" && run.new.length ? run.started : lastRun;
 }
 
 /** A one-line note at the bottom of the window. It leaves after 4 s (6 s when it offers an action),
@@ -154,6 +161,9 @@ function handle(m: Message) {
       break;
     case "new_match":
       if (run) set({ run: { ...run, new: [...run.new, String(m.text)] } });
+      break;
+    case "matches_saved":
+      set({ saved: state.saved + 1 });
       break;
     case "run_cancelling":
       if (run) set({ run: { ...run, cancelled: true, phase: "cancelling" } });

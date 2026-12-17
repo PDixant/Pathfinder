@@ -145,10 +145,10 @@ def why_not(code, detail, rules, max_age):
     return ""
 
 
-def find_new_matches(store, state, rules, now, max_age, window_start):
-    """The local filter: checks every saved open posting against your rules. No requests."""
+def find_new_matches(store, state, rules, now, max_age, window_start, boards=None):
+    """The local filter: checks every saved open posting (or just these boards') against your rules. No requests."""
     matches = []
-    for r in store.open_postings():
+    for r in store.open_postings(boards):
         if r["key"] in state["jobs"]:
             continue
         match = check_posting(r, store.text_of, rules, now, max_age, window_start)[2]

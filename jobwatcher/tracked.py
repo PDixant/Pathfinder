@@ -238,6 +238,18 @@ def save_state(cfg, state, since):
     save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
 
 
+def add_found(cfg, jobs):
+    """Matches found while a run is still going, saved so the app can show them. Never touches a job
+    that's already there. The run's own save at the end keeps any edits you make to them meanwhile."""
+    db = connect(cfg)
+    try:
+        with db:
+            db.executemany("INSERT OR IGNORE INTO jobs (key, data) VALUES (?, ?)",
+                           [(k, json.dumps(j, default=str)) for k, j in jobs.items()])
+    finally:
+        db.close()
+
+
 def edit_job(cfg, key, changes):
     """The app's edit of one job: status, notes and outreach. Returns the job."""
     now = dt.datetime.now(dt.timezone.utc).isoformat()

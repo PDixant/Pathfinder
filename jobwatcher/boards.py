@@ -3,6 +3,7 @@ Breezy HR, Rippling), link recognition and board detection."""
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
+from .countries import country_of
 
 
 # ----------------------------------------------------------------- job boards
@@ -226,9 +227,41 @@ def parse_workday(s):
     return s, None, None
 
 
-def _wd_list(tenant, shard, site, term, offset, retries=3):
+def _wd_list(tenant, shard, site, term, offset, retries=3, only=None):
     url = f"https://{tenant}.{shard}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs"
-    return post_json(url, {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": term}, retries)
+    return post_json(url, {"appliedFacets": only or {}, "limit": 20, "offset": offset, "searchText": term}, retries)
+
+
+def _wd_filters(facets):
+    """Every filter a Workday site offers, including the ones grouped under another."""
+    for f in facets or []:
+        if not isinstance(f, dict):
+            continue
+        values = [v for v in f.get("values") or [] if isinstance(v, dict)]
+        if any(v.get("values") for v in values):
+            yield from _wd_filters(values)
+        elif f.get("facetParameter"):
+            yield f["facetParameter"], [v for v in values if v.get("id")]
+
+
+def workday_places(data, countries):
+    """The site's own filter set to your countries, from its first page: {filter: [ids]}, {} when the site
+    has no jobs there, or None to read everything. Used only when the filter clearly works: most of its
+    choices are countries, and between them they cover every job. A choice that isn't a country
+    ("Remote", "Global") is kept."""
+    if not countries:
+        return None
+    total = data.get("total") or 0
+    for name, values in _wd_filters(data.get("facets")):
+        named = [(v, country_of(v.get("descriptor"))) for v in values]
+        known = [c for _, c in named if c]
+        if not known or len(known) * 2 < len(named) or sum(v.get("count") or 0 for v in values) < total:
+            continue
+        keep = [v["id"] for v, c in named if c is None or c in countries]
+        if len(keep) == len(named):
+            return None  # nothing to leave out
+        return {name: keep} if keep else {}
+    return None
 
 
 def discover_workday(tenant, shard=None):
@@ -276,8 +309,13 @@ def fetch_workday(slug, host=None, auto=False):
         shard, site = found
     base = f"https://{tenant}.{shard}.myworkdayjobs.com"
 
+    first = _wd_list(tenant, shard, site, "", 0)
+    if not isinstance(first, dict) or "jobPostings" not in first:
+        return None
+    only = None  # the site's filter for your countries, once it's known to be worth using
+
     def page(term, offset):
-        data = _wd_list(tenant, shard, site, term, offset)
+        data = first if not (term or offset or only) else _wd_list(tenant, shard, site, term, offset, only=only)
         if not isinstance(data, dict) or "jobPostings" not in data:
             return None
         return data.get("jobPostings") or [], data.get("total") or 0  # total is only on page one
@@ -286,11 +324,29 @@ def fetch_workday(slug, host=None, auto=False):
     # older ones. The unsearched list is newest first, so read it from the top and stop at
     # the first postings older than the look-back window.
     # Labels are whole days and can disagree by one around midnight, hence tolerance=1.
-    scan = scan_recent(lambda o: page("", o), lambda p: wd_age_days(p.get("postedOn")),
-                       lambda p: p.get("externalPath"), 20, tolerance=1)
-    if scan is None:
+    def scan():
+        return scan_recent(lambda o: page("", o), lambda p: wd_age_days(p.get("postedOn")),
+                           lambda p: p.get("externalPath"), 20, tolerance=1)
+
+    # When the first page isn't enough, read on through jobs in your countries only.
+    top = {p["externalPath"]: p for p in first.get("jobPostings") or [] if p.get("externalPath")}
+    ages = [a for p in top.values() if (a := wd_age_days(p.get("postedOn"))) is not None]
+    in_order = all(b >= a - 1 for a, b in zip(ages, ages[1:]))
+    more = (first.get("total") or 0) > 20 and not (in_order and ages and ages[-1] > SETTINGS["window_days"])
+    places = workday_places(first, SETTINGS.get("countries")) if more else None
+    if places == {}:
+        got = (dict(top), False, True, 1)  # none of its jobs are in your countries
+    else:
+        only = places
+        got = scan()
+        if got is None and only:  # it wouldn't take the filter: read everything
+            only = places = None
+            got = scan()
+    if got is None:
         return None
-    postings, complete, ordered, pages = scan
+    postings, complete, ordered, pages = got
+    for path, p in top.items():
+        postings.setdefault(path, p)
     if not ordered:  # this site does not list newest first; add keyword searches as a backstop
         for term in SETTINGS["search_terms"]:
             more = scan_recent(lambda o, t=term: page(t, o), lambda p: None,
@@ -298,7 +354,7 @@ def fetch_workday(slug, host=None, auto=False):
             if more:
                 for k, v in more[0].items():
                     postings.setdefault(k, v)
-    note = scan_note(pages, ordered, complete)
+    note = scan_note(pages, ordered, complete) + (" Only jobs in your countries." if places is not None else "")
     canonical = f"{tenant}/{shard}/{site}"
     jobs = []
     for path, p in postings.items():
@@ -311,7 +367,9 @@ def fetch_workday(slug, host=None, auto=False):
             "text": None, "ambiguous_location": ambiguous or not loc,
             "load_detail": partial(_wd_detail, base, tenant, site, path),
         })
-    return result(canonical, jobs, complete=complete, note=note, partial=not ordered and not complete)
+    out = result(canonical, jobs, complete=complete, note=note, partial=not ordered and not complete)
+    out["places_only"] = places is not None  # jobs elsewhere weren't asked for, so they aren't gone
+    return out
 
 
 # --- Gem, BambooHR, Breezy HR and Rippling: public feeds their own careers pages load
