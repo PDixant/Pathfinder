@@ -262,21 +262,24 @@ def _serve(args):
     _loopback_only()
     import uvicorn
     from jobwatcher import server
-    from jobwatcher.base import CANCEL, emit
+    from jobwatcher.base import CANCEL, emit, part_of_run
 
-    def offline_run(*_args, **_kwargs):
+    def offline_run(*_args, run_id=None, control=None, **_kwargs):
+        part_of_run(True, run_id)
         CANCEL.clear()
+        if control:
+            control.attach()
         try:
-            emit("run_started")
             emit("boards_started", total=2)
             emit("board_done", company="Fixture Company 000", done=1, total=2, outcome="read")
             # Wait for the real cancel endpoint to release the run, never for a provider response.
             if not CANCEL.wait(timeout=30):
                 emit("run_failed", error="Fixture scan timed out waiting for cancellation")
             else:
-                emit("run_finished", new=0)
+                emit("run_finished", status="cancelled", new=0)
             return []
         finally:
+            part_of_run(False)
             CANCEL.clear()
 
     server.run_once = offline_run

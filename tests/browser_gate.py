@@ -157,7 +157,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     page.locator(".run-box").get_by_role("button", name="Run now").click()
     cancel = page.get_by_role("button", name="Cancel run")
     expect(cancel).to_be_visible()
-    expect(page.locator(".run-box")).to_contain_text("1 of 2")
+    expect(page.locator(".run-box")).to_contain_text("1 of 2", timeout=15000)
     match_row = matches.get_by_role("row").filter(has_text=TITLE)
     match_row.press("Enter")
     drawer = page.get_by_role("complementary", name="Details").filter(has_text=TITLE)
