@@ -173,6 +173,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
         matches.get_by_role("button", name=f"Mark {TITLE} as applied").click()
     assert apply.value.ok
     expect(matches.get_by_text(TITLE, exact=True)).to_have_count(1)
+    expect(matches.get_by_role("button", name=f"Mark {TITLE} as not applied", pressed=True)).to_be_visible()
     expect(matches.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
     _tab(page, "Applied").click()
     applied = page.get_by_role("table", name="Applied jobs")

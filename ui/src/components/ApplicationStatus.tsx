@@ -16,8 +16,8 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   const panel = useRef<HTMLDivElement>(null);
   const label = useId();
   const current = status || "New";
-  const quickApply = current === "New";
-  const options = choices.filter((choice) => choice !== current && (!quickApply || choice !== "Applied"));
+  const appliedOn = current !== "New";
+  const options = choices.filter((choice) => choice !== current && choice !== "New");
 
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
@@ -50,34 +50,40 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   };
   return (
     <span className="application-status">
-      {quickApply ? <button type="button" className="status-pill" aria-label={`Mark ${title} as applied`}
-        title="Record an application you've already submitted" onClick={() => onChange("Applied")}>Applied</button> : null}
-      <button ref={trigger} type="button" className={`status-pill ${quickApply ? "more" : ""}`}
-        aria-label={`Change status for ${title} (currently ${current})`}
-        aria-expanded={open} aria-controls={open ? label : undefined}
-        onClick={() => setOpen(!open)}>
-        {!quickApply && <span>{current}</span>}
-        <Icon name="down" />
-      </button>
-      {open && createPortal(
-        <div ref={panel} id={label} className="application-status-popover" role="group" aria-label={`Status choices for ${title}`}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              close();
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const items = [...e.currentTarget.querySelectorAll("button")];
-              const index = items.indexOf(e.target as HTMLButtonElement);
-              items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-            }
-          }}
-          onBlur={(e) => { if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-          {options.map((choice) => <button key={choice} type="button" className="menu-item" onClick={() => {
-            close();
-            onChange(choice);
-          }}>{choice}</button>)}
-        </div>, document.body)}
+      <button type="button" className="status-pill status-applied-toggle" aria-pressed={appliedOn}
+        aria-label={appliedOn ? `Mark ${title} as not applied` : `Mark ${title} as applied`}
+        title={appliedOn ? "Clear application tracking and return to New" : "Record an application you've already submitted"}
+        onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
+      {appliedOn ? (
+        <>
+          <button ref={trigger} type="button" className="status-pill status-stage"
+            aria-label={`Change status for ${title} (currently ${current})`}
+            aria-expanded={open} aria-controls={open ? label : undefined}
+            onClick={() => setOpen(!open)}>
+            <span>{current}</span>
+            <Icon name="down" />
+          </button>
+          {open && createPortal(
+            <div ref={panel} id={label} className="application-status-popover" role="group" aria-label={`Status choices for ${title}`}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  close();
+                } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const items = [...e.currentTarget.querySelectorAll("button")];
+                  const index = items.indexOf(e.target as HTMLButtonElement);
+                  items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+                }
+              }}
+              onBlur={(e) => { if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+              {options.map((choice) => <button key={choice} type="button" className="menu-item" onClick={() => {
+                close();
+                onChange(choice);
+              }}>{choice}</button>)}
+            </div>, document.body)}
+        </>
+      ) : null}
     </span>
   );
 }

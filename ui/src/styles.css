@@ -467,16 +467,40 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .menu-item:hover:not(:disabled) { background: var(--surface-sunken); }
 .menu-item:disabled { color: var(--text-disabled); cursor: default; }
 
-.application-status { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.application-status { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
 .status-pill {
   display: inline-flex; gap: 4px; align-items: center; justify-content: center;
   min-height: 32px; border: 1px solid var(--line-hair); border-radius: 999px;
-  padding: 3px 8px; background: var(--surface); color: var(--text); cursor: pointer;
+  padding: 3px 10px; background: var(--surface); color: var(--text); cursor: pointer;
   font: 500 13px/18px var(--font-sans);
+  transition: background var(--quick) var(--glide), border-color var(--quick) var(--glide), color var(--quick) var(--glide);
 }
-.status-pill:hover { border-color: var(--line-strong); background: var(--surface-sunken); }
-.status-pill.more { min-width: 32px; padding: 0 4px; }
+.status-pill:hover { border-color: var(--line-strong); }
 .status-pill .ico { width: 14px; height: 14px; }
+/* Applied toggle: paint when on; quiet ink when off. Stage pill uses a softer positive mix. */
+.status-applied-toggle[aria-pressed="false"] {
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface-sunken) 55%, var(--surface));
+}
+.status-applied-toggle[aria-pressed="false"]:hover { background: var(--surface-sunken); color: var(--text); }
+.status-applied-toggle[aria-pressed="true"] {
+  color: var(--paint-text);
+  background: color-mix(in srgb, var(--paint) 13%, var(--surface));
+  border-color: color-mix(in srgb, var(--paint) 38%, var(--line-hair));
+}
+.status-applied-toggle[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--paint) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--paint) 48%, var(--line-hair));
+}
+.status-pill.status-stage {
+  color: color-mix(in srgb, var(--positive) 72%, var(--text));
+  background: color-mix(in srgb, var(--positive) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--positive) 26%, var(--line-hair));
+}
+.status-pill.status-stage:hover {
+  background: color-mix(in srgb, var(--positive) 15%, var(--surface));
+  border-color: color-mix(in srgb, var(--positive) 34%, var(--line-hair));
+}
 .application-status-popover {
   position: fixed; z-index: 45; width: min(176px, calc(100vw - 16px));
   max-height: calc(100vh - 16px); overflow-y: auto;
