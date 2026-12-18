@@ -66,7 +66,7 @@ def local_run(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "load_config", lambda: cfg)
     monkeypatch.setattr(scheduler, "load_config", lambda: cfg)
     monkeypatch.setattr(runner, "load_company_rows", lambda cfg: [])
-    monkeypatch.setattr(runner, "fetch_all", lambda *args: (False, Counter()))
+    monkeypatch.setattr(runner, "fetch_all", lambda *args, **kwargs: (False, Counter()))
     monkeypatch.setattr(runner, "save_company_rows_with_edits", lambda *args, **kwargs: None)
     monkeypatch.setattr(runner, "refresh_metrics", lambda *args, **kwargs: False)
     tracked.use_app_for_edits(cfg)
@@ -90,7 +90,7 @@ def test_run_clocks_distinguish_attempts_scan_refilter_and_report(local_run, mon
         assert runstate.clocks(cfg)["last_check"] == scan.isoformat()
     assert runstate.scan_baseline(cfg) == utc(7, 1, 13)  # fixed report window still scanned all boards
 
-    def stop_fetch(*args):
+    def stop_fetch(*args, **kwargs):
         base.CANCEL.set()
         return False, Counter()
 
