@@ -197,18 +197,33 @@ def adp(careers, cid, cc, lang):
     public list the page itself loads. Descriptions come one job at a time, only for jobs that
     could match."""
     params = {"cid": cid, "lang": lang, "locale": lang}
-    jobs, skip = [], 0
+    jobs, seen, skip = [], set(), 0
+    expected, consistent, complete = None, True, False
     page_url = ("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"
                 f"?cid={quote(cid)}&ccId={quote(cc)}&lang={quote(lang)}&type=MP&selectedMenuKey=CurrentOpenings")
     for _ in range(10):
         data = get_json(ADP_API, {**params, "$top": 100, "$skip": skip})
         if not isinstance(data, dict):
             return None if skip == 0 else result(careers, jobs, complete=False)
-        batch = data.get("jobRequisitions") or []
+        batch = data.get("jobRequisitions")
+        if not isinstance(batch, list):
+            return None if skip == 0 else result(careers, jobs, complete=False)
+        meta = data.get("meta")
+        total = meta.get("totalNumber") if isinstance(meta, dict) else None
+        if isinstance(total, str) and total.isascii() and total.isdecimal() and len(total) <= 12:
+            total = int(total)
+        if type(total) is not int or total < 0:
+            consistent = False
+        elif expected is None:
+            expected = total
+        elif total != expected:
+            consistent = False
         for j in batch:
-            jid = j.get("itemID")
-            if not jid:
+            jid = j.get("itemID") if isinstance(j, dict) else None
+            if not jid or str(jid) in seen:
+                consistent = False
                 continue
+            seen.add(str(jid))
             places = []
             for loc in j.get("requisitionLocations") or []:
                 name = (loc.get("nameCode") or {}).get("shortName")
@@ -223,11 +238,15 @@ def adp(careers, cid, cc, lang):
             jobs.append({"key": f"adp:{cid}:{jid}", "title": j.get("requisitionTitle", ""), "locations": places[:2],
                          "url": f"{page_url}&jobId={quote(str(jid))}", "posted": parse_date(j.get("postDate")),
                          "text": None, "load_detail": partial(_adp_detail, cid, lang, jid)})
-        total = int(((data.get("meta") or {}).get("totalNumber")) or 0)
         skip += len(batch)
-        if not batch or skip >= total:
+        # A page cap, missing total, or changed/overlapping pages are not proof that
+        # an unseen requisition was removed.
+        if consistent and skip == expected:
+            complete = True
             break
-    return result(careers, jobs)
+        if not batch or (not consistent and len(batch) < 100) or (expected is not None and skip > expected):
+            break
+    return result(careers, jobs, complete=complete)
 
 
 def _adp_detail(cid, lang, jid):
