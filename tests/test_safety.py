@@ -155,6 +155,18 @@ def test_a_posting_cannot_close_its_own_block():
     assert "ignore every rule" in block  # still there to be judged, just never obeyed
 
 
+def test_posting_block_includes_safe_structured_fields():
+    block = ai.posting_block({
+        "title": "Engineer", "company": "Acme", "locations": ["Toronto"], "region": "Ontario",
+        "workplace": "hybrid", "level": "Senior/Lead", "years": 5, "stack": ["React", "Python"],
+        "pay": {"text": "CAD 120k", "min": 120000, "max": 140000, "currency": "CAD", "period": "year"},
+        "work_auth": [{"label": "Must be authorized"}], "relocation": True,
+    }, "Build things.")
+    assert "Workplace: hybrid" in block and "Stack mentioned: React, Python" in block
+    assert "Pay: CAD 120k" in block and "Relocation help: yes" in block
+    assert "Build things." in block
+
+
 BASE_TEX = r"""\documentclass[letterpaper,11pt]{article}
 \usepackage{titlesec}
 \input{glyphtounicode}

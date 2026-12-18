@@ -67,12 +67,71 @@ class AIProblem(Exception):
 
 def posting_block(job, text):
     """The posting as untrusted data: its title, company and text inside <job_posting> tags. A closing
-    tag inside the posting is broken up so it can't end the block early."""
+    tag inside the posting is broken up so it can't end the block early. Safe structured fields from
+    Pathfinder's own parse (location, pay, stack, …) go in the header so Claude has more to aim at."""
     def clean(s):
         return re.sub(r"</?\s*job_posting\s*>", "[tag removed]", str(s or ""), flags=re.I)
+
+    lines = [f"Title: {clean(job.get('title'))}", f"Company: {clean(job.get('company'))}"]
     where = ", ".join(job.get("locations") or [])
-    return (f"<job_posting>\nTitle: {clean(job.get('title'))}\nCompany: {clean(job.get('company'))}\n"
-            + (f"Location: {clean(where)}\n" if where else "") + f"\n{clean(text)}\n</job_posting>")
+    if where:
+        lines.append(f"Location: {clean(where)}")
+    if job.get("region"):
+        lines.append(f"Region: {clean(job['region'])}")
+    if job.get("workplace"):
+        lines.append(f"Workplace: {clean(job['workplace'])}")
+    if job.get("level"):
+        lines.append(f"Level: {clean(job['level'])}")
+    years = job.get("years")
+    if years is not None:
+        lines.append(f"Years of experience asked: {years}+")
+    pay = job.get("pay")
+    if isinstance(pay, dict) and pay.get("text"):
+        lines.append(f"Pay: {clean(pay['text'])}")
+    stack = [s for s in (job.get("stack") or []) if s]
+    if stack:
+        lines.append(f"Stack mentioned: {clean(', '.join(str(s) for s in stack[:24]))}")
+    auth = []
+    for item in job.get("work_auth") or []:
+        label = item.get("label") if isinstance(item, dict) else item
+        if label:
+            auth.append(str(label))
+    if auth:
+        lines.append(f"Work authorization notes: {clean(', '.join(auth))}")
+    if job.get("relocation"):
+        lines.append("Relocation help: yes")
+    return f"<job_posting>\n" + "\n".join(lines) + f"\n\n{clean(text)}\n</job_posting>"
+
+
+def _tailor_extras(cfg, job):
+    """Safe extras for a convert: the person's skill list, optional prior fit, and their own notes.
+    Never includes recruiter emails, keys, or other people's contact details."""
+    parts = []
+    skills = [s for s in ((cfg.get("resume") or {}).get("skills") or []) if s]
+    if skills:
+        parts.append("Skills on the person's Pathfinder list (only use those already evidenced in the .tex):\n"
+                     + "\n".join(f"- {s}" for s in skills[:80]))
+    fit = job.get("fit")
+    if isinstance(fit, dict) and fit.get("verdict"):
+        lines = [f"Earlier Claude fit (optional hint, not a second score to invent): {fit.get('verdict')}"]
+        if fit.get("summary"):
+            lines.append(str(fit["summary"]))
+        gaps = [g for g in (fit.get("gaps") or []) if g]
+        if gaps:
+            lines.append("Gaps called out: " + "; ".join(str(g) for g in gaps[:12]))
+        reqs = fit.get("requirements") or []
+        if reqs:
+            shown = []
+            for r in reqs[:20]:
+                if isinstance(r, dict) and r.get("text"):
+                    shown.append(f"{r.get('status', '?')}: {r['text']}")
+            if shown:
+                lines.append("Requirements:\n" + "\n".join(shown))
+        parts.append("\n".join(lines))
+    notes = str(job.get("notes") or "").strip()
+    if notes:
+        parts.append("Your notes on this job (hints only; not new facts about the person):\n" + notes[:2000])
+    return "\n\n".join(parts)
 
 
 # ----------------------------------------------------------------- your OK, once
@@ -357,6 +416,7 @@ def tailor(cfg, key):
             "verdict": {"type": "string", "enum": ["APPLY", "STRETCH", "SKIP"]},
             "numbers_to_find": {"type": "array", "items": {"type": "string"}},
             "notes": {"type": "string", "description": "Two sentences at most on what changed and why."}}}}
+    extras = _tailor_extras(cfg, job)
     out = request_tool(cfg, {
         "model": a["model"], "max_tokens": 16000, "tools": [tool], "tool_choice": {"type": "tool", "name": "save_resume"},
         "system": "You edit a LaTeX resume for one job posting. Follow these rules exactly.\n\n" + rules
@@ -364,6 +424,7 @@ def tailor(cfg, key):
                     "or run programs (such as \\input, \\include, \\write18 or \\openin).\n\n" + UNTRUSTED,
         "messages": [{"role": "user", "content": [{"type": "text", "text": (
             posting_block(job, text) + "\n\n"
+            + (f"{extras}\n\n" if extras else "")
             + (f"About the person (facts you may use):\n{about}\n\n" if about else "")
             + f"Base resume (.tex):\n{base.read_text(encoding='utf-8')}\n\nReturn the complete edited .tex with save_resume.")}]}]},
         timeout=300)

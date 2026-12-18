@@ -1768,7 +1768,7 @@ def test_resume_skills_filter_and_order_matches(tmp_path):
     ranker = Ranker({**cfg, "ranking": {**cfg["ranking"], "prefer_words": ["React", "CSS"]}})
     job = {"title": "Engineer", "company": "A", "level": "", "region": ""}
     got = ranker.score(job, {"rank": ranker.read_text("React, TypeScript and CSS")})["reasons"]
-    assert got == [["2 resume skills: React, TypeScript", 1.0], ["mentions CSS", 0.8]]
+    assert got == [["2 of your skills: React, TypeScript", 1.0], ["mentions CSS", 0.8]]
 
 
 @pytest.mark.parametrize("provider, field, day, week", [("serper", "tbs", "qdr:d", "qdr:w"), ("serpapi", "tbs", "qdr:d", "qdr:w"),

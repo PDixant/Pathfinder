@@ -124,7 +124,8 @@ class Ranker:
         words = (sig.get("rank") or {}).get("words") or []
         skills = (sig.get("rank") or {}).get("skills") or []
         if skills:
-            add(f"{len(skills)} resume {'skill' if len(skills) == 1 else 'skills'}: " + ", ".join(skills[:4]) + (" and more" if len(skills) > 4 else ""),
+            add(f"{len(skills)} of your {'skill' if len(skills) == 1 else 'skills'}: "
+                + ", ".join(skills[:4]) + (" and more" if len(skills) > 4 else ""),
                 min(POINTS["resume_most"], POINTS["resume_each"] * len(skills)))
             counted = {s.lower() for s in skills}
             extra = [w for w in words if w.lower() not in counted]  # each skill counts once

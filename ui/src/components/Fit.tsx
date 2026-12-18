@@ -86,21 +86,14 @@ export function matchWord(score: number): { label: string; tone: string } {
   return { label: "Weak", tone: "quiet" };
 }
 
-/** At most two words of the strongest reason. The full line stays in the inspector. */
-export function matchTag(reason: string): string {
-  return reason.trim().split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
-}
-
-/** The match column: score, tier, and a two-word tag. Longer reasons stay in the inspector. */
+/** The match column: score and tier only. Full ranking reasons stay in the job inspector. */
 export function MatchCell({ job }: { job: Job }) {
   if (!job.rank) return null;
   const { label, tone } = matchWord(job.rank.score);
   const score = outOf100(job.rank.score);
-  const tag = job.rank.reasons[0] ? matchTag(job.rank.reasons[0][0]) : "";
   return (
-    <span className="cell-stack match-cell" title={`${score} ${label}`}>
+    <span className="match-cell" title={`${score} ${label}`}>
       <span className={`match-word ${tone}`}><span className="num">{score}</span> {label}</span>
-      {tag && <span className="cell-sub match-tag">{tag}</span>}
     </span>
   );
 }

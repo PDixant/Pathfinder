@@ -231,10 +231,84 @@ function Matches({ applied }: { applied: boolean }) {
   });
   const [picks, setPicks] = useState<string[]>([]); // ticked, to look up or write to together
   const [writing, setWriting] = useState<string | null>(null); // the match the Message window is about
+  const [converting, setConverting] = useState<string | null>(null); // key of the resume convert in flight
+  const ai = useAi();
+  const consent = useClaudeConsent();
+  const warnConvertSetup = useCallback(() => {
+    if (ai.data && !ai.data.resume_tex_found) {
+      toast("Upload a LaTeX resume (.tex) under Settings → Which jobs before converting.", "bad", {
+        label: "Open Settings",
+        run: () => go("settings", { tab: "jobs" }),
+        persist: true,
+      });
+      return true;
+    }
+    if (ai.data && !ai.data.key_set) {
+      toast("Add your Anthropic key under Settings → Keys to convert a resume.", "bad", {
+        label: "Open Keys",
+        run: () => go("settings", { tab: "keys" }),
+        persist: true,
+      });
+      return true;
+    }
+    return false;
+  }, [ai.data]);
+  const convertResume = useCallback(async (job: Job) => {
+    if (warnConvertSetup()) return;
+    if (!(await consent.ensure())) return;
+    setConverting(job.key);
+    try {
+      await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
+      await client.invalidateQueries({ queryKey: ["jobs"] });
+      client.invalidateQueries({ queryKey: ["ai"] });
+      client.invalidateQueries({ queryKey: ["job-details", job.key] });
+      toast(`Converted resume saved for ${job.company}.`, "good");
+      setSelected(job.key);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Claude couldn't convert that resume. Try again in a minute.", "bad");
+    } finally {
+      setConverting(null);
+    }
+  }, [warnConvertSetup, consent, client]);
+  const convertPicked = useCallback(async (jobs: Job[]) => {
+    if (!jobs.length) return;
+    if (warnConvertSetup()) return;
+    if (!(await consent.ensure())) return;
+    const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? jobs.length : ai.data.limit - ai.data.used) : jobs.length;
+    if (ai.data?.limit && left < jobs.length) {
+      toast(`Only ${left} Claude request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI help.`, "bad");
+      return;
+    }
+    let ok = 0;
+    let fail = 0;
+    for (const job of jobs) {
+      setConverting(job.key);
+      try {
+        await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
+        ok += 1;
+      } catch {
+        fail += 1;
+      }
+    }
+    setConverting(null);
+    await client.invalidateQueries({ queryKey: ["jobs"] });
+    client.invalidateQueries({ queryKey: ["ai"] });
+    setPicks([]);
+    if (ok && !fail) toast(`Converted ${ok === 1 ? "1 resume" : `${ok} resumes`}.`, "good");
+    else if (ok) toast(`Converted ${ok}, ${fail} failed.`, "bad");
+    else toast("None of those resumes converted. Try one at a time.", "bad");
+  }, [warnConvertSetup, consent, ai.data, client]);
   // The Fit column is for Claude's fit check; it shows only once some job has one.
   const withFit = Boolean(jobs.data?.some((j) => j.fit));
-  const columns = useMemo(() => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), setWriting, withFit, picks, setPicks),
-    [meta.data, lastRun, onEdit, withFit, picks]);
+  const columns = useMemo(
+    () => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), setWriting, withFit, picks, setPicks, {
+      onConvert: convertResume,
+      convertingKey: converting,
+      ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
+      missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
+    }),
+    [meta.data, lastRun, onEdit, withFit, picks, convertResume, converting, ai.data],
+  );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
     return shown.filter((j) => selectedKeys.has(j.key));
@@ -250,6 +324,7 @@ function Matches({ applied }: { applied: boolean }) {
 
   return (
     <>
+      {consent.dialog}
       {!applied && <ScoreUnscored />}
       <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
       <div className="jobs-main">
@@ -275,7 +350,8 @@ function Matches({ applied }: { applied: boolean }) {
       </div>
       <ActiveFilterStrip chips={chips} onClear={() => setFilters(defaults)} />
       {jobs.data && <LookingUp jobs={jobs.data} />}
-      {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks} />}
+      {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
+        onConvertPicked={convertPicked} converting={Boolean(converting)} />}
       <ErrorNote error={jobs.error} />
       {!jobs.data ? !jobs.error && <TableSkeleton label="Loading your matches" slow="The first time after an update takes longer, because every saved job description is read again." /> : shown.length === 0 ? (
         cohort.length ? (
@@ -402,8 +478,16 @@ function OutreachSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; o
   );
 }
 
+type ConvertResume = {
+  onConvert: (job: Job) => void;
+  convertingKey: string | null;
+  ready: boolean;
+  missingTex: boolean;
+};
+
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
-  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void,
+  convert: ConvertResume): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
@@ -486,6 +570,33 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
     {
       id: "outreach", header: "Outreach", accessorKey: "outreach", size: 124,
       cell: (c) => <OutreachSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
+    },
+    {
+      id: "convert", header: "Resume", size: 120, enableSorting: false,
+      cell: (c) => {
+        const job = c.row.original;
+        const busy = convert.convertingKey === job.key;
+        return (
+          <button
+            type="button"
+            className={`text-button convert-resume ${convert.missingTex ? "needs-tex" : ""}`}
+            disabled={busy || (Boolean(convert.convertingKey) && !busy)}
+            title={convert.missingTex
+              ? "Needs a LaTeX resume (.tex) under Settings → Which jobs"
+              : job.tailored
+                ? "Convert your resume again for this posting"
+                : "Rewrite your LaTeX resume for this posting"}
+            aria-label={convert.missingTex
+              ? `Convert resume for ${job.title} (needs a .tex upload)`
+              : `${job.tailored ? "Convert resume again" : "Convert resume"} for ${job.title}`}
+            onClick={(e) => { e.stopPropagation(); convert.onConvert(job); }}
+          >
+            {busy ? "Converting…" : convert.missingTex ? (
+              <><Icon name="alert" size={13} /> Convert</>
+            ) : job.tailored ? "Convert again" : "Convert"}
+          </button>
+        );
+      },
     },
     {
       id: "recruiter", header: "Recruiter", size: 104, sortDescFirst: true,
@@ -752,8 +863,9 @@ function ResumePanel({ job }: { job: Job }) {
         </p>
       )}
       <div className="file-actions">
-        <button className="button small" onClick={run} disabled={busy || !ready}>
-          {busy ? "Writing your resume, about a minute" : t ? "Tailor again" : "Tailor my resume"}
+        <button className="button small" onClick={run} disabled={busy || !ready}
+          title={ai.data && !ai.data.resume_tex_found ? "Upload a LaTeX resume (.tex) under Settings → Which jobs first" : undefined}>
+          {busy ? "Writing your resume, about a minute" : t ? "Convert again" : "Convert resume"}
         </button>
       </div>
     </section>
