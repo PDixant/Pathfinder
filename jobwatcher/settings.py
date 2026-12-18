@@ -119,7 +119,9 @@ FIELDS = {
          "Model id for the active provider. Defaults: claude-sonnet-5-5, gemini-3.6-flash, gpt-4o-mini, "
          "or llama3.1 for Ollama. Retired Claude/Gemini ids are upgraded automatically."),
         ("ollama_base", "text",
-         "Ollama OpenAI-compatible base URL (default http://127.0.0.1:11434/v1). Only used when Ollama is active."),
+         "Ollama OpenAI-compatible base URL (default http://127.0.0.1:11434/v1). Install free from "
+         "https://ollama.com/download — docs https://github.com/ollama/ollama/blob/main/docs/README.md . "
+         "Only used when Ollama is active."),
         ("resume_tex", "text", "Your base LaTeX resume, in the Pathfinder folder"),
         ("resume_rules", "text", "Your rules for tailoring it (a text file; built-in rules if missing)"),
     ],

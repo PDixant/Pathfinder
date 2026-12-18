@@ -76,12 +76,14 @@ cd findJobApplications
 **4. Make it yours.** In **Settings → Which jobs**, upload your resume (PDF), then check your job titles, places and years of experience. Press **Run now**.
 
 > [!TIP]
-> Add your keys under **Settings → Keys** to switch on the extras. All of them are optional:
+> Add your keys under **Settings → Keys** to switch on the extras. All of them are optional. For **free** fit scores and Convert with no cloud bill, install **[Ollama](https://ollama.com/download)** ([docs](https://github.com/ollama/ollama/blob/main/docs/README.md), [tool models](https://ollama.com/search?c=tools)), pull any tool-capable model, set that tag under **AI help → Model**, and **Set active (Ollama)**.
 >
-> | Key | Turns on | Cost |
+> | Key / setup | Turns on | Cost |
 > |---|---|---|
+> | [Ollama](https://ollama.com) (local) | Fit scores and tailored resumes on your machine | Free — no API key |
 > | [Serper](https://serper.dev) | Finding new companies with web search | 2,500 free searches |
 > | [Anthropic](https://console.anthropic.com) | Fit scores, tailored resumes, email drafts | Pay per use; Pathfinder can limit monthly requests, not dollars |
+> | [Gemini](https://aistudio.google.com/apikey) / [OpenAI](https://platform.openai.com) | Same Convert/fit when Set active | Free tier / pay per use |
 > | [Hunter](https://hunter.io) | Finding recruiters' emails | 50 free a month |
 
 ## Everyday use

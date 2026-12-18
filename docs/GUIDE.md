@@ -4,7 +4,7 @@ Everything in detail. New here? Start with the [README](../README.md).
 
 **Using it:** [How it finds jobs](#how-it-finds-jobs) · [Settings](#settings) · [Finding new companies](#finding-new-companies) · [Your company list](#your-company-list) · [Running by itself](#running-by-itself) · [Updates](#updates)
 
-**Applying:** [Claude's help](#claudes-help) · [The fine print](#the-fine-print) · [People you know](#people-you-know) · [Recruiter emails](#recruiter-emails) · [Pipeline and follow-ups](#pipeline-and-follow-ups) · [Phone alerts](#phone-alerts)
+**Applying:** [AI help (incl. free Ollama)](#ai-help-claude-gemini-openai-or-free-ollama) · [The fine print](#the-fine-print) · [People you know](#people-you-know) · [Recruiter emails](#recruiter-emails) · [Pipeline and follow-ups](#pipeline-and-follow-ups) · [Phone alerts](#phone-alerts)
 
 **Reference:** [What leaves your computer](#what-leaves-your-computer) · [Where your keys are kept](#where-your-keys-are-kept) · [Staying safe](#staying-safe) · [Commands](#commands) · [Your files](#your-files) · [Opening the app](#opening-the-app) · [The Windows installer](#the-windows-installer) · [For developers](#for-developers)
 
@@ -170,12 +170,14 @@ If that file was itself being replaced, run the backup copy instead: `python .jo
 
 ---
 
-## Claude's help
+## AI help (Claude, Gemini, OpenAI, or free Ollama)
 
-Add your Anthropic key under **Settings → Keys**. Each use sends one posting plus your resume and `about_me.md` to Anthropic, and never more than your monthly limit (300 by default).
+**Free path:** install [Ollama](https://ollama.com/download) ([getting started](https://github.com/ollama/ollama/blob/main/docs/README.md), [models with tools](https://ollama.com/search?c=tools), [API](https://github.com/ollama/ollama/blob/main/docs/api.md)). Pull any tool-capable model you want, set that exact tag under **Settings → AI help → Model**, then **Settings → Keys → Set active (Ollama)**. No API key; Convert and fit stay on your machine.
 
-- **Fit scores.** Claude marks each requirement **Have it**, **Partly** or **Missing**, and gives a verdict: **Apply**, **Stretch** (one gap you can bridge) or **Skip**. New matches are scored after each run.
-- **Tailored resumes.** Upload your LaTeX resume (`.tex`) under **Settings → Which jobs** (and your own rules as `resume_rules.md`, starting from `resume_rules.example.md`). **Tailor my resume** rewrites it for one posting without inventing anything. Numbers that would help come back as a "numbers to find" list. With [MiKTeX](https://miktex.org) or [Tectonic](https://tectonic-typesetting.github.io) installed you get a PDF too, and Outreach attaches it.
+**Cloud path:** save Anthropic, Gemini, or OpenAI under **Settings → Keys** and **Set active**. Each cloud use sends one posting plus your resume and `about_me.md` to that provider, and never more than your monthly limit (300 by default).
+
+- **Fit scores.** The active AI marks each requirement **Have it**, **Partly** or **Missing**, and gives a verdict: **Apply**, **Stretch** (one gap you can bridge) or **Skip**. New matches are scored after each run.
+- **Tailored resumes.** Upload your LaTeX resume (`.tex`) under **Settings → Which jobs** (and your own rules as `resume_rules.md`, starting from `resume_rules.example.md`). **Convert** / **Tailor my resume** rewrites it for one posting without inventing anything. Numbers that would help come back as a "numbers to find" list. With [MiKTeX](https://miktex.org) or [Tectonic](https://tectonic-typesetting.github.io) installed you get a PDF too, and Outreach attaches it.
 
 ## The fine print
 
