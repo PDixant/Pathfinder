@@ -360,14 +360,18 @@ class Runs:
             except Exception:
                 self.thread, self.current, self.control = prior_thread, None, None
                 raise
+            # Return under the lock like before: callers (and early-cancel tests) must be able to
+            # cancel before the worker publishes run_started. Telemetry must not delay that.
             snap = self._snapshot_locked()
-        try:
-            cfg = load_config()
-            telemetry.record(cfg, "scan_run_started", {
-                "trigger": "scheduled" if source == "schedule" else "manual",
-            })
-        except Exception:
-            pass
+        trigger = "scheduled" if source == "schedule" else "manual"
+
+        def _record_start():
+            try:
+                telemetry.record(load_config(), "scan_run_started", {"trigger": trigger})
+            except Exception:
+                pass
+
+        threading.Thread(target=_record_start, name="jobwatcher-tel-start", daemon=True).start()
         return snap
 
     def cancel(self):
