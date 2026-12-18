@@ -693,6 +693,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         use_app_for_edits(load_config())  # from now on the app is where you edit
     except ConfigError:
         pass  # the window shows the settings problem
+    from .amplitude_client import get_client
+    get_client()  # one shared Amplitude client for this process (no-op without AMPLITUDE_API_KEY)
     log_handler = LogToEvents(hub)
     guard_logs(log_handler)
     log.addHandler(log_handler)
@@ -1029,6 +1031,12 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         job = files.jobs(cfg).get(key) or {}
         log_open(cfg, key, str(body.get("place") or ""), job.get("company") or str(body.get("company") or ""),
                  job.get("title") or str(body.get("title") or ""))
+        from amplitude import BaseEvent
+        from .amplitude_client import get_client
+        client = get_client()
+        if client is not None:
+            # device_id: this process's app token (urlsafe, ≥5 chars); no authenticated user id.
+            client.track(BaseEvent(event_type="Job Opened", device_id=str(token)))
         return {"ok": True}
 
     @app.get("/api/opened")
