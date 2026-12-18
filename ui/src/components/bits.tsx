@@ -170,11 +170,24 @@ export function SearchInput({ value, onChange, placeholder, label, inputRef }: {
 }
 
 /** For things that can't be undone: the first click asks, in plain words, what will happen. */
-export function Confirm({ label, question, yes, onYes, disabled }: {
+export function Confirm({ label, question, yes, onYes, disabled, button = false }: {
   label: string; question: string; yes: string; onYes: () => void; disabled?: boolean;
+  /** Use a normal button instead of a text-link style control. */
+  button?: boolean;
 }) {
   const [asking, setAsking] = useState(false);
-  if (!asking) return <button type="button" className="text-button danger" disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        className={button ? "button" : "text-button danger"}
+        disabled={disabled}
+        onClick={() => setAsking(true)}
+      >
+        {label}
+      </button>
+    );
+  }
   return (
     <div className="confirm" role="group" aria-label={question}>
       <p>{question}</p>

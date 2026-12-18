@@ -28,7 +28,8 @@ const LABELS: Record<string, string> = {
   resume: "Resume file", about_me: "About-me file", contacts_per_company: "Contacts per company", departments: "Hunter departments",
   verify_emails: "Verify addresses", monthly_hunter_credit_limit: "Monthly Hunter limit", follow_up_after_days: "Follow up after (days)",
   find_after_runs: "Find recruiters after each run",
-  model: "Claude model", times: "Run at", keep_in_tray: "Keep running after closing", score_new_matches: "Score new matches", monthly_limit: "Monthly Claude limit",
+  model: "Model", times: "Run at", keep_in_tray: "Keep running after closing", score_new_matches: "Score new matches", monthly_limit: "Monthly AI limit",
+  active_ai: "Active AI",
   resume_tex: "Base resume (.tex)", resume_rules: "Resume rules file", ntfy_topic: "ntfy topic", ntfy_server: "ntfy server",
   tailored_resumes_folder: "Tailored resumes folder", built_queries: "Built searches", my_queries: "Your own searches", same_titles_as_jobs: "Same titles as Which jobs",
   remove_weak_searches: "Take out weak searches", judge_after_runs: "Runs before a search is judged",
@@ -76,7 +77,7 @@ const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[] = [
   { id: "connections", tab: "claude",
     hay: "people you know linkedin connections csv import" },
   { id: "keys", tab: "keys",
-    hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai google claude gmail ntfy api key" },
+    hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai google claude gmail ntfy api key set active remove ai providers" },
   { id: "appearance", tab: "appearance",
     hay: "appearance light dark theme density comfortable compact kanso structural tiger eye infrared nori sumi sandhya utthana match my computer" },
   { id: "privacy", tab: "privacy",
@@ -1390,21 +1391,46 @@ const KEY_NOTES: Record<string, string> = {
   SERPAPI_API_KEY: "Finds new companies with Google results. 250 free searches a month.",
   HUNTER_API_KEY: "Finds recruiters' email addresses for Outreach. 50 free credits a month at hunter.io.",
   ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; your monthly limit is in Claude and email.",
-  GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it here so you are not limited to Anthropic; Convert still uses Claude until another provider is chosen.",
-  OPENAI_API_KEY: "OpenAI from platform.openai.com, or another OpenAI-compatible key (OpenRouter, Groq, …). Save it here so you are not limited to Anthropic; Convert still uses Claude until another provider is chosen.",
+  GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it, then Set active. Convert still runs on Anthropic until other providers are wired.",
+  OPENAI_API_KEY: "OpenAI or OpenAI-compatible (OpenRouter, Groq, …). Save it, then Set active. Convert still runs on Anthropic until other providers are wired.",
   GMAIL_ADDRESS: "Only for saving email drafts straight into Gmail. Nothing is ever sent for you.",
   GMAIL_APP_PASSWORD: "A Gmail app password (not your normal one), for saving drafts into Gmail.",
   NTFY_TOPIC: "Phone alerts through the free ntfy app. Anyone who knows the topic name can read the alerts, so make it long and random.",
 };
 
-const AI_KEYS = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"];
+const AI_TRAY: { provider: "anthropic" | "gemini" | "openai"; key: string; short: string }[] = [
+  { provider: "anthropic", key: "ANTHROPIC_API_KEY", short: "Claude" },
+  { provider: "gemini", key: "GEMINI_API_KEY", short: "Gemini" },
+  { provider: "openai", key: "OPENAI_API_KEY", short: "OpenAI" },
+];
+const AI_KEY_NAMES = AI_TRAY.map((a) => a.key);
 
 function Keys() {
+  const client = useQueryClient();
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => api<KeysData>("keys") });
   const data = keys.data;
   const searchKey = { serper: "SERPER_API_KEY", brave: "BRAVE_API_KEY", serpapi: "SERPAPI_API_KEY" }[data?.search_provider ?? "serper"];
-  const shown = data?.keys.filter((k) => !k.name.endsWith("_API_KEY")
-    || ["HUNTER_API_KEY", searchKey, ...AI_KEYS].includes(k.name) || k.set);
+  const byName = new Map((data?.keys ?? []).map((k) => [k.name, k]));
+  const other = data?.keys.filter((k) => !AI_KEY_NAMES.includes(k.name)
+    && (!k.name.endsWith("_API_KEY") || ["HUNTER_API_KEY", searchKey].includes(k.name) || k.set));
+  const active = data?.ai_provider ?? "anthropic";
+  const [busyActive, setBusyActive] = useState(false);
+
+  const setActive = async (provider: "anthropic" | "gemini" | "openai") => {
+    setBusyActive(true);
+    try {
+      await send("ai/provider", "PUT", { provider });
+      await client.invalidateQueries({ queryKey: ["keys"] });
+      client.invalidateQueries({ queryKey: ["settings"] });
+      client.invalidateQueries({ queryKey: ["ai"] });
+      toast(`${AI_TRAY.find((a) => a.provider === provider)?.short ?? provider} is active.`, "good");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That didn't go through. Try again.", "bad");
+    } finally {
+      setBusyActive(false);
+    }
+  };
+
   return (
     <section className="card settings-section" aria-labelledby="sec-keys">
       <h2 id="sec-keys">Keys and accounts</h2>
@@ -1412,15 +1438,43 @@ function Keys() {
         {data?.store
           ? `Keys are saved in ${data.store_name ?? "your computer's password store"}, not in a file, and taken out of .env.`
           : "This computer has no password store Pathfinder can use. A key can still go in .env, a plain text file only your account can read; you'll be asked first."}{" "}
-        Save Anthropic, Gemini, or OpenAI (and compatible) keys here so AI features are not limited to one vendor. Convert still uses Claude until you can pick another provider. The command line reads keys from the same place.
+        Every key has Remove. The command line reads keys from the same place.
       </p>
       <ErrorNote error={keys.error} />
-      {shown?.map((k) => <KeyRow key={k.name} k={k} />)}
+
+      <div className="ai-key-tray" role="group" aria-labelledby="ai-tray-title">
+        <div className="ai-key-tray-head">
+          <h3 id="ai-tray-title">AI providers</h3>
+          <p className="hint">Save Anthropic, Gemini, or OpenAI keys here, then Set active for the one Pathfinder should use.</p>
+        </div>
+        {AI_TRAY.map((slot) => {
+          const k = byName.get(slot.key);
+          if (!k) return null;
+          return (
+            <KeyRow
+              key={k.name}
+              k={k}
+              active={active === slot.provider}
+              onSetActive={k.set ? () => setActive(slot.provider) : undefined}
+              setActiveBusy={busyActive}
+              setActiveLabel={`Set active (${slot.short})`}
+            />
+          );
+        })}
+      </div>
+
+      {other?.map((k) => <KeyRow key={k.name} k={k} />)}
     </section>
   );
 }
 
-export function KeyRow({ k }: { k: KeyStatus }) {
+export function KeyRow({ k, active, onSetActive, setActiveBusy, setActiveLabel }: {
+  k: KeyStatus;
+  active?: boolean;
+  onSetActive?: () => void;
+  setActiveBusy?: boolean;
+  setActiveLabel?: string;
+}) {
   const client = useQueryClient();
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => api<KeysData>("keys") });
   const [value, setValue] = useState("");
@@ -1452,21 +1506,31 @@ export function KeyRow({ k }: { k: KeyStatus }) {
     await client.invalidateQueries({ queryKey: ["keys"] });
     client.invalidateQueries({ queryKey: ["summary"] });
     client.invalidateQueries({ queryKey: ["settings"] });
+    client.invalidateQueries({ queryKey: ["ai"] });
     toast(`${k.label} saved.`, "good");
   });
   const test = () => act(async () => setResult(await send<{ ok: boolean; message: string }>(`keys/${k.name}/test`, "POST")));
   const remove = () => act(async () => {
-    await send(`keys/${k.name}`, "DELETE");
+    const out = await send<{ keys: KeyStatus[]; was_environment?: boolean }>(`keys/${k.name}`, "DELETE");
     setResult(null);
     await client.invalidateQueries({ queryKey: ["keys"] });
     client.invalidateQueries({ queryKey: ["settings"] });
-    toast(`${k.label} removed.`, "info");
+    client.invalidateQueries({ queryKey: ["ai"] });
+    toast(
+      out.was_environment
+        ? `${k.label} cleared for this session. If your system environment still sets it, it may come back next start.`
+        : `${k.label} removed.`,
+      "info",
+    );
   });
 
   return (
-    <div className="key-row">
+    <div className={`key-row ${active ? "is-active-ai" : ""}`}>
       <div className="field-label">
-        <span>{k.label}</span>
+        <span>
+          {k.label}
+          {active ? <span className="ai-active-pill">Active</span> : null}
+        </span>
         {KEY_NOTES[k.name] && <small className="key-note">{KEY_NOTES[k.name]}</small>}
         <small className={k.set ? "key-state on" : "key-state"}>
           <Icon name={k.set ? "check" : "dash"} size={14} />
@@ -1479,11 +1543,24 @@ export function KeyRow({ k }: { k: KeyStatus }) {
             placeholder={k.set ? "Paste a new value to replace it" : "Paste it here"} autoComplete="off" aria-label={k.label} />
           <button className="button" type="submit" disabled={!value.trim() || busy}>Save</button>
           {k.set && k.name !== "GMAIL_ADDRESS" && <button className="button" type="button" onClick={test} disabled={busy}>Test</button>}
+          {k.set && onSetActive && !active && (
+            <button className="button primary" type="button" onClick={onSetActive} disabled={busy || setActiveBusy}>
+              {setActiveLabel || "Set active"}
+            </button>
+          )}
+          {k.set && (
+            <Confirm
+              button
+              label="Remove"
+              disabled={busy}
+              yes="Remove it"
+              onYes={remove}
+              question={k.source === "environment"
+                ? `Clear ${k.label} for this session? If your system environment still sets it, it may come back next start.`
+                : `Remove your ${k.label} from this computer? You'd have to paste it again to use it.`}
+            />
+          )}
         </form>
-        {k.set && k.source !== "environment" && (
-          <Confirm label="Remove" disabled={busy} yes="Remove it" onYes={remove}
-            question={`Remove your ${k.label} from this computer? You'd have to paste it again to use it.`} />
-        )}
       </div>
       {askPlain && (
         <div className="confirm" role="group" aria-label="Save in a plain file?" style={{ marginTop: 12, gridColumn: "1 / -1" }}>

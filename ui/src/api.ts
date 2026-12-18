@@ -204,7 +204,7 @@ export type Connection = { first: string; last: string; url: string; position: s
 export type JobDetailsData = { key: string; fit: Fit | null; tailored: Tailored | null; people: Connection[] };
 
 export type AiStatus = {
-  key_set: boolean; used: number; limit: number; model: string; score_new_matches: boolean;
+  key_set: boolean; provider?: string; used: number; limit: number; model: string; score_new_matches: boolean;
   resume_tex: string; resume_tex_found: boolean; latex: string | null; rules_found: boolean;
   unscored: number; scoring: boolean; consented: string | null; automatic_consent: string | null;
 };
@@ -339,7 +339,13 @@ export type SettingsData = { sections: SettingsSection[]; explain: string; summa
 export type Changes = Record<string, Record<string, unknown>>;
 
 export type KeyStatus = { name: string; label: string; set: boolean; source: string | null; preview: string };
-export type KeysData = { store: boolean; store_name: string | null; search_provider: string; keys: KeyStatus[] };
+export type KeysData = {
+  store: boolean;
+  store_name: string | null;
+  search_provider: string;
+  ai_provider?: "anthropic" | "gemini" | "openai";
+  keys: KeyStatus[];
+};
 
 export type ImportPreview = {
   id: string;

@@ -1196,7 +1196,9 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         tex = tex if tex.is_absolute() else BASE / tex
         name, _exe = ai.compiler()
         jobs_ = files.jobs(cfg)
-        return {"key_set": bool(os.environ.get("ANTHROPIC_API_KEY")), "used": ai.used_this_month(cfg),
+        provider = keystore.active_ai_provider(cfg)
+        return {"key_set": keystore.ai_key_set(cfg), "provider": provider,
+                "used": ai.used_this_month(cfg),
                 "limit": a["monthly_limit"], "model": a["model"], "score_new_matches": a["score_new_matches"],
                 "resume_tex": tex.name, "resume_tex_found": tex.exists(), "latex": name,
                 "rules_found": (BASE / a["resume_rules"]).exists(),
@@ -1681,7 +1683,17 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         cfg, _ = files.config()
         provider = ((cfg or {}).get("search") or {}).get("provider", "serper")
         return {"store": keystore.store_available(), "store_name": keystore.store_name(), "search_provider": provider,
-                "keys": keystore.status()}
+                "ai_provider": keystore.active_ai_provider(cfg), "keys": keystore.status()}
+
+    @app.put("/api/ai/provider")
+    def put_ai_provider(body: dict = Body(...)):
+        """Set which AI key is active for Convert and fit scores."""
+        provider = str(body.get("provider") or "").strip()
+        if provider not in keystore.AI_PROVIDERS:
+            raise HTTPException(400, "Unknown AI provider. Choose anthropic, gemini, or openai.")
+        cfg = settings_module.save({"ai": {"active_ai": provider}})
+        hub.publish("settings_changed", {})
+        return {"ai_provider": keystore.active_ai_provider(cfg), "keys": keystore.status()}
 
     @app.put("/api/keys/{name}")
     def put_key(name: str, body: dict = Body(...)):
@@ -1694,10 +1706,10 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     @app.delete("/api/keys/{name}")
     def delete_key(name: str):
         try:
-            keystore.delete_key(name)
+            detail = keystore.delete_key(name)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
-        return {"keys": keystore.status()}
+        return {"keys": keystore.status(), **(detail or {})}
 
     @app.post("/api/keys/{name}/test")
     def test_key(name: str):
