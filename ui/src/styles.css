@@ -876,7 +876,11 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .quick-view .sheet-foot { padding: var(--s4) var(--s5); }
 .jobs-workspace.has-inspector .col-found,
 .jobs-workspace.has-inspector .col-recruiter { display: none; }
-.resume-cell { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+.resume-cell { display: inline-flex; align-items: center; gap: var(--s3); white-space: nowrap; }
+.resume-cell-sep {
+  display: inline-block; width: 1px; height: 14px; flex: 0 0 auto;
+  background: var(--border); opacity: 0.9;
+}
 .convert-resume { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--s2); }
 .convert-resume.needs-tex { color: var(--text-secondary); }
 .convert-resume.needs-tex:hover:not(:disabled) { color: var(--text); }
