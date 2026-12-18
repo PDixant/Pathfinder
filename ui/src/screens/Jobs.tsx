@@ -85,8 +85,11 @@ function Matches({ applied }: { applied: boolean }) {
   const orderBy = (by: "match" | "found") => { setOrder(by); savePrefs("jobOrder", { by }); };
   const { start, busy } = useRunActions();
 
-  const cohort = useMemo(() => (jobs.data ?? []).filter((j) => isApplication(j.status, j.applied, j.application_recorded) === applied || j.key === picked),
-    [jobs.data, applied, picked]);
+  const cohort = useMemo(() => {
+    const all = jobs.data ?? [];
+    if (!applied) return all;
+    return all.filter((j) => isApplication(j.status, j.applied, j.application_recorded) || j.key === picked);
+  }, [jobs.data, applied, picked]);
   const shown = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
     const cutoff = Date.now() - 5 * 86_400_000;
@@ -184,7 +187,7 @@ function Matches({ applied }: { applied: boolean }) {
           </Empty>
         ) : applied ? (
           <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>See matches</button>}>
-            Mark a match as applied and it will appear here, including when the job posting closes.
+            Mark a match as applied and it appears here too; it stays on Your matches so nothing disappears.
           </Empty>
         ) : (
           <Empty title="No matches yet"

@@ -50,8 +50,8 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   };
   return (
     <span className="application-status">
-      {quickApply ? <button type="button" className="status-pill quick" aria-label={`Mark ${title} as applied`}
-        title="Record an application you've already submitted" onClick={() => onChange("Applied")}>Apply</button> : null}
+      {quickApply ? <button type="button" className="status-pill" aria-label={`Mark ${title} as applied`}
+        title="Record an application you've already submitted" onClick={() => onChange("Applied")}>Applied</button> : null}
       <button ref={trigger} type="button" className={`status-pill ${quickApply ? "more" : ""}`}
         aria-label={`Change status for ${title} (currently ${current})`}
         aria-expanded={open} aria-controls={open ? label : undefined}

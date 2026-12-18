@@ -475,7 +475,6 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
   font: 500 13px/18px var(--font-sans);
 }
 .status-pill:hover { border-color: var(--line-strong); background: var(--surface-sunken); }
-.status-pill.quick { background: var(--surface-highlight); }
 .status-pill.more { min-width: 32px; padding: 0 4px; }
 .status-pill .ico { width: 14px; height: 14px; }
 .application-status-popover {
