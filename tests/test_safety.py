@@ -234,6 +234,8 @@ def test_env_txt_is_cleared_when_a_key_is_deleted(tmp_path, monkeypatch):
     monkeypatch.setattr(keys, "_keyring", lambda: None)
     txt = root / ".env.txt"
     txt.write_text("HUNTER_API_KEY=from-txt\n", encoding="utf-8")
+    monkeypatch.delenv("HUNTER_API_KEY", raising=False)
+    keys.SOURCES.pop("HUNTER_API_KEY", None)
     load_env(keys.ENV_PATH)
     assert os.environ.get("HUNTER_API_KEY") == "from-txt"
     keys.delete_key("HUNTER_API_KEY")

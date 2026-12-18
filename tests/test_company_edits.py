@@ -71,6 +71,7 @@ def test_cli_exits_unsuccessfully_if_company_csv_cannot_be_saved(cfg, monkeypatc
     import sys
 
     from jobwatcher import cli
+    from jobwatcher.base import SETTINGS
 
     sheet = companies.companies_path(cfg).with_name("import.csv")
     sheet.write_text("Company\nPine Labs\n", encoding="utf-8")
@@ -85,7 +86,11 @@ def test_cli_exits_unsuccessfully_if_company_csv_cannot_be_saved(cfg, monkeypatc
         raise PermissionError("test: spreadsheet in use")
 
     monkeypatch.setattr(companies, "replace_file", blocked)
-    assert cli.main() == 1
+    career_sites = SETTINGS["career_sites"]
+    try:
+        assert cli.main() == 1
+    finally:
+        SETTINGS["career_sites"] = career_sites
     assert "Saved to" not in capsys.readouterr().out
     assert [r["company"] for r in companies.load_company_rows(cfg)] == ["Maple"]
 
