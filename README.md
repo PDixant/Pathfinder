@@ -35,19 +35,41 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 - 🤝 **Shows who you know.** Your LinkedIn connections at each company.
 - 🗂️ **Tracks every application.** A pipeline board, follow-up reminders and phone alerts for new matches.
 - 📈 **Shows how it's going.** Analytics for your matches, your applications and which searches pay off.
+- 🔒 **Keeps your data on your machine.** The app talks only to `127.0.0.1`, with a random token each launch. Keys go in your password store when your computer has one. Problem reports are prepared for you to read first, with keys and your user name removed. See [SECURITY](SECURITY.md).
+
+**Recent in [1.8.2](CHANGELOG.md#182-2026-12-18-safer-saves-and-reliability):** an **Applied** tab on Jobs, a five-day default view (your application history stays), queued company saves when the spreadsheet is busy, safer Gmail and resume handling, and updates that install exactly the revision you reviewed.
 
 ## Get started
 
 > [!NOTE]
-> Windows is the smoothest. On a Mac or Linux, run `sh install.sh` in step 2 instead.
+> Windows is the smoothest. On a Mac or Linux, run `sh install.sh` in step 2 instead. **Git is not required.**
+
+### One command (download + install)
+
+**Windows** — open **PowerShell**, paste, press Enter (downloads `main`, then runs the installer):
+
+```powershell
+$root = Join-Path $env:USERPROFILE "pathfinder-src"); New-Item -ItemType Directory -Force -Path $root | Out-Null; $zip = Join-Path $env:TEMP "pathfinder.zip"; Invoke-WebRequest -Uri "https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip" -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $root -Force; Set-Location (Join-Path $root "findJobApplications-main"); cmd /c "`"Install Pathfinder.bat`""
+```
+
+**Mac or Linux** — open **Terminal**, paste, press Enter (needs **Python 3.10+** on PATH; downloads `main`, then runs `install.sh`):
+
+```bash
+python3 -c "import io,os,subprocess,urllib.request,zipfile; root=os.path.expanduser('~/pathfinder-src'); os.makedirs(root,exist_ok=True); data=urllib.request.urlopen('https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip').read(); zipfile.ZipFile(io.BytesIO(data)).extractall(root); os.chdir(os.path.join(root,'findJobApplications-main')); subprocess.check_call(['sh','install.sh'])"
+```
+
+To install a [released version](https://github.com/PDixant/findJobApplications/releases) instead, replace `refs/heads/main` in the URL with `refs/tags/v1.8.2` (or the tag you want).
+
+### Or step by step
 
 **1. Get the code.** Press the green **Code** button above, then **Download ZIP** and unzip it. Or, if you use git:
 
 ```bash
 git clone https://github.com/PDixant/findJobApplications.git
+cd findJobApplications
 ```
 
-**2. Double-click `Install Pathfinder`** in the folder. It sets everything up in a few minutes, installing Python first if your computer needs it. No other tools are needed.
+**2. Run the installer.** Double-click **`Install Pathfinder`** (Windows) or run **`sh install.sh`** (Mac/Linux). It sets everything up in a few minutes, installing Python first if your computer needs it. No other tools are needed.
 
 **3. Open Pathfinder** from your Desktop, Start menu or Applications, or type `pathfinder` in a terminal.
 
@@ -210,8 +232,10 @@ The **[full guide](docs/GUIDE.md)** covers everything in detail:
 The app is Python (FastAPI, served only on your own computer) with a React and TypeScript interface in `ui/`, styled with the [Kanso and Sandhyā](docs/design/README.md) tokens in `ui/src/styles.css`.
 
 ```bash
+git clone https://github.com/PDixant/findJobApplications.git
+cd findJobApplications
 pip install -r requirements-dev.txt
-python -m pytest -q tests        # uses fake job boards, no outside requests
+python -m pytest -q tests        # fake job boards, no outside requests (tzdata for Windows)
 
 cd ui && npm install
 npm run dev                      # and in another terminal: python app.py --dev
