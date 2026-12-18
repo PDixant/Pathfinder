@@ -125,8 +125,20 @@ def wait_for_run(c, status=("finished", "cancelled", "failed", "skipped"), timeo
 
 def post_and_wait(c, body, status=("finished", "cancelled", "failed", "skipped"), timeout=30):
     prev = c.get("/api/runs/current").json() or {}
-    started = c.post("/api/runs", json=body)
-    assert started.status_code == 202, started.text
+    # Status can read "finished" while the worker thread is still winding down
+    # (post-run score/recruiter kickoff). Starting too soon returns 409 on Windows.
+    deadline = time.monotonic() + timeout
+    started = None
+    while time.monotonic() < deadline:
+        started = c.post("/api/runs", json=body)
+        if started.status_code == 202:
+            break
+        if started.status_code == 409 and "already going in this window" in started.text:
+            time.sleep(0.05)
+            continue
+        assert started.status_code == 202, started.text
+    else:
+        assert started is not None and started.status_code == 202, getattr(started, "text", "no response")
     return started, wait_for_run(c, status=status, timeout=timeout, not_id=prev.get("id"))
 
 

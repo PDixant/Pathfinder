@@ -1,10 +1,17 @@
 # Lean checks on pull requests (only jobs touched by the diff).
-# Full matrix on pushes to main (and whenever CI itself changes).
+# Python/test PRs also run Windows so main-only flakes are caught before merge.
+# Full matrix on main, workflow changes, and manual workflow_dispatch.
 name: tests
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run the full OS × Python matrix (else lean Ubuntu)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -36,13 +43,19 @@ jobs:
           if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
             full=true
           fi
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.full }}" == "true" ]]; then
+            full=true
+          fi
 
           files=()
           if [[ "$full" != true ]]; then
             base="${{ github.event.pull_request.base.sha }}"
             head="${{ github.event.pull_request.head.sha }}"
             if [[ -z "$base" || -z "$head" ]]; then
-              full=true
+              # No PR diff (e.g. workflow_dispatch on a branch). Keep lean unless full was requested.
+              if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
+                full=true
+              fi
             else
               mapfile -t files < <(git diff --name-only "$base"..."$head")
               printf 'Changed files (%s):\n' "${#files[@]}"
@@ -78,7 +91,7 @@ jobs:
                 python=true
               fi
             done
-            # Nothing matched → lean python smoke so the PR still has a real gate.
+            # Nothing matched → lean python smoke so the PR (or manual run) still has a real gate.
             if [[ "$python$frontend$browser$install" == "falsefalsefalsefalse" ]]; then
               python=true
             fi
@@ -87,6 +100,10 @@ jobs:
           if [[ "$full" == true ]]; then
             test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"},{"os":"windows-latest","python":"3.10"},{"os":"windows-latest","python":"3.12"},{"os":"macos-latest","python":"3.10"},{"os":"macos-latest","python":"3.12"}]'
             install_matrix='[{"os":"ubuntu-latest"},{"os":"windows-latest"},{"os":"macos-latest"}]'
+          elif [[ "$python" == true ]]; then
+            # Ubuntu + Windows: catches the Windows-only run races that used to break main.
+            test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"},{"os":"windows-latest","python":"3.10"},{"os":"windows-latest","python":"3.12"}]'
+            install_matrix='[{"os":"ubuntu-latest"}]'
           else
             test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"}]'
             install_matrix='[{"os":"ubuntu-latest"}]'
