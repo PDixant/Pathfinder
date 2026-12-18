@@ -8,3 +8,5 @@ uvicorn>=0.29
 httpx
 tomlkit>=0.12
 pypdf>=5
+# Optional product analytics; soft-imported so core CI still runs without it
+amplitude-analytics>=1.2.3

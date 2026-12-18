@@ -1031,12 +1031,9 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         job = files.jobs(cfg).get(key) or {}
         log_open(cfg, key, str(body.get("place") or ""), job.get("company") or str(body.get("company") or ""),
                  job.get("title") or str(body.get("title") or ""))
-        from amplitude import BaseEvent
-        from .amplitude_client import get_client
-        client = get_client()
-        if client is not None:
-            # device_id: this process's app token (urlsafe, ≥5 chars); no authenticated user id.
-            client.track(BaseEvent(event_type="Job Opened", device_id=str(token)))
+        from .amplitude_client import track_event
+        # device_id: this process's app token (urlsafe, ≥5 chars); no authenticated user id.
+        track_event("Job Opened", device_id=str(token))
         return {"ok": True}
 
     @app.get("/api/opened")
