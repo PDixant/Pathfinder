@@ -37,7 +37,7 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 - 📈 **Shows how it's going.** Analytics for your matches, your applications and which searches pay off.
 - 🔒 **Keeps your data on your machine.** The app talks only to `127.0.0.1`, with a random token each launch. Keys go in your password store when your computer has one. Problem reports are prepared for you to read first, with keys and your user name removed. See [SECURITY](SECURITY.md).
 
-**Recent in [1.9.0](CHANGELOG.md#190-2026-12-18-screens-that-use-the-window):** Today, Settings, and Activity fill the window, **Run now** and **?** sit in the top bar, and the **Applied** and **Skipped** pills stay on the row as the toggles. On states use the theme's green.
+**Recent in [1.9.1](CHANGELOG.md#191-2026-12-18-help-is-in-the-side-menu-again):** **Report a problem**, **Suggest a feature**, and **Support Pathfinder** are under **Help** in the side menu again. **?** in the top bar still opens the same three.
 
 ## Get started
 
@@ -211,7 +211,7 @@ Open **Jobs → Found on Google** to see what's leaving jobs out. The usual caus
 
 </details>
 
-**Found a bug, or have an idea?** Press **?** in the top bar, then **Report a problem** or **Suggest a feature**. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
+**Found a bug, or have an idea?** Under **Help** in the side menu, press **Report a problem** or **Suggest a feature**. The same two are under **?** in the top bar. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
 
 ## Learn more
 

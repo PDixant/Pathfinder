@@ -85,10 +85,31 @@ async function copy(text: string) {
   }
 }
 
+/** The report or idea form. The side menu and the ? menu each open their own. */
+function useFeedbackForm() {
+  const [open, setOpen] = useState<Kind | null>(null);
+  const dialog = open ? createPortal(<FeedbackDialog kind={open} onClose={() => setOpen(null)} />, document.body) : null;
+  return { setOpen, dialog };
+}
+
+/** Help, in the side menu: three separate items, matching the menu that lived here before. */
+export function FeedbackNav() {
+  const { setOpen, dialog } = useFeedbackForm();
+  return (
+    <>
+      <p className="nav-label eyebrow">Help</p>
+      <button type="button" className="nav-item" onClick={() => setOpen("problem")}><span>Report a problem</span></button>
+      <button type="button" className="nav-item" onClick={() => setOpen("idea")}><span>Suggest a feature</span></button>
+      {SUPPORT_URL && <a className="nav-item" href={SUPPORT_URL} target="_blank" rel="noreferrer"><span>Support Pathfinder</span></a>}
+      {dialog}
+    </>
+  );
+}
+
 /** Help in the top bar. The ? opens the same report, idea, and support actions; the forms are unchanged. */
 export function HelpButton() {
   const [menu, setMenu] = useState(false);
-  const [open, setOpen] = useState<Kind | null>(null);
+  const { setOpen, dialog } = useFeedbackForm();
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, menu, () => setMenu(false));
   return (
@@ -109,7 +130,7 @@ export function HelpButton() {
           )}
         </div>
       )}
-      {open && createPortal(<FeedbackDialog kind={open} onClose={() => setOpen(null)} />, document.body)}
+      {dialog}
     </div>
   );
 }
