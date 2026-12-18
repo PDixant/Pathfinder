@@ -10,11 +10,13 @@ import base64
 import calendar
 import imaplib
 import math
+import ssl
 import subprocess
 import threading
 
 from .base import *  # noqa: F401,F403
 from . import ai, contacts
+from .keys import open_verified_imap
 from .tracked import connect, load_jobs, edit_job, update_job
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
@@ -866,8 +868,10 @@ def gmail_draft(cfg, draft_id):
         raise OutreachProblem("Add your Gmail address and app password in Settings, under Keys.")
     server = cfg["outreach"]["imap_server"]
     try:
-        imap = imaplib.IMAP4_SSL(server, timeout=30)
+        imap = open_verified_imap(server, timeout=30)
         imap.login(address, password)
+    except ssl.SSLCertVerificationError:
+        raise OutreachProblem("Couldn't verify the mail server. No password was sent.") from None
     except (imaplib.IMAP4.error, OSError) as exc:
         raise OutreachProblem(f"Could not sign in to {server} ({exc}). Check the app password.") from None
     try:

@@ -35,6 +35,7 @@ import logging
 import mimetypes
 import os
 import re
+import ssl
 import sys
 import time
 from email.message import EmailMessage
@@ -45,6 +46,7 @@ import requests
 
 import job_watcher as jw
 from jobwatcher import contacts
+from jobwatcher.keys import open_verified_imap
 
 BASE = jw.BASE
 OUT = BASE / "outreach"
@@ -705,8 +707,10 @@ def make_drafts(cfg, folder):
                             "(2-Step Verification must be on).")
     o = cfg["outreach"]
     try:
-        imap = imaplib.IMAP4_SSL(o["imap_server"])
+        imap = open_verified_imap(o["imap_server"], timeout=30)
         imap.login(address, password)
+    except ssl.SSLCertVerificationError:
+        raise OutreachError("Couldn't verify the mail server. No password was sent.") from None
     except (imaplib.IMAP4.error, OSError) as exc:
         raise OutreachError(f"could not sign in to {o['imap_server']} ({exc}). Check the app password.") from None
     made = []

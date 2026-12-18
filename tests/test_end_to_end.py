@@ -318,8 +318,10 @@ def test_outreach_packet(monkeypatch):
     appended = []
 
     class FakeIMAP:
-        def __init__(self, host):
-            pass
+        def __init__(self, host, *, ssl_context, timeout):
+            assert ssl_context.check_hostname
+            assert ssl_context.verify_mode == outreach.ssl.CERT_REQUIRED
+            assert timeout > 0
 
         def login(self, user, password):
             assert password == "abcdefghijklmnop"
