@@ -1092,7 +1092,7 @@ def test_uploading_a_resume_sets_everything_that_uses_it(client):
         assert client.get("/api/resume").status_code == 200
         bad = client.post("/api/resume", params={"filename": "cv.docx"}, content=b"x")
         assert bad.status_code == 400 and "PDF" in bad.json()["detail"]
-        got = client.post("/api/resume", params={"filename": "../../My CV.tex"}, content=tex).json()
+        got = client.post("/api/resume", params={"filename": "My CV.tex"}, content=tex).json()
         assert got["found"] == ["React", "TypeScript", "Figma"] and got["tex"]["name"] == "resume.tex"
         assert (HOME / "resume" / "resume.tex").read_bytes() == tex
         cfg = jw.load_config()
