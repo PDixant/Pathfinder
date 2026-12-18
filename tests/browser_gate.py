@@ -253,6 +253,40 @@ def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
     expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
 
 
+def _rgb(color):
+    nums = [int(n) for n in re.findall(r"\d+", color)[:3]]
+    return nums
+
+
+def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
+    """Unlabelled is last, Good/Strong length is not the company total, and dark fills are not paper-white."""
+    app = apps()
+    app.api("appearance", "PUT", json={"theme": "dark"})
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Analytics").click()
+    expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
+    expect(page.get_by_text("of open")).to_be_visible()
+    levels = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by level", exact=True))
+    expect(levels.locator(".hbar-label").last).to_have_text("Unlabelled")
+    companies = page.locator(".an-card").filter(
+        has=page.get_by_role("heading", name="Companies with the most Good or Strong matches", exact=True))
+    expect(companies.locator(".hbar-fill.is-total")).to_have_count(0)
+    good_bar = companies.locator(".hbar-fill.is-yield").first
+    expect(good_bar).to_be_attached()
+    assert good_bar.evaluate("el => el.getBoundingClientRect().width") < 3
+    places = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by place", exact=True))
+    assert places.locator(".hbar-fill.is-total").first.evaluate("el => el.getBoundingClientRect().width") > 8
+    colors = page.locator(".an-card .hbar-fill, .an-columns .week-bar").evaluate_all(
+        "els => els.map(el => getComputedStyle(el).backgroundColor)")
+    assert colors, "analytics rendered no bars"
+    for color in colors:
+        assert not color.endswith(", 0)"), color
+        nums = _rgb(color)
+        assert nums and min(nums) < 245, color
+        assert tuple(nums) not in ((252, 250, 240), (255, 255, 255)), color
+
+
 def test_settings_import_preview_save_and_reload(apps, pages):
     app = apps()
     page = pages(app)

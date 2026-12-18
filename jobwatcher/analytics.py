@@ -34,6 +34,16 @@ def _bars(counter, order=None, limit=None):
     return out[:limit] if limit else out
 
 
+def _level_order(level):
+    """Labelled levels by count, then name. Unlabelled stays last even when it is the largest."""
+    labelled = [k for k in level if k != "Unlabelled"]
+    for name in ("Senior/Lead", "Mid"):
+        if name not in labelled:
+            labelled.append(name)
+    labelled.sort(key=lambda k: (-level[k], k))
+    return labelled + ["Unlabelled"]
+
+
 def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, days=30):
     """jobs: tracked jobs {key: job}. ranks: {key: {score, ...}}. opens: [(key, at)] from the
     open log. postings_days: {local day: postings first seen}. runs: newest first, from the
@@ -75,6 +85,7 @@ def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, da
         kind = "Web search" if where == ADDED_BY_SEARCH else "Open company list" if where == ADDED_BY_LIST else "Your list"
         source[kind] += 1
         source_good[kind] += g
+    # Good or Strong first, then total. The chart scales to Good or Strong, so a large weak company stays short.
     top = sorted(company, key=lambda c: (-company_good[c], -company[c], c))[:10]
 
     # What you did with them
@@ -109,7 +120,7 @@ def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, da
         "postings_by_day": [{"day": d, "value": postings_days.get(d, 0)} for d in span],
         "quality": _bars(q, [name for name, _ in QUALITY]),
         "regions": [{**b, "good": region_good[b["label"]]} for b in _bars(region)],
-        "levels": _bars(level, ["Mid", "Unlabelled", "Senior/Lead"]),
+        "levels": _bars(level, _level_order(level)),
         "companies": [{"label": c, "value": company[c], "good": company_good[c]} for c in top],
         "sources": [{**b, "good": source_good[b["label"]]} for b in _bars(source, ["Your list", "Web search", "Open company list"])],
         "funnel": funnel,

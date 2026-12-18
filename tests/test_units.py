@@ -1509,6 +1509,34 @@ def test_analytics_counts_matches_choices_runs_and_boards():
     assert len(got["runs"]) == 1 and got["runs"][0]["new_matches"] == 2 and got["runs"][0]["paused"] == 7
     assert {b["label"]: b["value"] for b in got["results"]} == {"Read": 1, "Paused, read next run": 1}
     assert got["postings_by_day"][-1]["value"] == 900 and len(got["days"]) == 14
+    assert [b["label"] for b in got["levels"]] == ["Mid", "Senior/Lead", "Unlabelled"]
+
+
+def test_analytics_leaves_unlabelled_last_and_ranks_companies_by_good():
+    """A bigger Unlabelled bucket stays last, and a larger weak company does not outrank Good or Strong."""
+    from jobwatcher import analytics
+    now = dt.datetime(2026, 12, 9, 18, tzinfo=dt.timezone.utc)
+    found = "2026-12-09T15:00:00+00:00"
+    jobs, ranks = {}, {}
+    for i in range(6):
+        key = f"mid-{i}"
+        jobs[key] = {"key": key, "company": "Huge", "title": f"Role {key}", "level": "Mid", "open": True, "found": found}
+        ranks[key] = {"score": 0}
+    for i in range(4):
+        key = f"open-{i}"
+        jobs[key] = {"key": key, "company": "SpaceX", "title": f"Role {key}", "open": True, "found": found}
+        ranks[key] = {"score": 9 if i < 3 else 0}
+    jobs["senior"] = {"key": "senior", "company": "Other", "title": "Staff role", "level": "Senior/Lead", "open": True, "found": found}
+    ranks["senior"] = {"score": 0}
+    got = analytics.build(jobs, ranks, [], {}, [], {}, [], now=now, days=14)
+    labels = [b["label"] for b in got["levels"]]
+    assert labels[-1] == "Unlabelled" and labels.index("Unlabelled") > labels.index("Senior/Lead")
+    assert got["levels"][-1]["value"] == 4
+    assert got["levels"][-1]["value"] > next(b["value"] for b in got["levels"] if b["label"] == "Senior/Lead")
+    assert got["companies"][0]["label"] == "SpaceX"
+    assert got["companies"][0]["good"] == 3 and got["companies"][0]["value"] == 4
+    huge = next(b for b in got["companies"] if b["label"] == "Huge")
+    assert huge["good"] == 0 and huge["value"] > got["companies"][0]["value"]
 
 
 GOTO = "https://www.google.com/goto?url=CAES"

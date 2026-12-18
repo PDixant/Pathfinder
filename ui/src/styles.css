@@ -1581,31 +1581,48 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .search-funnel li + li::before { content: "→"; margin-right: var(--s5); color: var(--text-tertiary); }
 .search-funnel .num { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* analytics: counts as tiles, bars in the screen's paint */
+/* analytics: counts as tiles, bars from the data palette.
+   Fills use semantic colours. Sumi's dark accent is paper, so these bars do not use it. */
 .an-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin: 0 0 var(--s8); }
 .an-tile { padding: var(--s5) var(--s6); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--edge); }
 .an-tile dt { font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
 .an-tile dd { margin: var(--s2) 0 0; font: 400 40px/44px var(--font-display); color: var(--text); }
+.an-ratio { display: block; margin-top: var(--s1); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .an-section { margin: var(--s8) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
 .an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
-.an-card { display: grid; gap: var(--s3); align-content: start; min-width: 0; }
+.an-card { display: grid; gap: var(--s3); align-content: start; min-width: 0;
+  --an-strong: var(--positive); --an-tier: var(--info); --an-fair: var(--caution); --an-weak: var(--steel);
+  --an-count: var(--info); --an-total: color-mix(in srgb, var(--steel) 70%, var(--surface)); }
 .an-card.wide { grid-column: 1 / -1; }
 .an-card h3 { margin: 0; font: 500 15px/20px var(--font-sans); color: var(--text); }
 .an-card .hint { margin: 0; }
 .an-columns { position: relative; margin: var(--s2) 0 0; }
 .an-max { display: block; margin-bottom: var(--s1); font: 400 12px/16px var(--font-sans); color: var(--text-tertiary); }
 .an-columns .week-bars.days { gap: 2px; height: 96px; }
-.an-columns .week-bar { max-width: 24px; border-radius: 4px 4px 0 0; }
+.an-columns .week-bar { position: relative; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--an-count); overflow: hidden; }
+.an-columns .week-bar.is-yield { background: var(--an-total); }
+.an-columns .week-good { position: absolute; left: 0; right: 0; bottom: 0; background: var(--an-strong); }
+.an-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); margin: 0;
+  font: 400 12px/16px var(--font-sans); color: var(--text-tertiary); }
+.an-swatch { display: inline-block; width: 12px; height: 8px; margin-right: var(--s2); border-radius: 0 2px 2px 0;
+  vertical-align: -1px; background: var(--an-count); }
+.an-swatch.is-yield { background: var(--an-strong); }
+.an-swatch.is-total { background: var(--an-total); }
 .hbars { display: grid; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
 .hbars li { display: grid; grid-template-columns: minmax(96px, 34%) 1fr auto; gap: var(--s3); align-items: center; cursor: default; }
 .hbar-label { font: 400 14px/20px var(--font-sans); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hbar-track { height: 12px; }
-.hbar-fill { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--paint); transition: opacity var(--quick) var(--glide); }
-/* dark */ :where([data-theme="dark"]) .hbar-fill { background: var(--light); }
-[data-paint="infrared"] .hbar-fill { background: var(--text-secondary); } /* counts are never drawn in red */
+.hbar-track { position: relative; height: 12px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 35%, transparent); }
+.hbar-fill { position: absolute; inset: 0 auto 0 0; height: 100%; border-radius: 0 4px 4px 0; background: var(--an-count);
+  transition: opacity var(--quick) var(--glide); }
+.hbar-fill.is-total { background: var(--an-total); }
+.hbar-fill.is-yield, .hbar-fill.is-strong { background: var(--an-strong); }
+.hbar-fill.is-tier { background: var(--an-tier); }
+.hbar-fill.is-fair { background: var(--an-fair); }
+.hbar-fill.is-weak, .hbar-fill.is-other { background: var(--an-weak); }
 .hbars:hover .hbar-fill { opacity: 0.45; }
 .hbars li:hover .hbar-fill { opacity: 1; }
 .hbar-value { min-width: 3ch; text-align: right; font: 400 14px/20px var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hbar-value .quiet { font-weight: 400; }
 .an-foot { margin-top: var(--s6); }
 @media (max-width: 720px) {
   .an-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
