@@ -343,7 +343,7 @@ export type KeysData = {
   store: boolean;
   store_name: string | null;
   search_provider: string;
-  ai_provider?: "anthropic" | "gemini" | "openai";
+  ai_provider?: "anthropic" | "gemini" | "openai" | "ollama";
   keys: KeyStatus[];
 };
 

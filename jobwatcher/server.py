@@ -432,7 +432,7 @@ class Runs:
 
     def score(self, cfg, keys, *, automatic=False):
         """Claude fit scores for these matches on a side thread (a new run can start meanwhile)."""
-        if not keys or not os.environ.get("ANTHROPIC_API_KEY"):
+        if not keys or not keystore.ai_key_set(cfg):
             return False
         if automatic and (not cfg["ai"]["score_new_matches"] or not ai.consented(cfg, automatic=True)):
             return False
@@ -1145,8 +1145,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         """Score open matches that have no fit yet, newest first; limit caps how many (0 = all that
         this month's Claude limit allows)."""
         cfg = config_or_fail()
-        if not os.environ.get("ANTHROPIC_API_KEY"):
-            raise HTTPException(400, "Add your Anthropic API key in Settings, under Keys.")
+        if not keystore.ai_key_set(cfg):
+            raise HTTPException(400, "Add and Set active an AI key in Settings, under Keys.")
         if not ai.consented(cfg):
             raise HTTPException(400, ai.CONSENT_NEEDED)
         unscored = [j for j in files.jobs(cfg).values() if j.get("open") and not j.get("fit")]
@@ -1155,7 +1155,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         left = max(0, int(cfg["ai"]["monthly_limit"]) - ai.used_this_month(cfg)) if int(cfg["ai"]["monthly_limit"]) else len(keys)
         keys = keys[:left]
         if unscored and not left:
-            raise HTTPException(400, "This month's Claude request limit is used up (Settings, AI help).")
+            raise HTTPException(400, "This month's AI request limit is used up (Settings, AI help).")
         if keys and not runs.score(cfg, keys):
             raise HTTPException(409, "Claude is already scoring matches. Try again when it finishes.")
         return {"queued": len(keys)}
@@ -1690,10 +1690,17 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         """Set which AI key is active for Convert and fit scores."""
         provider = str(body.get("provider") or "").strip()
         if provider not in keystore.AI_PROVIDERS:
-            raise HTTPException(400, "Unknown AI provider. Choose anthropic, gemini, or openai.")
+            raise HTTPException(400, "Unknown AI provider. Choose anthropic, gemini, openai, or ollama.")
         cfg = settings_module.save({"ai": {"active_ai": provider}})
         hub.publish("settings_changed", {})
         return {"ai_provider": keystore.active_ai_provider(cfg), "keys": keystore.status()}
+
+    @app.post("/api/ai/ollama/test")
+    def test_ollama_endpoint():
+        """Check that local Ollama answers on ai.ollama_base (no API key)."""
+        cfg, _ = files.config()
+        ok, message = ai.test_ollama(cfg)
+        return {"ok": ok, "message": message}
 
     @app.put("/api/keys/{name}")
     def put_key(name: str, body: dict = Body(...)):
@@ -1791,7 +1798,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         return {"companies": companies, "skipped": skipped,
                 "hunter": {"used": used, "limit": cfg["outreach"]["monthly_hunter_credit_limit"],
                            "key_set": bool(os.environ.get("HUNTER_API_KEY"))},
-                "writer": {"key_set": bool(os.environ.get("ANTHROPIC_API_KEY")), "model": cfg["outreach"]["model"]},
+                "writer": {"key_set": keystore.ai_key_set(cfg), "model": cfg["outreach"]["model"]},
                 "gmail": bool(os.environ.get("GMAIL_ADDRESS") and os.environ.get("GMAIL_APP_PASSWORD")),
                 "follow_up_after_days": cfg["outreach"]["follow_up_after_days"],
                 "packets": outreach_app.packets(cfg)}
@@ -1859,7 +1866,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         return {**outreach_app.for_job(cfg, tracked_key(cfg, key)),
                 "hunter": {"used": used, "limit": cfg["outreach"]["monthly_hunter_credit_limit"],
                            "key_set": bool(os.environ.get("HUNTER_API_KEY")), "auto": cfg["outreach"]["find_after_runs"]},
-                "writer": bool(os.environ.get("ANTHROPIC_API_KEY")),
+                "writer": keystore.ai_key_set(cfg),
                 "gmail": bool(os.environ.get("GMAIL_ADDRESS") and os.environ.get("GMAIL_APP_PASSWORD"))}
 
     @app.get("/api/jobs/recruiter/guess")

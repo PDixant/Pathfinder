@@ -5,6 +5,13 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.11 (2026-12-18): Convert uses the active AI (incl. Ollama)
+
+**Added**
+
+- **Convert and fit scores use the active AI** (Anthropic, Gemini, OpenAI, or local **Ollama**). Save a cloud key under Keys and Set active, or Set active Ollama with no key. Gemini returns the `.tex` as raw text in a tool call (not a Google Doc link).
+- **Ollama** talks to the local OpenAI-compatible API (`ai.ollama_base`, default `http://127.0.0.1:11434/v1`). Default model `llama3.1` (tool-capable). Test connection from the AI tray.
+
 ## 1.9.10 (2026-12-18): AI tray, Set active, Remove button
 
 **Added**
@@ -14,7 +21,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 **Changed**
 
-- Active AI provider is saved in settings (`ai.active_ai`). Convert still runs on Anthropic until other providers are wired.
+- Active AI provider is saved in settings (`ai.active_ai`).
 
 ## 1.9.9 (2026-12-18): More AI keys under Keys
 

@@ -660,7 +660,7 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
 
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     r = client.post("/api/outreach/write", json={"company": "Maple Co", "emails": ["eli@maple.example"]})
-    assert r.status_code == 400 and "Anthropic API key" in r.json()["detail"]
+    assert r.status_code == 400 and "API key" in r.json()["detail"] and "Anthropic" in r.json()["detail"]
 
 
 def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
@@ -831,7 +831,7 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
 
     # Claude: no key, then a fake answer
     r = client.post("/api/jobs/fit", params={"key": maple["key"]})
-    assert r.status_code == 400 and "Anthropic API key" in r.json()["detail"]
+    assert r.status_code == 400 and "API key" in r.json()["detail"] and "Anthropic" in r.json()["detail"]
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     calls = []
 
