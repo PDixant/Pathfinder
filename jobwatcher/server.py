@@ -40,6 +40,7 @@ from .ranking import Ranker, same_job_groups
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
+from .alerts_api import alerts_router
 from . import __version__
 from . import keys as keystore
 from . import settings as settings_module
@@ -1169,18 +1170,7 @@ def create_app(token, dev=False, schedule=False):
         hub.publish("job_changed", {})
         return {"saved": 0}
 
-    @app.post("/api/alerts/test")
-    def alerts_test():
-        cfg = config_or_fail()
-        if not os.environ.get("NTFY_TOPIC", "").strip():
-            raise HTTPException(400, "Make your ntfy topic first, in Settings under Runs and alerts.")
-        if not alerts.send(cfg, "Pathfinder test", "Phone alerts work. New matches will show up here."):
-            raise HTTPException(400, "ntfy didn't accept the alert. Check the topic and server.")
-        return {"sent": True}
-
-    @app.get("/api/alerts/topic")
-    def alerts_topic():
-        return {"topic": alerts.suggest_topic()}
+    app.include_router(alerts_router(config_or_fail))
 
     @app.get("/api/pipeline")
     def pipeline():

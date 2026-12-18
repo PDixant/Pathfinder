@@ -12,5 +12,9 @@ from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
 from .runner import *  # noqa: F401,F403
 from .cli import main  # noqa: F401
+# Explicit exports for the first migrated contract. The star imports above stay
+# until each remaining module moves to named imports.
+from .alerts import NtfyAlerts  # noqa: F401
+from .contracts import DURABLE_OBJECTS, REMAINING  # noqa: F401
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]
