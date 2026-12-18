@@ -123,8 +123,16 @@ def test_guard(client):
     assert httpx.get(f"{client.base_url}/api/summary").status_code == 401
     assert client.get(f"/api/summary?token={TOKEN}", headers={"X-Token": ""}).status_code == 401
     events = client.app.state.events_token
-    assert client.get("/api/events", params={"token": "wrong"}).status_code == 401
-    assert client.get("/api/events", params={"token": events}).status_code == 200
+    assert httpx.get(f"{client.base_url}/api/events", params={"token": "wrong"}).status_code == 401
+    with httpx.stream(
+        "GET", f"{client.base_url}/api/events", params={"token": events}, timeout=20,
+    ) as events_resp:
+        assert events_resp.status_code == 200
+        for line in events_resp.iter_lines():
+            if line.startswith("data: ") and json.loads(line[6:]).get("kind") == "hello":
+                break
+        else:
+            raise AssertionError("events stream did not send hello")
     # A web page that points a made-up host name at 127.0.0.1 (DNS rebinding) is refused.
     assert client.get("/api/summary", headers={"Host": "attacker.example"}).status_code == 403
     assert client.get("/api/nothing-here").status_code == 404
