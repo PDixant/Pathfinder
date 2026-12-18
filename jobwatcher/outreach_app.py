@@ -100,8 +100,18 @@ def suggested(emails, wanted):
     return [p["email"] for p in picks]
 
 
-def overview(cfg):
-    """Every company with outreach to do, grouped by stage, newest work first."""
+def _skipped_role(job):
+    """A role you marked Skipped. It stays out of the outreach queue until you ask for it."""
+    return (job.get("status") or "").casefold() == "skipped"
+
+
+def overview(cfg, include_skipped=False):
+    """Every company with outreach to do, grouped by stage, newest work first.
+
+    Skipped roles are left out unless include_skipped is set. Returns (companies, skipped_roles).
+    skipped_roles counts every skipped role that would otherwise be in the queue, so the screen can
+    offer Show skipped even when those companies are absent.
+    """
     now = dt.datetime.now(dt.timezone.utc)
     jobs = load_jobs(cfg)
     rows = _rows(cfg)
@@ -109,13 +119,18 @@ def overview(cfg):
     days = int(cfg["outreach"]["follow_up_after_days"])
     wanted = int(cfg["outreach"]["contacts_per_company"])
     by_company = {}
+    skipped_at = {}
     for d in drafts(cfg):
         by_company.setdefault(d["company"], {"drafts": [], "jobs": {}})["drafts"].append(d)
     for j in jobs.values():
         o = j.get("outreach") or ""
-        if o in WAITING or o in ("Sent", "Follow-up", "Replied") or j["company"] in by_company:
-            if o:
-                by_company.setdefault(j["company"], {"drafts": [], "jobs": {}})["jobs"][j["key"]] = j
+        if not (o and (o in WAITING or o in ("Sent", "Follow-up", "Replied") or j["company"] in by_company)):
+            continue
+        if _skipped_role(j):
+            skipped_at[j["company"]] = skipped_at.get(j["company"], 0) + 1
+            if not include_skipped:
+                continue
+        by_company.setdefault(j["company"], {"drafts": [], "jobs": {}})["jobs"][j["key"]] = j
     out = []
     for company, item in by_company.items():
         js = list(item["jobs"].values())
@@ -150,11 +165,11 @@ def overview(cfg):
             "jobs": sorted(({k: j.get(k) for k in ("key", "title", "url", "status", "outreach", "posted", "region",
                                                    "outreach_sent", "applied")} for j in js),
                            key=lambda j: j.get("posted") or "", reverse=True),
-            "drafts": item["drafts"], "follow_up_due": [j["key"] for j in due],
+            "drafts": item["drafts"], "follow_up_due": [j["key"] for j in due], "skipped": skipped_at.get(company, 0),
             "updated": max([d["updated"] or "" for d in item["drafts"]] + [j.get("outreach_sent") or "" for j in js] + [""])})
     order = {"follow_up": 0, "to_write": 1, "drafts": 2, "sent": 3, "replied": 4}
     out.sort(key=lambda c: (order[c["stage"]], c["company"].lower()))
-    return out
+    return out, sum(skipped_at.values())
 
 
 # ----------------------------------------------------------------- contacts

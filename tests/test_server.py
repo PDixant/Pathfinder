@@ -641,6 +641,57 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
     assert r.status_code == 400 and "Anthropic API key" in r.json()["detail"]
 
 
+def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
+    """A skipped ServiceNow-style role stays out of the queue, and does not pull a sent company back to To write."""
+    from jobwatcher import outreach_app
+    jobs = {
+        "live": {"key": "live", "company": "Maple Co", "title": "Senior Frontend Developer", "status": "Applied",
+                 "outreach": "Email", "url": "https://x/1", "region": "Vancouver / BC", "posted": "2026-12-01"},
+        "same": {"key": "same", "company": "Maple Co", "title": "Old Maple role", "status": "Skipped",
+                 "outreach": "Email", "url": "https://x/2", "region": "Vancouver / BC", "posted": "2026-12-02"},
+        "snow": {"key": "snow", "company": "ServiceNow", "title": "Sr Software Engineer", "status": "Skipped",
+                 "outreach": "Email", "url": "https://x/3", "region": "California", "posted": "2026-12-03"},
+        "waiting": {"key": "waiting", "company": "Okta", "title": "Senior Software Engineer", "status": "Applied",
+                    "outreach": "Sent", "url": "https://x/4", "region": "California", "posted": "2026-11-01",
+                    "outreach_sent": "2026-12-17T00:00:00+00:00"},
+        "okta-skip": {"key": "okta-skip", "company": "Okta", "title": "Skipped Okta role", "status": "skipped",
+                      "outreach": "Email", "url": "https://x/5", "region": "California", "posted": "2026-12-04"},
+    }
+    monkeypatch.setattr(outreach_app, "load_jobs", lambda cfg: jobs)
+    monkeypatch.setattr(outreach_app, "drafts", lambda cfg, company=None: [])
+    monkeypatch.setattr(outreach_app, "_rows", lambda cfg: {})
+    monkeypatch.setattr(outreach_app, "_cache", lambda: {})
+    monkeypatch.setattr(outreach_app, "looked_up", lambda cfg: {})
+    monkeypatch.setattr(outreach_app, "_text_of", lambda cfg, key: "")
+    cfg = {"outreach": {"follow_up_after_days": 5, "contacts_per_company": 2}}
+
+    companies, skipped = outreach_app.overview(cfg)
+    names = {c["company"]: c for c in companies}
+    assert skipped == 3 and "ServiceNow" not in names
+    assert [j["title"] for j in names["Maple Co"]["jobs"]] == ["Senior Frontend Developer"]
+    assert names["Maple Co"]["skipped"] == 1 and names["Maple Co"]["stage"] == "to_write"
+    assert names["Okta"]["stage"] == "sent"
+    assert all(j["status"].casefold() != "skipped" for c in companies for j in c["jobs"])
+
+    shown, again = outreach_app.overview(cfg, True)
+    names = {c["company"]: c for c in shown}
+    assert again == 3 and names["ServiceNow"]["jobs"][0]["title"] == "Sr Software Engineer"
+    assert any(j["title"] == "Old Maple role" for j in names["Maple Co"]["jobs"])
+
+
+def test_outreach_choice_cards_drop_the_executive_badge():
+    """Executive is quiet text, and choice boxes use --line-strong without restyling every checkbox."""
+    root = Path(__file__).resolve().parent.parent
+    outreach = (root / "ui/src/screens/Outreach.tsx").read_text(encoding="utf-8")
+    recruiter = (root / "ui/src/components/Recruiter.tsx").read_text(encoding="utf-8")
+    css = (root / "ui/src/styles.css").read_text(encoding="utf-8")
+    assert "badge warn" not in outreach and "badge warn" not in recruiter
+    assert "Recommended" in outreach and "Other contacts" in outreach
+    rule = css.split('.person-choice input[type="checkbox"]', 1)[1][:500]
+    assert "var(--line-strong)" in rule
+    assert 'input[type="checkbox"]' in css.split("/* checkbox:", 1)[1][:240]
+
+
 def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     from jobwatcher import updates
     s = client.get("/api/schedule").json()

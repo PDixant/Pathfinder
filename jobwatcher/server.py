@@ -1645,11 +1645,12 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             raise HTTPException(404, "That draft no longer exists.") from None
 
     @app.get("/api/outreach")
-    def outreach_overview():
+    def outreach_overview(include_skipped: bool = False):
         cfg = config_or_fail()
         month = dt.datetime.now().strftime("%Y-%m")
         used = files.state().get("hunter", {}).get("credits_by_month", {}).get(month, 0)
-        return {"companies": problem(outreach_app.overview, cfg),
+        companies, skipped = problem(outreach_app.overview, cfg, include_skipped)
+        return {"companies": companies, "skipped": skipped,
                 "hunter": {"used": used, "limit": cfg["outreach"]["monthly_hunter_credit_limit"],
                            "key_set": bool(os.environ.get("HUNTER_API_KEY"))},
                 "writer": {"key_set": bool(os.environ.get("ANTHROPIC_API_KEY")), "model": cfg["outreach"]["model"]},

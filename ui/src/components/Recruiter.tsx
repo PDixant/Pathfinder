@@ -5,7 +5,7 @@ import { api, send, type Draft, type Job, type HunterCredits, type ContactPerson
 import { ago, day, n, plural } from "../format";
 import { toast } from "../live";
 import { go } from "../router";
-import { attempt, DraftForm, useRefresh } from "../screens/Outreach";
+import { attempt, DraftForm, ExecutiveNote, useRefresh } from "../screens/Outreach";
 import { ErrorNote, External, Icon, Skeleton, Spinner } from "./bits";
 import { useClaudeConsent } from "./ClaudeConsent";
 
@@ -376,7 +376,7 @@ function PersonChoice({ p, on, onPick, busy, onCheck, onRemove }: {
           <strong>{p.name}</strong>
           <span className="secondary">{p.position || "Role unknown"}</span>
           <span className="person-tags">
-            {p.executive && <span className="badge warn" title="Executives at large companies rarely answer job emails">Executive</span>}
+            {p.executive && <ExecutiveNote />}
             <span>{p.name === p.email ? "" : `${p.email}, `}{trust(p)}</span>
           </span>
           {p.source === "you" && (

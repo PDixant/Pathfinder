@@ -403,10 +403,14 @@ export type OutreachCompany = {
           region: string; outreach_sent: string | null; applied: string | null }[];
   drafts: Draft[];
   follow_up_due: string[];
+  /** Skipped roles at this company that belong in the queue. Hidden unless include_skipped. */
+  skipped?: number;
 };
 
 export type OutreachData = {
   companies: OutreachCompany[];
+  /** Skipped roles withheld from the queue, including companies that disappear until shown. */
+  skipped?: number;
   hunter: { used: number; limit: number; key_set: boolean };
   writer: { key_set: boolean; model: string };
   gmail: boolean;
