@@ -43,22 +43,23 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 
 def hand_over_to_hidden_console(argv):
-    """Windows, started from the Desktop or Start menu (jobwatcher-app.exe, no terminal): start the
-    terminal version (jobwatcher.exe) instead, with its console window hidden, and step aside. Typed
-    in a terminal the app opens fine, but without one its window could close before it appeared;
-    this way a click runs exactly what the terminal runs. Its errors go to job_watcher_errors.log.
+    """Windows, started from the Desktop or Start menu (pythonw + app.py, no terminal): start again
+    with python.exe and a hidden console, and step aside. Prefer python.exe over the unsigned
+    jobwatcher.exe shim so Smart App Control does not block the hand-over. Typed in a terminal the
+    app opens fine; without one this keeps the same run. Errors go to job_watcher_errors.log.
     Returns True when the other copy was started."""
     if sys.platform != "win32" or sys.stdout is not None or RELAUNCHED:
         return False
     scripts = Path(sys.executable).parent
-    console = scripts / "jobwatcher.exe"
-    if console.exists():
-        cmd = [str(console), *argv]
+    app = Path(__file__).resolve().parent.parent / "app.py"
+    python = scripts / "python.exe"
+    if python.exists() and app.exists():
+        cmd = [str(python), str(app), *argv]
     else:
-        python = scripts / "python.exe"
-        if not python.exists():
+        console = scripts / "jobwatcher.exe"
+        if not console.exists():
             return False
-        cmd = [str(python), str(Path(__file__).resolve().parent.parent / "app.py"), *argv]
+        cmd = [str(console), *argv]
     from .base import BASE
     errors = errors_file(redirect=False)
     env = {**os.environ, "JOBWATCHER_RELAUNCHED": "1"}
