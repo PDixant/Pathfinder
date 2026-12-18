@@ -1522,11 +1522,13 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     def preview_settings(body: dict = Body(...)):
         make_my_copies()
         text = CONFIG_PATH.read_text(encoding="utf-8-sig") if CONFIG_PATH.exists() else ""
+        changes = body.get("changes") or {}
         try:
-            _, cfg = settings_module.apply_changes(text, body.get("changes") or {})
+            new_text, cfg = settings_module.apply_changes(text, changes)
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
         return {"explain": describe_config(cfg), "summary": summarize_config(cfg), "searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
+                "toml": text if not changes else new_text,
                 **_search_cost(cfg)}
 
     @app.post("/api/search/build")
