@@ -50,6 +50,7 @@ DEFAULTS = {
         "pages_per_query": 3, "all_results": False, "monthly_query_limit": 1000, "new_companies": "watch",
         "country": "", "career_page_lookups_per_run": 50,
         "same_titles_as_jobs": True, "built_queries": True, "my_queries": [], "skipped_queries": [],
+        "manual_checks": [],
         "sites_per_search": 2, "remove_weak_searches": True, "judge_after_runs": 6,
     },
     # 3b. Companies from open lists of job boards
@@ -585,6 +586,7 @@ def _checked(cfg):
         raise ConfigError(f"look_back in [search] should be day, week or month, not {s['look_back']!r}")
     if s["new_companies"] not in ("watch", "review"):
         raise ConfigError("new_companies in [search] should be \"watch\" or \"review\"")
+    s["manual_checks"] = manual_check_list(s.get("manual_checks") or [])
     bad_times = [t for t in cfg["schedule"]["times"] if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", str(t).strip())]
     if bad_times:
         raise ConfigError(f"times in [schedule] should look like 08:00 or 17:30, not {', '.join(map(str, bad_times))}")
@@ -760,6 +762,7 @@ SEARCH_KEYS = {"serper": "SERPER_API_KEY", "brave": "BRAVE_API_KEY", "serpapi": 
 SEARCH_PAGE_SIZE = {"serper": 10, "brave": 20, "serpapi": 10}
 # look_back -> (Google tbs value, Brave freshness value)
 LOOK_BACK = {"day": ("qdr:d", "pd"), "week": ("qdr:w", "pw"), "month": ("qdr:m", "pm"), "any": (None, None)}
+GOOGLE_SEARCH_HOSTS = frozenset(("www.google.com", "google.com"))
 NOT_CAREER_SITES = ("linkedin.", "indeed.", "glassdoor.", "ziprecruiter.", "wikipedia.", "crunchbase.",
                     "builtin", "wellfound.", "angel.co", "monster.", "simplyhired.", "workopolis.",
                     "jobbank.gc.ca", "facebook.", "twitter.", "x.com", "instagram.", "youtube.",
@@ -869,6 +872,74 @@ def built_searches(hosts, titles, places, skip_words, sites_per_search=2, extra=
         if best is None or len(plan) < len(best):
             best = plan
     return [build_query(sg, tg, places, skip, extra) for sg, tg in best]
+
+
+def google_search_url(query, look_back="day"):
+    """The Google address for one search, with the same look-back the web search uses."""
+    from urllib.parse import urlencode
+    period = LOOK_BACK.get(look_back, LOOK_BACK["day"])[0]
+    params = {"q": query}
+    if period:
+        params["tbs"] = period
+    return "https://www.google.com/search?" + urlencode(params)
+
+
+def is_google_search_url(url):
+    """True for an https Google search page with a query. Used before opening a browser tab."""
+    if not isinstance(url, str) or not url or len(url) > 4000:
+        return False
+    parts = urlparse(url.strip())
+    host = (parts.hostname or "").lower()
+    return (parts.scheme == "https" and host in GOOGLE_SEARCH_HOSTS and parts.path.rstrip("/") == "/search"
+            and "q=" in (parts.query or "") and not parts.username and not parts.password)
+
+
+def manual_check_list(raw):
+    """Searches you open yourself: [{title, url, group}]. group may be empty."""
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ConfigError('manual_checks in [search] should be a list of { title = "...", url = "https://www.google.com/search?..." }')
+    if len(raw) > 40:
+        raise ConfigError("manual_checks in [search] can list at most 40 searches")
+    out = []
+    for i, item in enumerate(raw, 1):
+        where = f"manual_checks entry {i}"
+        if not isinstance(item, dict):
+            raise ConfigError(f'{where} should be {{ title = "...", url = "..." }}')
+        title = " ".join(str(item.get("title") or "").split())
+        url = str(item.get("url") or "").strip()
+        group = " ".join(str(item.get("group") or "").split())
+        if not title:
+            raise ConfigError(f"{where} needs a title")
+        if len(title) > 200:
+            raise ConfigError(f"{where} title is too long")
+        if len(group) > 120:
+            raise ConfigError(f"{where} group name is too long")
+        if not is_google_search_url(url):
+            raise ConfigError(f"{where} needs an https://www.google.com/search address")
+        out.append({"title": title, "url": url, "group": group})
+    return out
+
+
+def _check_id(url):
+    return hashlib.sha256(url.encode()).hexdigest()[:16]
+
+
+def google_checks(cfg):
+    """Searches to open in Google. Your saved manual_checks when you have any; otherwise the
+    career searches your settings already build. Nothing here is sent to the search service."""
+    saved = cfg["search"].get("manual_checks") or []
+    if saved:
+        return {"source": "saved", "checks": [{**c, "id": _check_id(c["url"])} for c in saved]}
+    look_back = cfg["search"].get("look_back", "day")
+    checks = []
+    for q in search_queries(cfg):
+        if q.get("removed"):
+            continue
+        url = google_search_url(q["query"], look_back)
+        checks.append({"id": _check_id(url), "title": q["query"], "url": url, "group": ""})
+    return {"source": "searches", "checks": checks}
 
 
 def search_queries(cfg, include_removed=False, retired=None):

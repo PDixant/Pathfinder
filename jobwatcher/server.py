@@ -1542,6 +1542,32 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         return {"searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
                 **_search_cost(cfg)}
 
+    @app.get("/api/search/checks")
+    def search_checks():
+        """Searches to open in Google yourself. Saved ones when you have them, otherwise the career searches your settings build."""
+        return google_checks(config_or_fail())
+
+    @app.post("/api/search/open")
+    def open_search_checks(body: dict = Body(...)):
+        """Open searches from your own list in the system browser. Other addresses are refused."""
+        wanted = body.get("ids")
+        if not isinstance(wanted, list) or not wanted or not all(isinstance(i, str) and i for i in wanted):
+            raise HTTPException(400, "Choose a search to open.")
+        known = {c["id"]: c["url"] for c in google_checks(config_or_fail())["checks"]}
+        urls = []
+        for check_id in dict.fromkeys(wanted):
+            url = known.get(check_id)
+            if not url:
+                raise HTTPException(400, "That search isn't in your list. Reload and try again.")
+            urls.append(url)
+        if len(urls) > 12:
+            raise HTTPException(400, "Open up to 12 at a time.")
+        from .desktop import open_in_browser
+        opened = sum(1 for url in urls if open_in_browser(url))
+        if not opened:
+            raise HTTPException(400, "Couldn't open your browser. The search is still listed here.")
+        return {"opened": opened}
+
     @app.put("/api/settings")
     def put_settings(body: dict = Body(...)):
         try:

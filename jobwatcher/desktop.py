@@ -155,6 +155,18 @@ def main(argv=None):
                     "The details are at the end of job_watcher.log in the Pathfinder folder.")
 
 
+def open_in_browser(url):
+    """Open one Google search in the system browser, in a new tab when the browser allows it.
+    Anything that is not an https Google search is refused."""
+    from .config import is_google_search_url
+    if not is_google_search_url(url):
+        return False
+    try:
+        return bool(webbrowser.open(url, new=2, autoraise=True))
+    except Exception:
+        return False
+
+
 def open_folder(path):
     try:
         if sys.platform == "win32":

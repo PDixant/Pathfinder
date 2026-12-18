@@ -1474,6 +1474,8 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
   .stats { grid-template-columns: minmax(0, 1fr); }
   .card { padding: var(--s5); }
   .search-list li { grid-template-columns: minmax(0, 1fr); }
+  .google-check-list li { grid-template-columns: auto minmax(0, 1fr); }
+  .google-check-list .text-button { grid-column: 2; justify-self: start; }
   .search-actions { justify-content: flex-start; }
   .theme-choice { grid-template-columns: 20px minmax(0, 1fr); }
   .theme-choice .theme-swatch, .theme-choice .theme-preview { display: none; }
@@ -1721,6 +1723,19 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 
 /* Jobs: found on Google */
 .google-hint { margin: 0 0 var(--s5); }
+.google-checks { margin: 0 0 var(--s6); }
+.google-checks h2 { font: 500 20px/28px var(--font-sans); }
+.google-checks .card-head { margin-bottom: var(--s3); }
+.google-check-actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.google-checks .check-group { margin-top: var(--s4); }
+.google-checks .check-group h3 { font: 500 15px/22px var(--font-sans); color: var(--text-secondary); margin-bottom: var(--s3); }
+.google-check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.google-check-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3) var(--s4); align-items: start; padding: var(--s4); border-radius: var(--r-s); background: var(--surface-sunken); }
+.google-check-list .check-title, .google-check-list .check-query { padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.google-check-list .check-title { font: 500 15px/22px var(--font-sans); }
+.google-check-list .check-title:hover, .google-check-list .check-query:hover { color: var(--paint-text); }
+.google-check-list .check-query code { font: 400 12px/18px var(--font-mono); color: var(--text-secondary); overflow-wrap: anywhere; }
+.google-check-list .text-button { padding-top: 1px; }
 .google-why { white-space: normal; }
 table.data[aria-label="Found on Google"] { min-width: 780px; } /* on a phone it scrolls sideways */
 

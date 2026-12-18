@@ -1129,6 +1129,19 @@ def test_companies_with_nothing_to_read_can_be_removed_and_are_kept_to_add_back(
     assert client.get("/api/postings", params={"days": 7}).json()["total"] == client.get("/api/postings").json()["total"]
 
 
+def test_google_checks_open_only_your_own_list(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr("jobwatcher.desktop.open_in_browser", lambda url: opened.append(url) or True)
+    payload = client.get("/api/search/checks").json()
+    assert payload["source"] in ("saved", "searches") and payload["checks"]
+    assert all(c["url"].startswith("https://www.google.com/search?") for c in payload["checks"])
+    assert client.post("/api/search/open", json={"ids": ["missing"]}).status_code == 400
+    assert client.post("/api/search/open", json={}).status_code == 400
+    first = payload["checks"][0]["id"]
+    assert client.post("/api/search/open", json={"ids": [first, first]}).json() == {"opened": 1}
+    assert opened == [payload["checks"][0]["url"]]
+
+
 def test_found_on_google_and_the_search_builder(client):
     state = jw.load_json(jw.STATE_PATH, {})
     state.setdefault("search", {})["history"] = [{"at": FRESH.isoformat(), "searches": [
