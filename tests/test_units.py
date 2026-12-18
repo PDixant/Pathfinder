@@ -497,6 +497,33 @@ def test_a_click_hands_over_to_a_hidden_console(monkeypatch, tmp_path):
     assert desktop.hand_over_to_hidden_console([]) is False
 
 
+def test_relaunch_after_update_prefers_python_not_the_shim(monkeypatch, tmp_path):
+    """After an update, restart with python.exe + app.py so Smart App Control is not asked to trust
+    the unsigned jobwatcher.exe shim."""
+    import sys
+    from jobwatcher import desktop
+
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    (scripts / "python.exe").write_bytes(b"")
+    (scripts / "jobwatcher.exe").write_bytes(b"")
+    started = {}
+
+    class FakePopen:
+        pid = 99
+
+        def __init__(self, cmd, **kw):
+            started["cmd"] = cmd
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", str(scripts / "python.exe"))
+    monkeypatch.setattr(desktop.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(desktop, "errors_file", lambda redirect=True: object())
+    desktop.relaunch()
+    app = Path(desktop.__file__).resolve().parent.parent / "app.py"
+    assert started["cmd"] == [str(scripts / "python.exe"), str(app)]
+
+
 def test_windows_shortcuts_launch_pythonw_not_the_pip_shim():
     """Smart App Control blocks .venv\\Scripts\\jobwatcher-app.exe; shortcuts must use pythonw."""
     from pathlib import Path
@@ -506,8 +533,45 @@ def test_windows_shortcuts_launch_pythonw_not_the_pip_shim():
     assert inst.win_shortcut_arg(r"E:\My Projects\app.py") == r'"E:\My Projects\app.py"'
     text = (Path(__file__).resolve().parent.parent / "install" / "install.py").read_text(encoding="utf-8")
     assert "pythonw.exe" in text and "$s.Arguments" in text
-    assert "$s.TargetPath = {ps_quote(pythonw)}" in text
+    assert "write_windows_shortcut" in text
     assert "Smart App Control" in text
+    assert "remove_shortcut(link)" in text  # force-delete before recreate so stale TargetPath cannot linger
+
+
+def test_blocked_windows_shortcut_detects_the_pip_shim():
+    from jobwatcher import desktop
+    assert desktop.blocked_windows_shortcut(r"C:\proj\.venv\Scripts\jobwatcher-app.exe")
+    assert desktop.blocked_windows_shortcut(r"C:\proj\.venv\Scripts\pythonw.exe",
+                                            r'"C:\proj\app.py"') is False
+    assert desktop.blocked_windows_shortcut(r"C:\Python\pythonw.exe",
+                                            r"C:\proj\.venv\Scripts\jobwatcher-app.exe")
+
+
+def test_write_windows_shortcut_deletes_then_verifies(monkeypatch, tmp_path):
+    """Install must replace an existing .lnk and refuse to leave TargetPath on the blocked shim."""
+    inst = _load("install/install.py", "jw_install_write_lnk")
+    link = tmp_path / "Pathfinder.lnk"
+    link.write_bytes(b"old")
+    calls = []
+
+    def fake_powershell(script):
+        calls.append(script)
+
+    monkeypatch.setattr(inst, "powershell", fake_powershell)
+    monkeypatch.setattr(inst, "windows_shortcut_target",
+                        lambda path: (str(tmp_path / "pythonw.exe"), str(tmp_path / "app.py")))
+    target = tmp_path / "pythonw.exe"
+    removed = []
+    monkeypatch.setattr(inst, "remove_shortcut", lambda path: removed.append(Path(path)) or link.unlink())
+    inst.write_windows_shortcut(link, target, str(tmp_path / "app.py"), tmp_path, tmp_path / "icon.ico")
+    assert removed == [link]
+    assert any("CreateShortcut" in s and "pythonw.exe" in s for s in calls)
+
+    monkeypatch.setattr(inst, "windows_shortcut_target",
+                        lambda path: (str(tmp_path / "jobwatcher-app.exe"), ""))
+    link.write_bytes(b"old")
+    with pytest.raises(SystemExit):
+        inst.write_windows_shortcut(link, target, str(tmp_path / "app.py"), tmp_path, tmp_path / "icon.ico")
 
 
 def test_installer_puts_a_shortcut_at_the_top_of_the_folder(monkeypatch, tmp_path):

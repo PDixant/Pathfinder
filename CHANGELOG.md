@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.4 (2026-12-18): Start menu after Smart App Control fix
+
+**Fixed**
+
+- **A git pull alone does not fix a Start menu or Desktop shortcut blocked by Smart App Control.** Double-click **Install Pathfinder** again after updating. Install now replaces those shortcuts and checks they open `pythonw` with `app.py`, not `jobwatcher-app.exe`. If Pathfinder opens another way (for example from a terminal), it repairs the same shortcuts on start.
+
 ## 1.9.3 (2026-12-18): Resume gap list (beta)
 
 **Added**

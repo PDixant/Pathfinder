@@ -107,6 +107,50 @@ def win_shortcut_arg(path):
     return text
 
 
+def windows_shortcut_target(link):
+    """(TargetPath, Arguments) for a .lnk, or (None, None) if it is missing or unreadable."""
+    link = Path(link)
+    if not link.is_file():
+        return None, None
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+             "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + ps_quote(link) + "); "
+             "Write-Output $s.TargetPath; Write-Output $s.Arguments"],
+            check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+    lines = [line.rstrip("\r") for line in (out.stdout or "").splitlines()]
+    target = lines[0] if lines else None
+    arguments = lines[1] if len(lines) > 1 else ""
+    return (target or None), arguments
+
+
+def same_windows_path(a, b):
+    return os.path.normcase(os.path.normpath(str(a or ""))) == os.path.normcase(os.path.normpath(str(b or "")))
+
+
+def write_windows_shortcut(link, target, arguments, workdir, icon,
+                           description="Find fresh software jobs and track your applications"):
+    """Replace a .lnk so it opens target with arguments. Deletes any existing link first, then checks
+    TargetPath after saving — CreateShortcut can leave a stale TargetPath when only Arguments change."""
+    link = Path(link)
+    if link.exists() or link.is_symlink():
+        remove_shortcut(link)
+    powershell(
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + ps_quote(link) + "); "
+        f"$s.TargetPath = {ps_quote(target)}; "
+        f"$s.Arguments = {ps_quote(arguments)}; "
+        f"$s.WorkingDirectory = {ps_quote(workdir)}; "
+        f"$s.IconLocation = {ps_quote(icon)}; "
+        f"$s.Description = {ps_quote(description)}; $s.Save()")
+    got, _args = windows_shortcut_target(link)
+    if not same_windows_path(got, target):
+        sys.exit(f"The shortcut {link} still opens {got or '(nothing)'} instead of {target}.\n"
+                 "Close Pathfinder if it is open, then double-click Install Pathfinder again.")
+    return link
+
+
 def windows_folder(name):
     """A special folder such as Desktop, which OneDrive may have moved."""
     out = subprocess.run(["powershell", "-NoProfile", "-Command", f"[Environment]::GetFolderPath('{name}')"],
@@ -210,15 +254,10 @@ def install(minimal=False):
 
     step("Adding Pathfinder to your menu, your Desktop and this folder")
     if WINDOWS:
+        print("   (shortcuts open pythonw + app.py so Smart App Control does not block them)")
         for folder in windows_shortcut_folders():
             link = folder / f"{NAME}.lnk"
-            powershell(
-                "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + ps_quote(link) + "); "
-                f"$s.TargetPath = {ps_quote(pythonw)}; "
-                f"$s.Arguments = {ps_quote(win_shortcut_arg(app_py))}; "
-                f"$s.WorkingDirectory = {ps_quote(ROOT)}; "
-                f"$s.IconLocation = {ps_quote(icon_ico)}; "
-                "$s.Description = 'Find fresh software jobs and track your applications'; $s.Save()")
+            write_windows_shortcut(link, pythonw, win_shortcut_arg(app_py), ROOT, icon_ico)
             made["shortcuts"].append(str(link))
             print(f"   {link}")
     elif MAC:
