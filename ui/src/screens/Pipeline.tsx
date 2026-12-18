@@ -1,19 +1,24 @@
-import { useMemo, useState, type DragEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
-import { ErrorNote, External, Skeleton, useTip } from "../components/bits";
+import { ErrorNote, External, Skeleton, Tabs, useTip } from "../components/bits";
 import { FitBadge } from "../components/Fit";
 import { day, n, plural } from "../format";
 import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go } from "../router";
-import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
 
-const LIMIT: Record<string, number> = { New: 30, Skipped: 12, Rejected: 12 };
+/** Stages on the board. New stays in Jobs, so it is not a lane. */
+const FALLBACK_LANES = ["Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
+const APPLIED_LANES = new Set(["Applied", "Interviewing", "Offer", "Rejected"]);
+const LIMIT: Record<string, number> = { Skipped: 12, Rejected: 12 };
+const FOLLOW_CAP = 3;
 const HELP: Record<string, string> = {
-  New: "Open matches you haven't acted on. Best fit first.",
   Applied: "Waiting to hear back.",
   Interviewing: "In conversation.",
+  Offer: "An offer is open.",
+  Rejected: "They passed.",
   Skipped: "Not for you.",
 };
 
@@ -29,23 +34,27 @@ export function Pipeline() {
   const meta = useMeta();
   const stats = usePipeline();
   const edit = useEditJob();
+  const [view, setView] = useState<"board" | "followups">("board");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const statuses = meta.data?.statuses ?? APPLICATION_STATUSES;
+  const lanes = useMemo(
+    () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New"),
+    [meta.data?.statuses],
+  );
 
   const columns = useMemo(() => {
-    const out: Record<string, Job[]> = Object.fromEntries(statuses.map((s) => [s, []]));
+    const out: Record<string, Job[]> = Object.fromEntries(lanes.map((s) => [s, []]));
+    out.New = [];
     for (const j of jobs.data ?? []) {
       const s = j.status || "New";
       if (s === "New" && !j.open) continue; // closed before you acted on it
       (out[s] ??= []).push(j);
     }
-    out.New?.sort((a, b) => (b.fit?.score ?? -1) - (a.fit?.score ?? -1) || (b.found ?? "").localeCompare(a.found ?? ""));
-    for (const s of statuses.filter((x) => x !== "New")) {
+    for (const s of lanes) {
       out[s]?.sort((a, b) => (b.applied ?? b.found ?? "").localeCompare(a.applied ?? a.found ?? ""));
     }
     return out;
-  }, [jobs.data, statuses]);
+  }, [jobs.data, lanes]);
 
   const move = (key: string, status: string) => {
     const job = jobs.data?.find((j) => j.key === key);
@@ -61,64 +70,92 @@ export function Pipeline() {
 
   const p = stats.data;
   const due = new Map((p?.follow_ups ?? []).map((f) => [f.key, f]));
+  const fresh = columns.New?.length ?? 0;
+  const moveChoices = ["New", ...lanes];
   return (
     <>
-      <header className="page-head">
+      <header className="page-head with-tabs">
         <h1>Pipeline</h1>
-        <p className="lede">Where each application stands. Drag a card to another column, or pick from its menu.</p>
+        <p className="lede">Where each application stands. Drag a card to another column, or use Move to.</p>
+        <Tabs label="Pipeline views" active={view} onPick={setView} items={[
+          { id: "board", label: "Board" },
+          { id: "followups", label: "Follow-ups", count: p ? n(p.follow_ups.length) : "" },
+        ]} />
       </header>
-      <hr className="character" style={{ marginBottom: 48 }} />
+      <hr className="character" style={{ marginBottom: 32 }} />
       <ErrorNote error={jobs.error ?? stats.error} />
-      {p ? <Stats p={p} /> : <Skeleton height={96} style={{ marginBottom: 48 }} />}
-      {p && p.follow_ups.length > 0 && <FollowUps p={p} />}
-      <div className="board" role="list" aria-label="Applications by status">
-        {statuses.map((status) => {
-          const list = columns[status] ?? [];
-          const limit = LIMIT[status] ?? Infinity;
-          return (
-            <section key={status} role="listitem" aria-labelledby={`col-${status}`}
-              className={`board-col ${over === status ? "is-over" : ""}`}
-              onDragOver={(e) => { e.preventDefault(); setOver(status); }}
-              onDragLeave={() => setOver((o) => (o === status ? null : o))}
-              onDrop={drop(status)}>
-              <header className="col-head">
-                <h2 id={`col-${status}`}>{status}</h2>
-                <span className="num">{n(list.length)}</span>
-              </header>
-              <p className="col-help">{HELP[status] ?? " "}</p>
-              <ul className="cards">
-                {list.slice(0, limit).map((j) => (
-                  <li key={j.key} className={`pcard ${dragging === j.key ? "is-dragging" : ""}`} draggable
-                    title="Drag to another column, or pick from the menu"
-                    onDragStart={(e) => { e.dataTransfer.setData("text/plain", j.key); setDragging(j.key); }}
-                    onDragEnd={() => { setDragging(null); setOver(null); }}>
-                    <span className="pcard-grip" aria-hidden="true" />
-                    <External href={j.url} log={{ key: j.key, place: "pipeline" }}>{j.title}</External>
-                    <span className="pcard-company">{j.company}</span>
-                    <div className="pcard-foot">
-                      {j.fit && <FitBadge fit={j.fit} />}
-                      <span>{cardAge(j)}</span>
-                    </div>
-                    {due.has(j.key) && (
-                      <span className="pcard-due" title="No reply yet: a short, polite follow-up often gets one">
-                        Follow up: {due.get(j.key)!.days} days, no reply
-                      </span>
-                    )}
-                    <ApplicationStatus title={j.title} status={j.status} choices={statuses}
-                      onChange={(next) => move(j.key, next)} />
-                  </li>
-                ))}
-              </ul>
-              {list.length > limit && (
-                <button className="text-button" style={{ marginTop: 12, marginLeft: 4 }}
-                  onClick={() => go(isApplication(status) ? "applied" : "jobs")}>
-                  {plural(list.length - limit, "more")} in Jobs
-                </button>
-              )}
-            </section>
-          );
-        })}
-      </div>
+      {view === "board" ? (
+        <>
+          {p ? <Stats p={p} /> : stats.isPending ? <Skeleton height={96} style={{ marginBottom: 48 }} /> : null}
+          {fresh > 0 && (
+            <p className="board-new">
+              <button type="button" className="text-button" onClick={() => go("jobs")}>
+                {plural(fresh, "open match", "open matches")} still New
+              </button>
+              <span>Review them in Jobs. They stay off this board.</span>
+            </p>
+          )}
+          <div className="board" role="list" aria-label="Applications by status">
+            {lanes.map((status) => {
+              const list = columns[status] ?? [];
+              const limit = LIMIT[status] ?? Infinity;
+              const empty = list.length === 0;
+              return (
+                <section key={status} role="listitem" aria-labelledby={`col-${status}`}
+                  className={`board-col${empty ? " is-empty" : ""}${over === status ? " is-over" : ""}`}
+                  onDragOver={(e) => { e.preventDefault(); setOver(status); }}
+                  onDragLeave={() => setOver((o) => (o === status ? null : o))}
+                  onDrop={drop(status)}>
+                  <header className="col-head">
+                    <h2 id={`col-${status}`}>{status}</h2>
+                    <span className="num">{n(list.length)}</span>
+                  </header>
+                  <p className="col-help">{HELP[status] ?? " "}</p>
+                  <ul className="cards">
+                    {list.slice(0, limit).map((j) => (
+                      <li key={j.key} className={`pcard ${dragging === j.key ? "is-dragging" : ""}`} draggable
+                        title="Drag to another column, or use Move to"
+                        onDragStart={(e) => {
+                          if ((e.target as HTMLElement).closest(".move-to")) {
+                            e.preventDefault();
+                            return;
+                          }
+                          e.dataTransfer.setData("text/plain", j.key);
+                          setDragging(j.key);
+                        }}
+                        onDragEnd={() => { setDragging(null); setOver(null); }}>
+                        <span className="pcard-grip" aria-hidden="true" />
+                        <External href={j.url} log={{ key: j.key, place: "pipeline" }}>{j.title}</External>
+                        <span className="pcard-company">{j.company}</span>
+                        <div className="pcard-foot">
+                          {j.fit && <FitBadge fit={j.fit} />}
+                          <span>{cardAge(j)}</span>
+                        </div>
+                        {due.has(j.key) && (
+                          <span className="pcard-due" title="No reply yet: a short, polite follow-up often gets one">
+                            Follow up: {due.get(j.key)!.days} days, no reply
+                          </span>
+                        )}
+                        <MoveTo title={j.title} status={j.status || "New"} choices={moveChoices}
+                          onChange={(next) => move(j.key, next)} />
+                      </li>
+                    ))}
+                  </ul>
+                  {list.length > limit && (
+                    <button type="button" className="text-button" style={{ marginTop: 12, marginLeft: 4 }}
+                      onClick={() => go(APPLIED_LANES.has(status) ? "applied" : "jobs")}>
+                      {plural(list.length - limit, "more")} in Jobs
+                    </button>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+          {p && p.follow_ups.length > 0 && (
+            <FollowUps p={p} mode="preview" onShowAll={() => setView("followups")} />
+          )}
+        </>
+      ) : p ? <FollowUps p={p} mode="all" /> : stats.isPending ? <Skeleton height={160} /> : null}
     </>
   );
 }
@@ -130,31 +167,104 @@ function cardAge(j: Job) {
   return d == null ? "" : d === 0 ? "applied today" : `applied ${plural(d, "day")} ago`;
 }
 
-/** Low and wide: four numbers in the serif, then applications per week in the screen's paint. */
+/** Same destinations as a drag, plus New, without taking the Jobs status control. */
+function MoveTo({ title, status, choices, onChange }: {
+  title: string; status: string; choices: string[]; onChange: (status: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const label = useId();
+  const options = choices.filter((choice) => choice !== status);
+
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !panel.current) return;
+    const anchor = trigger.current;
+    const list = panel.current;
+    const bounds = anchor.getBoundingClientRect();
+    const left = Math.max(8, Math.min(bounds.left, window.innerWidth - list.offsetWidth - 8));
+    const below = bounds.bottom + 5;
+    const top = below + list.offsetHeight <= window.innerHeight - 8 ? below : Math.max(8, bounds.top - list.offsetHeight - 5);
+    list.style.left = `${left}px`;
+    list.style.top = `${top}px`;
+    list.querySelector("button")?.focus({ preventScroll: true });
+    const closeOutside = (event: PointerEvent) => {
+      if (!list.contains(event.target as Node) && !anchor.contains(event.target as Node)) setOpen(false);
+    };
+    const closeMoved = () => setOpen(false);
+    window.addEventListener("pointerdown", closeOutside);
+    window.addEventListener("resize", closeMoved);
+    window.addEventListener("scroll", closeMoved, true);
+    return () => {
+      window.removeEventListener("pointerdown", closeOutside);
+      window.removeEventListener("resize", closeMoved);
+      window.removeEventListener("scroll", closeMoved, true);
+    };
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return (
+    <span className="move-to">
+      <button ref={trigger} type="button" className="text-button" draggable={false}
+        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? label : undefined}
+        aria-label={`Move ${title} from ${status}`}
+        onClick={() => setOpen((value) => !value)}>
+        Move to
+      </button>
+      {open && createPortal(
+        <div ref={panel} id={label} className="move-to-menu" role="menu" aria-label={`Move ${title} to`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              close();
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const items = [...e.currentTarget.querySelectorAll("button")];
+              const index = items.indexOf(e.target as HTMLButtonElement);
+              items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+            }
+          }}>
+          {options.map((choice) => (
+            <button key={choice} type="button" className="menu-item" role="menuitem" onClick={() => {
+              close();
+              onChange(choice);
+            }}>{choice}</button>
+          ))}
+        </div>, document.body)}
+    </span>
+  );
+}
+
+/** Low and wide: four numbers in the serif, then applications per week. Past weeks are steel; this week is paint. */
 function Stats({ p }: { p: PipelineData }) {
   const tip = useTip();
   const max = Math.max(1, ...p.applied_weeks.map((w) => w.applied));
   const week = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const interviewing = p.by_status.Interviewing ?? 0;
+  const shortlisted = p.fit.APPLY ?? 0;
   return (
     <section className="stats" aria-label="Your numbers">
-      <div className="stat"><span className="eyebrow">Applied</span><span className="t-display-m">{n(p.applied_total)}</span>
-        <small>{p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "in total"}</small></div>
-      <div className="stat">
-        <span className="eyebrow">Heard back</span>
-        <span className="t-display-m">{p.response_rate == null ? "None" : `${p.response_rate}%`}</span>
-        <small>{plural(p.heard_back, "reply", "replies")} so far</small>
-      </div>
-      <div className="stat"><span className="eyebrow">Interviewing</span><span className="t-display-m">{n(p.by_status.Interviewing ?? 0)}</span><small>right now</small></div>
-      <div className="stat"><span className="eyebrow">Rated apply</span><span className="t-display-m">{n(p.fit.APPLY)}</span><small>open matches</small></div>
+      <Stat label="Applied" value={n(p.applied_total)} quiet={p.applied_total === 0}
+        note={p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "in total"} />
+      <Stat label="Heard back" value={p.response_rate == null ? "None" : `${p.response_rate}%`} quiet={!p.response_rate}
+        note={`${plural(p.heard_back, "reply", "replies")} so far`} />
+      <Stat label="Interviewing" value={n(interviewing)} note="right now" quiet={interviewing === 0} />
+      <Stat label="Shortlisted" value={n(shortlisted)} note="open matches" quiet={shortlisted === 0} />
       <figure className="weeks">
         <figcaption className="eyebrow">Dated applications per week</figcaption>
         <div className="week-bars" onMouseLeave={tip.hide}>
-          {p.applied_weeks.map((w) => (
-            <div key={w.week} className="week"
-              onMouseMove={(e) => tip.show(e, <><strong>{plural(w.applied, "application")}</strong>Week of {week(w.week)}</>)}>
-              {w.applied > 0 && <div className="week-bar" style={{ height: `${(w.applied / max) * 100}%` }} />}
-            </div>
-          ))}
+          {p.applied_weeks.map((w, index) => {
+            const current = index === p.applied_weeks.length - 1;
+            return (
+              <div key={w.week} className={current ? "week is-current" : "week"}
+                onMouseMove={(e) => tip.show(e, <><strong>{plural(w.applied, "application")}</strong>Week of {week(w.week)}</>)}>
+                {w.applied > 0 && <div className="week-bar" style={{ height: `${(w.applied / max) * 100}%` }} />}
+              </div>
+            );
+          })}
         </div>
         <div className="week-axis" aria-hidden="true">
           <span>{week(p.applied_weeks[0].week)}</span>
@@ -170,28 +280,50 @@ function Stats({ p }: { p: PipelineData }) {
   );
 }
 
-function FollowUps({ p }: { p: PipelineData }) {
+function Stat({ label, value, note, quiet }: { label: string; value: string; note: string; quiet?: boolean }) {
+  return (
+    <div className={quiet ? "stat is-zero" : "stat"}>
+      <span className="eyebrow">{label}</span>
+      <span className="t-display-m">{value}</span>
+      <small>{note}</small>
+    </div>
+  );
+}
+
+function FollowUps({ p, mode, onShowAll }: { p: PipelineData; mode: "preview" | "all"; onShowAll?: () => void }) {
   const client = useQueryClient();
+  const shown = mode === "preview" ? p.follow_ups.slice(0, FOLLOW_CAP) : p.follow_ups;
+  const hidden = p.follow_ups.length - shown.length;
   const done = (key: string) => send(`jobs/followed-up?key=${encodeURIComponent(key)}`, "POST")
     .then(() => client.invalidateQueries({ queryKey: ["pipeline"] }))
     .catch((e) => toast(e instanceof Error ? e.message : "That didn't save.", "bad"));
+  if (shown.length === 0) return <p className="hint">Nothing is due a follow-up.</p>;
   return (
-    <section className="card follow-ups" aria-labelledby="follow-title">
-      <header className="card-head"><h2 id="follow-title">Time to follow up</h2></header>
+    <section className={`card follow-ups${mode === "preview" ? " is-preview" : ""}`} aria-labelledby="follow-title">
+      <header className="card-head">
+        <h2 id="follow-title">Time to follow up</h2>
+        {hidden > 0 && onShowAll && (
+          <button type="button" className="text-button" onClick={onShowAll}>Show all</button>
+        )}
+      </header>
+      <p className="hint">A short note often gets a reply. Draft it in Outreach, then check it off here.</p>
       <ul className="rows">
-        {p.follow_ups.slice(0, 8).map((f) => (
+        {shown.map((f) => (
           <li key={f.key + f.kind} className="row">
             <span className="row-main">
               <span className="row-title">{f.company} <span className="quiet" style={{ fontWeight: 400 }}>{f.title}</span></span>
-              <span className="row-sub" style={{ whiteSpace: "normal" }}>
+              <span className="row-sub">
                 {f.kind === "application"
-                  ? `Applied ${plural(f.days, "day")} ago with no news. A short note to the recruiter helps.`
-                  : `Emailed ${plural(f.days, "day")} ago with no reply. Outreach has a follow-up draft ready.`}
+                  ? `Applied ${plural(f.days, "day")} ago, no reply`
+                  : `Emailed ${plural(f.days, "day")} ago, no reply`}
               </span>
             </span>
-            {f.kind === "email"
-              ? <button className="button small" onClick={() => go("outreach")}>Open Outreach</button>
-              : <button className="button small" onClick={() => done(f.key)}>I followed up</button>}
+            <span className="follow-actions">
+              <button type="button" className="button small primary" onClick={() => go("outreach")}>Draft follow-up</button>
+              {f.kind === "application" && (
+                <button type="button" className="text-button" onClick={() => done(f.key)}>Check done</button>
+              )}
+            </span>
           </li>
         ))}
       </ul>

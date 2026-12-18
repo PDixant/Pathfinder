@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from threading import Barrier
@@ -102,6 +103,24 @@ def test_a_run_save_keeps_an_undo_and_an_unrelated_fit_score(cfg):
     job = state["jobs"]["k"]
     assert job["status"] == "New" and "applied" not in job
     assert job["fit"]["verdict"] == "SKIP" and job["notes"] == "run copy"
+
+
+def test_pipeline_board_caps_follow_ups_and_collapses_empty_lanes():
+    """P2.1: at most three follow-ups by default, New off the board, empty lanes are 48px rails."""
+    root = Path(__file__).resolve().parents[1]
+    screen = (root / "ui" / "src" / "screens" / "Pipeline.tsx").read_text(encoding="utf-8")
+    css = (root / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
+    assert "const FOLLOW_CAP = 3" in screen
+    assert "follow_ups.slice(0, FOLLOW_CAP)" in screen
+    assert 'status !== "New"' in screen
+    assert "Rated apply" not in screen
+    assert "Shortlisted" in screen
+    assert "Draft follow-up" in screen
+    assert "Check done" in screen
+    assert "ApplicationStatus" not in screen
+    assert re.search(r"\.board-col\.is-empty \{[^}]*flex:\s*0 0 48px", css)
+    assert ".stat.is-zero" in css
+    assert ".stats .week.is-current .week-bar" in css
 
 
 def test_keyboard_focus_stays_in_the_open_note(tmp_path):
