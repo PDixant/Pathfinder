@@ -188,6 +188,7 @@ def test_full_run_and_reads(client):
     summary = client.get("/api/summary").json()
     assert summary["jobs"]["open"] == 1 and summary["companies"]["results"] == {"OK": 25}
     assert summary["postings"] == {"total": 25, "open": 25} and summary["busy_elsewhere"] is False
+    assert jobs[0]["found"] == summary["last_run"] == summary["last_scan"] == summary["last_attempt"]
 
     companies = {c["company"]: c for c in client.get("/api/companies").json()}
     assert companies["Maple Co"]["result"] == "OK" and companies["Maple Co"]["matches"] == 1
@@ -201,7 +202,7 @@ def test_full_run_and_reads(client):
 
 
 def test_events_stream_a_refilter(client):
-    seen, started = [], []
+    seen, started, finished = [], [], []
 
     def listen():
         with httpx.stream("GET", f"{client.base_url}/api/events", params={"token": TOKEN}, timeout=20) as r:
@@ -212,6 +213,7 @@ def test_events_stream_a_refilter(client):
                     if message["kind"] == "run_started":
                         started.append(message.get("run"))
                     if seen[-1] == "run_finished":
+                        finished.append(message)
                         return
 
     t = threading.Thread(target=listen, daemon=True)
@@ -226,6 +228,11 @@ def test_events_stream_a_refilter(client):
     # run_started carries the run, so a window learns about runs it didn't start (the scheduler's)
     assert started and started[0]["status"] == "running" and started[0]["mode"] == "refilter"
     assert wait_for_run(client)["status"] == "finished"
+    assert finished[0]["run_id"] == finished[0]["run"]["id"] == started[0]["id"]
+    assert finished[0]["run"]["status"] == "finished"
+    summary = client.get("/api/summary").json()
+    assert summary["last_attempt"] == summary["last_refilter"] == started[0]["started"]
+    assert summary["last_scan"] != summary["last_refilter"]
 
 
 def test_one_run_at_a_time(client):
@@ -674,16 +681,16 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     if jw.sys.platform.startswith("linux"):
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         assert client.post("/api/startup", json={"on": True}).json() == {"startup": True}
-        assert "--tray" in (tmp_path / "autostart" / "jobwatcher.desktop").read_text()
+        assert "--startup" in (tmp_path / "autostart" / "jobwatcher.desktop").read_text()
         assert client.post("/api/startup", json={"on": False}).json() == {"startup": False}
-        # starting at sign-in only makes sense when Pathfinder stays in the tray; saving settings
-        # with that off (the default) turns it off again
+        # Sign-in startup is independent of the preference to hide to the Windows tray.
         assert client.get("/api/schedule").json()["keep_in_tray"] is False
         client.post("/api/startup", json={"on": True})
         original = (HOME / "my_settings.toml").read_text(encoding="utf-8")
         try:
             assert client.put("/api/settings", json={"changes": {"schedule": {"times": ["09:00"]}}}).status_code == 200
-            assert client.get("/api/schedule").json()["startup"] is False
+            assert client.get("/api/schedule").json()["startup"] is True
+            assert client.post("/api/startup", json={"on": False}).json() == {"startup": False}
         finally:
             (HOME / "my_settings.toml").write_text(original, encoding="utf-8")
     assert client.get("/api/system/old-tasks").json()["tasks"] == []

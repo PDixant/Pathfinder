@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, send, type KeysData, type RegionValue, type SettingsData } from "../api";
+import { api, send, type KeysData, type RegionValue, type ScheduleStatus, type SettingsData } from "../api";
 import { Chips, KeyRow, Regions } from "../screens/Settings";
 import { useRunActions } from "./RunControls";
 import { External, Logo, Mesh } from "./bits";
@@ -20,6 +20,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
   const client = useQueryClient();
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<SettingsData>("settings") });
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => api<KeysData>("keys") });
+  const schedule = useQuery({ queryKey: ["schedule"], queryFn: () => api<ScheduleStatus>("schedule") });
   const { start } = useRunActions();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -31,7 +32,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
     setDraft({
       titles: v("jobs", "titles") as string[], skip_titles: v("jobs", "skip_titles") as string[],
       must_mention: v("jobs", "must_mention") as string[], region: v("places", "region") as RegionValue[],
-      times: v("schedule", "times") as string[], startup: true,
+      times: v("schedule", "times") as string[], startup: false,
     });
   }
   if (!draft) return null;
@@ -43,11 +44,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
       await send("settings", "PUT", { changes: {
         jobs: { titles: draft!.titles, skip_titles: draft!.skip_titles, must_mention: draft!.must_mention },
         places: { region: draft!.region }, schedule: { times: draft!.times, enabled: true } } });
-      try {
-        await send("startup", "POST", { on: draft!.startup });
-      } catch {
-        /* not available on this computer */
-      }
+      if (draft!.startup) await send("startup", "POST", { on: true });
       await send("setup/done", "POST");
       client.invalidateQueries();
       onDone();
@@ -99,10 +96,10 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
       <p>Pathfinder runs at these times each day while it's open. Use 24-hour times, such as 08:00 or 17:30.</p>
       <div className="field-stack">Run at
         <Chips value={draft.times} onChange={(times) => set({ times })} label="run times" /></div>
-      <label className="switch">
+      {schedule.data?.startup_supported && !schedule.data.startup && <label className="switch">
         <input type="checkbox" checked={draft.startup} onChange={(e) => set({ startup: e.target.checked })} />
-        Start Pathfinder when I sign in, so it checks even when I haven't opened it
-      </label>
+        Open Pathfinder when I sign in
+      </label>}
     </>,
   ];
 

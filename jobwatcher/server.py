@@ -28,8 +28,9 @@ from .tracked import *  # noqa: F401,F403
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
-from .runner import run_once, refresh_scores
+from .runner import RunControl, run_once, refresh_scores
 from .scheduler import Scheduler
+from .runstate import CLOCKS, clocks
 from . import searchbuilder
 from . import skills as skills_module
 from .filters import Rules
@@ -273,6 +274,8 @@ class Runs:
         self.lock = threading.Lock()
         self.thread = None
         self.current = None
+        self.control = None
+        self.closing = False
         self.notify = None  # set by the desktop app when it has a tray icon
         self.scoring = None
         self.finding = None
@@ -284,92 +287,103 @@ class Runs:
 
     def snapshot(self):
         with self.lock:
-            run = dict(self.current) if self.current else None
-            if run:
-                run["new"] = list(run["new"])
-                run["requests"] = dict(LIMITER.counts.most_common(6)) if run["status"] == "running" else run.get(
-                    "requests", {})
+            return self._snapshot_locked()
+
+    def _snapshot_locked(self):
+        run = dict(self.current) if self.current else None
+        if run:
+            run["new"] = list(run["new"])
+            if run["status"] == "running" and run["phase"] != "starting":
+                run["requests"] = dict(LIMITER.counts.most_common(6))
         return run
 
-    def start(self, mode, search=None, company=None, source="app"):
+    def start(self, mode, search=None, company=None, source="app", scheduled_slot=None):
         if mode not in RUN_MODES:
             raise HTTPException(400, f"Unknown run mode {mode!r}. Use one of: {', '.join(RUN_MODES)}.")
         if mode == "check" and not company:
             raise HTTPException(400, "Say which company to check.")
         with self.lock:
+            if self.closing:
+                raise HTTPException(409, "Pathfinder is closing.")
             if self.active():
                 raise HTTPException(409, "A run is already going in this window.")
             if lock_held_elsewhere():
                 raise HTTPException(409, "A run is going in a terminal or the scheduled task. "
                                          "Try again when it finishes.")
+            started = dt.datetime.now(dt.timezone.utc)
+            self.control = RunControl()
             self.current = {
                 "id": uuid.uuid4().hex[:8], "mode": mode, "source": source,
                 "label": f"Check {company}" if mode == "check" else RUN_MODES[mode], "status": "running",
-                "phase": "starting", "started": dt.datetime.now(dt.timezone.utc).isoformat(), "finished": None,
+                "phase": "starting", "started": started.isoformat(), "finished": None,
                 "done": 0, "total": None, "last_company": "", "failed_boards": 0, "new": [],
-                "rate_limited": [], "waiting": [], "error": "", "cancelled": False}
+                "rate_limited": [], "waiting": [], "requests": {}, "error": "", "cancelled": False}
             # Not a daemon: closing the window waits for a run to save before the app exits.
-            self.thread = threading.Thread(target=self._work, args=(mode, search, company, source),
-                                           name="jobwatcher-run")
-            self.thread.start()
-            return dict(self.current)
+            prior_thread = self.thread
+            self.thread = threading.Thread(
+                target=self._work, args=(mode, search, company, source, started, self.current["id"],
+                                         self.control, scheduled_slot), name="jobwatcher-run")
+            try:
+                self.thread.start()
+            except Exception:
+                self.thread, self.current, self.control = prior_thread, None, None
+                raise
+            return self._snapshot_locked()
 
     def cancel(self):
         with self.lock:
-            if not self.active():
+            if not self.active() or self.current["status"] != "running":
                 raise HTTPException(404, "No run is going in this window.")
-            CANCEL.set()
+            if not self.control.cancel():
+                raise HTTPException(409, "The run is finishing.")
             self.current["cancelled"] = True
             self.current["phase"] = "cancelling"
-        self.hub.publish("run_cancelling", {})
-        return self.snapshot()
+            run = self._snapshot_locked()
+            self.hub.publish("run_cancelling", {"run_id": run["id"], "run": run})
+            return run
 
     def wait(self, timeout=None):
         if self.thread:
             self.thread.join(timeout)
 
-    def _work(self, mode, search, company, source):
+    def shutdown(self):
+        with self.lock:
+            self.closing = True
+            if self.active() and self.current["status"] == "running" and self.control.cancel():
+                log.info("Closing: stopping the run, then saving what it found. This can take a minute.")
+        self.wait()
+
+    def _work(self, mode, search, company, source, started, run_id, control, scheduled_slot):
         try:
             cfg = load_config()
-        except ConfigError as exc:
-            emit("run_failed", error=f"Settings problem: {exc}")
-            return
-        SETTINGS["career_sites"] = bool(cfg["career_sites"]["enabled"])
-        if self.notify:
-            cfg["desktop_notifications"] = False  # the tray says it instead
-        try:
+            if self.notify:
+                cfg["desktop_notifications"] = False  # the tray says it instead
             if mode == "scores":
-                refresh_scores(cfg, source=source)
+                refresh_scores(cfg, source=source, started=started, run_id=run_id, control=control)
                 return
-            added = []
-
-            def note_added(kind, data):
-                if kind == "company_added":
-                    added.append((data["company"], data.get("how", "")))
-            on_event(note_added)
-            try:
-                found = run_once(
-                    cfg, offline=(mode == "refilter"), since_check=(mode == "since"),
-                    search=True if mode == "search" else False if mode in ("refilter", "check", "career_pages") else search,
-                    find_pages=(mode == "career_pages"), verify=(mode == "check"),
-                    only=[company] if mode == "check" else "missing" if mode == "career_pages" else None,
-                    label=f"Checked {company}" if mode == "check" else None, source=source)
-            finally:
-                off_event(note_added)
+            summary = {}
+            found = run_once(
+                cfg, offline=(mode == "refilter"), since_check=(mode == "since"),
+                search=True if mode == "search" else False if mode in ("refilter", "check", "career_pages") else search,
+                find_pages=(mode == "career_pages"), verify=(mode == "check"),
+                only=[company] if mode == "check" else "missing" if mode == "career_pages" else None,
+                label=f"Checked {company}" if mode == "check" else None, source=source, started=started,
+                run_id=run_id, control=control, scheduled_slot=scheduled_slot, summary=summary)
+            added = summary.get("companies_added")
             if added and self.notify and cfg["alerts"].get("companies_added", True):
                 self.notify(*alerts.companies_message(added))
             if found and self.notify:
                 self.notify(f"{len(found)} new {'match' if len(found) == 1 else 'matches'}",
                             "\n".join(f"{m['company']}: {m['title']}" if isinstance(m, dict) else str(m) for m in found[:4]))
-            if found and mode != "refilter":
-                started = self.current["started"] if self.current else ""
-                keys = [k for k, j in load_jobs(cfg).items() if j.get("open") and (j.get("found") or "") >= started]
-                self.score(cfg, keys, automatic=True)
-            if mode != "refilter" and not CANCEL.is_set():
+            if mode != "refilter" and self.snapshot()["status"] == "finished":
+                self.score(cfg, summary.get("new_keys"), automatic=True)
                 self.find_recruiters(cfg)
         except Busy:
             pass
-        except Exception:
+        except ConfigError as exc:
+            self._on_event("run_failed", {"error": f"Settings problem: {exc}", "run_id": run_id})
+        except Exception as exc:
+            self._on_event("run_failed", {"error": str(exc), "run_id": run_id})
             log.exception("Run failed")
 
     def score(self, cfg, keys, *, automatic=False):
@@ -423,7 +437,14 @@ class Runs:
     def _on_event(self, kind, data):
         with self.lock:
             run = self.current
-            if run and run["status"] == "running":
+            if not data.get("run_id"):
+                # Not emitted by a run (e.g. changes from Add company).
+                if kind == "company_added":
+                    self.hub.publish(kind, data)
+                return
+            if not run or data["run_id"] != run["id"] or run["status"] != "running":
+                return
+            if run["phase"] != "cancelling" or kind not in ("phase", "boards_started"):
                 if kind == "phase":
                     run["phase"] = data.get("name", "")
                 elif kind == "boards_started":
@@ -440,18 +461,18 @@ class Runs:
                 elif kind == "new_match":
                     run["new"].append(data.get("text", ""))
                 elif kind in ("run_finished", "run_failed", "run_skipped"):
-                    run.update(status={"run_finished": "cancelled" if run["cancelled"] else "finished",
+                    run.update(status={"run_finished": data.get("status", "finished"),
                                        "run_failed": "failed", "run_skipped": "skipped"}[kind],
-                               finished=dt.datetime.now(dt.timezone.utc).isoformat(),
+                               finished=data.get("finished") or dt.datetime.now(dt.timezone.utc).isoformat(),
                                error=data.get("error", "") or (
-                                   "Another run was going, so this one did not start."
+                                   "A scan already covered this scheduled time." if data.get("reason") == "covered"
+                                   else "Another run was going, so this one did not start."
                                    if kind == "run_skipped" else ""),
-                               requests=dict(LIMITER.counts.most_common(6)))
-        if kind == "run_started":
-            # The window only knows about runs it started itself; send the rest (the scheduler's)
-            # so their progress shows too.
-            data = {**data, "run": self.snapshot()}
-        self.hub.publish(kind, data)
+                               requests=dict(LIMITER.counts.most_common(6)) if run["phase"] != "starting" else {})
+                    run["cancelled"] = run["status"] == "cancelled"
+            if kind in ("run_started", "run_finished", "run_failed", "run_skipped"):
+                data = {**data, "run": self._snapshot_locked()}
+            self.hub.publish(kind, data)
 
 
 # ----------------------------------------------------------------- signals from descriptions
@@ -638,6 +659,7 @@ def create_app(token, dev=False, schedule=False):
     hub, files, companies_file = EventHub(), Files(), CompaniesFile()
     runs, job_signals = Runs(hub), Signals()
     reviewed_update = updates.ReviewedUpdate()
+    scheduler = Scheduler(runs, lambda: not runs.active() and not lock_held_elsewhere())
     imports = {}  # spreadsheet previews waiting for confirmation
     try:
         use_app_for_edits(load_config())  # from now on the app is where you edit
@@ -655,17 +677,20 @@ def create_app(token, dev=False, schedule=False):
 
     @asynccontextmanager
     async def lifespan(_app):
-        yield
-        detach()
+        if schedule:
+            scheduler.start()
+        try:
+            yield
+        finally:
+            scheduler.close()
+            runs.shutdown()
+            detach()
 
     app = FastAPI(title="Pathfinder", docs_url="/api/docs" if dev else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if dev else None, lifespan=lifespan)
     app.state.runs, app.state.hub, app.state.files, app.state.detach = runs, hub, files, detach
-    scheduler = Scheduler(runs, lambda: not runs.active() and not lock_held_elsewhere())
     app.state.scheduler = scheduler
     if schedule:
-        scheduler.start()
-
         def run_after_update():
             """You pressed Update, then run: the new version starts the run you asked for."""
             cfg, _ = files.config()
@@ -838,8 +863,9 @@ def create_app(token, dev=False, schedule=False):
         s, o = cfg["search"], cfg["outreach"]
         provider = s.get("provider", "serper")
         key_names = {"serper": "SERPER_API_KEY", "brave": "BRAVE_API_KEY", "serpapi": "SERPAPI_API_KEY"}
+        run_times = clocks(cfg, state)
         return {
-            "last_run": state.get("last_run"), "last_check": state.get("last_check"), "edits_in": edits_in(cfg),
+            "last_run": state.get("last_run"), **{name: run_times[name] for name in CLOCKS}, "edits_in": edits_in(cfg),
             "jobs": {"tracked": len(jobs), "open": sum(1 for j in jobs.values() if j.get("open")),
                      "matches": sum(1 for j in jobs.values() if j.get("open") and not is_application(j)),
                      "applications": sum(1 for j in jobs.values() if is_application(j)),
@@ -1488,12 +1514,6 @@ def create_app(token, dev=False, schedule=False):
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
         files.forget("config")
-        if not cfg["schedule"].get("keep_in_tray") and system.startup_supported():
-            try:
-                if system.startup_enabled():
-                    system.set_startup(False)  # it only opens at sign-in to sit in the tray
-            except (RuntimeError, OSError):
-                pass
         hub.publish("settings_changed", {})
         return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg)}
 
@@ -1759,9 +1779,10 @@ def create_app(token, dev=False, schedule=False):
     @app.get("/api/schedule")
     def schedule_status():
         cfg = config_or_fail()
+        keep_in_tray = bool(cfg["schedule"].get("keep_in_tray"))
         return {**scheduler.status(cfg), "startup_supported": system.startup_supported(),
-                "startup": system.startup_enabled(), "tray": bool(getattr(app.state, "tray", False)),
-                "keep_in_tray": bool(cfg["schedule"].get("keep_in_tray"))}
+                "startup": system.startup_enabled(), "tray": keep_in_tray and bool(getattr(app.state, "tray", False)),
+                "keep_in_tray": keep_in_tray}
 
     @app.post("/api/schedule/pause")
     def schedule_pause(body: dict = Body(...)):

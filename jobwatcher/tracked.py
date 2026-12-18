@@ -290,23 +290,25 @@ def edit_job(cfg, key, changes):
 
 
 # ----------------------------------------------------------------- run history
-def start_run_record(cfg, label, source):
+def start_run_record(cfg, label, source, started=None):
+    started = started or dt.datetime.now(dt.timezone.utc)
     db = connect(cfg)
     try:
         with db:
             cur = db.execute("INSERT INTO runs (started, label, source, status) VALUES (?, ?, ?, 'running')",
-                             (dt.datetime.now(dt.timezone.utc).isoformat(), label, source))
+                             (started.isoformat(), label, source))
             return cur.lastrowid
     finally:
         db.close()
 
 
-def finish_run_record(cfg, run_id, status, summary):
+def finish_run_record(cfg, run_id, status, summary, finished=None):
+    finished = finished or dt.datetime.now(dt.timezone.utc)
     db = connect(cfg)
     try:
         with db:
             db.execute("UPDATE runs SET finished=?, status=?, summary=? WHERE id=?",
-                       (dt.datetime.now(dt.timezone.utc).isoformat(), status, json.dumps(summary, default=str), run_id))
+                       (finished.isoformat(), status, json.dumps(summary, default=str), run_id))
             db.execute("DELETE FROM runs WHERE id <= (SELECT MAX(id) - 200 FROM runs)")  # keep the last 200
     finally:
         db.close()

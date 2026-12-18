@@ -180,10 +180,15 @@ class Stopped(BaseException):
         self.sent = sent
 
 
-def part_of_run(on=True):
+def part_of_run(on=True, run_id=None):
     """Marks this thread as doing a run's work, so Stop reaches it. Anything else the app is doing
     (adding a company, say) carries on when a run is stopped."""
     _local.in_run = on
+    _local.run_id = run_id if on else None
+
+
+def run_event_id():
+    return getattr(_local, "run_id", None)
 
 
 def in_run():
@@ -546,21 +551,28 @@ def norm_name(s):
 # A run reports what it is doing as events. The command line logs them; the desktop app
 # streams them to its window. Listeners are called on the thread that emits.
 _LISTENERS = []
+_LISTENERS_LOCK = threading.Lock()
 
 
 def on_event(listener):
     """Register listener(kind, data). Returns it, so it can be used as a decorator."""
-    _LISTENERS.append(listener)
+    with _LISTENERS_LOCK:
+        _LISTENERS.append(listener)
     return listener
 
 
 def off_event(listener):
-    if listener in _LISTENERS:
-        _LISTENERS.remove(listener)
+    with _LISTENERS_LOCK:
+        if listener in _LISTENERS:
+            _LISTENERS.remove(listener)
 
 
 def emit(kind, **data):
-    for listener in list(_LISTENERS):
+    if run_id := run_event_id():
+        data.setdefault("run_id", run_id)
+    with _LISTENERS_LOCK:
+        listeners = tuple(_LISTENERS)
+    for listener in listeners:
         try:
             listener(kind, data)
         except Exception:  # a broken listener must never stop a run

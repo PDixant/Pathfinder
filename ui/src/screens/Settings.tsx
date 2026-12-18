@@ -926,10 +926,10 @@ function Background() {
           ? "Closing the window keeps Pathfinder running by the clock, so automatic runs happen. Quit it from that icon."
           : "Pathfinder runs only while its window is open. Closing the window quits it, so automatic runs happen only while it's open."}
       </p>
-      {s.startup_supported && s.keep_in_tray && (
+      {s.startup_supported && (
         <div className="field">
           <div className="field-label"><span>Start when you sign in</span>
-            <small>Opens quietly by the clock, so automatic runs happen without you opening it</small></div>
+            <small>Opens a window at sign-in, or starts in the Windows tray when enabled and available.</small></div>
           <div className="field-control">
             <label className="switch"><input type="checkbox" checked={s.startup}
               onChange={(e) => act(() => send("startup", "POST", { on: e.target.checked }), e.target.checked ? "Pathfinder starts when you sign in." : "Pathfinder no longer starts on its own.")} />

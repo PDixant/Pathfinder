@@ -739,7 +739,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         return r, ("hit", hit, system), True, None
 
     queries = 0
-    with ThreadPoolExecutor(max_workers=4, initializer=part_of_run) as pool:
+    with ThreadPoolExecutor(max_workers=4, initializer=part_of_run, initargs=(True, run_event_id())) as pool:
         for done, (r, outcome, searched, failed) in enumerate(pool.map(look_up, todo), 1):
             emit("step_progress", name="career_pages", done=done, total=len(todo))
             if failed:

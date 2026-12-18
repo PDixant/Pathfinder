@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import queue
+import uuid
 from contextlib import closing
 
 from .base import *  # noqa: F401,F403
@@ -16,6 +17,7 @@ from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
 from .countries import places_in_countries
 from .openlists import explore
+from .runstate import clocks, complete_run, record_attempt, scan_baseline
 
 
 def fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap):
@@ -378,7 +380,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         lanes[lane_of(row, state)].append(row)
     at_once = max(1, int(cfg.get("parallel_requests", 8)))
     answers, batch, done = queue.Queue(), [], 0
-    pools = [ThreadPoolExecutor(max_workers=min(at_once, LANES.get(lane, 2)), initializer=part_of_run) for lane in lanes]
+    pools = [ThreadPoolExecutor(max_workers=min(at_once, LANES.get(lane, 2)), initializer=part_of_run,
+                                initargs=(True, run_event_id())) for lane in lanes]
     try:
         for pool, waiting in zip(pools, lanes.values()):
             for row in waiting:
@@ -441,41 +444,75 @@ RUN_LABELS = {"full": "Checked every company", "refilter": "Re-filtered saved po
               "career_pages": "Found job boards", "check": "Checked one company", "scores": "Refreshed company signals"}
 
 
+class RunControl:
+    """Keep an early Stop request with the run that owns it, even before its lock is acquired."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requested = self.attached = self.sealed = False
+        self.cancelled = False
+
+    def cancel(self):
+        with self.lock:
+            if self.sealed:
+                return False
+            self.requested = True
+            if self.attached:
+                CANCEL.set()
+            return True
+
+    def attach(self):
+        with self.lock:
+            self.attached = True
+            CANCEL.clear()
+            if self.requested:
+                CANCEL.set()
+
+    def is_cancelled(self):
+        with self.lock:
+            return self.cancelled or self.requested or CANCEL.is_set()
+
+    def seal(self):
+        with self.lock:
+            if not self.sealed:
+                self.cancelled = self.requested or CANCEL.is_set()
+                self.sealed = True
+            return self.cancelled
+
+    def detach(self):
+        with self.lock:
+            if self.attached:
+                CANCEL.clear()
+            self.attached = False
+            self.sealed = True
+
+
 def run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, offline=False,
-             search=None, look_back=None, find_pages=False, only=None, label=None, source="command line"):
+             search=None, look_back=None, find_pages=False, only=None, label=None, source="command line",
+             *, started=None, run_id=None, control=None, scheduled_slot=None, summary=None, raise_if_busy=False):
     """search: True runs the web search now, False skips it, None runs it when it is due.
     only: read just these companies (names), or "missing" for the ones with no board or nothing
     readable. Only one run happens at a time across the app, terminals and the scheduled task.
     Every run is recorded for the app's Activity screen."""
-    lock = RunLock()
-    if not lock.acquire():
-        log.warning("Another Pathfinder run is in progress (the app, a terminal or the scheduled "
-                    "task), so this one was skipped.")
-        emit("run_skipped", reason="busy")
-        return []
-    CANCEL.clear()
+    run_id = run_id or uuid.uuid4().hex
     label = label or (RUN_LABELS["refilter"] if offline else RUN_LABELS["search"] if search
                       else RUN_LABELS["since"] if since_check else RUN_LABELS["full"])
-    record = _try(start_run_record, cfg, label, source)
-    emit("run_started", offline=offline, label=label)
-    summary = {}
-    part_of_run()
+    summary = {} if summary is None else summary
+    companies_added = summary.setdefault("companies_added", [])
+
+    def note_added(kind, data):
+        if kind == "company_added" and data.get("run_id") == run_id:
+            companies_added.append((data["company"], data.get("how", "")))
+
+    on_event(note_added)
     try:
-        found = _run_once(cfg, since_check, hours, verify, refresh, offline, search, look_back, find_pages,
-                          only, summary)
-        status = "cancelled" if CANCEL.is_set() else "finished"
-        if record:
-            _try(finish_run_record, cfg, record, status, summary)
-        emit("run_finished", new=len(found))
-        return found
-    except Exception as exc:
-        if record:
-            _try(finish_run_record, cfg, record, "failed", {**summary, "error": str(exc)})
-        emit("run_failed", error=str(exc))
-        raise
+        return _run_lifecycle(
+            cfg, label, source, offline, summary, started, run_id, control, scheduled_slot,
+            lambda now, lifecycle: _run_once(cfg, since_check, hours, verify, refresh, offline, search,
+                                              look_back, find_pages, only, summary, now, lifecycle),
+            raise_if_busy=raise_if_busy)
     finally:
-        part_of_run(False)
-        lock.release()
+        off_event(note_added)
 
 
 def _try(fn, *args):
@@ -487,36 +524,82 @@ def _try(fn, *args):
         return None
 
 
-def refresh_scores(cfg, source="app"):
+def refresh_scores(cfg, source="app", *, started=None, run_id=None, control=None):
     """Refresh stock metrics and company signals now (the app's Refresh signals, --refresh-metrics)."""
-    lock = RunLock()
-    if not lock.acquire():
-        emit("run_skipped", reason="busy")
-        raise Busy("Another Pathfinder run is in progress. Try again when it finishes.")
-    CANCEL.clear()
-    record = _try(start_run_record, cfg, RUN_LABELS["scores"], source)
-    emit("run_started", offline=True, label=RUN_LABELS["scores"])
-    try:
+    summary = {}
+
+    def work(now, lifecycle):
         emit("phase", name="metrics")
         rows = load_company_rows(cfg)
-        refresh_metrics(cfg, rows, force=True)
-        rescore(rows)
-        save_company_rows(cfg, rows)
+        if not stopping():
+            refresh_metrics(cfg, rows, force=True)
+            rescore(rows)
+            save_company_rows(cfg, rows)
+        summary["companies"] = len(rows)
+        return []
+
+    _run_lifecycle(cfg, RUN_LABELS["scores"], source, True, summary, started, run_id or uuid.uuid4().hex,
+                   control, None, work)
+
+
+def _run_lifecycle(cfg, label, source, offline, summary, started, run_id, control, scheduled_slot, work,
+                   *, raise_if_busy=True):
+    lock, control = RunLock(), control or RunControl()
+    if not lock.acquire():
+        emit("run_skipped", run_id=run_id, reason="busy")
+        if raise_if_busy:
+            raise Busy("Another Pathfinder run is in progress. Try again when it finishes.")
+        log.warning("Another Pathfinder run is in progress, so this one was skipped.")
+        return []
+    record = None
+    # These settings are shared for historical reasons; don't leave a finished run's working
+    # state (including its mutable website page cache) attached to the process.
+    before = SETTINGS.copy()
+    try:
+        if scheduled_slot is not None:
+            baseline = scan_baseline(cfg)
+            if baseline is None or baseline >= scheduled_slot:
+                emit("run_skipped", run_id=run_id, reason="covered")
+                return []
+        control.attach()
+        part_of_run(run_id=run_id)
+        now = started or dt.datetime.now(dt.timezone.utc)
+        LIMITER.reset()
+        record_attempt(cfg, now)
+        record = _try(start_run_record, cfg, label, source, now)
+        emit("run_started", offline=offline, label=label, started=now.isoformat())
+        found = work(now, control) if not stopping() else []
+        status = "cancelled" if control.seal() else "finished"
+        finished = dt.datetime.now(dt.timezone.utc)
         if record:
-            _try(finish_run_record, cfg, record, "finished", {"companies": len(rows)})
-        emit("run_finished", new=0)
+            _try(finish_run_record, cfg, record, status, summary, finished)
+        emit("run_finished", status=status, finished=finished.isoformat(), new=len(found))
+        return found
+    except (Stopped, KeyboardInterrupt) as exc:
+        finished = dt.datetime.now(dt.timezone.utc)
+        if record:
+            _try(finish_run_record, cfg, record, "cancelled", summary, finished)
+        emit("run_finished", run_id=run_id, status="cancelled", finished=finished.isoformat(), new=0)
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        return []
     except Exception as exc:
+        finished = dt.datetime.now(dt.timezone.utc)
         if record:
-            _try(finish_run_record, cfg, record, "failed", {"error": str(exc)})
-        emit("run_failed", error=str(exc))
+            _try(finish_run_record, cfg, record, "failed", {**summary, "error": str(exc)}, finished)
+        emit("run_failed", run_id=run_id, error=str(exc), finished=finished.isoformat())
         raise
     finally:
+        for key in SETTINGS.keys() - before.keys():
+            SETTINGS.pop(key, None)
+        SETTINGS.update(before)
+        part_of_run(False)
+        control.detach()
         lock.release()
 
 
 def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, offline=False,
-              search=None, look_back=None, find_pages=False, only=None, summary=None):
-    now = dt.datetime.now(dt.timezone.utc)
+              search=None, look_back=None, find_pages=False, only=None, summary=None, now=None, control=None):
     started = time.monotonic()
     SETTINGS["search_terms"] = cfg.get("search_terms") or SETTINGS["search_terms"]
     SETTINGS["max_pages"] = int(cfg.get("max_pages_per_search", 10))
@@ -528,7 +611,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     retry = float(cfg.get("retry_board_search_hours", 24))
     SETTINGS["guess_every"] = (dt.timedelta(hours=retry) if cfg.get("check_all_every_run", True) and retry > 0
                                else None)
-    LIMITER.reset()
     with _ROBOTS_LOCK:
         _ROBOTS.clear()
     rules = Rules(cfg)
@@ -538,9 +620,12 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         log.info("Workday companies are read in full: Pathfinder doesn't know which country \"%s\" is in.", unknown)
     excel_path = BASE / cfg.get("excel_file", "job_tracker.xlsx")
     state = load_state(cfg)  # tracked jobs come from postings.db; Excel edits apply until the app is used
+    run_times = clocks(cfg, state)
+    if run_times["last_check"]:
+        state["last_check"] = run_times["last_check"]
     SETTINGS["website_pages"] = state.setdefault("website_pages", {})
     state.pop("rejected", None)  # replaced by the local postings store
-    since_check = since_check or cfg.get("since_last_check_by_default", False)
+    since_check = since_check or (not offline and only is None and cfg.get("since_last_check_by_default", False))
     window_start = check_window(cfg, state, now, since_check, hours)
     if window_start:
         log.info("CHECK  looking for postings since %s (last check: %s)",
@@ -581,10 +666,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     summary = {} if summary is None else summary
     companies_added = summary.setdefault("companies_added", [])
 
-    def note_added(kind, data):
-        if kind == "company_added":
-            companies_added.append((data["company"], data.get("how", "")))
-    on_event(note_added)
     targeted = only is not None and only != "missing"
     if targeted:
         search = False  # checking one company: no web search, no metrics refresh
@@ -622,11 +703,11 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
 
     keep_days = float(cfg.get("keep_postings_days", 5))
     store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days)
-    gone = store.forget_providers(DROPPED_SOURCES)
-    if gone:
-        log.info("Removed %d saved postings from job feeds Pathfinder no longer reads.", gone)
     share = megabytes = 0
     try:
+        gone = store.forget_providers(DROPPED_SOURCES)
+        if gone:
+            log.info("Removed %d saved postings from job feeds Pathfinder no longer reads.", gone)
         stats, new_jobs = Counter(), []
 
         def track_new(boards=None):
@@ -669,7 +750,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         csv_name = cfg.get("all_postings_csv", "all_postings.csv")
         if csv_name:  # "" turns the spreadsheet copy off
             hours_kept = float(cfg.get("all_postings_hours", 24))
-            previous = parse_date(state.get("last_run"))
+            previous = parse_date(run_times["last_scan"] or run_times["schedule_legacy_baseline"])
             if hours_kept and previous:  # never shorter than the gap since the last run
                 hours_kept = max(hours_kept, (now - previous).total_seconds() / 3600 + 1)
             store.export_csv(BASE / csv_name, state["jobs"], hours=hours_kept, now=now)
@@ -702,11 +783,14 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         report.sort(key=lambda j: j.get("posted") or j["found"], reverse=True)
         state["last_check_report"] = {"from": window_start.isoformat(), "to": now.isoformat(),
                                       "keys": [j["key"] for j in report]}
-        if not hours and not stopping():  # stopped part way: the next check still covers this stretch
-            state["last_check"] = now.isoformat()
-            for j in report:
-                j["reported"] = now.isoformat()
     state["last_run"] = now.isoformat()
+    scan = not offline and only is None
+    # Save the report cursor with this run's results. A stop or failure skips it, and the
+    # database clock below is what scheduling reads.
+    if scan and window_start and not hours and not control.is_cancelled():
+        state["last_check"] = now.isoformat()
+        for j in report:
+            j["reported"] = now.isoformat()
 
     emit("phase", name="save")
     save_state(cfg, state, since=now)  # keeps edits made in the app during the run
@@ -731,7 +815,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
              len(new_jobs), open_total, (time.monotonic() - started) / 60)
     for line in new_jobs:
         log.info("  NEW  %s", line)
-    off_event(note_added)
     if new_jobs and not offline:
         from .alerts import new_matches as phone_alert
         phone_alert(cfg, [state["jobs"][k] for k in summary.get("new_keys", [])] or new_jobs)
@@ -748,6 +831,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
             notify(len(report), "\n".join(f"{j['company']}: {j['title']}" for j in report[:5]))
     elif new_jobs and cfg.get("desktop_notifications", True):
         notify(len(new_jobs), "\n".join(new_jobs[:5]))
+    if not control.seal() and (scan or offline):
+        reported = [j["key"] for j in report] if scan and window_start and not hours else None
+        complete_run(cfg, now, scan=scan, refilter=offline, reported=reported)
     return report if window_start else new_jobs
 
 

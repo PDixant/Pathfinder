@@ -131,12 +131,12 @@ def running_instance():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if hand_over_to_hidden_console(argv):
-        return None
     if argv and argv[0] == "run":
         from .cli import main as run_main
         sys.argv = ["jobwatcher run", *argv[1:]]
         return run_main()
+    if hand_over_to_hidden_console(argv):
+        return None
     if argv and argv[0] == "outreach":
         import outreach
         sys.argv = ["jobwatcher outreach", *argv[1:]]
@@ -175,10 +175,11 @@ def open_app(argv):
     parser.add_argument("--dev", action="store_true", help="API on port 8765 for the interface's dev server")
     parser.add_argument("--port", type=int, help="port for the local server (default: any free port)")
     parser.add_argument("--new", action="store_true", help="open another copy even if one is open")
-    parser.add_argument("--tray", action="store_true", help="start in the tray without opening the window")
+    parser.add_argument("--tray", action="store_true", help="start in the tray if enabled and available")
+    parser.add_argument("--startup", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
-    from .base import BASE, CANCEL, LOG_PATH, guard_logs, log
+    from .base import BASE, LOG_PATH, guard_logs, log
     from .config import load_env
 
     handlers = [logging.FileHandler(LOG_PATH, encoding="utf-8")]
@@ -207,6 +208,8 @@ def open_app(argv):
     if not (args.new or args.dev):
         open_one = running_instance()
         if open_one:
+            if (args.startup or args.tray) and not args.browser:
+                return None  # at sign-in, leave the existing window or tray as it is
             port, token = open_one
             if args.browser:
                 webbrowser.open(f"http://127.0.0.1:{port}/#token={token}")
@@ -215,8 +218,6 @@ def open_app(argv):
             say("Pathfinder is already open; brought it to the front.")
             return None
 
-    if args.tray and not keep_in_tray():
-        return None  # started at sign-in, but you'd rather it only runs while you have it open
     load_env()
     token = secrets.token_urlsafe(24)
     app = create_app(token, dev=args.dev, schedule=not args.dev)
@@ -228,6 +229,7 @@ def open_app(argv):
             break
         time.sleep(0.05)
     else:
+        server.should_exit = True
         return fail(f"The app's local server did not start on port {port}.")
 
     marker = instance_file()
@@ -248,13 +250,10 @@ def open_app(argv):
             webbrowser.open(url)
             wait_forever()
         else:
-            open_window(url, app, runs, BASE, start_hidden=args.tray)
+            open_window(url, app, runs, BASE, start_hidden=args.tray or args.startup)
     finally:
-        app.state.scheduler.stop.set()
-        if runs.active():
-            CANCEL.set()
-            log.info("Closing: stopping the run, then saving what it found. This can take a minute.")
-            runs.wait()
+        runs.shutdown()  # refuse new runs before waiting for the active one to finish saving
+        app.state.scheduler.close()
         server.should_exit = True
         try:
             if json.loads(marker.read_text(encoding="utf-8")).get("pid") == os.getpid():
@@ -331,7 +330,7 @@ def open_window(url, app, runs, base, start_hidden=False):
 
     from .base import APP_NAME
     use_own_taskbar_icon()
-    tray = Tray(app, runs) if Tray.available() and (start_hidden or keep_in_tray()) else None
+    tray = Tray(app, runs) if keep_in_tray() and Tray.available() else None
     window = webview.create_window(APP_NAME, url, width=1340, height=880, min_size=(1000, 640),
                                    background_color="#FDFBF2", text_select=True,
                                    hidden=bool(start_hidden and tray))
@@ -356,7 +355,7 @@ def open_window(url, app, runs, base, start_hidden=False):
     app.state.close_for_restart = close_for_restart
 
     def on_closing():
-        if tray and not tray.quitting and keep_in_tray():
+        if tray and app.state.tray and not tray.quitting and keep_in_tray():
             window.hide()  # you asked for it to keep running in the tray; scheduled runs carry on
             tray.hidden_once()
             return False
@@ -509,7 +508,8 @@ class Tray:
         from PIL import Image
         from .config import ConfigError, load_config
 
-        image = Image.open(Path(__file__).resolve().parent / "assets" / "icon.png")
+        with Image.open(Path(__file__).resolve().parent / "assets" / "icon.png") as original:
+            image = original.copy()
         scheduler = self.app.state.scheduler
 
         def paused(_item=None):
@@ -538,9 +538,33 @@ class Tray:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", quit_app))
         self.icon = pystray.Icon("jobwatcher", image, "Pathfinder", menu)
-        threading.Thread(target=self.icon.run, name="jobwatcher-tray", daemon=True).start()
-        self.app.state.tray = True
-        self.runs.notify = self.notify
+        self.app.state.tray = False
+
+        def unavailable():
+            from .base import log
+            log.exception("The system tray is unavailable; opening the Pathfinder window.")
+            if not self.quitting:
+                show()
+
+        def ready(icon):
+            try:
+                icon.visible = True
+                self.runs.notify = self.notify
+                self.app.state.tray = True
+            except Exception:
+                unavailable()
+
+        def work():
+            try:
+                self.icon.run(setup=ready)
+            except Exception:
+                unavailable()
+            finally:
+                self.app.state.tray = False
+                if self.runs.notify == self.notify:
+                    self.runs.notify = None
+
+        threading.Thread(target=work, name="jobwatcher-tray", daemon=True).start()
 
     def notify(self, title, message=""):
         try:
@@ -556,6 +580,7 @@ class Tray:
                         "It keeps checking on schedule. Right-click the icon by the clock to open or quit it.")
 
     def stop(self):
+        self.quitting = True
         try:
             if self.icon:
                 self.icon.stop()
@@ -564,4 +589,4 @@ class Tray:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

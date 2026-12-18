@@ -10,10 +10,10 @@ VALUE = "Pathfinder"
 OLD_VALUES = ("Job Watcher",)  # its name before; still counts, and goes when startup is set again
 
 
-def launch_command(tray=True):
+def launch_command(*, at_login=False):
     """How to start the app without a terminal: the installed program, the shortcut's program
     from the installer's .venv, or pythonw with app.py."""
-    extra = ["--tray"] if tray else []
+    extra = ["--startup"] if at_login else []
     if getattr(sys, "frozen", False):
         return [sys.executable, *extra]
     scripts = Path(sys.executable).parent
@@ -56,12 +56,12 @@ def startup_enabled():
 
 
 def set_startup(on):
-    """Open Pathfinder in the tray when you sign in."""
+    """Start Pathfinder at sign-in; the app chooses tray or window from current settings."""
     if sys.platform == "win32":
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             if on:
-                winreg.SetValueEx(key, VALUE, 0, winreg.REG_SZ, _quote(launch_command()))
+                winreg.SetValueEx(key, VALUE, 0, winreg.REG_SZ, subprocess.list2cmdline(launch_command(at_login=True)))
             for name in OLD_VALUES if on else (VALUE, *OLD_VALUES):
                 try:
                     winreg.DeleteValue(key, name)
@@ -71,7 +71,8 @@ def set_startup(on):
         path = _autostart_file()
         if on:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={_quote(launch_command())}\n")
+            path.write_text(f"[Desktop Entry]\nType=Application\nName={APP_NAME}\n"
+                            f"Exec={_quote(launch_command(at_login=True))}\n", encoding="utf-8")
         else:
             path.unlink(missing_ok=True)
     else:
