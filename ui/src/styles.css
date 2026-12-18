@@ -530,19 +530,29 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .status-pill.more { min-width: 32px; padding: 0 6px; }
 /* Applied toggle: paint when on; quiet ink when off. Stage pill uses a softer positive mix. */
 .status-applied-toggle[aria-pressed="false"] {
-  color: var(--text-secondary);
-  background: var(--fill-chip, var(--surface));
-  border-color: var(--stroke-soft, var(--line-hair));
+  color: var(--text-tertiary);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--stroke-control, var(--line-strong));
 }
-.status-applied-toggle[aria-pressed="false"]:hover { background: var(--fill-sunken, var(--surface-sunken)); color: var(--text); }
+.status-applied-toggle[aria-pressed="false"]:hover {
+  color: var(--text);
+  background: var(--fill-sunken, var(--surface-sunken));
+  border-style: solid;
+}
 .status-applied-toggle[aria-pressed="true"] {
-  color: var(--paint-text);
-  background: color-mix(in srgb, var(--paint) 14%, var(--fill-chip, var(--surface)));
-  border-color: color-mix(in srgb, var(--paint) 40%, var(--stroke-soft, var(--line-hair)));
+  color: var(--on-paint);
+  background: var(--paint);
+  border-color: var(--paint);
 }
 .status-applied-toggle[aria-pressed="true"]:hover {
-  background: color-mix(in srgb, var(--paint) 20%, var(--fill-chip, var(--surface)));
-  border-color: color-mix(in srgb, var(--paint) 50%, var(--stroke-soft, var(--line-hair)));
+  background: color-mix(in srgb, var(--paint) 86%, var(--text));
+  border-color: color-mix(in srgb, var(--paint) 86%, var(--text));
+}
+.status-pill.more {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
 }
 .status-pill.status-stage {
   color: var(--semantic-positive, var(--positive));

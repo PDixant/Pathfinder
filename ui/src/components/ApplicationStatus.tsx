@@ -54,7 +54,10 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
       <button type="button" className="status-pill status-applied-toggle" aria-pressed={appliedOn}
         aria-label={appliedOn ? `Mark ${title} as not applied` : `Mark ${title} as applied`}
         title={appliedOn ? "Clear application tracking and return to New" : "Record an application you've already submitted"}
-        onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
+        onClick={() => onChange(appliedOn ? "New" : "Applied")}>
+        {appliedOn && <Icon name="check" />}
+        {appliedOn ? "Applied" : "Mark applied"}
+      </button>
       {appliedOn ? (
         <>
           <button ref={trigger} type="button"

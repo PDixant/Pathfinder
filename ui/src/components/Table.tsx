@@ -146,6 +146,13 @@ export function Table<T>({
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" && onOpen) onOpen(row.original);
+                if (e.key === "j" || e.key === "ArrowDown" || e.key === "k" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const rows = [...e.currentTarget.parentElement!.querySelectorAll<HTMLElement>("tr[tabindex]")];
+                  const index = rows.indexOf(e.currentTarget);
+                  const next = rows[index + (e.key === "j" || e.key === "ArrowDown" ? 1 : -1)];
+                  next?.focus();
+                }
               }}>
               {row.getVisibleCells().map((cell) => (
                 <td key={cell.id} className={`col-${cell.column.id} ${isNum(cell.column.columnDef.meta) ? "num-col" : ""}`}>

@@ -75,6 +75,7 @@ function Matches({ applied }: { applied: boolean }) {
     return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : saved;
   });
   const [selected, setSelected] = useState<string | null>(picked);
+  const [hideNudge, setHideNudge] = useState(false);
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
   // A link to the latest run's matches works from this screen too.
   useEffect(() => { if (foundParam && foundParam in FOUND_CHOICES) setFilters((f) => ({ ...f, found: foundParam })); }, [foundParam]);
@@ -147,12 +148,13 @@ function Matches({ applied }: { applied: boolean }) {
   return (
     <>
       {!applied && <ScoreUnscored />}
-      {!applied && unmarked >= 3 && filters.only !== "Opened, still marked New" && (
+      {!applied && !hideNudge && unmarked >= 3 && filters.only !== "Opened, still marked New" && (
         <div className="notice info" role="status">
           <Icon name="info" />
           <span>You opened {plural(unmarked, "job")} that {unmarked === 1 ? "is" : "are"} still marked New. Marking the ones you
             applied to or passed on keeps your Pipeline right and moves similar jobs up or down.{" "}
             <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, only: "Opened, still marked New" })}>Show them</button></span>
+          <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setHideNudge(true)}><Icon name="close" /></button>
         </div>
       )}
       <div className="toolbar" role="search">
@@ -380,7 +382,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "status", header: "Status", accessorKey: "status", size: 188,
+      id: "status", header: "Status", accessorKey: "status", size: 220,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
