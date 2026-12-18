@@ -803,9 +803,10 @@ def _set_status(cfg, draft_id, status, sent=False):
         db.close()
 
 
-def _message_fields(d):
+def _message_fields(cfg, d):
+    attachment = _out().approved_resume(cfg, d.get("company", ""), d.get("attach"))
     return {"to": d["to_email"], "to_name": d["to_name"], "subject": d["subject"], "body": d["body"],
-            "attach": [d["attach"]] if d.get("attach") else []}
+            "attach": attachment}
 
 
 def write_eml(cfg, draft_id):
@@ -816,7 +817,7 @@ def write_eml(cfg, draft_id):
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{d['id']:04d}_{o.slugify(d['to_name'] or d['to_email'].split('@')[0], 30)}.eml"
     try:
-        path.write_bytes(o.build_message(_message_fields(d), "", unsent=True).as_bytes())
+        path.write_bytes(o.build_message(_message_fields(cfg, d), "", unsent=True).as_bytes())
     except o.OutreachError as exc:
         raise OutreachProblem(str(exc)) from None
     if d["status"] == "draft":
@@ -848,6 +849,10 @@ def gmail_draft(cfg, draft_id):
         raise OutreachProblem("Add your Gmail address and app password in Settings, under Keys.")
     server = cfg["outreach"]["imap_server"]
     try:
+        msg = o.build_message(_message_fields(cfg, d), address)
+    except o.OutreachError as exc:
+        raise OutreachProblem(str(exc)) from None
+    try:
         imap = open_verified_imap(server, timeout=30)
         imap.login(address, password)
     except ssl.SSLCertVerificationError:
@@ -856,7 +861,6 @@ def gmail_draft(cfg, draft_id):
         raise OutreachProblem(f"Could not sign in to {server} ({exc}). Check the app password.") from None
     try:
         mailbox = o.drafts_mailbox(imap, cfg["outreach"]["drafts_folder"])
-        msg = o.build_message(_message_fields(d), address)
         status, _ = imap.append(f'"{mailbox}"', "\\Draft", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
         if status != "OK":
             raise OutreachProblem("Gmail refused the draft.")
@@ -910,9 +914,20 @@ def import_packet(cfg, folder):
     """Load the emails.json your Claude agent wrote into the app as drafts."""
     o = _out()
     try:
-        folder, emails = o.load_emails(BASE / folder)
+        candidate = BASE / folder
+        path = candidate.resolve(strict=True)
+        email_file = path / "emails.json"
+        if (candidate.is_symlink() or path.parent != o.OUT.resolve()
+                or not (path / "INSTRUCTIONS.md").is_file() or email_file.is_symlink()
+                or not email_file.is_file()):
+            raise OutreachProblem("Choose a completed outreach packet from Pathfinder's packet list.")
+        if email_file.stat().st_size > 2_000_000:
+            raise OutreachProblem("That outreach packet is larger than 2 MB.")
+        _, emails = o.load_emails(path)
     except o.OutreachError as exc:
         raise OutreachProblem(str(exc)) from None
+    except (OSError, ValueError, RuntimeError):
+        raise OutreachProblem("Choose a completed outreach packet from Pathfinder's packet list.") from None
     jobs = load_jobs(cfg).values()
     stamp = dt.datetime.now(dt.timezone.utc).isoformat()
     db = connect(cfg)
@@ -921,12 +936,15 @@ def import_packet(cfg, folder):
             for e in emails:
                 company = e.get("company") or ""
                 keys = [j["key"] for j in jobs if j["company"] == company and j.get("outreach") in (*WAITING, "Sent")]
-                attach = e.get("attach") or ""
+                try:
+                    attach = o.approved_resume(cfg, company, e.get("attach"))
+                except o.OutreachError as exc:
+                    raise OutreachProblem(str(exc)) from None
                 db.execute(
                     "INSERT INTO drafts (company, job_keys, to_email, to_name, subject, body, linkedin_note, attach,"
                     " follow_up, status, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (company, json.dumps(keys), e["to"], e.get("to_name", ""), e["subject"], e["body"],
-                     e.get("linkedin_note", ""), attach if isinstance(attach, str) else (attach[0] if attach else ""),
+                     e.get("linkedin_note", ""), attach,
                      1 if str(e["subject"]).lower().startswith("re:") else 0, "draft", stamp, stamp))
     finally:
         db.close()

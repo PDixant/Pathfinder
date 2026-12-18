@@ -613,11 +613,42 @@ def load_emails(folder):
         raise OutreachError(f"emails.json is not valid JSON: {exc}") from None
     if isinstance(emails, dict):
         emails = emails.get("emails", [])
+    if not isinstance(emails, list) or not all(isinstance(e, dict) for e in emails):
+        raise OutreachError("emails.json must contain a list of email objects.")
     problems = [f"email {i}: missing {f}" for i, e in enumerate(emails, start=1)
                 for f in ("to", "subject", "body") if not str(e.get(f, "")).strip()]
     if problems:
         raise OutreachError("; ".join(problems))
     return folder, emails
+
+
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+
+def approved_resume(cfg, company, attachment):
+    """Resolve an optional draft attachment against the user-selected resume files."""
+    if not attachment:
+        return ""
+    if isinstance(attachment, list) and len(attachment) == 1:
+        attachment = attachment[0]
+    if not isinstance(attachment, str):
+        raise OutreachError("A draft may attach one approved resume.")
+    o = cfg["outreach"]
+    try:
+        requested = BASE / attachment
+        path = requested.resolve(strict=True)
+        main = BASE / o["resume"]
+        tailored = BASE / o["tailored_resumes_folder"] if o["tailored_resumes_folder"] else None
+        company_name = jw.norm_name(company)
+        approved = not requested.is_symlink() and (path == main.resolve() or (
+            tailored is not None and path.parent == tailored.resolve()
+            and company_name and company_name in jw.norm_name(path.stem)))
+        if approved and path.suffix.lower() == ".pdf" and path.is_file():
+            if 0 < path.stat().st_size <= MAX_ATTACHMENT_BYTES:
+                return str(path)
+    except (OSError, ValueError, RuntimeError):
+        pass
+    raise OutreachError("The attachment isn't an approved resume PDF (up to 20 MB). Check your resume in Settings.")
 
 
 def build_message(e, sender, unsent=False):
@@ -651,7 +682,11 @@ def build_message(e, sender, unsent=False):
             raise OutreachError(f"attachment not found for {e['to']}: {file}")
         ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
         main, sub = ctype.split("/", 1)
-        msg.add_attachment(file.read_bytes(), maintype=main, subtype=sub, filename=file.name)
+        with file.open("rb") as source:
+            data = source.read(MAX_ATTACHMENT_BYTES + 1)
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            raise OutreachError("The resume attachment is larger than 20 MB.")
+        msg.add_attachment(data, maintype=main, subtype=sub, filename=file.name)
     return msg
 
 
@@ -674,7 +709,8 @@ def export_drafts(cfg, folder):
         if e.get("linkedin_note"):
             md += ["---", "", "**LinkedIn connection note:**", "", e["linkedin_note"].strip(), ""]
         (out / f"{stem}.md").write_text("\n".join(md), encoding="utf-8")
-        msg = build_message(e, "", unsent=True)  # opens as a draft from your own mail account
+        safe = {**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))}
+        msg = build_message(safe, "", unsent=True)  # opens as a draft from your own mail account
         (out / f"{stem}.eml").write_bytes(msg.as_bytes())
         print(f"  WROTE  {stem}.md and .eml")
     print(f"\n{len(emails)} draft{'s' if len(emails) != 1 else ''} written to {out}. Nothing was sent.\n"
@@ -717,7 +753,8 @@ def make_drafts(cfg, folder):
     try:
         mailbox = drafts_mailbox(imap, o["drafts_folder"])
         for e in emails:
-            msg = build_message(e, address)
+            safe = {**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))}
+            msg = build_message(safe, address)
             status, _ = imap.append(f'"{mailbox}"', "\\Draft",
                                     imaplib.Time2Internaldate(time.time()), msg.as_bytes())
             if status != "OK":
