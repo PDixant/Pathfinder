@@ -229,6 +229,14 @@ def apply(save_changes=False, step=lambda text: None):
     the installed app, closes while the checked installer puts the new version in and reopens it). save_changes: you said
     yes to keeping copies of program files you edited, and updating anyway. step(text) is told what's
     happening, in words for the window."""
+    try:
+        with RunLock():
+            return _apply(save_changes, step)
+    except Busy:
+        raise UpdateBusy("A scan, company edit or update is in progress. Try again when it finishes.") from None
+
+
+def _apply(save_changes, step):
     how = kind()
     if how == "portable":
         raise UpdateProblem("Download the new portable ZIP from the release page and unzip it over this one.")
@@ -236,8 +244,11 @@ def apply(save_changes=False, step=lambda text: None):
         step("Downloading the new version")
         return _apply_installed()
     step("Making sure your settings and company list are safe")
-    make_my_copies()  # your settings and companies are in your own files before anything changes
-    result = _apply_git(save_changes, step) if how == "git" else _apply_download(step)
+    if how == "git":
+        result = _apply_git(save_changes, step)
+    else:
+        make_my_copies()  # your settings and companies are in your own files before anything changes
+        result = _apply_download(step)
     if result["packages"]:
         packages_flag().parent.mkdir(parents=True, exist_ok=True)
         packages_flag().write_text("pyproject.toml changed", encoding="utf-8")
@@ -250,10 +261,16 @@ class ChangedCode(UpdateProblem):
     """Program files were edited here. The update waits for a yes, then keeps copies and carries on."""
 
 
+class UpdateBusy(UpdateProblem):
+    """Another operation owns the shared run lock."""
+
+
 def _changed_files():
-    """Pathfinder's own files that differ from git's copy, as (path, is it staged)."""
-    out = git("status", "--porcelain", "-z", "--no-renames", "--untracked-files=no").stdout or ""
-    return [(entry[3:], entry[0] != " ") for entry in out.split("\0") if len(entry) > 3]
+    """Pathfinder's own files that differ from git's copy, as (path, index/worktree status)."""
+    status = git("status", "--porcelain", "-z", "--no-renames", "--untracked-files=no")
+    if status.returncode != 0:
+        raise UpdateProblem("Can't check this folder's Git changes. Update it with Git instead.")
+    return [(entry[3:], entry[:2]) for entry in (status.stdout or "").split("\0") if len(entry) > 3]
 
 
 def _is_program(name):
@@ -293,13 +310,10 @@ def _apply_git(save_changes=False, step=lambda text: None):
         raise UpdateProblem("A git merge is half done in this folder. In the Pathfinder folder run "
                             "git merge --abort, then press Update again.")
     changed_here = _changed_files()
+    if any(status[0] != " " or status[1] == "D" for _, status in changed_here):
+        raise UpdateProblem("This folder has staged changes or deleted files. Update with Git after saving "
+                            "those changes; Pathfinder hasn't changed your files.")
     dirty = [name for name, _ in changed_here]
-    if any(d in SHARED_FILES for d in dirty):
-        # edits typed into the shared files move into yours first (my_settings.toml, my_companies.csv),
-        # so the update never throws them away
-        from .config import keep_shared_file_edits, make_my_copies
-        make_my_copies(ROOT)
-        keep_shared_file_edits(ROOT, force=True)
     others = [d for d in dirty if d not in SHARED_FILES]
     mine = [d for d in others if not _from_another_version(d)]
     code = [d for d in mine if _is_program(d)]
@@ -316,6 +330,12 @@ def _apply_git(save_changes=False, step=lambda text: None):
     if git("merge-base", "--is-ancestor", "HEAD", "@{u}").returncode != 0:
         raise UpdateProblem("This folder has its own commits that aren't on GitHub, so it can't update by itself. "
                             "Run git pull in the Pathfinder folder.")
+    make_my_copies()  # only after the checkout and fetched update have passed preflight
+    if any(d in SHARED_FILES for d in dirty):
+        # Move edits to shipped defaults into personal files before restoring the shipped copies.
+        from .config import keep_shared_file_edits, make_my_copies as make_copies_in
+        make_copies_in(ROOT)
+        keep_shared_file_edits(ROOT, force=True)
     # files the new version adds that are already here, for example copied in by hand
     added = [n for n in (git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "@{u}").stdout or "").split("\0")
              if n and (ROOT / n).is_file() and n not in dirty]
@@ -323,8 +343,6 @@ def _apply_git(save_changes=False, step=lambda text: None):
     folder = ROOT / f"{dt.datetime.now():%Y-%m-%d %H%M%S}.your-edits"
     try:
         kept = _set_aside(mine + [n for n in added if not _same_as_new(n)], folder)
-        if any(staged for _, staged in changed_here):
-            git("reset", "--quiet")
         for i in range(0, len(dirty), 50):
             git("checkout", "--quiet", "HEAD", "--", *dirty[i:i + 50])  # the shared copies go back too; yours are in my_ files
         for name in added:
@@ -490,20 +508,32 @@ def install_packages_if_needed():
     flag = packages_flag()
     if not flag.exists() or getattr(sys, "frozen", False):
         return False
-    flag.unlink(missing_ok=True)
     if sys.prefix == sys.base_prefix:
         log.warning("Pathfinder was updated and needs new packages, but it isn't running from its own "
                     "environment. Double-click Install Pathfinder to install them.")
         return False
-    cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e",
-           f"{ROOT}[app,extras]"]
+    extras = "app,extras"
+    manifest = Path(sys.prefix) / "jobwatcher-install.json"
+    try:
+        if json.loads(manifest.read_text(encoding="utf-8")).get("minimal") is True:
+            extras = "app"
+    except (OSError, ValueError, AttributeError):
+        pass  # Older installs and manually created environments have no install-mode record.
+    cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-q", "-e",
+           f"{ROOT}[{extras}]"]
     env = {**os.environ, "PIP_CACHE_DIR": str(Path(sys.prefix) / "pip-cache")}
     log.info("Installing the packages this version of Pathfinder needs...")
-    done = subprocess.run(cmd, capture_output=True, text=True, env=env, creationflags=NO_WINDOW)
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, env=env, creationflags=NO_WINDOW, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("Couldn't install the new packages (%s). Pathfinder will retry the next time it starts.",
+                    exc.__class__.__name__)
+        return False
     if done.returncode != 0:
         log.warning("Couldn't install the new packages: %s Double-click Install Pathfinder to finish the update.",
                     (done.stderr or done.stdout or "").strip()[-400:])
         return False
+    flag.unlink(missing_ok=True)
     return True
 
 

@@ -88,13 +88,29 @@ def test_your_own_code_changes_wait_for_a_yes_then_are_kept(github):
     assert (mine / "jobwatcher" / "app.py").read_text() == "v2\n"
     assert _kept(mine) == {"jobwatcher/app.py": "my experiment\n"}
 
-    _publish(maintainer, jobwatcher__app_dot_py="v3\n")  # staged and deleted files don't block it either
-    (mine / "jobwatcher" / "app.py").write_text("again\n")
+
+def test_update_declines_staged_changes_and_deletions_without_losing_either(github):
+    mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    (mine / "jobwatcher" / "app.py").write_text("staged\n")
     _git(mine, "add", "jobwatcher/app.py")
+    (mine / "jobwatcher" / "app.py").write_text("unstaged\n")
     (mine / "pyproject.toml").unlink()
-    updates.apply(save_changes=True)
-    assert (mine / "jobwatcher" / "app.py").read_text() == "v3\n" and (mine / "pyproject.toml").exists()
-    assert not _git(mine, "status", "--porcelain", "--untracked-files=no")
+    with pytest.raises(updates.UpdateProblem, match="staged changes or deleted"):
+        updates.apply(save_changes=True)
+    assert (mine / "jobwatcher" / "app.py").read_text() == "unstaged\n"
+    assert _git(mine, "show", ":jobwatcher/app.py") == "staged"
+    assert not (mine / "pyproject.toml").exists()
+    assert not _kept(mine)
+
+
+def test_update_does_not_run_during_a_scan(github):
+    mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    with updates.RunLock(), pytest.raises(updates.UpdateBusy):
+        updates.apply()
+    assert (mine / "jobwatcher" / "app.py").read_text() == "v1\n"
+    assert updates.apply()["to"]
 
 
 def test_documents_and_other_versions_files_never_stop_an_update(github):
@@ -199,6 +215,32 @@ def test_packages_are_installed_on_the_next_start(monkeypatch):
     updates.packages_flag().write_text("x")
     assert updates.install_packages_if_needed() is True
     assert ran and ran[0][1:4] == ["-m", "pip", "install"] and not updates.packages_flag().exists()
+
+
+def test_failed_package_repair_keeps_pending_flag_and_install_mode(tmp_path, monkeypatch):
+    env = tmp_path / "venv"
+    env.mkdir()
+    (env / "jobwatcher-install.json").write_text('{"minimal": true}', encoding="utf-8")
+    flag = tmp_path / "update-packages"
+    flag.write_text("pending", encoding="utf-8")
+    monkeypatch.setattr(updates, "packages_flag", lambda: flag)
+    monkeypatch.setattr(updates.sys, "prefix", updates.sys.base_prefix)
+    assert updates.install_packages_if_needed() is False and flag.exists()
+    monkeypatch.setattr(updates.sys, "prefix", str(env))
+
+    def run(cmd, **kwargs):
+        assert flag.exists()
+        assert cmd[-1].endswith("[app]") and kwargs["timeout"] > 0
+        outcome = next(outcomes)
+        if outcome is None:
+            raise sp.TimeoutExpired(cmd, kwargs["timeout"])
+        return sp.CompletedProcess(cmd, outcome, stdout="", stderr="test error")
+
+    outcomes = iter((1, None, 0))
+    monkeypatch.setattr(updates.subprocess, "run", run)
+    assert updates.install_packages_if_needed() is False and flag.exists()
+    assert updates.install_packages_if_needed() is False and flag.exists()
+    assert updates.install_packages_if_needed() is True and not flag.exists()
 
 
 def _download_folder(tmp_path, monkeypatch):

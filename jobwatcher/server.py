@@ -1770,6 +1770,8 @@ def create_app(token, dev=False, schedule=False):
                                    step=lambda text: hub.publish("update_step", {"text": text}))
         except updates.ChangedCode as exc:
             raise HTTPException(428, str(exc)) from None  # the window asks, then sends save_changes
+        except updates.UpdateBusy as exc:
+            raise HTTPException(409, str(exc)) from None
         except updates.UpdateProblem as exc:
             raise HTTPException(400, str(exc)) from None
         then_run = str(body.get("then_run") or "")

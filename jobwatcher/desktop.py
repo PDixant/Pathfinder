@@ -178,15 +178,8 @@ def open_app(argv):
     parser.add_argument("--tray", action="store_true", help="start in the tray without opening the window")
     args = parser.parse_args(argv)
 
-    try:
-        import uvicorn
-        from .base import BASE, CANCEL, LOG_PATH, guard_logs, log
-        from .config import load_env
-        from .server import create_app
-    except ImportError as exc:
-        return fail(f"The app needs a few more packages ({exc.name} is missing). In the Pathfinder folder run:\n"
-                    "    pip install -r requirements-app.txt\n"
-                    "or double-click \"Install Pathfinder\".")
+    from .base import BASE, CANCEL, LOG_PATH, guard_logs, log
+    from .config import load_env
 
     handlers = [logging.FileHandler(LOG_PATH, encoding="utf-8")]
     if CONSOLE:  # no terminal behind the Desktop and Start menu shortcuts
@@ -200,6 +193,13 @@ def open_app(argv):
         time.sleep(1.5)  # let the copy that updated finish closing
     from .updates import install_packages_if_needed
     install_packages_if_needed()
+    try:
+        import uvicorn
+        from .server import create_app
+    except ImportError as exc:
+        return fail(f"The app needs a few more packages ({exc.name} is missing). In the Pathfinder folder run:\n"
+                    "    pip install -r requirements-app.txt\n"
+                    "or double-click \"Install Pathfinder\".")
 
     if not (args.new or args.dev):
         open_one = running_instance()
