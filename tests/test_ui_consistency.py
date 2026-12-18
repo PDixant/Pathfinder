@@ -104,6 +104,16 @@ def test_a_run_save_keeps_an_undo_and_an_unrelated_fit_score(cfg):
     assert job["fit"]["verdict"] == "SKIP" and job["notes"] == "run copy"
 
 
+def test_analytics_chart_fills_stay_off_paper_white():
+    """Dark Sumi sets --light to paper (#FCFAF0). Analytics bars must not use that token."""
+    css = (Path(__file__).resolve().parents[1] / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
+    start = css.index("/* analytics:")
+    block = css[start:css.index("/* the run, small", start)].lower()
+    assert "var(--light)" not in block
+    assert "#fcfaf0" not in block and "#fff" not in block
+    assert "--an-count" in block and "is-yield" in block and "is-strong" in block
+
+
 def test_keyboard_focus_stays_in_the_open_note(tmp_path):
     """A refresh of the job list must not move focus from the note being typed."""
     pytest.importorskip("playwright.sync_api")

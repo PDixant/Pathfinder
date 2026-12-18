@@ -18,14 +18,34 @@ type Data = {
   quality: Bar[]; regions: Bar[]; levels: Bar[]; companies: Bar[]; sources: Bar[]; funnel: Bar[]; results: Bar[];
   runs: Run[];
 };
+type Column = { key: string; value: number; good?: number; tip: ReactNode };
 
 const SPANS = [14, 30, 90] as const;
+
+/** A percent when `whole` is a real population. Empty when there is nothing to divide by. */
+function share(part: number, whole: number): string | null {
+  if (!(whole > 0)) return null;
+  const pct = Math.round((part / whole) * 1000) / 10;
+  return `${Number.isInteger(pct) ? String(pct) : pct.toFixed(1)}%`;
+}
+
+function ratioOf(part: number, whole: number, phrase: string): string | null {
+  const pct = share(part, whole);
+  return pct ? `${pct} ${phrase}` : null;
+}
+
+/** Unlabelled is a leftover bucket, so it never sits between real levels. */
+function unlabelledLast(items: Bar[]): Bar[] {
+  const tail = items.filter((b) => b.label === "Unlabelled");
+  return tail.length ? [...items.filter((b) => b.label !== "Unlabelled"), ...tail] : items;
+}
 
 /** Analytics: what your matches look like, what you did with them, and how runs and job boards are doing. */
 export function Analytics() {
   const [span, setSpan] = useState<number>(30);
   const q = useQuery({ queryKey: ["analytics", span], queryFn: () => api<Data>(`analytics?days=${span}`), staleTime: 60_000 });
   const d = q.data;
+  const matches = d?.funnel.find((b) => b.label === "Matches")?.value ?? 0;
   return (
     <>
       <header className="page-head">
@@ -40,26 +60,28 @@ export function Analytics() {
       {!d ? <TableSkeleton label="Working out your charts" /> : (
         <>
           <dl className="an-tiles">
-            <Tile label="Open matches" value={d.totals.open_matches} />
-            <Tile label="Good or Strong" value={d.totals.good} />
+            <Tile label="Open matches" value={d.totals.open_matches} ratio={ratioOf(d.totals.open_matches, matches, "of matches")} />
+            <Tile label="Good or Strong" value={d.totals.good} ratio={ratioOf(d.totals.good, d.totals.open_matches, "of open")} />
             <Tile label={`Opened, last ${span} days`} value={d.totals.opened} />
-            <Tile label="Applied" value={d.totals.applied} />
+            <Tile label="Applied" value={d.totals.applied} ratio={ratioOf(d.totals.applied, matches, "of matches")} />
           </dl>
 
           <h2 className="an-section">Your matches</h2>
           <div className="an-grid">
             <Card title={`New matches a day, last ${span} days`} wide>
-              <Columns items={d.matches_by_day.map((x) => ({ key: x.day, value: x.value,
+              <Columns items={d.matches_by_day.map((x) => ({ key: x.day, value: x.value, good: x.good,
                 tip: <><strong>{n(x.value)} new {x.value === 1 ? "match" : "matches"}</strong>{day(x.day)}: {n(x.good)} Good or Strong</> }))}
                 first={day(d.days[0])} last="Today" label="New matches a day" />
             </Card>
-            <Card title="Open matches by Match score"><HBars items={d.quality} /></Card>
+            <Card title="Open matches by Match score"><HBars items={d.quality} tones /></Card>
             <Card title="Open matches by place"><HBars items={d.regions} withGood /></Card>
-            <Card title="Open matches by level"><HBars items={d.levels} /></Card>
+            <Card title="Open matches by level"><HBars items={d.levels} unlabelledLast /></Card>
             <Card title="Where open matches come from" note="Which list each match's company came from.">
               <HBars items={d.sources} withGood />
             </Card>
-            <Card title="Companies with the most Good or Strong matches" wide><HBars items={d.companies} withGood /></Card>
+            <Card title="Companies with the most Good or Strong matches" wide>
+              <HBars items={d.companies} withGood scale="good" />
+            </Card>
           </div>
 
           <h2 className="an-section">What you did</h2>
@@ -92,8 +114,13 @@ export function Analytics() {
   );
 }
 
-function Tile({ label, value }: { label: string; value: number }) {
-  return <div className="an-tile"><dt>{label}</dt><dd className="num">{n(value)}</dd></div>;
+function Tile({ label, value, ratio }: { label: string; value: number; ratio?: string | null }) {
+  return (
+    <div className="an-tile">
+      <dt>{label}</dt>
+      <dd className="num">{n(value)}{ratio && <span className="an-ratio">{ratio}</span>}</dd>
+    </div>
+  );
 }
 
 function Card({ title, note, wide, children }: { title: string; note?: string; wide?: boolean; children: ReactNode }) {
@@ -106,21 +133,62 @@ function Card({ title, note, wide, children }: { title: string; note?: string; w
   );
 }
 
-/** Horizontal bars, longest first, each with its number (and how many are Good or Strong). */
-function HBars({ items, withGood = false }: { items: Bar[]; withGood?: boolean }) {
+function toneFor(label: string, tones: boolean): string {
+  if (label === "Unlabelled") return "is-other";
+  if (!tones) return "is-count";
+  if (label === "Strong") return "is-strong";
+  if (label === "Good") return "is-tier";
+  if (label === "Fair") return "is-fair";
+  if (label === "Weak") return "is-weak";
+  return "is-count";
+}
+
+/**
+ * Horizontal bars. Yield charts draw Good or Strong over the total.
+ * A chart titled for Good or Strong scales to that count, so a large weak company stays short.
+ * Jobs does not read a level, place, score, or company from the address, so a bar is not a filter link.
+ */
+function HBars({ items, withGood = false, scale = "value", tones = false, unlabelledLast: pin = false }: {
+  items: Bar[]; withGood?: boolean; scale?: "value" | "good"; tones?: boolean; unlabelledLast?: boolean;
+}) {
   const tip = useTip();
-  const max = Math.max(1, ...items.map((b) => b.value));
-  if (!items.some((b) => b.value)) return <p className="hint">Nothing yet.</p>;
+  const rows = pin ? unlabelledLast(items) : items;
+  const measure = (b: Bar) => (scale === "good" ? b.good ?? 0 : b.value);
+  const max = Math.max(1, ...rows.map(measure));
+  const total = rows.reduce((sum, b) => sum + b.value, 0);
+  if (!rows.some((b) => b.value || (b.good ?? 0) > 0)) return <p className="hint">Nothing yet.</p>;
+  const widthOf = (amount: number) => (amount > 0 ? `max(2px, ${(amount / max) * 100}%)` : "0%");
   return (
     <>
+      {withGood && (
+        <p className="an-legend">
+          <span><i className="an-swatch is-yield" aria-hidden="true" /> Good or Strong</span>
+          {scale === "value"
+            ? <span><i className="an-swatch is-total" aria-hidden="true" /> All open</span>
+            : <span>Bar length is Good or Strong</span>}
+        </p>
+      )}
       <ul className="hbars" onMouseLeave={tip.hide}>
-        {items.map((b) => (
-          <li key={b.label} onMouseMove={(e) => tip.show(e, <><strong>{b.label}</strong>{n(b.value)}{withGood && b.good !== undefined ? `, ${n(b.good)} Good or Strong` : ""}</>)}>
-            <span className="hbar-label" title={b.label}>{b.label}</span>
-            <span className="hbar-track"><span className="hbar-fill" style={{ width: `${(b.value / max) * 100}%` }} /></span>
-            <span className="hbar-value num">{n(b.value)}{withGood && b.good !== undefined && <span className="quiet">, {n(b.good)} good</span>}</span>
-          </li>
-        ))}
+        {rows.map((b) => {
+          const good = b.good ?? 0;
+          const yieldPct = withGood ? share(good, b.value) : null;
+          const part = tones ? share(b.value, total) : null;
+          return (
+            <li key={b.label} onMouseMove={(e) => tip.show(e, <><strong>{b.label}</strong>{withGood
+              ? <>{n(good)} Good or Strong of {n(b.value)}{yieldPct ? ` (${yieldPct})` : ""}</>
+              : <>{n(b.value)}{part ? ` (${part})` : ""}</>}</>)}>
+              <span className="hbar-label" title={b.label}>{b.label}</span>
+              <span className="hbar-track">
+                {withGood && scale === "value" && <span className="hbar-fill is-total" style={{ width: widthOf(b.value) }} />}
+                <span className={`hbar-fill ${withGood ? "is-yield" : toneFor(b.label, tones)}`}
+                  style={{ width: widthOf(withGood ? good : b.value) }} />
+              </span>
+              <span className="hbar-value num">{withGood
+                ? <>{n(good)}<span className="quiet"> / {n(b.value)}{yieldPct ? ` (${yieldPct})` : ""}</span></>
+                : <>{n(b.value)}{part && <span className="quiet"> ({part})</span>}</>}</span>
+            </li>
+          );
+        })}
       </ul>
       {tip.node}
     </>
@@ -128,23 +196,34 @@ function HBars({ items, withGood = false }: { items: Bar[]; withGood?: boolean }
 }
 
 /** Columns over time, one per day or per run, with a hover note and a table for screen readers. */
-function Columns({ items, first, last, label }: { items: { key: string; value: number; tip: ReactNode }[]; first: string; last: string; label: string }) {
+function Columns({ items, first, last, label }: { items: Column[]; first: string; last: string; label: string }) {
   const tip = useTip();
   const max = Math.max(1, ...items.map((x) => x.value));
+  const yieldDays = items.some((x) => x.good !== undefined);
   return (
     <figure className="weeks an-columns">
       <figcaption className="sr-only">{label}</figcaption>
+      {yieldDays && (
+        <p className="an-legend">
+          <span><i className="an-swatch is-yield" aria-hidden="true" /> Good or Strong</span>
+          <span><i className="an-swatch is-total" aria-hidden="true" /> All new</span>
+        </p>
+      )}
       <span className="an-max num" aria-hidden="true">{n(max)}</span>
       <div className="week-bars days" onMouseLeave={tip.hide} style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
         {items.map((x) => (
           <div key={x.key} className="week" onMouseMove={(e) => tip.show(e, x.tip)}>
-            {x.value > 0 && <div className="week-bar" style={{ height: `${(x.value / max) * 100}%` }} />}
+            {x.value > 0 && (
+              <div className={`week-bar ${x.good !== undefined ? "is-yield" : ""}`} style={{ height: `${(x.value / max) * 100}%` }}>
+                {x.good ? <span className="week-good" style={{ height: `${Math.min(100, (x.good / x.value) * 100)}%` }} /> : null}
+              </div>
+            )}
           </div>
         ))}
       </div>
       <div className="week-axis" aria-hidden="true"><span>{first}</span><span>{last}</span></div>
       <table className="sr-only"><caption>{label}</caption>
-        <tbody>{items.map((x) => <tr key={x.key}><th>{x.key}</th><td>{x.value}</td></tr>)}</tbody></table>
+        <tbody>{items.map((x) => <tr key={x.key}><th>{x.key}</th><td>{x.value}{x.good !== undefined ? `, ${x.good} Good or Strong` : ""}</td></tr>)}</tbody></table>
       {tip.node}
     </figure>
   );
