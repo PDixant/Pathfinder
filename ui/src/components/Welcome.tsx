@@ -87,7 +87,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
       <p>Each one adds something, and you can skip any of them. Serper finds companies you don't watch yet (2,500 free
         searches), Hunter finds recruiters (50 free a month), and Anthropic writes recruiter emails.</p>
       <div>
-        {keys.data?.keys.filter((k) => ["SERPER_API_KEY", "HUNTER_API_KEY", "ANTHROPIC_API_KEY"].includes(k.name))
+        {keys.data?.keys.filter((k) => ["SERPER_API_KEY", "HUNTER_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"].includes(k.name))
           .map((k) => <KeyRow key={k.name} k={k} />)}
       </div>
     </>,

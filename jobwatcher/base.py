@@ -661,8 +661,8 @@ class Busy(Exception):
 
 
 # ----------------------------------------------------------------- keep secrets out of logs
-SECRET_NAMES = ("ANTHROPIC_API_KEY", "SERPER_API_KEY", "BRAVE_API_KEY", "SERPAPI_API_KEY", "HUNTER_API_KEY",
-                "GMAIL_APP_PASSWORD", "NTFY_TOPIC")
+SECRET_NAMES = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "SERPER_API_KEY", "BRAVE_API_KEY",
+                "SERPAPI_API_KEY", "HUNTER_API_KEY", "GMAIL_APP_PASSWORD", "NTFY_TOPIC")
 _SECRET_PARAM = re.compile(r"((?:api_key|apikey|token|key|password)=)[^&\s\"']+", re.I)
 
 
