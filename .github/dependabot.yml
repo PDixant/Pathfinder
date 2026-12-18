@@ -1,0 +1,16 @@
+# Opens pull requests when a GitHub Action, the interface's npm packages, or a
+# Python requirement has a newer release. Weekly, so a quiet week stays quiet.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
