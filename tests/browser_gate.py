@@ -470,9 +470,20 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     typescript = page.get_by_role("button", name="TypeScript", exact=True)
     expect(typescript).to_have_attribute("aria-pressed", "true")
     typescript.click()
-    expect(page.get_by_role("status").filter(has_text="Removed TypeScript.")).to_be_visible()
-    page.get_by_role("button", name="Undo").click()
+    expect(page.get_by_role("status").filter(has_text="Removed TypeScript.")).to_have_count(0)
+    expect(typescript).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    with page.expect_response(_response("settings", "PUT")) as saved_skills:
+        page.keyboard.press("Control+s")
+    assert saved_skills.value.ok
+    expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
+    note = page.get_by_role("status").filter(has_text="Removed TypeScript.")
+    expect(note).to_be_visible()
+    note.get_by_role("button", name="Undo").click()
     expect(typescript).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("button", name="Discard").click()
+    expect(typescript).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
 
     folder = app.api("meta").json()["folder"]

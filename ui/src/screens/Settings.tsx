@@ -58,6 +58,21 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
 type SettingsPreview = { summary: PlainSummary } & SearchPreview;
 const tidy = (q: string) => q.split(/\s+/).filter(Boolean).join(" ");
+const skillNames = (value: unknown): string[] => Array.isArray(value)
+  ? value.filter((s): s is string => typeof s === "string" && s.trim() !== "") : [];
+
+/** Skills that were in the saved list and are absent from the list being saved. */
+function droppedSkills(before: unknown, after: unknown): string[] {
+  const kept = new Set(skillNames(after).map((s) => s.toLowerCase()));
+  return skillNames(before).filter((s) => !kept.has(s.toLowerCase()));
+}
+
+function removedSkillNote(names: string[]): string {
+  const list = names.length === 1 ? names[0]
+    : names.length === 2 ? `${names[0]} and ${names[1]}`
+    : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  return `Removed ${list}.`;
+}
 
 /** Replaces the browser confirm. Stay is the safe choice; leaving drops the draft. */
 function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
@@ -128,6 +143,10 @@ export function Settings() {
     }
     return out;
   }, [draft, original]);
+  const originalRef = useRef(original);
+  originalRef.current = original;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const changeCount = Object.values(changes).reduce((total, section) => total + Object.keys(section).length, 0);
   const dirty = changeCount > 0;
   const changesKey = JSON.stringify(changes);
@@ -167,6 +186,8 @@ export function Settings() {
 
   async function save() {
     if (savingRef.current || !dirty || previewError) return;
+    const dropped = changes.resume && "skills" in changes.resume
+      ? droppedSkills(original["resume.skills"], changes.resume.skills) : [];
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -178,6 +199,22 @@ export function Settings() {
       // Only clear edits represented by this request, not anything typed while it was saving.
       setDraft((latest) => Object.fromEntries(Object.entries(latest).filter(([k, entry]) => entry !== draft[k])));
       setJustSaved(true);
+      if (dropped.length) {
+        toast(removedSkillNote(dropped), "info", {
+          label: "Undo",
+          persist: true,
+          run: () => {
+            const key = "resume.skills";
+            const base = skillNames(draftRef.current[key]?.value ?? originalRef.current[key]);
+            const have = new Set(base.map((s) => s.toLowerCase()));
+            const restored = [...base];
+            for (const name of dropped) if (!have.has(name.toLowerCase())) restored.push(name);
+            setDraft((d) => ({ ...d, [key]: { value: restored } }));
+            setJustSaved(false);
+            setSaveError(null);
+          },
+        });
+      }
       client.invalidateQueries({ queryKey: ["meta"] });
       client.invalidateQueries({ queryKey: ["summary"] });
       client.invalidateQueries({ queryKey: ["search-queries"] });
@@ -753,7 +790,7 @@ const SKILL_GROUPS: { id: string; label: string; skills: string[] }[] = [
 const KNOWN_SKILLS = new Set(SKILL_GROUPS.flatMap((g) => g.skills));
 
 /** Your skills: the core dozen as pills, everything else behind search or a closed group.
- *  Removing one offers Undo and does not vanish on a timer. */
+ *  A removal is only a draft until Save. The Undo note waits until that save finishes. */
 function SkillField({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const latest = useRef(value);
   latest.current = value;
@@ -799,19 +836,7 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
   function remove(skill: string) {
     const at = latest.current.findIndex((s) => s.toLowerCase() === skill.toLowerCase());
     if (at < 0) return;
-    const removed = latest.current[at];
     onChange(latest.current.filter((_, i) => i !== at));
-    toast(`Removed ${removed}.`, "info", {
-      label: "Undo",
-      persist: true,
-      run: () => {
-        const now = latest.current;
-        if (now.some((s) => s.toLowerCase() === removed.toLowerCase())) return;
-        const restored = [...now];
-        restored.splice(Math.min(at, restored.length), 0, removed);
-        onChange(restored);
-      },
-    });
   }
   function toggle(skill: string) {
     if (latest.current.some((s) => s.toLowerCase() === skill.toLowerCase())) remove(skill);
