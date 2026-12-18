@@ -988,6 +988,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .stat { display: flex; flex-direction: column; gap: var(--s3); }
 .stat .t-display-m { font-variant-numeric: tabular-nums; }
 .stat small { font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
+.stat.is-zero .t-display-m { color: var(--text-tertiary); }
 .weeks { margin: 0; position: relative; }
 .weeks figcaption { margin-bottom: var(--s3); }
 .week-bars { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s1); height: 64px; align-items: end; box-shadow: 0 1px 0 var(--steel); }
@@ -995,13 +996,30 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .week-bar { width: 100%; max-width: 20px; background: var(--paint); transition: opacity var(--quick) var(--glide); }
 /* dark */ :where([data-theme="dark"]) .week-bar { background: var(--light); }
 [data-paint="infrared"] .week-bar { background: var(--text-secondary); } /* counts are never drawn in red */
+/* Pipeline weeks: earlier bars are steel; only this week takes paint. */
+.stats .week-bar { background: var(--steel); }
+.stats .week.is-current .week-bar { background: var(--paint); }
+/* dark */ :where([data-theme="dark"]) .stats .week.is-current .week-bar { background: var(--light); }
+[data-paint="infrared"] .stats .week-bar { background: var(--steel); }
+[data-paint="infrared"] .stats .week.is-current .week-bar { background: var(--text-secondary); }
 .week-bars:hover .week-bar { opacity: 0.45; }
 .week-bars .week:hover .week-bar { opacity: 1; }
 .week-axis { display: flex; justify-content: space-between; margin-top: var(--s3); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .follow-ups { margin-bottom: var(--s8); }
+.follow-ups.is-preview { margin-top: var(--s8); }
+.follow-ups .hint { margin: 0 0 var(--s4); }
+.follow-ups .row { align-items: flex-start; flex-wrap: wrap; }
+.follow-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s3) var(--s4); margin-left: auto; padding-top: var(--s2); }
 
-.board { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: var(--s3); align-items: start; overflow-x: auto; padding: var(--s1) var(--s1) var(--s4); }
-.board-col { min-width: 0; min-height: 200px; padding: var(--s3); border-radius: var(--r-m); background: var(--surface-sunken); transition: box-shadow var(--quick) var(--glide); }
+.board-new { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: baseline; margin: 0 0 var(--s4); font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
+.board { display: flex; gap: var(--s3); align-items: stretch; overflow-x: auto; padding: var(--s1) var(--s1) var(--s4); }
+.board-col { flex: 1 1 0; min-width: 168px; min-height: 200px; padding: var(--s3); border-radius: var(--r-m); background: var(--surface-sunken); transition: box-shadow var(--quick) var(--glide); }
+/* Empty lanes stay a 48px rail so Offer and Interviewing do not take half the board. */
+.board-col.is-empty { flex: 0 0 48px; width: 48px; min-width: 48px; padding: var(--s3) 0; overflow: hidden; }
+.board-col.is-empty .col-head { flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--s3); height: 100%; padding: var(--s2) 0 0; }
+.board-col.is-empty .col-head .num { order: -1; }
+.board-col.is-empty .col-head h2 { writing-mode: vertical-rl; text-orientation: mixed; font: 500 13px/16px var(--font-sans); letter-spacing: 0.04em; }
+.board-col.is-empty .col-help, .board-col.is-empty .cards { display: none; }
 /* dark */ :where([data-theme="dark"]) .board-col { background: var(--surface); }
 .board-col.is-over { box-shadow: 0 0 0 2px var(--light); }
 .col-head { display: flex; justify-content: space-between; align-items: baseline; padding: var(--s1) var(--s2) 0; }
@@ -1029,7 +1047,13 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .pcard a:hover { text-decoration: underline; text-decoration-color: var(--light); }
 .pcard-company { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .pcard-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
-.pcard .application-status { justify-self: start; }
+.pcard .move-to { justify-self: start; }
+.move-to-menu {
+  position: fixed; z-index: 45; width: min(176px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); overflow-y: auto;
+  padding: 4px; border: 1px solid var(--line-hair); border-radius: var(--r-s);
+  background: var(--surface-raised); box-shadow: var(--e2);
+}
 
 /* the L-bracket: two 8 px arms on opposite corners mark the chosen card */
 .bracketed::before, .bracketed::after { content: ""; position: absolute; width: 8px; height: 8px; border: 0 solid var(--light); pointer-events: none; }
@@ -1296,8 +1320,9 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
   .toolbar .search-input { flex-basis: 100%; }
   .welcome-body h2 { font-size: 40px; line-height: 44px; }
   .tabs { gap: var(--s5); }
-  .board { grid-template-columns: repeat(6, minmax(220px, 80vw)); scroll-snap-type: x mandatory; }
-  .board-col { scroll-snap-align: start; }
+  .board { scroll-snap-type: x mandatory; }
+  .board-col { scroll-snap-align: start; flex-basis: min(220px, 80vw); }
+  .board-col.is-empty { flex-basis: 48px; }
   .modal { padding: var(--s6); }
   .sheet-head, .sheet-body, .sheet-foot { padding-left: var(--s5); padding-right: var(--s5); }
 }

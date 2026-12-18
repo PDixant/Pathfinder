@@ -208,6 +208,34 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     assert job["applied"] and job["status"] == "Interviewing"
 
 
+def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Pipeline").click()
+    board = page.get_by_role("list", name="Applications by status")
+    expect(board).to_be_visible()
+    expect(board.get_by_role("heading", name="New", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile(r"open matches still New"))).to_be_visible()
+    expect(page.get_by_text("Rated apply", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Shortlisted", exact=True)).to_be_visible()
+    expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
+    expect(page.locator(".stats .week").last).to_have_class(re.compile(r"\bis-current\b"))
+    offer = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Offer", exact=True))
+    interviewing = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Interviewing", exact=True))
+    applied = board.locator(".board-col", has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(offer).to_be_visible()
+    expect(interviewing).to_be_visible()
+    expect(applied).not_to_have_class(re.compile(r"\bis-empty\b"))
+    offer_box = offer.bounding_box()
+    applied_box = applied.bounding_box()
+    assert offer_box and applied_box
+    assert offer_box["width"] <= 56, offer_box
+    assert applied_box["width"] > offer_box["width"] * 2, (applied_box, offer_box)
+    # The board is the default view, so the follow-up list is not sitting on top of it.
+    expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
+
+
 def test_settings_import_preview_save_and_reload(apps, pages):
     app = apps()
     page = pages(app)
