@@ -148,13 +148,39 @@ class Ranker:
         return {"score": round(sum(r[1] for r in reasons), 1), "reasons": reasons}
 
 
+_REQUISITION_BOARDS = {"adp", "amazon", "ashby", "bamboohr", "breezy", "eightfold", "gem", "greenhouse",
+                         "lever", "oracle", "rippling", "smartrecruiters", "workable", "workday"}
+_WORKDAY_REPOST = re.compile(r"(_[\w-]*\d)-\d{1,2}$")
+
+
+def requisition_identity(key):
+    """Stable board requisition, or None when the key is not an ATS requisition id.
+    Workday's -1/-2 repost suffix is the same requisition."""
+    provider, _, rest = str(key or "").partition(":")
+    if provider not in _REQUISITION_BOARDS or not rest:
+        return None
+    if provider == "workday":
+        name = _WORKDAY_REPOST.sub(r"\1", rest.rsplit("/", 1)[-1].lower())
+        return ("workday", name) if name else None
+    slug, separator, req = rest.partition(":")
+    if separator:
+        req = req.strip()
+        return (provider, req.lower()) if req else None
+    return (provider, slug.strip().lower()) if provider == "amazon" and slug.strip() else None
+
+
 def same_job_groups(jobs, ranks):
-    """Open postings of the same job (same company, same title) in one group. Returns
-    {key: (first key, copies)}: the first is the one you acted on, or the best scored, or the newest."""
+    """Open postings of the same job in one group. The same ATS requisition stays together, including a
+    Workday repost, but two requisitions with the same title stay separate. Postings with no requisition
+    id still group by company and title. Returns {key: (first key, copies)}: the first is the one you
+    acted on, or the best scored, or the newest."""
     groups = defaultdict(list)
     for j in jobs:
-        if j.get("open"):
-            groups[((j.get("company") or "").lower(), norm_title(j.get("title")))].append(j)
+        if not j.get("open"):
+            continue
+        company = (j.get("company") or "").lower()
+        identity = requisition_identity(j.get("key"))
+        groups[(company, identity or norm_title(j.get("title")))].append(j)
     out = {}
     for group in groups.values():
         if len(group) < 2:

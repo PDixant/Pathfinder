@@ -123,27 +123,29 @@ def amazon(careers):
 # ----------------------------------------------------------------- Oracle Cloud
 def oracle(careers, host, lang, site):
     api = f"https://{host}/hcmRestApi/resources/latest"
-    jobs, total, offset = [], None, 0
-    while offset < 1000:
+
+    def page(offset):
         data = get_json(f"{api}/recruitingCEJobRequisitions", {
             "onlyData": "true", "expand": "requisitionList.secondaryLocations",
             "finder": f"findReqs;siteNumber={site},limit=200,offset={offset},sortBy=POSTING_DATES_DESC"})
-        item = ((data or {}).get("items") or [{}])[0]
-        reqs = item.get("requisitionList") or []
-        total = item.get("TotalJobsCount", total)
-        for r in reqs:
-            rid = str(r.get("Id") or "")
-            places = [r.get("PrimaryLocation") or ""] + [s.get("Name", "") for s in r.get("secondaryLocations") or []]
-            jobs.append({"key": f"oracle:{host}:{rid}", "title": r.get("Title", ""),
-                         "locations": [p for p in places if p], "posted": _date(r.get("PostedDate")),
-                         "url": f"https://{host}/hcmUI/CandidateExperience/{lang}/sites/{site}/job/{rid}", "text": None,
-                         "load_detail": (lambda rid=rid: _oracle_detail(api, site, rid))})
-        offset += 200
-        if len(reqs) < 200:
-            break
-    if not jobs:
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
+            return None
+        item = items[0]
+        return item.get("requisitionList"), listing_total(item.get("TotalJobsCount"))
+
+    scan = scan_recent(page, lambda _: None, lambda r: r.get("Id"), 200, max_pages=5)
+    if scan is None:
         return None
-    return result(careers, jobs, host=host, complete=total is not None and len(jobs) >= total,
+    requisitions, complete, _, _ = scan
+    jobs = []
+    for rid, r in requisitions.items():
+        places = [r.get("PrimaryLocation") or ""] + [s.get("Name", "") for s in r.get("secondaryLocations") or []]
+        jobs.append({"key": f"oracle:{host}:{rid}", "title": r.get("Title", ""),
+                     "locations": [p for p in places if p], "posted": _date(r.get("PostedDate")),
+                     "url": f"https://{host}/hcmUI/CandidateExperience/{lang}/sites/{site}/job/{rid}", "text": None,
+                     "load_detail": partial(_oracle_detail, api, site, rid)})
+    return result(careers, jobs, host=host, complete=complete, partial=not complete,
                   note="Read through Oracle Recruiting.")
 
 
@@ -159,26 +161,27 @@ def _oracle_detail(api, site, rid):
 # ----------------------------------------------------------------- Eightfold
 def eightfold(careers, base, domain):
     api = f"{base}/api/apply/v2/jobs"
-    jobs, start, count = [], 0, None
-    while start < 1000:
+
+    def page(start):
         data = get_json(api, {"domain": domain, "start": start, "num": 100, "sort_by": "timestamp"})
-        batch = (data or {}).get("positions") or []
-        count = (data or {}).get("count", count)
-        for p in batch:
-            pid = str(p.get("id") or "")
-            places = p.get("locations") or ([p["location"]] if p.get("location") else [])
-            desc = p.get("job_description")
-            jobs.append({"key": f"eightfold:{domain}:{pid}", "title": p.get("name", ""), "locations": places,
-                         "posted": _date(p.get("t_create")),
-                         "url": p.get("canonicalPositionUrl") or f"{base}/careers/job/{pid}",
-                         "text": html_to_text(desc) if desc else None,
-                         "load_detail": None if desc else (lambda pid=pid: _eightfold_detail(api, domain, pid))})
-        start += 100
-        if len(batch) < 100:
-            break
-    if not jobs:
+        if not isinstance(data, dict):
+            return None
+        return data.get("positions"), listing_total(data.get("count"))
+
+    scan = scan_recent(page, lambda _: None, lambda r: r.get("id"), 100, max_pages=10)
+    if scan is None:
         return None
-    return result(careers, jobs, complete=count is not None and len(jobs) >= count, note="Read through Eightfold.")
+    positions, complete, _, _ = scan
+    jobs = []
+    for pid, p in positions.items():
+        places = p.get("locations") or ([p["location"]] if p.get("location") else [])
+        desc = html_to_text(p.get("job_description") or "")
+        jobs.append({"key": f"eightfold:{domain}:{pid}", "title": p.get("name", ""), "locations": places,
+                     "posted": _date(p.get("t_create")),
+                     "url": p.get("canonicalPositionUrl") or f"{base}/careers/job/{pid}",
+                     "text": desc or None,
+                     "load_detail": None if desc else partial(_eightfold_detail, api, domain, pid)})
+    return result(careers, jobs, complete=complete, partial=not complete, note="Read through Eightfold.")
 
 
 def _eightfold_detail(api, domain, pid):
@@ -209,21 +212,19 @@ def adp(careers, cid, cc, lang):
         if not isinstance(batch, list):
             return None if skip == 0 else result(careers, jobs, complete=False)
         meta = data.get("meta")
-        total = meta.get("totalNumber") if isinstance(meta, dict) else None
-        if isinstance(total, str) and total.isascii() and total.isdecimal() and len(total) <= 12:
-            total = int(total)
-        if type(total) is not int or total < 0:
+        total = listing_total(meta.get("totalNumber")) if isinstance(meta, dict) else None
+        if total is None or len(batch) > 100:
             consistent = False
         elif expected is None:
             expected = total
         elif total != expected:
             consistent = False
         for j in batch:
-            jid = j.get("itemID") if isinstance(j, dict) else None
-            if not jid or str(jid) in seen:
+            jid = posting_id(j.get("itemID")) if isinstance(j, dict) else None
+            if jid is None or jid in seen:
                 consistent = False
                 continue
-            seen.add(str(jid))
+            seen.add(jid)
             places = []
             for loc in j.get("requisitionLocations") or []:
                 name = (loc.get("nameCode") or {}).get("shortName")

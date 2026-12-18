@@ -20,13 +20,22 @@ from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
 
 
-def fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap):
+def _detail_body(value):
+    """A description worth saving, or None when the board omitted it."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value or None
+
+
+def fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards, detail_cap,
+                tracked=(), keep_days=5):
     """Runs in a worker thread. Downloads one board's full list (normally a single request)
     and returns every posting; filtering happens later, locally, against the saved list.
 
-    Workday, SmartRecruiters and Greenhouse lists carry no descriptions, so a description is fetched
-    only for postings that could match (right title, fresh enough, in one of your regions)
-    and only once: it is saved and never requested again."""
+    Detail requests go first to likely matches that have no saved description, then to undated
+    postings on a board's first read, then to a bounded refresh of descriptions still kept for
+    ranking. The cap is per board per run."""
     entry = entry_for(row)
     careers = row.get("careers_url") if SETTINGS["career_sites"] else ""
     hint = (row.get("ats") or "").strip().lower()
@@ -68,36 +77,61 @@ def fetch_board(row, state, rules, has_text, now, max_age, window_start, known_b
         return {"row": row, "missing": True}
     provider, res = loaded
     first_check = f"{provider}:{res['slug']}" not in known_boards
-
-    def worth_a_detail_request(job):
+    tracked = set(tracked)
+    retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
+    missing, learn_dates, refresh = [], [], []
+    for job in res["jobs"]:
+        job["text"] = _detail_body(job.get("text"))
+        if job["text"] or not job.get("load_detail"):
+            continue
+        saved = detail_state.get(job["key"]) if isinstance(detail_state, dict) else None
+        posted = job.get("posted") or (parse_date(saved[1]) if saved else None)
+        too_old = posted is not None and (now - posted > max_age or (window_start and posted < window_start))
+        if too_old and job["key"] not in tracked:
+            continue
         if not rules.title_ok(job["title"]):
-            return False
-        posted = job.get("posted")
-        if posted is None and first_check:
-            return False  # undated and already up the first time this board was read
-        if posted is not None and (now - posted > max_age or (window_start and posted < window_start)):
-            return False
-        return job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
+            continue
+        if not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None):
+            continue
+        has_text = bool(saved and saved[3])
+        if not has_text:
+            (learn_dates if posted is None and first_check else missing).append(job)
+            continue
+        checked = parse_date(saved[2]) if saved else None
+        first_seen = parse_date(saved[0]) if saved else None
+        retained = job["key"] in tracked or retain_for is None or (
+            first_seen is not None and now - first_seen <= retain_for)
+        if retained and (checked is None or now - checked >= dt.timedelta(days=1)):
+            refresh.append(job)
 
     details = 0
+    for job in (*missing, *learn_dates, *refresh):
+        if details >= detail_cap:
+            break
+        details += 1
+        try:
+            extra = job["load_detail"]() or {}
+        except RateLimited:
+            extra, detail_cap = {}, 0  # stop asking this site for details until next run
+        except Exception:
+            extra = {}
+        else:
+            job["detail_attempted"] = True
+        if not isinstance(extra, dict):
+            extra = {}
+        if extra.get("locations"):
+            job["locations"] = extra["locations"]
+        body = _detail_body(extra.get("text"))
+        if body:
+            job["text"] = body
+        job["url"] = extra.get("url") or job["url"]
+        job["posted"] = job.get("posted") or extra.get("posted")
     postings = []
     for job in res["jobs"]:
-        if (job.get("text") is None and job.get("load_detail") and job["key"] not in has_text
-                and details < detail_cap and worth_a_detail_request(job)):
-            details += 1
-            try:
-                d = job["load_detail"]() or {}
-            except RateLimited:
-                d, detail_cap = {}, 0  # stop asking this site for details until next run
-            except Exception:
-                d = {}
-            if d.get("locations"):
-                job["locations"] = d["locations"]
-            if "text" in d:
-                job["text"] = d["text"]
-            job["url"] = d.get("url") or job["url"]
-            job["posted"] = job.get("posted") or d.get("posted")
-        postings.append({k: job.get(k) for k in ("key", "title", "locations", "url", "posted", "text")})
+        saved = {k: job.get(k) for k in ("key", "title", "locations", "url", "posted", "text")}
+        if job.get("detail_attempted"):
+            saved["detail_attempted"] = True
+        postings.append(saved)
     meta = {k: v for k, v in res.items() if k != "jobs"}
     return {"row": row, "provider": provider, "res": meta, "postings": postings, "details": details}
 
@@ -232,7 +266,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             detections_left -= 1
         todo.append(r)
 
-    has_text, known_boards = store.keys_with_text(), store.boards()
+    detail_state, known_boards = store.detail_states(), store.boards()
+    tracked = set(state.get("jobs") or ())
     detail_cap = int(cfg.get("max_detail_requests_per_board", 25))
     delay = cfg.get("request_delay_seconds", 0)
 
@@ -243,7 +278,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             return {"row": row, "deferred": "the run was cancelled"}
         reading[row["company"]] = time.monotonic()
         try:
-            out = fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap)
+            out = fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards,
+                              detail_cap, tracked, store.keep_days)
         except Stopped:
             return {"row": row, "deferred": "the run was cancelled"}
         finally:
@@ -333,7 +369,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         board = f"{provider}:{slug}"
         stats["new_postings"] += store.save_board(board, company, provider, out["postings"], now,
                                                   res.get("complete", True), board not in known_boards, commit=False,
-                                                  closes=rules.region_for if res.get("places_only") else None)
+                                                  closes=rules.region_for if res.get("places_only") else None,
+                                                  keep_keys=tracked)
         stats["fetched"] += 1
         stats["details"] += out["details"]
         nothing_read = provider == "website" and not out["postings"]

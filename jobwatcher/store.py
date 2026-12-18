@@ -9,7 +9,7 @@ POSTINGS_SCHEMA = """
     CREATE TABLE IF NOT EXISTS postings (
         key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
         locations TEXT, url TEXT, posted TEXT, first_seen TEXT, last_seen TEXT,
-        closed TEXT, open INTEGER, baseline INTEGER, text BLOB);
+        closed TEXT, open INTEGER, baseline INTEGER, text BLOB, detail_checked TEXT);
     CREATE INDEX IF NOT EXISTS postings_board ON postings(board);
     CREATE INDEX IF NOT EXISTS postings_open ON postings(open);
 """
@@ -26,45 +26,69 @@ class PostingStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
         self.db.executescript(POSTINGS_SCHEMA)
+        columns = {r["name"] for r in self.db.execute("PRAGMA table_info(postings)")}
+        if "detail_checked" not in columns:
+            try:
+                self.db.execute("ALTER TABLE postings ADD COLUMN detail_checked TEXT")
+                self.db.commit()
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc).lower():
+                    raise
 
     def keys_with_text(self):
         return {r[0] for r in self.db.execute("SELECT key FROM postings WHERE text IS NOT NULL")}
 
+    def detail_states(self):
+        """Plain tuples for fetch workers: first seen, posted, last detail check, and whether text is saved."""
+        return {r["key"]: (r["first_seen"], r["posted"], r["detail_checked"], bool(r["has_text"]))
+                for r in self.db.execute(
+                    "SELECT key, first_seen, posted, detail_checked, length(text) > 0 AS has_text FROM postings")}
+
     def boards(self):
         return {r[0] for r in self.db.execute("SELECT DISTINCT board FROM postings")}
 
-    def save_board(self, board, company, provider, postings, now, complete, first_time, commit=True, closes=None):
+    def save_board(self, board, company, provider, postings, now, complete, first_time, commit=True, closes=None,
+                   keep_keys=()):
         """Save one board's list. commit=False leaves it to the caller, to save many boards in one go.
         closes(locations): whether a posting missing from a complete list is really gone (None = always)."""
         stamp = now.isoformat()
-        existing = {r["key"]: r for r in self.db.execute(
-            "SELECT key, locations, first_seen, text IS NOT NULL AS has_text FROM postings WHERE board = ?", (board,))}
-        # A board that sends descriptions with its list sends them on every read: a posting older
-        # than the window doesn't get its trimmed description saved again.
-        cutoff = (now - dt.timedelta(days=self.keep_days)).isoformat() if self.keep_days and self.keep_days > 0 else ""
-        new = 0
+        # Look up by posting key, including a posting that has moved between board URLs.
+        unique = {}
         for p in postings:
+            unique[p["key"]] = p  # one requisition has one row even if a page repeats it
+        keys, existing = list(unique), {}
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            existing.update({r["key"]: r for r in self.db.execute(
+                f"SELECT key, locations, first_seen FROM postings WHERE key IN ({','.join('?' * len(chunk))})", chunk)})
+        cutoff = now - dt.timedelta(days=self.keep_days) if self.keep_days and self.keep_days > 0 else None
+        new = 0
+        for p in unique.values():
             locations = json.dumps(p.get("locations") or [])
             posted = p["posted"].isoformat() if p.get("posted") else None
             old = existing.get(p["key"])
-            text = None
-            if p.get("text") is not None and not (old and (old["has_text"] or (cutoff and (old["first_seen"] or "") < cutoff))):
-                text = zlib.compress(p["text"][:50000].encode("utf-8"))
+            body = p.get("text")
+            first_seen = parse_date(old["first_seen"]) if old and cutoff else None
+            retain = not (first_seen and first_seen < cutoff) or p["key"] in keep_keys
+            # An omitted or blank description isn't evidence that the old one was withdrawn.
+            text = zlib.compress(body[:50000].encode("utf-8")) if retain and isinstance(body, str) and body.strip() else None
+            checked = stamp if p.get("detail_attempted") else None
             if old:
                 if not p.get("locations"):
                     locations = old["locations"]  # keep locations learned from a detail page
                 self.db.execute(
-                    "UPDATE postings SET company=?, provider=?, title=?, locations=?, url=?,"
+                    "UPDATE postings SET board=?, company=?, provider=?, title=?, locations=?, url=COALESCE(?, url),"
                     " posted=COALESCE(posted, ?), last_seen=?, open=1, closed=NULL,"
-                    " text=COALESCE(text, ?) WHERE key=?",
-                    (company, provider, p["title"], locations, p["url"], posted, stamp, text, p["key"]))
+                    " text=COALESCE(?, text), detail_checked=COALESCE(?, detail_checked) WHERE key=?",
+                    (board, company, provider, p["title"], locations, p["url"] or None, posted, stamp, text,
+                     checked, p["key"]))
             else:
                 new += 1
                 self.db.execute(
-                    "INSERT OR REPLACE INTO postings (key, board, company, provider, title, locations, url,"
-                    " posted, first_seen, last_seen, open, baseline, text) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?)",
+                    "INSERT INTO postings (key, board, company, provider, title, locations, url,"
+                    " posted, first_seen, last_seen, open, baseline, text, detail_checked) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
                     (p["key"], board, company, provider, p["title"], locations, p["url"], posted,
-                     stamp, stamp, 1 if first_time else 0, text))
+                     stamp, stamp, 1 if first_time else 0, text, checked))
         if complete:  # a full list proves anything missing from it was taken down
             gone = [r["key"] for r in self.db.execute(
                 "SELECT key, locations FROM postings WHERE board=? AND open=1 AND last_seen<?", (board, stamp))

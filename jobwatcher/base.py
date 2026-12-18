@@ -455,37 +455,62 @@ def result(slug, jobs, host=None, complete=True, note="", partial=False):
     return {"slug": slug, "jobs": jobs, "host": host, "complete": complete, "note": note, "partial": partial}
 
 
+def listing_total(value):
+    """A provider's count, not a missing or malformed value coerced to zero."""
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 12:
+        value = int(value)
+    return value if type(value) is int and value >= 0 else None
+
+
+def posting_id(value):
+    if (type(value) is int and value >= 0) or (isinstance(value, str) and value.strip()):
+        return str(value)
+    return None
+
+
 def scan_recent(fetch_page, age_days, key_of, page_size, tolerance=0.05, max_pages=None):
     """Page through a list that should be newest first, stopping once postings are older than
     the look-back window. If the list turns out not to be in date order, keep reading up to
     unsorted_pages so fresh postings further down are not missed.
 
     fetch_page(offset) -> (batch, total) or None; age_days(item) -> days old or None.
+    An omitted continuation total is allowed only if the caller knows the API sends it once.
     Returns (items, complete, ordered, pages_read) or None if the first page fails."""
     window = SETTINGS["window_days"]
     limit = max_pages or SETTINGS["hard_max_pages"]
-    items, offset, total, oldest_so_far, ordered = {}, 0, 0, -1.0, True
+    items, offset, total, oldest_so_far, ordered = {}, 0, None, -1.0, True
+    consistent = True
     for page in range(limit):
         got = fetch_page(offset)
-        if got is None:
+        if got is None or not isinstance(got[0], list):
             return None if page == 0 else (items, False, ordered, page)
         batch, page_total = got
         if page == 0:
-            total = page_total or 0
+            total = listing_total(page_total)
+        elif page_total is not None and listing_total(page_total) != total:
+            consistent = False
+        if len(batch) > page_size:
+            consistent = False
         ages = []
         for item in batch:
-            k = key_of(item)
-            if k:
+            k = posting_id(key_of(item)) if isinstance(item, dict) else None
+            if k is None or k in items:
+                consistent = False
+            if k is not None:
                 items.setdefault(k, item)
+            if not isinstance(item, dict):
+                continue
             a = age_days(item)
             if a is not None:
                 if a < oldest_so_far - tolerance:  # clearly newer after older: not date-sorted
                     ordered = False
                 oldest_so_far = max(oldest_so_far, a)
                 ages.append(a)
-        offset += page_size
-        if not batch or (total and offset >= total):
+        if consistent and total is not None and len(items) == total:
             return items, True, ordered, page + 1
+        if len(batch) < page_size or (total is not None and offset + len(batch) >= total):
+            return items, False, ordered, page + 1
+        offset += page_size
         if ordered and ages and ages[-1] > window:
             return items, False, ordered, page + 1  # everything after this is older still
         if not ordered and page + 1 >= SETTINGS["unsorted_pages"]:
@@ -497,7 +522,7 @@ def scan_note(pages, ordered, complete):
     if complete:
         return f"Read the full list ({pages} page{'s' if pages != 1 else ''})."
     if ordered:
-        return f"Newest-first list: read {pages} page{'s' if pages != 1 else ''}, stopped at older postings."
+        return f"Read {pages} page{'s' if pages != 1 else ''}; the full list wasn't verified."
     return (f"List is not in date order: read {pages} pages plus keyword searches. "
             "Very new postings further down could be missed.")
 
