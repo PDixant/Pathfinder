@@ -89,6 +89,7 @@ export function App() {
 
   // A run ended here, or one in a terminal finished: refresh the server-owned screens.
   const busyElsewhere = Boolean(summary.data?.busy_elsewhere);
+  const converting = live.work?.kind === "convert";
   const wasBusy = useRef(busyElsewhere);
   const queued = useRef(new Map<string, readonly string[]>());
   const refreshTimer = useRef(0);
@@ -149,7 +150,7 @@ export function App() {
     <div className="shell" data-paint={paint === "screen" ? PAINT[route.screen] : paint}>
       <aside className="sidenav">
         <div className="brand">
-          <Logo size={32} lit={running || busyElsewhere} />
+          <Logo size={32} lit={running || busyElsewhere || converting} />
           <span className="brand-text">
             <span className="brand-name">{APP_NAME}</span>
             <External href={REPO_URL} className="brand-by">by {AUTHOR}</External>

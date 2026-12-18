@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.13 (2026-12-18): Convert progress in the top bar
+
+**Added**
+
+- **Convert shows the same top-bar progress line as a job pull** (sweeping fill + chip with company / N of M and a soft percent). The notice on Jobs still has a progress bar while a resume is converting.
+
 ## 1.9.12 (2026-12-18): Current Claude and Gemini defaults + Ollama install links
 
 **Fixed**

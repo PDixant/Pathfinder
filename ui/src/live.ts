@@ -7,6 +7,14 @@ export type BoardOutcome = "read" | "missing" | "paused" | "error";
 type ToastAction = { label: string; run: () => void; persist?: boolean };
 type Toast = { id: number; text: string; tone: "good" | "bad" | "info"; action?: ToastAction };
 
+/** In-window work that isn't a board run (Convert, …) — drives the top bar progress like a run. */
+export type WorkProgress = {
+  kind: "convert";
+  label: string;
+  /** 0–1 when known; null = sweeping bar. */
+  share: number | null;
+};
+
 type LiveState = {
   connected: boolean;
   run: Run | null;
@@ -17,12 +25,14 @@ type LiveState = {
   log: string[];
   toasts: Toast[];
   updateStep: string; // what an update is doing right now
+  work: WorkProgress | null; // Convert (and similar) progress for the top bar
   version: number; // bumps when a run ends, so screens refetch
   saved: number; // bumps when a run that is still going saves new matches, so you see them right away
 };
 
 let state: LiveState = {
-  connected: false, run: null, boards: {}, boardsStartedAt: null, phases: [], step: null, log: [], toasts: [], updateStep: "", version: 0, saved: 0,
+  connected: false, run: null, boards: {}, boardsStartedAt: null, phases: [], step: null, log: [], toasts: [],
+  updateStep: "", work: null, version: 0, saved: 0,
 };
 const listeners = new Set<() => void>();
 let toastId = 0;
@@ -109,6 +119,11 @@ export function releaseToast(id: number) {
 
 export function clearUpdateStep() {
   set({ updateStep: "" });
+}
+
+/** Show or clear non-run work (Convert) on the top bar progress line. */
+export function setWork(work: WorkProgress | null) {
+  set({ work });
 }
 
 export function dismissToast(id: number) {

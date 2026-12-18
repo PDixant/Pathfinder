@@ -144,24 +144,35 @@ function useTopbarSweep(ref: RefObject<HTMLElement | null>, active: boolean, sha
 
 /** Compact run control in the top bar: start one, pick another way, or stop the one that's going. */
 export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null; busyElsewhere: boolean }) {
-  const { run, boardsStartedAt, phases, step } = useLive();
+  const { run, boardsStartedAt, phases, step, work } = useLive();
   const { start, cancel, busy, checking } = useRunActions();
   const [menu, setMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, menu, () => setMenu(false));
   const running = run?.status === "running";
   const boards = running && run?.phase === "boards" && run.total ? run.total : 0;
-  const share = !running || !run ? null
+  const runShare = !running || !run ? null
     : boards ? run.done / boards
     : step && step.name === run.phase && step.total ? step.done / step.total : null;
-  useTopbarSweep(box, running || busyElsewhere, running ? share : null);
+  const converting = Boolean(work?.kind === "convert");
+  // Board runs own the top bar when both are going; Convert gets it otherwise.
+  const topActive = running || busyElsewhere || converting;
+  const topShare = running ? runShare : converting ? work!.share : null;
+  useTopbarSweep(box, topActive, topShare);
 
   useEffect(() => {
     const base = "Pathfinder";
-    const pct = !running || !run || share == null ? null : Math.round(Math.min(1, share) * 100);
-    document.title = running && run ? `${pct != null ? `${pct}% ` : ""}${phaseText(run)} | ${base}` : base;
+    if (running && run) {
+      const pct = runShare == null ? null : Math.round(Math.min(1, runShare) * 100);
+      document.title = `${pct != null ? `${pct}% ` : ""}${phaseText(run)} | ${base}`;
+    } else if (converting && work) {
+      const pct = work.share == null ? null : Math.round(Math.min(1, work.share) * 100);
+      document.title = `${pct != null ? `${pct}% ` : ""}${work.label} | ${base}`;
+    } else {
+      document.title = base;
+    }
     return () => { document.title = base; };
-  }, [running, share, run]);
+  }, [running, runShare, run, converting, work]);
 
   if (running && run) {
     const finishing = FINISHING.includes(run.phase);
@@ -208,6 +219,21 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
     return (
       <div className="run-control" ref={box} role="status" title="In a terminal or the scheduled task. This window refreshes when it ends.">
         <span className="run-chip is-quiet"><span className="run-dot" aria-hidden="true" />A run is going elsewhere</span>
+      </div>
+    );
+  }
+
+  if (converting && work) {
+    const pct = work.share == null ? null : Math.round(Math.min(1, work.share) * 100);
+    return (
+      <div className="run-control is-running" ref={box} role="status" aria-live="polite">
+        <span className="run-chip" title="Converting a tailored resume. About a minute each.">
+          <span className="run-dot" aria-hidden="true" />
+          <span className="run-chip-text">
+            {work.label}
+            {pct != null && <span className="num quiet"> {pct}%</span>}
+          </span>
+        </span>
       </div>
     );
   }
