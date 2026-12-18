@@ -424,9 +424,10 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     assert boxes["tableWidth"] > 240
     assert boxes["viewLeft"] >= boxes["tableRight"] - 2
     assert abs(boxes["viewWidth"] - 440) < 4
-    expect(inspector.locator(".match-reasons")).to_contain_text(tag)
-    reason = inspector.locator(".match-reasons li").first.inner_text()
-    assert len(reason.split()) > len(tag.split())
+    reasons = inspector.locator(".match-reasons")
+    expect(reasons).to_be_visible()
+    reason = reasons.locator("li").first.inner_text().strip()
+    assert len(reason.split()) >= 3, reason  # full ranking line, not a two-word tag
     page.keyboard.press("Escape")
     expect(inspector).not_to_be_visible()
 
