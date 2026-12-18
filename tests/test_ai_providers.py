@@ -64,7 +64,7 @@ def test_model_for_picks_provider_defaults(cfg):
     cfg["ai"]["model"] = "claude-sonnet-5-5"  # wrong family → OpenAI default
     assert ai.model_for(cfg) == "gpt-4o-mini"
     cfg["ai"]["active_ai"] = "ollama"
-    assert ai.model_for(cfg) == "llama3.1"
+    assert ai.model_for(cfg) == "qwen2.5"
     cfg["ai"]["model"] = "qwen2.5:14b"
     assert ai.model_for(cfg) == "qwen2.5:14b"
 

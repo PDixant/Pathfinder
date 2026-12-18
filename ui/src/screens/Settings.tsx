@@ -1498,7 +1498,7 @@ function Keys() {
               <External href="https://ollama.com/search?c=tools">Models with tools</External>
               {" · "}
               <External href="https://github.com/ollama/ollama/blob/main/docs/api.md">API docs</External>
-              . Pull any tool-capable tag you like (e.g. <code>ollama pull llama3.1</code>), put that exact name under{" "}
+              . Pull any tool-capable tag you like (e.g. <code>ollama pull qwen2.5</code>), put that exact name under{" "}
               <strong>AI help → Model</strong>, then Set active. Default base URL{" "}
               <code>http://127.0.0.1:11434/v1</code>.
             </small>

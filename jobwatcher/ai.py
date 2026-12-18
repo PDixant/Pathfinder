@@ -38,7 +38,7 @@ DEFAULT_MODELS = {
     # 2.0 Flash shut down; Google's listed replacement for that class of work.
     "gemini": "gemini-3.6-flash",
     "openai": "gpt-4o-mini",
-    "ollama": "llama3.1",
+    "ollama": "qwen2.5",
 }
 # Older Gemini ids that now 404 — swap to the default when still in ai.model.
 _GEMINI_RETIRED = frozenset({
@@ -98,7 +98,9 @@ DEFAULT_RESUME_RULES = """Tailor the resume to the posting:
   person hasn't used.
 - Skills: the posting's tools the person knows first; drop unrelated ones to save space.
 - One page. No summary section. No em dashes. Keep the LaTeX template, commands, packages, fontspec/font
-  setup and any % !TEX program comment as they are (XeLaTeX resumes stay XeLaTeX)."""
+  setup and any % !TEX program comment as they are (XeLaTeX resumes stay XeLaTeX).
+- If the base uses \\ifPDFTeX / \\else / \\fi for fonts, keep that whole block unchanged so pdfLaTeX
+  (Helvetica) and XeLaTeX (fontspec) both still work. Never replace it with a bare \\usepackage{fontspec}."""
 
 
 class AIProblem(Exception):
@@ -466,7 +468,9 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
             except ValueError:
                 return {}
     hint = (
-        f" Model {model} may not support tools — try llama3.1, qwen2.5, or mistral-nemo."
+        f" Model {model} answered without a tool call (downloaded ≠ tools). "
+        f"Under AI help → Model set qwen2.5, llama3.2, or mistral-nemo "
+        f"(pull first: `ollama pull qwen2.5`), then Convert again."
         if provider == "ollama" else ""
     )
     raise AIProblem(f"{label} didn't return an answer.{hint}")
@@ -672,19 +676,41 @@ _UNICODE_PKG = re.compile(r"\\usepackage(?:\[[^\]]*\])?\{(?:unicode-math|polyglo
 _TEX_PROGRAM = re.compile(r"%\s*!TEX\s+(?:TS-)?program\s*=", re.I)
 
 
+_IF_PDFTEX = re.compile(r"\\ifPDFTeX\b")
+
+
 def needs_unicode_engine(tex):
-    """True when this .tex must be built with XeLaTeX or LuaLaTeX (not pdflatex)."""
+    """True when this .tex must be built with XeLaTeX or LuaLaTeX (not pdflatex).
+
+    Dual-engine resumes that wrap fontspec in \\ifPDFTeX / \\else / \\fi still build with
+    pdflatex, so those are False unless a % !TEX program = xelatex hint is already present.
+    """
     if not tex:
         return False
-    return bool(_UNICODE_ENGINE_HINT.search(tex) or _FONTSPEC.search(tex)
-                or _SETFONT.search(tex) or _UNICODE_PKG.search(tex))
+    if _UNICODE_ENGINE_HINT.search(tex):
+        return True
+    # pdfLaTeX branch present: Helvetica path works; fontspec is only for Xe/Lua.
+    if _IF_PDFTEX.search(tex) and (_FONTSPEC.search(tex) or _SETFONT.search(tex)):
+        return False
+    return bool(_FONTSPEC.search(tex) or _SETFONT.search(tex) or _UNICODE_PKG.search(tex))
 
 
 def ensure_tex_program_comment(tex):
-    """Tell Overleaf / TeX editors to use XeLaTeX when the file needs it."""
+    """Add a TeXShop/TeXworks engine hint. Overleaf ignores this — set Menu → Compiler there."""
     if not needs_unicode_engine(tex) or _TEX_PROGRAM.search(tex):
         return tex
-    return "% !TEX program = xelatex\n" + tex.lstrip("\n")
+    return (
+        "% !TEX program = xelatex\n"
+        "% Overleaf ignores the line above: Menu → Compiler → XeLaTeX.\n"
+        + tex.lstrip("\n")
+    )
+
+
+def overleaf_compiler_tip(tex):
+    """Plain tip when Overleaf would need XeLaTeX for this file."""
+    if not needs_unicode_engine(tex):
+        return None
+    return "On Overleaf: Menu → Compiler → XeLaTeX (Overleaf ignores % !TEX comments), then Recompile."
 
 
 def compiler(tex=None):
@@ -791,8 +817,9 @@ def tailor(cfg, key):
     out = request_tool(cfg, {
         "model": model_for(cfg), "max_tokens": 16000, "tools": [tool], "tool_choice": {"type": "auto"},
         "system": "You edit a LaTeX resume for one job posting. Follow these rules exactly.\n\n" + rules
-                  + "\n\nKeep the base resume's packages, font setup (fontspec / setmainfont), and any "
-                    "% !TEX program comment. Never switch a XeLaTeX resume to pdflatex packages. "
+                  + "\n\nKeep the base resume's packages, font setup (including any \\ifPDFTeX / \\else / "
+                    "\\fi fontspec block), and any % !TEX program comment. Never replace \\ifPDFTeX fonts "
+                    "with a bare \\usepackage{fontspec}. Never switch a XeLaTeX resume to pdflatex packages. "
                     "Never add commands that read or write files or run programs "
                     "(such as \\input, \\include, \\write18 or \\openin).\n\n" + UNTRUSTED,
         "messages": [{"role": "user", "content": [{"type": "text", "text": (
@@ -810,10 +837,14 @@ def tailor(cfg, key):
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
     tex_path = folder / f"{stem}.tex"
     tex = re.sub(r"(?<=\w)\s*---\s*(?=\w)", ", ", tex.replace("\u2014", ", "))  # no em dashes, in either form
+    base_tex = base.read_text(encoding="utf-8")
     tex = ensure_tex_program_comment(tex)
     tex_path.write_text(tex, encoding="utf-8")
     pdf_path, made_with, problem = None, None, None
-    risky = unsafe_tex(tex, base.read_text(encoding="utf-8"))
+    if _IF_PDFTEX.search(base_tex) and not _IF_PDFTEX.search(tex) and needs_unicode_engine(tex):
+        problem = ("Converted .tex dropped the pdfLaTeX font fallback (\\ifPDFTeX). "
+                   "On Overleaf: Menu → Compiler → XeLaTeX, then Recompile — or Convert again.")
+    risky = unsafe_tex(tex, base_tex)
     name, exe = compiler(tex)
     if risky:
         listed = ", ".join("\\" + r if r != "^^" else "^^ escapes" for r in risky[:4])
@@ -839,9 +870,14 @@ def tailor(cfg, key):
         except (OSError, subprocess.TimeoutExpired) as exc:
             (folder / f"{stem}.pdf").unlink(missing_ok=True)
             problem = f"{name} could not build the PDF ({exc.__class__.__name__})."
+    tip = overleaf_compiler_tip(tex)
+    if tip and not problem and not pdf_path:
+        problem = tip
     result = {"tex": tex_path.relative_to(BASE).as_posix(),
               "pdf": pdf_path.relative_to(BASE).as_posix() if pdf_path else None, "compiler": made_with,
               "problem": problem or (None if pdf_path else _missing_compiler_problem(tex)),
+              "overleaf": tip,
+              "needs_xelatex": needs_unicode_engine(tex),
               "verdict": out.get("verdict"), "numbers_to_find": [_tidy(n) for n in out.get("numbers_to_find") or []],
               "notes": _tidy(out.get("notes")), "at": dt.datetime.now(dt.timezone.utc).isoformat()}
     update_job(cfg, key, {"tailored": result})
@@ -850,6 +886,7 @@ def tailor(cfg, key):
 
 __all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "tool_def", "used_this_month", "compiler",
            "FIT_RULES", "DEFAULT_RESUME_RULES", "UNTRUSTED", "posting_block", "consented", "give_consent",
-           "unsafe_tex", "latex_command", "needs_unicode_engine", "ensure_tex_program_comment", "CONSENT_NEEDED",
+           "unsafe_tex", "latex_command", "needs_unicode_engine", "ensure_tex_program_comment",
+           "overleaf_compiler_tip", "CONSENT_NEEDED",
            "model_for", "DEFAULT_MODELS", "ollama_base", "chat_completions_url",
            "test_ollama", "DEFAULT_OLLAMA_BASE"]
