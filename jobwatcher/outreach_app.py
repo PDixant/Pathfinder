@@ -718,14 +718,14 @@ def write_drafts(cfg, company, emails, follow_up=False, key=None):
     content.append({"type": "text", "text": "\n".join(lines)})
     system = (f"You write short, factual recruiting emails for {name}, who reviews and sends every one "
               f"themselves. Follow these rules exactly.\n\n{_rules(follow_up, name)}\n\n{ai.UNTRUSTED}")
-    tool = {"name": "save_drafts", "description": "Save the drafted emails.",
-            "input_schema": {"type": "object", "required": ["emails"], "properties": {"emails": {
-                "type": "array", "items": {"type": "object", "required": ["to", "subject", "body", "linkedin_note"],
-                                           "properties": {"to": {"type": "string"}, "subject": {"type": "string"},
-                                                          "body": {"type": "string"},
-                                                          "linkedin_note": {"type": "string"}}}}}}}
+    tool = ai.tool_def("save_drafts", "Save the drafted emails.",
+                       {"type": "object", "required": ["emails"], "properties": {"emails": {
+                           "type": "array", "items": {"type": "object", "required": ["to", "subject", "body", "linkedin_note"],
+                                                      "properties": {"to": {"type": "string"}, "subject": {"type": "string"},
+                                                                     "body": {"type": "string"},
+                                                                     "linkedin_note": {"type": "string"}}}}}})
     payload = {"model": cfg["outreach"].get("model") or "claude-sonnet-5-5", "max_tokens": 4000, "system": system,
-               "tools": [tool], "tool_choice": {"type": "tool", "name": "save_drafts"},
+               "tools": [tool], "tool_choice": {"type": "auto"},
                "messages": [{"role": "user", "content": content}]}
     try:
         written = ai.request_tool(cfg, payload, timeout=120).get("emails") or []

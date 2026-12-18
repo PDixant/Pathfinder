@@ -194,7 +194,8 @@ def test_fit_tailor_after_scan_drafts_and_followups_share_the_same_allowance(hom
     called = []
 
     def vendor(payload, *, timeout):
-        tool = payload["tool_choice"]["name"]
+        tool = (payload.get("tool_choice") or {}).get("name") or payload["tools"][0]["name"]
+        assert payload["tool_choice"] == {"type": "auto"} and payload["tools"][0].get("strict") is True
         called.append((tool, payload["messages"][0]["content"][-1]["text"]))
         return {
             "record_fit": {"verdict": "APPLY", "score": 90},
