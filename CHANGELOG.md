@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.3 (2026-12-18): Resume gap list (beta)
+
+**Added**
+
+- **Resume gap list (beta).** Off by default. Under Settings → Which jobs, turn on **Resume gap list (beta)**. Opening a job then lists skills the posting asks for as have, partial, missing, or optional wish, from your local skill list and resume text only — no Claude call. Match scores are unchanged.
+
 ## 1.9.2 (2026-12-18): Check on Google
 
 **Added**
