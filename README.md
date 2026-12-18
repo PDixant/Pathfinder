@@ -37,7 +37,7 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 - 📈 **Shows how it's going.** Analytics for your matches, your applications and which searches pay off.
 - 🔒 **Keeps your data on your machine.** The app talks only to `127.0.0.1`, with a random token each launch. Keys go in your password store when your computer has one. Problem reports are prepared for you to read first, with keys and your user name removed. See [SECURITY](SECURITY.md).
 
-**Recent in [1.9.0](CHANGELOG.md#190-2026-12-18-screens-that-use-the-window):** Today, Settings, and Activity fill the window, **Run now** and **?** sit in the top bar, and **Applied** and **Skip** are toggles. On states use the theme's green.
+**Recent in [1.9.0](CHANGELOG.md#190-2026-12-18-screens-that-use-the-window):** Today, Settings, and Activity fill the window, **Run now** and **?** sit in the top bar, and the **Applied** pill stays on the row as the toggle. On states use the theme's green.
 
 ## Get started
 

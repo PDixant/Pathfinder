@@ -207,7 +207,9 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     expect(matches.get_by_text(TITLE, exact=True)).to_have_count(1)
     expect(match_row.locator(".status-badge", has_text="Applied")).to_be_visible()
     match_row.hover()
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_count(1)
     expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
+    expect(match_row.get_by_role("button", name=f"Skip {TITLE}")).not_to_be_visible()
     expect(match_row.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
     _tab(page, "Applied").click()
     applied = page.get_by_role("table", name="Applied jobs")
@@ -423,7 +425,9 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     assert apply.value.ok
     expect(row.locator(".status-badge", has_text="Applied")).to_be_visible()
     row.hover()
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_count(1)
     expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
+    expect(row.get_by_role("button", name=f"Skip {TITLE}")).not_to_be_visible()
 
     page.get_by_role("button", name="Clear all").click()
     expect(page.get_by_role("button", name="Remove Found: Any time")).to_have_count(0)
@@ -551,8 +555,9 @@ def test_status_rest_affordance(apps, pages):
     """A New row does not rest on an Applied control. Mark applied is not the stage.
 
     Shipped rows may still show one unpressed Mark applied button. Once that cell
-    changes, rest state is the stage itself: New or Applied, with Apply and Skip
-    only after hover or focus, and no second Apply on a row that is already Applied.
+    changes, rest state is the stage itself. A New row offers Applied and Skip
+    after hover or focus. An Applied row keeps that pill, and the pill is the
+    only Applied control. Skip stays off that row.
     """
     app = apps()
     page = pages(app)
@@ -583,8 +588,13 @@ def test_status_rest_affordance(apps, pages):
         expect(applied.get_by_role("button", name=re.compile(r"^Apply$"))).to_have_count(0)
     else:
         _assert_stage_rest(applied, "Applied")
-        expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).not_to_be_visible()
-        expect(applied.get_by_text("Mark applied", exact=True)).to_have_count(0)
+        pill = applied.get_by_role("button", name=re.compile(rf"^Applied, {re.escape(CLOSED)}$"))
+        expect(pill).to_be_visible()
+        expect(pill).to_have_attribute("aria-pressed", "true")
+        expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).to_have_count(1)
+        applied.hover()
+        expect(applied.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()
+        expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).to_have_count(1)
 
     _nav(page, "Pipeline").click()
     card = page.locator(".pcard", has_text=TITLE)
@@ -695,6 +705,10 @@ def _assert_stage_rest(scope, stage):
     expect(scope.get_by_text(stage, exact=True).first).to_be_visible()
     expect(scope.get_by_text("Mark applied", exact=True)).to_have_count(0)
     expect(scope.get_by_role("button", name=re.compile(r"Mark .+ as applied"))).to_have_count(0)
+    if stage == "Applied":
+        # The sticky pill is the toggle, so it is visible at rest. Skip is not.
+        expect(scope.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()
+        return
     expect(scope.get_by_role("button", name=re.compile(r"^Applied\b|^Skip\b"))).not_to_be_visible()
 
 

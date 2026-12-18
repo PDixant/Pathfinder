@@ -530,6 +530,11 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
   color: var(--semantic-positive, var(--positive));
   background: color-mix(in srgb, var(--positive) 12%, var(--fill-chip, var(--surface)));
 }
+button.status-badge { cursor: pointer; appearance: none; }
+button.status-badge.is-applied:hover,
+button.status-badge.is-applied:focus-visible {
+  background: color-mix(in srgb, var(--positive) 22%, var(--fill-chip, var(--surface)));
+}
 .status-badge.is-rejected, .status-menu.is-rejected {
   color: var(--semantic-negative, var(--negative));
   background: color-mix(in srgb, var(--negative) 10%, var(--fill-chip, var(--surface)));

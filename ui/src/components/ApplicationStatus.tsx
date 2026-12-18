@@ -40,8 +40,9 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   const stage = STAGE[current] ?? "";
   const appliedOn = current === "Applied";
   const skippedOn = current === "Skipped";
-  // Later stages use Move. Applied and Skip stay toggles: on marks the stage, off returns to New.
-  const showApplied = current === "New" || appliedOn || skippedOn;
+  // Later stages use Move. A New row offers Applied and Skip on hover. Once Applied, the
+  // sticky pill is the toggle back to New, and Skip stays off that row.
+  const showApplied = current === "New" || skippedOn;
 
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
@@ -119,14 +120,21 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
 
   return (
     <span className={`application-status status-triage ${current === "New" ? "is-new" : ""} ${open ? "is-open" : ""} ${reveal ? "is-revealed" : ""}`}>
-      <span className={`status-badge ${stage}`}>{current}</span>
+      {appliedOn ? (
+        <button type="button" className={`status-badge ${stage}`} title="Applied (A)" aria-pressed={appliedOn}
+          aria-label={`Applied, ${title}`} onClick={() => onChange("New")}>{current}</button>
+      ) : (
+        <span className={`status-badge ${stage}`}>{current}</span>
+      )}
       <span className="status-actions">
         {showApplied && (
           <button type="button" className="status-action" title="Applied (A)" aria-pressed={appliedOn}
-            aria-label={`Applied, ${title}`} onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
+            aria-label={`Applied, ${title}`} onClick={() => onChange("Applied")}>Applied</button>
         )}
-        <button type="button" className="status-action is-skip" title="Skip (S)" aria-pressed={skippedOn}
-          aria-label={`Skip ${title}`} onClick={() => onChange(skippedOn ? "New" : "Skipped")}>Skip</button>
+        {!appliedOn && (
+          <button type="button" className="status-action is-skip" title="Skip (S)" aria-pressed={skippedOn}
+            aria-label={`Skip ${title}`} onClick={() => onChange(skippedOn ? "New" : "Skipped")}>Skip</button>
+        )}
         {move}
         {menu}
       </span>
