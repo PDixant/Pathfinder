@@ -208,6 +208,7 @@ function MoveTo({ title, status, choices, onChange }: {
     if (!open || !trigger.current || !panel.current) return;
     const anchor = trigger.current;
     const list = panel.current;
+    // Place once when opened. Closing on scroll detaches the menu during click/scroll-into-view.
     const bounds = anchor.getBoundingClientRect();
     const left = Math.max(8, Math.min(bounds.left, window.innerWidth - list.offsetWidth - 8));
     const below = bounds.bottom + 5;
@@ -218,14 +219,9 @@ function MoveTo({ title, status, choices, onChange }: {
     const closeOutside = (event: PointerEvent) => {
       if (!list.contains(event.target as Node) && !anchor.contains(event.target as Node)) setOpen(false);
     };
-    const closeMoved = () => setOpen(false);
     window.addEventListener("pointerdown", closeOutside);
-    window.addEventListener("resize", closeMoved);
-    window.addEventListener("scroll", closeMoved, true);
     return () => {
       window.removeEventListener("pointerdown", closeOutside);
-      window.removeEventListener("resize", closeMoved);
-      window.removeEventListener("scroll", closeMoved, true);
     };
   }, [open]);
 

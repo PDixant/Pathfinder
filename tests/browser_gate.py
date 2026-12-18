@@ -235,7 +235,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     trigger.press("Enter")
     interviewing = choices.get_by_role("button", name="Interviewing")
     expect(interviewing).to_be_focused()
-    # Click the choice (more stable than a second Enter if a mid-scan layout shift closes focus).
+    # Click the choice; the menu must stay mounted through click/scroll-into-view during a live run.
     with page.expect_response(_response("jobs", "PATCH")) as status:
         interviewing.click()
     assert status.value.ok
