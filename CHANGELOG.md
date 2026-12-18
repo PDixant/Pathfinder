@@ -5,6 +5,22 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.8.2 (2026-12-18): Safer saves and reliability
+
+**Changed**
+
+- **Automatic Claude scoring needs its own permission** in Settings, Claude and email. Manual Claude actions ask again to explain what follow-up drafts share. The monthly request limit now includes drafts.
+
+**Fixed**
+
+- **Views open before the first scan.** All Saved Postings, Found on Google, and Analytics start out empty instead of failing.
+- **Company edits stay queued** if Pathfinder can't replace the company list, such as when it is open in Excel.
+- **Gmail checks verify the mail server** before sending your app password.
+- **Drafts only attach approved resume PDFs.** Pathfinder checks imported drafts before opening or uploading them.
+- **Incomplete ADP results don't close unseen jobs.**
+- **Spreadsheet exports keep job and company text as text.**
+- **Failed package updates can retry.** Pathfinder also leaves staged Git changes and deleted files alone and won't update during a scan.
+
 ## 1.8.1 (2026-12-17): Runs that don't wait for slow sites
 
 **Changed**
