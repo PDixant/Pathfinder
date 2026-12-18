@@ -221,7 +221,7 @@ The **[full guide](docs/GUIDE.md)** covers everything in detail:
 
 - [Your resume](docs/GUIDE.md#your-resume): what's read from it and how it filters jobs
 - [Settings](docs/GUIDE.md#settings) and [finding new companies](docs/GUIDE.md#finding-new-companies)
-- [Claude's help: fit scores and tailored resumes](docs/GUIDE.md#claudes-help)
+- [AI help (Claude, Gemini, OpenAI, or free Ollama)](docs/GUIDE.md#ai-help-claude-gemini-openai-or-free-ollama)
 - [Recruiter emails](docs/GUIDE.md#recruiter-emails), [people you know](docs/GUIDE.md#people-you-know) and [phone alerts](docs/GUIDE.md#phone-alerts)
 - [All commands](docs/GUIDE.md#commands) and [which files are yours](docs/GUIDE.md#your-files)
 - [The design languages](docs/design/README.md) behind the interface
