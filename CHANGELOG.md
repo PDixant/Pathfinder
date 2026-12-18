@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.1 (2026-12-18): Help is in the side menu again
+
+**Fixed**
+
+- **Report a problem, Suggest a feature, and Support Pathfinder are in the side menu again**, under Help. **?** in the top bar still opens the same three.
+
 ## 1.9.0 (2026-12-18): Screens that use the window
 
 **Changed**
