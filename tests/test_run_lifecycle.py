@@ -1,4 +1,5 @@
 import datetime as dt
+import importlib.util
 import subprocess
 import threading
 from collections import Counter
@@ -7,9 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-try:
-    import tzdata  # noqa: F401 — ZoneInfo on Windows needs the IANA database from this package
-except ImportError:
+if importlib.util.find_spec("tzdata") is None:
     pytest.skip("tzdata is required for ZoneInfo on Windows", allow_module_level=True)
 
 from zoneinfo import ZoneInfo
