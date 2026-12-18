@@ -136,7 +136,7 @@ def test_analytics_chart_fills_stay_off_paper_white():
 
 
 def test_settings_sources_keep_one_copy_and_a_quiet_switch():
-    """Settings load: one Copy TOML, no per-field Copy, Replace resume is the outline button, toasts can wait."""
+    """Settings load: one Copy TOML, no per-field Copy, PDF/.tex uploads stay separate, toasts can wait."""
     root = Path(__file__).resolve().parents[1]
     settings = (root / "ui" / "src" / "screens" / "Settings.tsx").read_text(encoding="utf-8")
     resume = (root / "ui" / "src" / "screens" / "ResumeUpload.tsx").read_text(encoding="utf-8")
@@ -146,8 +146,9 @@ def test_settings_sources_keep_one_copy_and_a_quiet_switch():
     assert "setLeaveGuard" in settings and "Control+S" in settings
     assert "window.confirm" not in settings
     assert "Leave without saving?" in settings
-    assert 'r?.pdf ? "button small" : "button primary"' in resume
-    assert "Replace resume" in resume
+    assert 'file ? "button small" : "button primary"' in resume
+    assert "Replace PDF" in resume and "Replace .tex" in resume
+    assert "Replace resume" not in resume
     assert "export function toastDurationMs" in live
     assert "persist" in live
 
