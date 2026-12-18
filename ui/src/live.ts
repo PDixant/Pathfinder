@@ -63,6 +63,21 @@ export function dismissToast(id: number) {
   set({ toasts: state.toasts.filter((t) => t.id !== id) });
 }
 
+export type RefreshKind = "saved" | "changed" | "schedule" | "reconnect" | "finished";
+const refreshers = new Set<(kind: RefreshKind) => void>();
+
+/** Server-owned screens subscribe here. One event kind is one refresh, even when several events arrive together. */
+export function onLiveRefresh(fn: (kind: RefreshKind) => void) {
+  refreshers.add(fn);
+  return () => { refreshers.delete(fn); };
+}
+
+function refresh(kind: RefreshKind) {
+  if (kind === "saved") set({ saved: state.saved + 1 });
+  else set({ version: state.version + 1 });
+  refreshers.forEach((fn) => fn(kind));
+}
+
 export function seedLog(lines: string[]) {
   if (!state.log.length) set({ log: lines });
 }
@@ -81,7 +96,7 @@ export function setRun(run: Run | null) {
 
 function refreshRun() {
   api<Run | null>("runs/current")
-    .then((run) => run && set({ run }))
+    .then((run) => { if (run) setRun(run); })
     .catch(() => undefined);
 }
 
@@ -97,28 +112,50 @@ function catchUp() {
 type Message = { kind: string; [key: string]: unknown };
 
 function finish(status: Run["status"], error = "") {
-  if (state.run) set({ run: { ...state.run, status, error, finished: new Date().toISOString() } });
-  set({ version: state.version + 1 });
+  if (state.run) set({ run: { ...state.run, status, error, finished: state.run.finished ?? new Date().toISOString() } });
+  refresh("finished");
   refreshRun(); // the server's record is the final word on how the run ended
 }
+
+function eventRun(m: Message) {
+  if (typeof m.run_id === "string" || typeof m.run_id === "number") return String(m.run_id);
+  const snap = m.run;
+  if (snap && typeof snap === "object" && "id" in snap) return String((snap as Run).id);
+  return null;
+}
+
+/** Lifecycle events may name a run. Progress for another run must not move the one on screen. */
+function forCurrentRun(m: Message) {
+  const id = eventRun(m);
+  return !state.run || id == null || id === state.run.id;
+}
+
+let sawHello = false;
+let announcedRun = "";
 
 function handle(m: Message) {
   const run = state.run;
   switch (m.kind) {
-    case "hello":
-      set({ connected: true, run: (m.run as Run | null) ?? state.run });
+    case "hello": {
+      const reconnecting = sawHello;
+      sawHello = true;
+      set({ connected: true });
+      if ("run" in m) setRun((m.run as Run | null) ?? null);
+      if (reconnecting) refresh("reconnect");
       break;
+    }
     case "log":
       set({ log: [...state.log, String(m.line)].slice(-600) });
       break;
     case "run_started": {
-      set({ boards: {}, boardsStartedAt: null, phases: [], step: null });
       const started = (m.run as Run | null | undefined) ?? null;
+      if (!started || started.id !== state.run?.id) set({ boards: {}, boardsStartedAt: null, phases: [], step: null });
       if (!started) {
         refreshRun();
       } else {
-        setRun(started);
-        if (started.source === "schedule") {
+        setRun(started); // started stays the server's Jobs cohort time
+        if (started.source === "schedule" && started.id !== announcedRun) {
+          announcedRun = started.id;
           toast("Your scheduled run started. Its progress is at the bottom of the side bar.");
         }
       }
@@ -129,24 +166,30 @@ function handle(m: Message) {
       else toast(`Found someone to write to at ${m.found} of ${m.asked} ${m.asked === 1 ? "company" : "companies"}.`, "good");
       break;
     case "schedule_changed":
+      refresh("schedule");
+      break;
     case "job_changed":
-      set({ version: state.version + 1 });
+      refresh("changed");
       break;
     case "step_progress":
+      if (!forCurrentRun(m)) break;
       set({ step: { name: String(m.name), done: Number(m.done), total: Number(m.total) } });
       break;
     case "phase":
+      if (!forCurrentRun(m)) break;
       set({ step: null });
       if (run) set({ run: { ...run, phase: String(m.name) } });
       if (!state.phases.includes(String(m.name))) set({ phases: [...state.phases, String(m.name)] });
       catchUp();
       break;
     case "boards_started":
+      if (!forCurrentRun(m)) break;
       set({ boardsStartedAt: Date.now(), phases: state.phases.includes("boards") ? state.phases : [...state.phases, "boards"] });
       if (run) set({ run: { ...run, phase: "boards", total: Number(m.total), done: 0 } });
       catchUp();
       break;
     case "board_done":
+      if (!forCurrentRun(m)) break;
       catchUp();
       set({
         boards: { ...state.boards, [String(m.company)]: (m.outcome as BoardOutcome | undefined) ?? (m.ok ? "read" : "error") },
@@ -166,40 +209,48 @@ function handle(m: Message) {
       set({ updateStep: String(m.text) });
       break;
     case "waiting":
-      if (run) set({ run: { ...run, waiting: (m.companies as string[]) ?? [] } });
+      if (forCurrentRun(m) && run) set({ run: { ...run, waiting: (m.companies as string[]) ?? [] } });
       break;
     case "rate_limited":
-      if (run) set({ run: { ...run, rate_limited: [...run.rate_limited, String(m.site)].slice(-20) } });
+      if (forCurrentRun(m) && run) set({ run: { ...run, rate_limited: [...run.rate_limited, String(m.site)].slice(-20) } });
       break;
     case "new_match":
-      if (run) set({ run: { ...run, new: [...run.new, String(m.text)] } });
+      if (forCurrentRun(m) && run) set({ run: { ...run, new: [...run.new, String(m.text)] } });
       break;
     case "matches_saved":
-      set({ saved: state.saved + 1 });
+      if (forCurrentRun(m)) refresh("saved");
       break;
     case "run_cancelling":
-      if (run) set({ run: { ...run, cancelled: true, phase: "cancelling" } });
+      if (forCurrentRun(m) && run) set({ run: { ...run, cancelled: true, phase: "cancelling" } });
       break;
-    case "run_finished": {
-      const n = Number(m.new ?? 0);
-      const cancelled = run?.cancelled;
-      finish(cancelled ? "cancelled" : "finished");
-      toast(
-        cancelled
-          ? "Run stopped. Boards not read yet are read next run."
-          : `Run finished: ${n} new ${n === 1 ? "match" : "matches"}.`,
-        n > 0 ? "good" : "info",
-      );
+    case "run_finished":
+    case "run_failed":
+    case "run_skipped": {
+      if (!forCurrentRun(m)) break;
+      const snap = m.run as Run | undefined;
+      const cancelled = Boolean(snap?.cancelled ?? run?.cancelled);
+      if (snap) {
+        setRun(snap);
+        refresh("finished");
+        refreshRun();
+      }
+      if (m.kind === "run_failed") {
+        if (!snap) finish("failed", String(m.error ?? ""));
+        toast(`Run failed: ${m.error ?? "see the log"}`, "bad");
+      } else if (m.kind === "run_skipped") {
+        if (!snap) finish("skipped", "Another run was going, so this one did not start.");
+        toast("Another run was going (a terminal or the scheduled task), so this one did not start.", "bad");
+      } else {
+        const found = Number(m.new ?? 0);
+        if (!snap) finish(cancelled ? "cancelled" : "finished");
+        toast(
+          cancelled ? "Run stopped. Boards not read yet are read next run."
+            : `Run finished: ${found} new ${found === 1 ? "match" : "matches"}.`,
+          found > 0 ? "good" : "info",
+        );
+      }
       break;
     }
-    case "run_failed":
-      finish("failed", String(m.error ?? ""));
-      toast(`Run failed: ${m.error ?? "see the log"}`, "bad");
-      break;
-    case "run_skipped":
-      finish("skipped", "Another run was going, so this one did not start.");
-      toast("Another run was going (a terminal or the scheduled task), so this one did not start.", "bad");
-      break;
   }
 }
 

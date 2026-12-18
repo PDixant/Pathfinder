@@ -11,6 +11,7 @@ A computer with no password store (or only one that keeps secrets in a plain fil
 from __future__ import annotations
 
 import imaplib
+import ssl
 
 from .base import *  # noqa: F401,F403
 
@@ -30,6 +31,11 @@ SOURCES = {}  # name -> "environment", "password store" or ".env", filled by loa
 
 class NoPasswordStore(ValueError):
     """There's no password store, and you haven't agreed to a plain file yet."""
+
+
+def open_verified_imap(host, *, timeout):
+    """Authenticate the mail server before the caller supplies an app password."""
+    return imaplib.IMAP4_SSL(host, ssl_context=ssl.create_default_context(), timeout=timeout)
 
 
 def _secure(backend):
@@ -145,6 +151,16 @@ def delete_key(name, env_path=None):
         SOURCES.pop(name, None)
 
 
+def _env_candidates(path=None):
+    """The .env file Pathfinder writes and the .env.txt name Notepad may leave behind."""
+    path = path or ENV_PATH
+    out = []
+    for candidate in (path, path.with_name(path.name + ".txt")):
+        if candidate not in out:
+            out.append(candidate)
+    return out
+
+
 def _env_lines(path):
     try:
         raw = path.read_bytes()
@@ -160,10 +176,15 @@ def _is_line_for(line, name):
 
 
 def _remove_from_env(path, name):
-    lines = _env_lines(path)
-    kept = [l for l in lines if not _is_line_for(l, name)]
-    if len(kept) != len(lines):
-        path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    for candidate in _env_candidates(path):
+        lines = _env_lines(candidate)
+        kept = [l for l in lines if not _is_line_for(l, name)]
+        if len(kept) != len(lines):
+            if kept:
+                candidate.write_text("\n".join(kept) + "\n", encoding="utf-8")
+                private_file(candidate)
+            else:
+                candidate.unlink(missing_ok=True)
 
 
 def _write_env(path, name, value):
@@ -230,7 +251,7 @@ def test_key(name, cfg=None):
             if not (address and password):
                 return False, "Set both the Gmail address and the app password."
             server = ((cfg or {}).get("outreach") or {}).get("imap_server", "imap.gmail.com")
-            box = imaplib.IMAP4_SSL(server, timeout=15)
+            box = open_verified_imap(server, timeout=15)
             try:
                 box.login(address, password.replace(" ", ""))
             finally:
@@ -241,6 +262,8 @@ def test_key(name, cfg=None):
             return True, f"Signed in to {server}."
     except imaplib.IMAP4.error:
         return False, "Gmail refused the address and app password."
+    except ssl.SSLCertVerificationError:
+        return False, "Couldn't verify the mail server. No password was sent."
     except requests.RequestException as exc:
         return False, f"Could not reach the service ({exc.__class__.__name__})."
     except OSError as exc:

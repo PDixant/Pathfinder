@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
+from .spreadsheet import csv_text
 
 
-def _aware(stamp):
-    """A saved time as a UTC-aware datetime (older rows may lack the offset)."""
-    try:
-        t = dt.datetime.fromisoformat(stamp) if stamp else None
-    except ValueError:
-        return None
-    return t.replace(tzinfo=dt.timezone.utc) if t and t.tzinfo is None else t
+POSTINGS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS postings (
+        key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
+        locations TEXT, url TEXT, posted TEXT, first_seen TEXT, last_seen TEXT,
+        closed TEXT, open INTEGER, baseline INTEGER, text BLOB, detail_checked TEXT);
+    CREATE INDEX IF NOT EXISTS postings_board ON postings(board);
+    CREATE INDEX IF NOT EXISTS postings_open ON postings(open);
+"""
 
 
 # ----------------------------------------------------------------- local postings store
@@ -18,57 +20,75 @@ class PostingStore:
     """Every posting from every board, kept locally in SQLite. Filtering reads from here,
     so changing your rules or re-running the filters never touches the job boards."""
 
-    def __init__(self, path, keep_days=7):
+    def __init__(self, path, keep_days=5):
         self.keep_days = keep_days  # descriptions are kept for postings first seen within this many days
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
-        self.db.executescript("""
-            CREATE TABLE IF NOT EXISTS postings (
-                key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
-                locations TEXT, url TEXT, posted TEXT, first_seen TEXT, last_seen TEXT,
-                closed TEXT, open INTEGER, baseline INTEGER, text BLOB);
-            CREATE INDEX IF NOT EXISTS postings_board ON postings(board);
-            CREATE INDEX IF NOT EXISTS postings_open ON postings(open);""")
+        self.db.executescript(POSTINGS_SCHEMA)
+        columns = {r["name"] for r in self.db.execute("PRAGMA table_info(postings)")}
+        if "detail_checked" not in columns:
+            try:
+                self.db.execute("ALTER TABLE postings ADD COLUMN detail_checked TEXT")
+                self.db.commit()
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc).lower():
+                    raise
 
     def keys_with_text(self):
         return {r[0] for r in self.db.execute("SELECT key FROM postings WHERE text IS NOT NULL")}
 
+    def detail_states(self):
+        """Plain tuples for fetch workers: first seen, posted, last detail check, and whether text is saved."""
+        return {r["key"]: (r["first_seen"], r["posted"], r["detail_checked"], bool(r["has_text"]))
+                for r in self.db.execute(
+                    "SELECT key, first_seen, posted, detail_checked, length(text) > 0 AS has_text FROM postings")}
+
     def boards(self):
         return {r[0] for r in self.db.execute("SELECT DISTINCT board FROM postings")}
 
-    def save_board(self, board, company, provider, postings, now, complete, first_time, commit=True, closes=None):
+    def save_board(self, board, company, provider, postings, now, complete, first_time, commit=True, closes=None,
+                   keep_keys=()):
         """Save one board's list. commit=False leaves it to the caller, to save many boards in one go.
         closes(locations): whether a posting missing from a complete list is really gone (None = always)."""
         stamp = now.isoformat()
-        existing = {r["key"]: r for r in self.db.execute(
-            "SELECT key, locations, first_seen, text IS NOT NULL AS has_text FROM postings WHERE board = ?", (board,))}
-        # A board that sends descriptions with its list sends them on every read: a posting older
-        # than the window doesn't get its trimmed description saved again.
-        cutoff = (now - dt.timedelta(days=self.keep_days)).isoformat() if self.keep_days and self.keep_days > 0 else ""
-        new = 0
+        # Look up by posting key, including a posting that has moved between board URLs.
+        unique = {}
         for p in postings:
+            unique[p["key"]] = p  # one requisition has one row even if a page repeats it
+        keys, existing = list(unique), {}
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            existing.update({r["key"]: r for r in self.db.execute(
+                f"SELECT key, locations, first_seen FROM postings WHERE key IN ({','.join('?' * len(chunk))})", chunk)})
+        cutoff = now - dt.timedelta(days=self.keep_days) if self.keep_days and self.keep_days > 0 else None
+        new = 0
+        for p in unique.values():
             locations = json.dumps(p.get("locations") or [])
             posted = p["posted"].isoformat() if p.get("posted") else None
             old = existing.get(p["key"])
-            text = None
-            if p.get("text") is not None and not (old and (old["has_text"] or (cutoff and (old["first_seen"] or "") < cutoff))):
-                text = zlib.compress(p["text"][:50000].encode("utf-8"))
+            body = p.get("text")
+            first_seen = parse_date(old["first_seen"]) if old and cutoff else None
+            retain = not (first_seen and first_seen < cutoff) or p["key"] in keep_keys
+            # An omitted or blank description isn't evidence that the old one was withdrawn.
+            text = zlib.compress(body[:50000].encode("utf-8")) if retain and isinstance(body, str) and body.strip() else None
+            checked = stamp if p.get("detail_attempted") else None
             if old:
                 if not p.get("locations"):
                     locations = old["locations"]  # keep locations learned from a detail page
                 self.db.execute(
-                    "UPDATE postings SET company=?, provider=?, title=?, locations=?, url=?,"
+                    "UPDATE postings SET board=?, company=?, provider=?, title=?, locations=?, url=COALESCE(?, url),"
                     " posted=COALESCE(posted, ?), last_seen=?, open=1, closed=NULL,"
-                    " text=COALESCE(text, ?) WHERE key=?",
-                    (company, provider, p["title"], locations, p["url"], posted, stamp, text, p["key"]))
+                    " text=COALESCE(?, text), detail_checked=COALESCE(?, detail_checked) WHERE key=?",
+                    (board, company, provider, p["title"], locations, p["url"] or None, posted, stamp, text,
+                     checked, p["key"]))
             else:
                 new += 1
                 self.db.execute(
-                    "INSERT OR REPLACE INTO postings (key, board, company, provider, title, locations, url,"
-                    " posted, first_seen, last_seen, open, baseline, text) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?)",
+                    "INSERT INTO postings (key, board, company, provider, title, locations, url,"
+                    " posted, first_seen, last_seen, open, baseline, text, detail_checked) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
                     (p["key"], board, company, provider, p["title"], locations, p["url"], posted,
-                     stamp, stamp, 1 if first_time else 0, text))
+                     stamp, stamp, 1 if first_time else 0, text, checked))
         if complete:  # a full list proves anything missing from it was taken down
             gone = [r["key"] for r in self.db.execute(
                 "SELECT key, locations FROM postings WHERE board=? AND open=1 AND last_seen<?", (board, stamp))
@@ -106,7 +126,7 @@ class PostingStore:
         return r[0] or 0, r[1] or 0
 
     def prune(self, keep_days, keep_keys=(), now=None):
-        """Keep postings.db to about a week of detail. Postings taken down more than keep_days ago are
+        """Bound untracked posting detail. Postings taken down more than keep_days ago are
         deleted. Open postings first seen more than keep_days ago lose their saved description but
         keep their row, so the next read still knows them and they never come back as new. Jobs
         in your tracker keep everything. Returns (deleted, descriptions dropped)."""
@@ -115,12 +135,22 @@ class PostingStore:
         since = ((now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=keep_days)).isoformat()
         self.db.execute("CREATE TEMP TABLE IF NOT EXISTS keep (key TEXT PRIMARY KEY)")
         self.db.execute("DELETE FROM keep")
-        self.db.executemany("INSERT OR IGNORE INTO keep (key) VALUES (?)", [(k,) for k in keep_keys])
+        self.db.executemany("INSERT OR IGNORE INTO keep (key) VALUES (?)", ((k,) for k in keep_keys))
         gone = self.db.execute("DELETE FROM postings WHERE open=0 AND closed IS NOT NULL AND closed < ?"
                                " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
         dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
                                   " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
         self.db.commit()
+        # Dropped descriptions can leave a large WAL after the last reader lets go. Truncate it
+        # when the checkpoint can finish immediately; a busy app or reader keeps the WAL for later.
+        previous_timeout = self.db.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.db.execute("PRAGMA busy_timeout=0")
+        try:
+            self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
+        finally:
+            self.db.execute(f"PRAGMA busy_timeout={int(previous_timeout)}")
         return gone, dropped
 
     def free_share(self):
@@ -141,24 +171,27 @@ class PostingStore:
         """The 'all postings' list for Excel: open postings first seen in the last `hours` hours
         (0 for every open posting), newest first. Each run rewrites it, so it never grows past a
         day's worth. Older postings stay in postings.db, which needs them to tell new from seen."""
-        rows = self.db.execute(
-            "SELECT first_seen, posted, company, title, locations, provider, url, key FROM postings"
-            " WHERE open=1 ORDER BY COALESCE(posted, first_seen) DESC").fetchall()
+        where, params = "open=1", ()
         if hours:
             since = (now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(hours=hours)
-            rows = [r for r in rows if _aware(r["first_seen"]) and _aware(r["first_seen"]) >= since]
+            where += " AND julianday(first_seen) >= julianday(?)"
+            params = (since.isoformat(),)
         tmp = path.with_name(path.stem + ".saving.csv")
         try:
             with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
                 w.writerow(["First seen", "Posted", "Company", "Title", "Location", "Board",
                             "In your tracker", "Link"])
-                for r in rows:
+                # Filter before sorting and iterate the cursor without holding every output row in memory.
+                for r in self.db.execute(
+                    "SELECT first_seen, posted, company, title, locations, provider, url, key FROM postings"
+                    f" WHERE {where} ORDER BY COALESCE(posted, first_seen) DESC", params
+                ):
                     first, posted = to_local_naive(r["first_seen"]), to_local_naive(r["posted"])
                     w.writerow([f"{first:%Y-%m-%d %H:%M}" if first else "",
-                                f"{posted:%Y-%m-%d}" if posted else "", r["company"], r["title"],
-                                "; ".join(json.loads(r["locations"] or "[]")), r["provider"],
-                                "yes" if r["key"] in tracked else "", r["url"]])
+                                f"{posted:%Y-%m-%d}" if posted else "", csv_text(r["company"]),
+                                csv_text(r["title"]), csv_text("; ".join(json.loads(r["locations"] or "[]"))),
+                                csv_text(r["provider"]), "yes" if r["key"] in tracked else "", csv_text(r["url"])])
             replace_file(tmp, path)
         except PermissionError:
             log.warning("%s is open in another program; it will be updated next run.", path.name)

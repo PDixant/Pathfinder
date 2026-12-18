@@ -1,8 +1,9 @@
 """The local API behind the desktop app (app.py).
 
-It listens on 127.0.0.1 only. Every /api call must carry the token that app.py hands to its own
-window, and requests addressed to any other host name are refused, so other programs and web
-pages cannot drive it. Runs started here use the same run_once as the command line, under the
+It listens on 127.0.0.1 only. Every /api call must carry the app token in the X-Token header;
+only the live-events stream may also use a separate short token in the query string. Requests
+addressed to any other host name are refused, so other programs and web pages cannot drive it.
+Runs started here use the same run_once as the command line, under the
 same lock, so the app, a terminal and the scheduled task never run at the same time.
 
 Opening the app makes it the place you edit Status, Notes and Outreach (they live in
@@ -12,13 +13,15 @@ while a run holds companies.csv are queued and applied when the run saves.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hmac
+import secrets
 import sqlite3
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
@@ -28,15 +31,18 @@ from .tracked import *  # noqa: F401,F403
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
-from .runner import run_once, refresh_scores
+from .runner import RunControl, run_once, refresh_scores
 from .scheduler import Scheduler
+from .runstate import CLOCKS, clocks
 from . import searchbuilder
 from . import skills as skills_module
 from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
+from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
+from .alerts_api import alerts_router
 from . import __version__
 from . import keys as keystore
 from . import settings as settings_module
@@ -52,6 +58,31 @@ RUN_MODES = {
     "check": "Check one company",
     "scores": "Refresh company signals",
 }
+
+
+def jobs_response(request, jobs):
+    """Encode the JSON-native Jobs list once; compress only for clients that accept it."""
+    response = JSONResponse(jobs, headers={"Vary": "Accept-Encoding"})
+    # Most loopback clients accept gzip. Leave small and legacy-client bodies alone.
+    if len(response.body) < 1024:
+        return response
+    qualities = {}
+    for item in ",".join(request.headers.getlist("accept-encoding")).split(","):
+        coding, _, params = item.partition(";")
+        name, _, value = params.strip().partition("=")
+        try:
+            quality = float(value) if name.lower().strip() == "q" else float(not params)
+        except ValueError:
+            quality = 0.0
+        qualities[coding.strip().lower()] = quality if 0 < quality <= 1 else 0.0
+    quality = qualities.get("gzip", qualities.get("*", 0))
+    if not quality or quality < qualities.get("identity", 0):
+        return response
+    body = gzip.compress(response.body, compresslevel=1, mtime=0)
+    if len(body) >= len(response.body):
+        return response
+    return Response(body, media_type="application/json",
+                    headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
 
 
 # ----------------------------------------------------------------- reading files safely
@@ -121,6 +152,36 @@ def set_meta_value(cfg, name, value):
     try:
         with db:
             set_meta(db, name, value)
+    finally:
+        db.close()
+
+
+def handoff_after_update(cfg, runs):
+    """Consume only a request for the running revision, and only after Runs accepts it."""
+    db = connect(cfg)
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            value = get_meta(db, "run_after_update")
+            if not value:
+                return
+            if value in AFTER_UPDATE_MODES:  # the previous updater only saved these after success
+                mode = value
+            else:
+                try:
+                    pending = json.loads(value)
+                    mode = pending["mode"]
+                    if pending["target"] != updates.running_target():
+                        return
+                except (TypeError, ValueError, KeyError, updates.UpdateProblem):
+                    return
+            if mode not in AFTER_UPDATE_MODES:
+                return
+            runs.start(mode, source="app")
+            set_meta(db, "run_after_update", "")
+            log.info("Updated. Started the run you asked for.")
+    except (sqlite3.Error, HTTPException) as exc:
+        log.info("The run requested after the update is still pending: %s", exc)
     finally:
         db.close()
 
@@ -242,6 +303,8 @@ class Runs:
         self.lock = threading.Lock()
         self.thread = None
         self.current = None
+        self.control = None
+        self.closing = False
         self.notify = None  # set by the desktop app when it has a tray icon
         self.scoring = None
         self.finding = None
@@ -253,105 +316,120 @@ class Runs:
 
     def snapshot(self):
         with self.lock:
-            run = dict(self.current) if self.current else None
-            if run:
-                run["new"] = list(run["new"])
-                run["requests"] = dict(LIMITER.counts.most_common(6)) if run["status"] == "running" else run.get(
-                    "requests", {})
+            return self._snapshot_locked()
+
+    def _snapshot_locked(self):
+        run = dict(self.current) if self.current else None
+        if run:
+            run["new"] = list(run["new"])
+            if run["status"] == "running" and run["phase"] != "starting":
+                run["requests"] = dict(LIMITER.counts.most_common(6))
         return run
 
-    def start(self, mode, search=None, company=None, source="app"):
+    def start(self, mode, search=None, company=None, source="app", scheduled_slot=None):
         if mode not in RUN_MODES:
             raise HTTPException(400, f"Unknown run mode {mode!r}. Use one of: {', '.join(RUN_MODES)}.")
         if mode == "check" and not company:
             raise HTTPException(400, "Say which company to check.")
         with self.lock:
+            if self.closing:
+                raise HTTPException(409, "Pathfinder is closing.")
             if self.active():
                 raise HTTPException(409, "A run is already going in this window.")
             if lock_held_elsewhere():
                 raise HTTPException(409, "A run is going in a terminal or the scheduled task. "
                                          "Try again when it finishes.")
+            started = dt.datetime.now(dt.timezone.utc)
+            self.control = RunControl()
             self.current = {
                 "id": uuid.uuid4().hex[:8], "mode": mode, "source": source,
                 "label": f"Check {company}" if mode == "check" else RUN_MODES[mode], "status": "running",
-                "phase": "starting", "started": dt.datetime.now(dt.timezone.utc).isoformat(), "finished": None,
+                "phase": "starting", "started": started.isoformat(), "finished": None,
                 "done": 0, "total": None, "last_company": "", "failed_boards": 0, "new": [],
-                "rate_limited": [], "waiting": [], "error": "", "cancelled": False}
+                "rate_limited": [], "waiting": [], "requests": {}, "error": "", "cancelled": False}
             # Not a daemon: closing the window waits for a run to save before the app exits.
-            self.thread = threading.Thread(target=self._work, args=(mode, search, company, source),
-                                           name="jobwatcher-run")
-            self.thread.start()
-            return dict(self.current)
+            prior_thread = self.thread
+            self.thread = threading.Thread(
+                target=self._work, args=(mode, search, company, source, started, self.current["id"],
+                                         self.control, scheduled_slot), name="jobwatcher-run")
+            try:
+                self.thread.start()
+            except Exception:
+                self.thread, self.current, self.control = prior_thread, None, None
+                raise
+            return self._snapshot_locked()
 
     def cancel(self):
         with self.lock:
-            if not self.active():
+            if not self.active() or self.current["status"] != "running":
                 raise HTTPException(404, "No run is going in this window.")
-            CANCEL.set()
+            if not self.control.cancel():
+                raise HTTPException(409, "The run is finishing.")
             self.current["cancelled"] = True
             self.current["phase"] = "cancelling"
-        self.hub.publish("run_cancelling", {})
-        return self.snapshot()
+            run = self._snapshot_locked()
+            self.hub.publish("run_cancelling", {"run_id": run["id"], "run": run})
+            return run
 
     def wait(self, timeout=None):
         if self.thread:
             self.thread.join(timeout)
 
-    def _work(self, mode, search, company, source):
+    def shutdown(self):
+        with self.lock:
+            self.closing = True
+            if self.active() and self.current["status"] == "running" and self.control.cancel():
+                log.info("Closing: stopping the run, then saving what it found. This can take a minute.")
+        self.wait()
+
+    def _work(self, mode, search, company, source, started, run_id, control, scheduled_slot):
         try:
             cfg = load_config()
-        except ConfigError as exc:
-            emit("run_failed", error=f"Settings problem: {exc}")
-            return
-        SETTINGS["career_sites"] = bool(cfg["career_sites"]["enabled"])
-        if self.notify:
-            cfg["desktop_notifications"] = False  # the tray says it instead
-        try:
+            if self.notify:
+                cfg["desktop_notifications"] = False  # the tray says it instead
             if mode == "scores":
-                refresh_scores(cfg, source=source)
+                refresh_scores(cfg, source=source, started=started, run_id=run_id, control=control)
                 return
-            added = []
-
-            def note_added(kind, data):
-                if kind == "company_added":
-                    added.append((data["company"], data.get("how", "")))
-            on_event(note_added)
-            try:
-                found = run_once(
-                    cfg, offline=(mode == "refilter"), since_check=(mode == "since"),
-                    search=True if mode == "search" else False if mode in ("refilter", "check", "career_pages") else search,
-                    find_pages=(mode == "career_pages"), verify=(mode == "check"),
-                    only=[company] if mode == "check" else "missing" if mode == "career_pages" else None,
-                    label=f"Checked {company}" if mode == "check" else None, source=source)
-            finally:
-                off_event(note_added)
+            summary = {}
+            found = run_once(
+                cfg, offline=(mode == "refilter"), since_check=(mode == "since"),
+                search=True if mode == "search" else False if mode in ("refilter", "check", "career_pages") else search,
+                find_pages=(mode == "career_pages"), verify=(mode == "check"),
+                only=[company] if mode == "check" else "missing" if mode == "career_pages" else None,
+                label=f"Checked {company}" if mode == "check" else None, source=source, started=started,
+                run_id=run_id, control=control, scheduled_slot=scheduled_slot, summary=summary)
+            added = summary.get("companies_added")
             if added and self.notify and cfg["alerts"].get("companies_added", True):
                 self.notify(*alerts.companies_message(added))
             if found and self.notify:
                 self.notify(f"{len(found)} new {'match' if len(found) == 1 else 'matches'}",
                             "\n".join(f"{m['company']}: {m['title']}" if isinstance(m, dict) else str(m) for m in found[:4]))
-            if found and mode != "refilter":
-                started = self.current["started"] if self.current else ""
-                keys = [k for k, j in load_jobs(cfg).items() if j.get("open") and (j.get("found") or "") >= started]
-                self.score(cfg, keys)
-            if mode != "refilter" and not CANCEL.is_set():
+            if mode != "refilter" and self.snapshot()["status"] == "finished":
+                self.score(cfg, summary.get("new_keys"), automatic=True)
                 self.find_recruiters(cfg)
         except Busy:
             pass
-        except Exception:
+        except ConfigError as exc:
+            self._on_event("run_failed", {"error": f"Settings problem: {exc}", "run_id": run_id})
+        except Exception as exc:
+            self._on_event("run_failed", {"error": str(exc), "run_id": run_id})
             log.exception("Run failed")
 
-    def score(self, cfg, keys):
+    def score(self, cfg, keys, *, automatic=False):
         """Claude fit scores for these matches on a side thread (a new run can start meanwhile)."""
-        if not keys or not cfg["ai"]["score_new_matches"] or not os.environ.get("ANTHROPIC_API_KEY"):
-            return
+        if not keys or not os.environ.get("ANTHROPIC_API_KEY"):
+            return False
+        if automatic and (not cfg["ai"]["score_new_matches"] or not ai.consented(cfg, automatic=True)):
+            return False
         with self.lock:
             if self.scoring and self.scoring.is_alive():
-                return
+                return False
             def work():
-                ai.score_new(cfg, keys, on_each=lambda key: self.hub.publish("job_changed", {"key": key}))
+                ai.score_new(cfg, keys, on_each=lambda key: self.hub.publish("job_changed", {"key": key}),
+                             automatic=automatic)
             self.scoring = threading.Thread(target=work, name="jobwatcher-fit", daemon=True)
             self.scoring.start()
+        return True
 
     def find_recruiters(self, cfg):
         """People to write to at your newest matches, on a side thread, when you've turned it on."""
@@ -388,7 +466,14 @@ class Runs:
     def _on_event(self, kind, data):
         with self.lock:
             run = self.current
-            if run and run["status"] == "running":
+            if not data.get("run_id"):
+                # Not emitted by a run (e.g. changes from Add company).
+                if kind == "company_added":
+                    self.hub.publish(kind, data)
+                return
+            if not run or data["run_id"] != run["id"] or run["status"] != "running":
+                return
+            if run["phase"] != "cancelling" or kind not in ("phase", "boards_started"):
                 if kind == "phase":
                     run["phase"] = data.get("name", "")
                 elif kind == "boards_started":
@@ -405,18 +490,18 @@ class Runs:
                 elif kind == "new_match":
                     run["new"].append(data.get("text", ""))
                 elif kind in ("run_finished", "run_failed", "run_skipped"):
-                    run.update(status={"run_finished": "cancelled" if run["cancelled"] else "finished",
+                    run.update(status={"run_finished": data.get("status", "finished"),
                                        "run_failed": "failed", "run_skipped": "skipped"}[kind],
-                               finished=dt.datetime.now(dt.timezone.utc).isoformat(),
+                               finished=data.get("finished") or dt.datetime.now(dt.timezone.utc).isoformat(),
                                error=data.get("error", "") or (
-                                   "Another run was going, so this one did not start."
+                                   "A scan already covered this scheduled time." if data.get("reason") == "covered"
+                                   else "Another run was going, so this one did not start."
                                    if kind == "run_skipped" else ""),
-                               requests=dict(LIMITER.counts.most_common(6)))
-        if kind == "run_started":
-            # The window only knows about runs it started itself; send the rest (the scheduler's)
-            # so their progress shows too.
-            data = {**data, "run": self.snapshot()}
-        self.hub.publish(kind, data)
+                               requests=dict(LIMITER.counts.most_common(6)) if run["phase"] != "starting" else {})
+                    run["cancelled"] = run["status"] == "cancelled"
+            if kind in ("run_started", "run_finished", "run_failed", "run_skipped"):
+                data = {**data, "run": self._snapshot_locked()}
+            self.hub.publish(kind, data)
 
 
 # ----------------------------------------------------------------- signals from descriptions
@@ -524,18 +609,19 @@ def follow_ups(cfg, jobs, now=None):
 def pipeline_stats(jobs, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     by_status = Counter(j.get("status") or "New" for j in jobs.values())
-    applied = [parse_date(j.get("applied")) for j in jobs.values() if j.get("applied")]
+    applications = [j for j in jobs.values() if is_application(j)]
+    applied = [parse_date(j.get("applied")) for j in applications if j.get("applied")]
     applied = [a for a in applied if a]
     weeks = []
     start = (now - dt.timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     for back in range(7, -1, -1):
         lo = start - dt.timedelta(weeks=back)
         weeks.append({"week": lo.date().isoformat(), "applied": sum(1 for a in applied if lo <= a < lo + dt.timedelta(weeks=1))})
-    heard = sum(by_status.get(s, 0) for s in ("Interviewing", "Offer", "Rejected"))
-    sent = len(applied)
+    heard = sum(j.get("status") in ("Interviewing", "Offer", "Rejected") for j in applications)
+    sent = len(applications)
     fits = Counter((j.get("fit") or {}).get("verdict") for j in jobs.values() if j.get("open") and j.get("fit"))
     return {"by_status": {s: by_status.get(s, 0) for s in STATUSES}, "applied_total": sent,
-            "applied_weeks": weeks, "heard_back": heard,
+            "applied_weeks": weeks, "undated_applications": sent - len(applied), "heard_back": heard,
             "response_rate": round(heard / sent * 100) if sent else None,
             "fit": {"APPLY": fits.get("APPLY", 0), "STRETCH": fits.get("STRETCH", 0), "SKIP": fits.get("SKIP", 0)}}
 
@@ -593,9 +679,13 @@ def code_stamp():
     return count, newest
 
 
-def create_app(token, dev=False, schedule=False):
+def create_app(token, dev=False, schedule=False, events_token=None):
+    if events_token is None:
+        events_token = secrets.token_urlsafe(16)
     hub, files, companies_file = EventHub(), Files(), CompaniesFile()
     runs, job_signals = Runs(hub), Signals()
+    reviewed_update = updates.ReviewedUpdate()
+    scheduler = Scheduler(runs, lambda: not runs.active() and not lock_held_elsewhere())
     imports = {}  # spreadsheet previews waiting for confirmation
     try:
         use_app_for_edits(load_config())  # from now on the app is where you edit
@@ -613,34 +703,26 @@ def create_app(token, dev=False, schedule=False):
 
     @asynccontextmanager
     async def lifespan(_app):
-        yield
-        detach()
+        if schedule:
+            scheduler.start()
+        try:
+            yield
+        finally:
+            scheduler.close()
+            runs.shutdown()
+            detach()
 
     app = FastAPI(title="Pathfinder", docs_url="/api/docs" if dev else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if dev else None, lifespan=lifespan)
     app.state.runs, app.state.hub, app.state.files, app.state.detach = runs, hub, files, detach
-    scheduler = Scheduler(runs, lambda: not runs.active() and not lock_held_elsewhere())
     app.state.scheduler = scheduler
+    app.state.events_token = events_token
     if schedule:
-        scheduler.start()
-
         def run_after_update():
             """You pressed Update, then run: the new version starts the run you asked for."""
             cfg, _ = files.config()
-            if cfg is None:
-                return
-            try:
-                mode = meta_value(cfg, "run_after_update")
-                if mode:
-                    set_meta_value(cfg, "run_after_update", "")
-            except sqlite3.Error:
-                return
-            if mode in AFTER_UPDATE_MODES:
-                log.info("Updated. Starting the run you asked for.")
-                try:
-                    runs.start(mode, source="app")
-                except HTTPException as exc:
-                    log.info("The run you asked for didn't start: %s", exc.detail)
+            if cfg is not None:
+                handoff_after_update(cfg, runs)
         threading.Timer(3.0, run_after_update).start()  # once the window has opened
 
     @app.middleware("http")
@@ -649,8 +731,14 @@ def create_app(token, dev=False, schedule=False):
         if host not in ALLOWED_HOSTS:
             return JSONResponse({"detail": "This server only answers the Pathfinder window."}, 403)
         if request.url.path.startswith("/api/"):
-            given = request.headers.get("x-token") or request.query_params.get("token") or ""
-            if not hmac.compare_digest(given.encode(), token.encode()):
+            header = request.headers.get("x-token") or ""
+            if hmac.compare_digest(header.encode(), token.encode()):
+                pass
+            elif request.url.path == "/api/events":
+                query = request.query_params.get("token") or ""
+                if not hmac.compare_digest(query.encode(), events_token.encode()):
+                    return JSONResponse({"detail": "Missing or wrong app token. Reopen the app."}, 401)
+            else:
                 return JSONResponse({"detail": "Missing or wrong app token. Reopen the app."}, 401)
         response = await call_next(request)
         response.headers["Cache-Control"] = response.headers.get("Cache-Control", "no-store")
@@ -808,9 +896,12 @@ def create_app(token, dev=False, schedule=False):
         s, o = cfg["search"], cfg["outreach"]
         provider = s.get("provider", "serper")
         key_names = {"serper": "SERPER_API_KEY", "brave": "BRAVE_API_KEY", "serpapi": "SERPAPI_API_KEY"}
+        run_times = clocks(cfg, state)
         return {
-            "last_run": state.get("last_run"), "last_check": state.get("last_check"), "edits_in": edits_in(cfg),
+            "last_run": state.get("last_run"), **{name: run_times[name] for name in CLOCKS}, "edits_in": edits_in(cfg),
             "jobs": {"tracked": len(jobs), "open": sum(1 for j in jobs.values() if j.get("open")),
+                     "matches": sum(1 for j in jobs.values() if j.get("open") and not is_application(j)),
+                     "applications": sum(1 for j in jobs.values() if is_application(j)),
                      "new_24h": sum(1 for j in jobs.values()
                                     if (parse_date(j.get("found")) or now) > now - dt.timedelta(hours=24))},
             "companies": {"listed": len(rows), "enabled": enabled, "results": dict(results)},
@@ -873,7 +964,7 @@ def create_app(token, dev=False, schedule=False):
         return out
 
     @app.get("/api/jobs")
-    def jobs():
+    def jobs(request: Request):
         cfg = config_or_fail()
         scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in files.company_rows(cfg)}
         tracked = files.jobs(cfg)
@@ -883,14 +974,23 @@ def create_app(token, dev=False, schedule=False):
         same = same_job_groups(tracked.values(), ranks)
         asked, mine, posted = outreach_app.looked_up(cfg), outreach_app.my_contacts(cfg), {}
         for j in tracked.values():
-            posted.setdefault(j.get("company", ""), []).extend((found.get(j["key"]) or {}).get("emails") or [])
+            by_company = posted.setdefault(j.get("company", ""), {})
+            for email in (found.get(j["key"]) or {}).get("emails") or ():
+                by_company.setdefault(email.lower(), email)
 
+        recruiter_cards = {}
         def recruiter(j):
             company = j.get("company", "")
             if company in outreach_app.LOOKING and company not in asked:
                 return {"state": "looking"}
-            emails = [*((found.get(j["key"]) or {}).get("emails") or []), *posted.get(company, [])]
-            return outreach_app.card(outreach_app.merge_people(mine.get(company, []), emails, asked.get(company)), asked.get(company))
+            own = tuple((found.get(j["key"]) or {}).get("emails") or ())
+            cache_key = company, own
+            if cache_key not in recruiter_cards:
+                # Preserve the job's first choice while sharing common cards for the company.
+                emails = (*own, *posted[company].values())
+                hit = asked.get(company)
+                recruiter_cards[cache_key] = outreach_app.card(outreach_app.merge_people(mine.get(company, []), emails, hit), hit)
+            return recruiter_cards[cache_key]
         out = []
         for j in tracked.values():
             score, tier = scores.get(j.get("company"), ("", ""))
@@ -909,12 +1009,13 @@ def create_app(token, dev=False, schedule=False):
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
+                **({"application_recorded": True} if j.get("application_recorded") else {}),
                 "rank": ranks.get(j["key"]), "recruiter": recruiter(j),
                 "opened": opened.get(j["key"], (0, None))[0], "last_opened": opened.get(j["key"], (0, None))[1],
                 "same_as": same[j["key"]][0] if j["key"] in same and same[j["key"]][0] != j["key"] else None,
                 "copies": same[j["key"]][1] if j["key"] in same and same[j["key"]][0] == j["key"] else 0})
         out.sort(key=lambda j: (j["open"], j["found"] or "", j["posted"] or ""), reverse=True)
-        return out
+        return jobs_response(request, out)
 
     @app.post("/api/opened")
     def opened_posting(body: dict = Body(...)):
@@ -936,16 +1037,22 @@ def create_app(token, dev=False, schedule=False):
     def edit(key: str, body: dict = Body(...)):
         cfg = config_or_fail()
         changes = {k: body[k] for k in ("status", "notes", "outreach") if k in body}
-        if not changes:
+        undo = body.get("undo")
+        if (not changes and undo is None) or (changes and "undo" in body):
             raise HTTPException(400, "Send status, notes or outreach.")
+        reverse = {}
         try:
-            job = edit_job(cfg, key, changes)
+            job = edit_job(cfg, key, changes, undo=undo, capture=reverse)
         except KeyError:
             raise HTTPException(404, "That job is not in your tracker.") from None
+        except JobEditConflict as exc:
+            raise HTTPException(409, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         hub.publish("job_changed", {"key": key})
-        return {k: job.get(k) for k in ("key", "status", "notes", "outreach", "outreach_sent")}
+        return {**{k: job.get(k) for k in ("key", "outreach_sent", "applied", "application_recorded")},
+                "status": job.get("status") or "New", "notes": job.get("notes") or "", "outreach": job.get("outreach") or "",
+                "undo": reverse or None}
 
     def ai_problem(fn, *args):
         try:
@@ -982,8 +1089,10 @@ def create_app(token, dev=False, schedule=False):
         keys = [j["key"] for j in unscored][: limit or None]
         left = max(0, int(cfg["ai"]["monthly_limit"]) - ai.used_this_month(cfg)) if int(cfg["ai"]["monthly_limit"]) else len(keys)
         keys = keys[:left]
-        if keys:
-            runs.score({**cfg, "ai": {**cfg["ai"], "score_new_matches": True}}, keys)
+        if unscored and not left:
+            raise HTTPException(400, "This month's Claude request limit is used up (Settings, AI help).")
+        if keys and not runs.score(cfg, keys):
+            raise HTTPException(409, "Claude is already scoring matches. Try again when it finishes.")
         return {"queued": len(keys)}
 
     @app.post("/api/jobs/followed-up")
@@ -1027,7 +1136,8 @@ def create_app(token, dev=False, schedule=False):
                 "resume_tex": tex.name, "resume_tex_found": tex.exists(), "latex": name,
                 "rules_found": (BASE / a["resume_rules"]).exists(),
                 "unscored": sum(1 for j in jobs_.values() if j.get("open") and not j.get("fit")),
-                "scoring": bool(runs.scoring and runs.scoring.is_alive()), "consented": ai.consented(cfg)}
+                "scoring": bool(runs.scoring and runs.scoring.is_alive()), "consented": ai.consented(cfg),
+                "automatic_consent": ai.consented(cfg, automatic=True)}
 
     @app.post("/api/ai/consent")
     def ai_consent():
@@ -1035,6 +1145,15 @@ def create_app(token, dev=False, schedule=False):
         cfg = config_or_fail()
         ai.give_consent(cfg)
         return {"consented": ai.consented(cfg)}
+
+    @app.put("/api/ai/automatic-consent")
+    def ai_automatic_consent(body: dict = Body(...)):
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            raise HTTPException(400, "Choose whether to allow automatic scoring.")
+        cfg = config_or_fail()
+        ai.set_automatic_consent(cfg, enabled)
+        return {"automatic_consent": ai.consented(cfg, automatic=True)}
 
     @app.get("/api/connections")
     def connections():
@@ -1062,18 +1181,7 @@ def create_app(token, dev=False, schedule=False):
         hub.publish("job_changed", {})
         return {"saved": 0}
 
-    @app.post("/api/alerts/test")
-    def alerts_test():
-        cfg = config_or_fail()
-        if not os.environ.get("NTFY_TOPIC", "").strip():
-            raise HTTPException(400, "Make your ntfy topic first, in Settings under Runs and alerts.")
-        if not alerts.send(cfg, "Pathfinder test", "Phone alerts work. New matches will show up here."):
-            raise HTTPException(400, "ntfy didn't accept the alert. Check the topic and server.")
-        return {"sent": True}
-
-    @app.get("/api/alerts/topic")
-    def alerts_topic():
-        return {"topic": alerts.suggest_topic()}
+    app.include_router(alerts_router(config_or_fail))
 
     @app.get("/api/pipeline")
     def pipeline():
@@ -1184,7 +1292,7 @@ def create_app(token, dev=False, schedule=False):
             w = csv.writer(f)
             w.writerow([label for _, label in MISSING_COLUMNS])
             for m in found:
-                w.writerow([m.get(k, "") for k, _ in MISSING_COLUMNS])
+                w.writerow([csv_text(m.get(k, "")) for k, _ in MISSING_COLUMNS])
         try:
             replace_file(tmp, path)
         except PermissionError:
@@ -1207,19 +1315,43 @@ def create_app(token, dev=False, schedule=False):
             removed = [r for r in fresh if r["company"] in gone and r.get("region") != "From config file"]
             if removed:
                 path = BASE / REMOVED_FILE
-                new_file = not path.exists()
-                columns = list(removed[0].keys())
-                with open(path, "a", newline="", encoding="utf-8-sig") as f:
-                    w = csv.DictWriter(f, fieldnames=["removed"] + columns, extrasaction="ignore")
-                    if new_file:
-                        w.writeheader()
+                # Save the recovery copy before removing anything. A retry of the same
+                # rows on the same day must not append the same recovery entry twice.
+                tmp = path.with_suffix(".saving.csv")
+                try:
+                    archived, columns = [], []
+                    if path.exists():
+                        with open(path, newline="", encoding="utf-8-sig") as f:
+                            reader = csv.DictReader(f)
+                            columns = reader.fieldnames or []
+                            archived = list(reader)
                     today = dt.date.today().isoformat()
-                    for r in removed:
-                        w.writerow({"removed": today, **r})
-                save_company_rows(cfg, [r for r in fresh if r not in removed])
+                    entries = [{**{k: csv_text(v) for k, v in r.items()}, "removed": today} for r in removed]
+                    columns = list(dict.fromkeys(["removed", *columns, *(k for r in entries for k in r)]))
+                    recorded = {tuple(r.get(k, "") or "" for k in columns) for r in archived}
+                    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+                        w = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+                        w.writeheader()
+                        w.writerows(archived)
+                        for row in entries:
+                            key = tuple(row.get(k, "") or "" for k in columns)
+                            if key not in recorded:
+                                w.writerow(row)
+                                recorded.add(key)
+                    replace_file(tmp, path)
+                except OSError:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        log.warning("Couldn't remove the temporary company archive %s.", tmp.name)
+                    raise HTTPException(409, f"Couldn't save {REMOVED_FILE}. No companies were removed.") from None
+                require_company_rows_saved(cfg, [r for r in fresh if r not in removed])
             out["removed"] = [r["company"] for r in removed]
-        if not companies_file.try_change(change):
-            raise HTTPException(409, "A run is using your company list. Try again when it finishes.")
+        try:
+            if not companies_file.try_change(change):
+                raise HTTPException(409, "A run is using your company list. Try again when it finishes.")
+        except CompanySaveError as exc:
+            raise HTTPException(409, str(exc)) from None
         files.forget("companies")
         if out["removed"]:
             log.info("Removed %d companies Pathfinder couldn't read jobs from (kept in %s).",
@@ -1240,21 +1372,31 @@ def create_app(token, dev=False, schedule=False):
             raise HTTPException(400, "Priority must be a whole number (1 is checked first).")
         if "careers_url" in fields and fields["careers_url"] and not str(fields["careers_url"]).startswith("http"):
             fields["careers_url"] = "https://" + str(fields["careers_url"]).strip()
-        rows = files.company_rows(cfg)
+        rows = load_company_rows(cfg)
         if not any(r["company"] == name and r.get("region") != "From config file" for r in rows):
             raise HTTPException(404, "That company is not in your company list.")
 
+        # Queue even when no run is active: this save must follow any older pending changes.
+        edit_id = queue_company_edit(cfg, name, fields)
+        saved = []
+
         def change():
-            fresh = load_company_rows(cfg)
-            row = next(r for r in fresh if r["company"] == name)
-            apply_company_edit(row, fields)
-            save_company_rows(cfg, fresh)
-        if companies_file.try_change(change):
+            saved.extend(save_company_rows_with_edits(cfg, load_company_rows(cfg)))
+
+        try:
+            acquired = companies_file.try_change(change)
+        except OSError:
+            log.exception("Couldn't write the company list. Its pending edits were kept.")
+            acquired = True
+        if acquired:
             files.forget("companies")
+        if edit_id in saved:
             return {"saved": True, "queued": False}
-        queue_company_edit(cfg, name, fields)
+        detail = ("Your change is queued because the company list is in use. Pathfinder will retry the save."
+                  if not acquired else
+                  "Your change is queued but isn't in the company file yet. Pathfinder will retry the save.")
         return {"saved": True, "queued": True,
-                "detail": "A run is using your company list, so this change is applied when the run saves."}
+                "detail": detail}
 
     @app.post("/api/companies/add")
     def add(body: dict = Body(...)):
@@ -1267,8 +1409,11 @@ def create_app(token, dev=False, schedule=False):
         def change():
             SETTINGS["career_sites"] = bool(cfg["career_sites"]["enabled"])
             out["message"] = add_company(cfg, link, (body.get("name") or "").strip() or None)
-        if not companies_file.try_change(change):
-            raise HTTPException(409, "A run is going. Add the company when it finishes.")
+        try:
+            if not companies_file.try_change(change):
+                raise HTTPException(409, "A run is going. Add the company when it finishes.")
+        except CompanySaveError as exc:
+            raise HTTPException(409, str(exc)) from None
         files.forget("companies")
         return out
 
@@ -1307,8 +1452,11 @@ def create_app(token, dev=False, schedule=False):
         def change():
             added, updated, _ = import_companies(cfg, [path])
             out.update(added=len(added), updated=len(updated))
-        if not companies_file.try_change(change):
-            raise HTTPException(409, "A run is going. Import when it finishes.")
+        try:
+            if not companies_file.try_change(change):
+                raise HTTPException(409, "A run is going. Import when it finishes.")
+        except CompanySaveError as exc:
+            raise HTTPException(409, str(exc)) from None
         path.unlink(missing_ok=True)
         imports.pop(upload_id, None)
         files.forget("companies")
@@ -1340,6 +1488,10 @@ def create_app(token, dev=False, schedule=False):
         """Save a resume where everything that uses it looks, and read your skills from it. It stays
         on this computer: Claude only gets it with a request you've agreed to."""
         cfg = config_or_fail()
+        chosen = Path(filename).name
+        if chosen != filename or not chosen or chosen in (".", ".."):
+            raise HTTPException(400, "Choose the resume file again from your computer.")
+        filename = chosen
         if int(request.headers.get("content-length") or 0) > 20_000_000:
             raise HTTPException(400, "That file is larger than 4.5 MB. Save a smaller copy and choose that.")
         data = await request.body()
@@ -1395,12 +1547,6 @@ def create_app(token, dev=False, schedule=False):
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
         files.forget("config")
-        if not cfg["schedule"].get("keep_in_tray") and system.startup_supported():
-            try:
-                if system.startup_enabled():
-                    system.set_startup(False)  # it only opens at sign-in to sit in the tray
-            except (RuntimeError, OSError):
-                pass
         hub.publish("settings_changed", {})
         return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg)}
 
@@ -1666,9 +1812,10 @@ def create_app(token, dev=False, schedule=False):
     @app.get("/api/schedule")
     def schedule_status():
         cfg = config_or_fail()
+        keep_in_tray = bool(cfg["schedule"].get("keep_in_tray"))
         return {**scheduler.status(cfg), "startup_supported": system.startup_supported(),
-                "startup": system.startup_enabled(), "tray": bool(getattr(app.state, "tray", False)),
-                "keep_in_tray": bool(cfg["schedule"].get("keep_in_tray"))}
+                "startup": system.startup_enabled(), "tray": keep_in_tray and bool(getattr(app.state, "tray", False)),
+                "keep_in_tray": keep_in_tray}
 
     @app.post("/api/schedule/pause")
     def schedule_pause(body: dict = Body(...)):
@@ -1722,8 +1869,8 @@ def create_app(token, dev=False, schedule=False):
         return {"needed": False}
 
     @app.get("/api/update")
-    def update(force: bool = False):
-        return updates.check(__version__, force=force)
+    def update(force: bool = False, target_echo: bool = False):
+        return reviewed_update.check(__version__, force, supports_target=target_echo)
 
     @app.get("/api/news")
     def whats_new():
@@ -1754,18 +1901,39 @@ def create_app(token, dev=False, schedule=False):
         to start as soon as the new version opens (from Run now's update check)."""
         if runs.active():
             raise HTTPException(409, "A run is going. Update when it finishes.")
+        saved_cfg = None
         try:
+            if updates.kind() in ("installed", "portable"):
+                raise updates.UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
+            reviewed = reviewed_update.target(body.get("review_id"))
+            then_run = str(body.get("then_run") or "")
+
+            def save_handoff():
+                nonlocal saved_cfg
+                if then_run in AFTER_UPDATE_MODES:
+                    cfg, _ = files.config()
+                    if cfg is None:
+                        raise updates.UpdateProblem("Fix your Pathfinder settings before requesting a run after the update.")
+                    try:
+                        set_meta_value(cfg, "run_after_update", json.dumps({"mode": then_run, "target": reviewed["target"]}))
+                    except sqlite3.Error as exc:
+                        raise updates.UpdateProblem("Pathfinder couldn't save your run request. No update was applied.") from exc
+                    saved_cfg = cfg
+
             result = updates.apply(save_changes=body.get("save_changes") is True,
-                                   step=lambda text: hub.publish("update_step", {"text": text}))
+                                   step=lambda text: hub.publish("update_step", {"text": text}),
+                                   reviewed=reviewed, before_install=save_handoff)
         except updates.ChangedCode as exc:
             raise HTTPException(428, str(exc)) from None  # the window asks, then sends save_changes
+        except updates.UpdateBusy as exc:
+            raise HTTPException(409, str(exc)) from None
         except updates.UpdateProblem as exc:
+            if saved_cfg is not None:
+                try:
+                    set_meta_value(saved_cfg, "run_after_update", "")
+                except sqlite3.Error:
+                    log.warning("Couldn't clear the run requested after a failed update.")
             raise HTTPException(400, str(exc)) from None
-        then_run = str(body.get("then_run") or "")
-        if then_run in AFTER_UPDATE_MODES:
-            cfg, _ = files.config()
-            if cfg is not None:
-                set_meta_value(cfg, "run_after_update", then_run)
         close = getattr(app.state, "close_for_restart", None)
         if close:
             # The installer reopens the app itself once the new version is in; anything else reopens here.

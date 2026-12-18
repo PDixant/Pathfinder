@@ -49,4 +49,4 @@ from jobwatcher import *  # noqa: F401,F403  (outreach.py and older scripts use 
 from jobwatcher.cli import main
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

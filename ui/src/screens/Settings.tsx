@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type KeysData, type KeyStatus, type PlainCheck, type PlainSummary, type RegionValue,
@@ -10,7 +10,7 @@ import { toast } from "../live";
 import { hex, n } from "../format";
 import { go, useRoute } from "../router";
 import { useMeta } from "../queries";
-import { applyPaint, applyTheme, currentChoice, currentPaint, type PaintChoice, type ThemeChoice } from "../theme";
+import { applyDensity, applyPaint, applyTheme, currentChoice, currentDensity, currentPaint, type DensityChoice, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
 import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
@@ -55,6 +55,7 @@ const TABS: { id: TabId; label: string; sections: string[] }[] = [
 const id = (section: string, key: string) => `${section}.${key}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
+type SettingsPreview = { summary: PlainSummary } & SearchPreview;
 const tidy = (q: string) => q.split(/\s+/).filter(Boolean).join(" ");
 
 export function Settings() {
@@ -62,12 +63,22 @@ export function Settings() {
   const route = useRoute();
   const tabParam = route.params.get("tab") ?? route.params.get("section");
   const tab: TabId = TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : "jobs";
-  const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<SettingsData>("settings") });
-  const [draft, setDraft] = useState<Record<string, unknown>>({});
-  const [preview, setPreview] = useState<{ summary: PlainSummary } & SearchPreview | null>(null);
-  const saved = useQuery({ queryKey: ["search-queries", settings.data], queryFn: () => api<SearchPreview>("search/queries") });
-  const [problem, setProblem] = useState<string | null>(null);
+  const settingsRequest = useRef(0);
+  const settings = useQuery({
+    queryKey: ["settings"],
+    queryFn: async ({ signal, client }) => {
+      const mine = ++settingsRequest.current;
+      const data = await api<SettingsData>("settings", { signal });
+      const current = client.getQueryData<SettingsData>(["settings"]);
+      return mine === settingsRequest.current || !current ? data : current;
+    },
+  });
+  const [draft, setDraft] = useState<Record<string, { value: unknown }>>({});
+  const [previewResult, setPreviewResult] = useState<{ key: string; data?: SettingsPreview; error?: string }>();
+  const saved = useQuery({ queryKey: ["search-queries"], queryFn: () => api<SearchPreview>("search/queries"), enabled: tab === "search" });
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [justSaved, setJustSaved] = useState(false);
   const { start } = useRunActions();
 
@@ -79,7 +90,7 @@ export function Settings() {
 
   const changes = useMemo(() => {
     const out: Changes = {};
-    for (const [k, v] of Object.entries(draft)) {
+    for (const [k, { value: v }] of Object.entries(draft)) {
       if (same(v, original[k])) continue;
       const [section, key] = k.split(".");
       (out[section] ??= {})[key] = v;
@@ -87,24 +98,24 @@ export function Settings() {
     return out;
   }, [draft, original]);
   const dirty = Object.keys(changes).length > 0;
+  const changesKey = JSON.stringify(changes);
+  const preview = previewResult?.key === changesKey ? previewResult.data : undefined;
+  const previewError = previewResult?.key === changesKey ? previewResult.error : undefined;
   const changedIn = (t: (typeof TABS)[number]) => t.sections.reduce((sum, s) => sum + Object.keys(changes[s] ?? {}).length, 0);
 
   // The plain-words summary follows your edits before you save them.
   useEffect(() => {
-    if (!dirty) {
-      setPreview(null);
-      setProblem(null);
-      return;
-    }
+    if (!dirty) return;
+    const request = new AbortController();
     const t = window.setTimeout(() => {
-      send<{ summary: PlainSummary } & SearchPreview>("settings/preview", "POST", { changes })
-        .then((r) => { setPreview(r); setProblem(null); })
-        .catch((e) => setProblem(e instanceof Error ? e.message : String(e)));
+      api<SettingsPreview>("settings/preview", { method: "POST", body: JSON.stringify({ changes }), signal: request.signal })
+        .then((data) => { if (!request.signal.aborted) setPreviewResult({ key: changesKey, data }); })
+        .catch((e) => { if (!request.signal.aborted) setPreviewResult({ key: changesKey, error: String(e.message ?? e) }); });
     }, 400);
-    return () => window.clearTimeout(t);
-  }, [changes, dirty]);
+    return () => { window.clearTimeout(t); request.abort(); };
+  }, [changes, changesKey, dirty]);
 
-  const value = (section: string, f: SettingField) => (id(section, f.key) in draft ? draft[id(section, f.key)] : f.value);
+  const value = (section: string, f: SettingField) => (id(section, f.key) in draft ? draft[id(section, f.key)].value : f.value);
   // The search's own title list only matters when it isn't using your job filter's titles.
   const hidden = (s: SettingsData["sections"][number], f: SettingField) => {
     if (s.id === "search" && f.key === "skipped_queries") return true;  // managed from the search list below
@@ -118,22 +129,31 @@ export function Settings() {
   };
   const set = (section: string, key: string, v: unknown) => {
     setJustSaved(false);
-    setDraft((d) => ({ ...d, [id(section, key)]: v }));
+    setSaveError(null);
+    setDraft((d) => ({ ...d, [id(section, key)]: { value: v } }));
   };
 
   async function save() {
+    if (savingRef.current || !dirty || previewError) return;
+    savingRef.current = true;
     setSaving(true);
+    setSaveError(null);
     try {
       const fresh = await send<SettingsData>("settings", "PUT", { changes });
+      settingsRequest.current += 1;
+      await client.cancelQueries({ queryKey: ["settings"], exact: true });
       client.setQueryData(["settings"], fresh);
-      setDraft({});
+      // Only clear edits represented by this request, not anything typed while it was saving.
+      setDraft((latest) => Object.fromEntries(Object.entries(latest).filter(([k, entry]) => entry !== draft[k])));
       setJustSaved(true);
       client.invalidateQueries({ queryKey: ["meta"] });
       client.invalidateQueries({ queryKey: ["summary"] });
+      client.invalidateQueries({ queryKey: ["search-queries"] });
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
+      setSaveError(e instanceof Error ? e.message : String(e));
       toast("Your settings weren't saved. The reason is in In plain words.", "bad");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -156,7 +176,7 @@ export function Settings() {
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       <ErrorNote error={settings.error} />
-      {justSaved && (
+      {justSaved && !dirty && (
         <div className="notice info" role="status">
           <Icon name="check" size={20} />
           <div className="saved-note">
@@ -223,13 +243,13 @@ export function Settings() {
           {tab === "updates" && <UpdatesPanel />}
         </div>
         <PlainWords summary={preview?.summary ?? settings.data?.summary} saved={settings.data?.summary} dirty={dirty}
-          problem={problem} onSearches={showSearches} />
+          problem={previewError ?? saveError} onSearches={showSearches} />
       </div>
       {dirty && (
         <div className="save-bar" role="region" aria-label="Unsaved changes">
           <span>{n(Object.values(changes).reduce((t, s) => t + Object.keys(s).length, 0))} unsaved {Object.values(changes).reduce((t, s) => t + Object.keys(s).length, 0) === 1 ? "change" : "changes"}</span>
-          <button className="text-button" onClick={() => { setDraft({}); setProblem(null); }}>Discard</button>
-          <button className="button primary" onClick={save} disabled={saving || Boolean(problem)}>Save changes</button>
+          <button className="text-button" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</button>
+          <button className="button primary" onClick={save} disabled={saving || Boolean(previewError)}>Save changes</button>
         </div>
       )}
     </>
@@ -743,6 +763,10 @@ function Appearance() {
         ))}
       </div>
 
+      <h3 className="theme-group" id="appearance-density">Density</h3>
+      <p className="hint">Comfortable is the desktop workbench. Compact shortens rows and the space above titles so more of a long list stays on screen. Reading screens keep a calm measure either way.</p>
+      <DensityChoices />
+
       <h3 className="theme-group" id="appearance-paint">Theme</h3>
       <p className="hint">The whole look: page, cards, text and accent. Each has a light and a dark version. Sandhyā and Utthāna are design languages of their own; the rest come from Kanso.</p>
       <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-paint">
@@ -770,6 +794,27 @@ const SOURCE_TEXT: Record<string, string> = {
 };
 
 /** Which folder this Pathfinder reads and saves in, one click from opening it. */
+function DensityChoices() {
+  const [density, setDensity] = useState<DensityChoice>(currentDensity);
+  const choices: { id: DensityChoice; label: string; note: string }[] = [
+    { id: "comfortable", label: "Comfortable", note: "Taller rows and a little air above each title." },
+    { id: "compact", label: "Compact", note: "Shorter rows for triage on a large monitor." },
+  ];
+  return (
+    <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-density">
+      {choices.map((c) => (
+        <label key={c.id} className={`theme-choice ${density === c.id ? "is-on" : ""}`}>
+          <input type="radio" name="density" value={c.id} checked={density === c.id} onChange={() => { applyDensity(c.id); setDensity(c.id); }} />
+          <span className="theme-text">
+            <span className="theme-label">{c.label}</span>
+            <span className="hint">{c.note}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function YourFolder() {
   const meta = useMeta();
   if (!meta.data?.folder) return null;
@@ -926,10 +971,10 @@ function Background() {
           ? "Closing the window keeps Pathfinder running by the clock, so automatic runs happen. Quit it from that icon."
           : "Pathfinder runs only while its window is open. Closing the window quits it, so automatic runs happen only while it's open."}
       </p>
-      {s.startup_supported && s.keep_in_tray && (
+      {s.startup_supported && (
         <div className="field">
           <div className="field-label"><span>Start when you sign in</span>
-            <small>Opens quietly by the clock, so automatic runs happen without you opening it</small></div>
+            <small>Opens a window at sign-in, or starts in the Windows tray when enabled and available.</small></div>
           <div className="field-control">
             <label className="switch"><input type="checkbox" checked={s.startup}
               onChange={(e) => act(() => send("startup", "POST", { on: e.target.checked }), e.target.checked ? "Pathfinder starts when you sign in." : "Pathfinder no longer starts on its own.")} />

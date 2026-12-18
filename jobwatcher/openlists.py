@@ -123,7 +123,8 @@ def explore(cfg, state, rows, rules, now):
     log.info("Open company list: checking %d of %d boards for jobs in your places...", len(todo), len(boards))
     found, read_count, today = [], 0, now.astimezone().date().isoformat()
     started = last_note = time.monotonic()
-    with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel_requests", 8))), initializer=part_of_run) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel_requests", 8))), initializer=part_of_run,
+                            initargs=(True, run_event_id())) as pool:
         for done, ((provider, slug), res, outcome) in enumerate(pool.map(read, todo), 1):
             if done % 10 == 0 or done == len(todo):
                 emit("step_progress", name="explore", done=done, total=len(todo))

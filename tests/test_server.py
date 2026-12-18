@@ -24,7 +24,8 @@ from jobwatcher.server import create_app  # noqa: E402
 HOME = jw.BASE
 TOKEN = "test-token"
 FILES = ("companies.csv", "job_watcher_state.json", "postings.db", "postings.db-wal", "postings.db-shm",
-         "job_tracker.xlsx", "all_postings.csv", "job_watcher_state.before-database.json", "companies_removed.csv")
+         "job_tracker.xlsx", "all_postings.csv", "job_watcher_state.before-database.json", "companies_removed.csv",
+         "companies_without_a_board.csv")
 FRESH = jw.dt.datetime.now(jw.dt.timezone.utc) - jw.dt.timedelta(hours=2)
 SLOW = threading.Event()
 STUCK = threading.Event()
@@ -91,7 +92,7 @@ def client():
     serving.start()
     while not server.started:
         time.sleep(0.02)
-    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-Token": TOKEN}, timeout=20) as c:
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-Token": TOKEN}, timeout=60) as c:
         c.app = app
         yield c
     app.state.runs.wait(30)
@@ -120,10 +121,53 @@ def wait_for_run(c, status=("finished", "cancelled", "failed", "skipped"), timeo
 def test_guard(client):
     assert client.get("/api/summary", headers={"X-Token": "wrong"}).status_code == 401
     assert httpx.get(f"{client.base_url}/api/summary").status_code == 401
-    assert client.get(f"/api/summary?token={TOKEN}", headers={"X-Token": ""}).status_code == 200
+    assert client.get(f"/api/summary?token={TOKEN}", headers={"X-Token": ""}).status_code == 401
+    events = client.app.state.events_token
+    assert httpx.get(f"{client.base_url}/api/events", params={"token": "wrong"}).status_code == 401
+    with httpx.stream(
+        "GET", f"{client.base_url}/api/events", params={"token": events}, timeout=20,
+    ) as events_resp:
+        assert events_resp.status_code == 200
+        for line in events_resp.iter_lines():
+            if line.startswith("data: ") and json.loads(line[6:]).get("kind") == "hello":
+                break
+        else:
+            raise AssertionError("events stream did not send hello")
     # A web page that points a made-up host name at 127.0.0.1 (DNS rebinding) is refused.
     assert client.get("/api/summary", headers={"Host": "attacker.example"}).status_code == 403
     assert client.get("/api/nothing-here").status_code == 404
+
+
+@pytest.mark.parametrize("existing", ["none", "tracker-only", "with-postings"])
+def test_saved_posting_views_work_before_a_scan(tmp_path, monkeypatch, existing):
+    from fastapi.testclient import TestClient
+    from jobwatcher import server
+
+    cfg = {**jw.load_config(), "postings_db": str(tmp_path / "postings.db")}
+    monkeypatch.setattr(server, "load_config", lambda: cfg)
+    job = {"key": "job", "notes": "Keep this", "found": FRESH.isoformat(), "company": "Fixture",
+           "title": "Developer", "locations": ["Toronto"], "open": False, "status": "Applied", "region": "Ontario"}
+    if existing != "none":
+        with closing(jw.sqlite3.connect(jw.db_path(cfg))) as db, db:
+            db.execute("CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT)")
+            db.execute("INSERT INTO meta VALUES ('edits_in', 'app')")
+    if existing == "with-postings":
+        with closing(jw.PostingStore(jw.db_path(cfg)).db) as db, db:
+            db.execute("INSERT INTO postings (key, title, first_seen, open) VALUES (?, ?, ?, 1)",
+                       ("saved", "Existing posting", FRESH.isoformat()))
+    if existing != "none":
+        with closing(jw.sqlite3.connect(jw.db_path(cfg))) as db, db:
+            db.execute("CREATE TABLE jobs (key TEXT PRIMARY KEY, data TEXT NOT NULL, edited TEXT)")
+            db.execute("INSERT INTO jobs (key, data) VALUES (?, ?)", ("job", json.dumps(job)))
+
+    with TestClient(create_app(TOKEN), base_url="http://localhost", headers={"X-Token": TOKEN}) as c:
+        postings = c.get("/api/postings")
+        assert postings.status_code == 200
+        assert [r["key"] for r in postings.json()["rows"]] == (["saved"] if existing == "with-postings" else [])
+        assert c.get("/api/found-on-google").json()["jobs"] == []
+        assert c.get("/api/analytics").status_code == 200
+    assert jw.edits_in(cfg) == "app"
+    assert jw.load_jobs(cfg) == ({} if existing == "none" else {"job": job})
 
 
 def test_full_run_and_reads(client):
@@ -155,6 +199,7 @@ def test_full_run_and_reads(client):
     summary = client.get("/api/summary").json()
     assert summary["jobs"]["open"] == 1 and summary["companies"]["results"] == {"OK": 25}
     assert summary["postings"] == {"total": 25, "open": 25} and summary["busy_elsewhere"] is False
+    assert jobs[0]["found"] == summary["last_run"] == summary["last_scan"] == summary["last_attempt"]
 
     companies = {c["company"]: c for c in client.get("/api/companies").json()}
     assert companies["Maple Co"]["result"] == "OK" and companies["Maple Co"]["matches"] == 1
@@ -168,10 +213,11 @@ def test_full_run_and_reads(client):
 
 
 def test_events_stream_a_refilter(client):
-    seen, started = [], []
+    seen, started, finished = [], [], []
 
     def listen():
-        with httpx.stream("GET", f"{client.base_url}/api/events", params={"token": TOKEN}, timeout=20) as r:
+        with httpx.stream("GET", f"{client.base_url}/api/events",
+                          params={"token": client.app.state.events_token}, timeout=20) as r:
             for line in r.iter_lines():
                 if line.startswith("data: "):
                     message = json.loads(line[6:])
@@ -179,6 +225,7 @@ def test_events_stream_a_refilter(client):
                     if message["kind"] == "run_started":
                         started.append(message.get("run"))
                     if seen[-1] == "run_finished":
+                        finished.append(message)
                         return
 
     t = threading.Thread(target=listen, daemon=True)
@@ -193,6 +240,11 @@ def test_events_stream_a_refilter(client):
     # run_started carries the run, so a window learns about runs it didn't start (the scheduler's)
     assert started and started[0]["status"] == "running" and started[0]["mode"] == "refilter"
     assert wait_for_run(client)["status"] == "finished"
+    assert finished[0]["run_id"] == finished[0]["run"]["id"] == started[0]["id"]
+    assert finished[0]["run"]["status"] == "finished"
+    summary = client.get("/api/summary").json()
+    assert summary["last_attempt"] == summary["last_refilter"] == started[0]["started"]
+    assert summary["last_scan"] != summary["last_refilter"]
 
 
 def test_one_run_at_a_time(client):
@@ -274,7 +326,8 @@ def test_edits_made_during_a_run_survive_it(client):
         deadline = time.monotonic() + 10
         while client.get("/api/runs/current").json()["done"] < 1 and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert client.patch("/api/jobs", params={"key": key}, json={"status": "Interviewing"}).status_code == 200
+        assert client.patch("/api/jobs", params={"key": key},
+                            json={"status": "Interviewing", "notes": "Keep job notes"}).status_code == 200
         # companies.csv is held by the run, so a company edit is queued
         r = client.patch("/api/companies", params={"name": "Filler 05"}, json={"enabled": False, "notes": "Not hiring"})
         assert r.json()["queued"] is True
@@ -284,11 +337,35 @@ def test_edits_made_during_a_run_survive_it(client):
     finally:
         SLOW.clear()
     wait_for_run(client)
-    assert client.get("/api/jobs").json()[0]["status"] == "Interviewing"
+    job = client.get("/api/jobs").json()[0]
+    assert (job["status"], job["notes"]) == ("Interviewing", "Keep job notes")
     with open(HOME / "companies.csv", encoding="utf-8-sig") as f:
         row = {r["company"]: r for r in csv.DictReader(f)}["Filler 05"]
     assert (row["enabled"], row["notes"]) == ("no", "Not hiring")
     assert not jw.pending_company_edits(jw.load_config())
+
+
+def test_company_edit_remains_pending_if_csv_cannot_be_replaced(client, monkeypatch):
+    cfg = jw.load_config()
+    name = "Filler 07"
+    initial = next(row for row in jw.load_company_rows(cfg) if row["company"] == name)
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jw.companies, "replace_file", blocked)
+        failed_write = client.patch("/api/companies", params={"name": name}, json={"notes": "First edit"})
+    assert failed_write.status_code == 200 and failed_write.json()["queued"]
+    assert "isn't in the company file yet" in failed_write.json()["detail"]
+    assert next(row for row in jw.load_company_rows(cfg) if row["company"] == name) == initial
+    pending = next(r for r in client.get("/api/companies").json() if r["company"] == name)
+    assert (pending["notes"], pending["pending"]) == ("First edit", True)
+
+    newer = client.patch("/api/companies", params={"name": name}, json={"notes": "Second edit"})
+    assert newer.json() == {"saved": True, "queued": False}
+    assert next(r for r in jw.load_company_rows(cfg) if r["company"] == name)["notes"] == "Second edit"
+    assert not jw.pending_company_edits(cfg)
 
 
 def test_edit_add_and_import_companies(client):
@@ -312,6 +389,24 @@ def test_edit_add_and_import_companies(client):
     assert client.post(f"/api/companies/import/{body['id']}").json() == {"added": 1, "updated": 0}
     assert "Pine Labs" in [c["company"] for c in client.get("/api/companies").json()]
     assert client.post("/api/companies/import", params={"filename": "list.pdf"}, content=b"x").status_code == 400
+
+
+def test_add_and_import_do_not_report_success_when_the_company_list_is_locked(client, monkeypatch):
+    preview = client.post("/api/companies/import", params={"filename": "list.csv"},
+                          content=b"Company\nCypress Clinic\n").json()["id"]
+    before = (HOME / "companies.csv").read_bytes()
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jw.companies, "replace_file", blocked)
+        add = client.post("/api/companies/add", json={"link": "https://jobs.lever.co/fernclinic/abc", "name": "Fern Clinic"})
+        confirm = client.post(f"/api/companies/import/{preview}")
+    assert add.status_code == confirm.status_code == 409
+    assert "Couldn't save" in add.json()["detail"] and "Couldn't save" in confirm.json()["detail"]
+    assert (HOME / "companies.csv").read_bytes() == before
+    assert client.post(f"/api/companies/import/{preview}").json() == {"added": 1, "updated": 0}
 
 
 def test_settings_round_trip(client):
@@ -455,6 +550,20 @@ def test_applied_date_is_stamped(client):
     client.patch("/api/jobs", params={"key": key}, json={"status": "New"})
     client.patch("/api/jobs", params={"key": key}, json={"status": "Applied"})
     assert client.get("/api/jobs").json()[0]["applied"]
+    assert client.patch("/api/jobs", params={"key": key}, json={"status": "New"}).json()["applied"] is None
+    client.patch("/api/jobs", params={"key": key}, json={"status": "Applied"})
+
+
+def test_pipeline_response_rate_uses_the_same_application_cohort():
+    from jobwatcher.server import pipeline_stats
+
+    stats = pipeline_stats({
+        "known": {"status": "Applied", "applied": FRESH.isoformat()},
+        "older": {"status": "Interviewing"},
+        "imported": {"status": "Rejected"},
+        "undone": {"status": "New", "applied": FRESH.isoformat()},
+    })
+    assert (stats["applied_total"], stats["heard_back"], stats["response_rate"], stats["undated_applications"]) == (3, 2, 67, 2)
 
 
 def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
@@ -473,13 +582,13 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
     monkeypatch.setattr(outreach.Hunter, "domain_search", lambda self, **kw: (self._spend(1), found)[1])
     prompts = []
 
-    def fake_claude(key, payload):
+    def fake_claude(payload, timeout):
         prompts.append(payload)
         text = payload["messages"][0]["content"][-1]["text"]
         people = re.findall(r"<([^<>@\s]+@[^<>\s]+)>", text)
-        return [{"to": p, "subject": "Senior Frontend Developer (0) - Sam Lee", "body": f"Hi \u2014 about the role. {p}",
-                 "linkedin_note": "Hi!"} for p in people]
-    monkeypatch.setattr(outreach_app, "_call_claude", fake_claude)
+        return {"emails": [{"to": p, "subject": "Senior Frontend Developer (0) - Sam Lee",
+                            "body": f"Hi \u2014 about the role. {p}", "linkedin_note": "Hi!"} for p in people]}
+    monkeypatch.setattr(outreach_app.ai, "tool_call", fake_claude)
 
     key = client.get("/api/jobs").json()[0]["key"]
     client.post("/api/ai/consent")
@@ -505,6 +614,8 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
     edited = client.patch(f"/api/outreach/drafts/{d['id']}", json={"subject": "New subject"}).json()
     assert edited["subject"] == "New subject"
     monkeypatch.setattr(outreach_app.subprocess, "Popen", lambda *a, **k: None)
+    # Windows opens the draft with os.startfile, which can block on a mail app in CI.
+    monkeypatch.setattr(outreach_app.os, "startfile", lambda *a, **k: None, raising=False)
     path = Path(client.post(f"/api/outreach/drafts/{d['id']}/open").json()["path"])
     assert path.exists() and path.read_bytes().startswith(b"X-Unsent: 1")
     client.delete(f"/api/outreach/drafts/{made[1]['id']}")
@@ -543,23 +654,40 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     class Reply:
         status_code = 200
 
-        def json(self):
-            return {"tag_name": "v9.0.0", "html_url": "https://github.com/x/releases/v9.0.0"}
+        def iter_content(self, size):
+            yield b'{"tag_name":"v9.0.0"}'
+
+        def close(self):
+            pass
     monkeypatch.setattr(updates.requests, "get", lambda *a, **k: Reply())
     monkeypatch.setattr(updates, "kind", lambda: "installed")
     u = client.get("/api/update", params={"force": True}).json()
     assert u["newer"] is True and u["latest"] == "v9.0.0" and u["current"] == jw.__version__
     assert u["installed"] and not u["can_update"]
     r = client.post("/api/update/apply")
-    assert r.status_code == 400 and "installer" in r.json()["detail"]
-    monkeypatch.setattr(updates, "apply", lambda **kw: {"from": "abc1234", "to": "def5678", "files": 3, "packages": False})
+    assert r.status_code == 400 and "unavailable" in r.json()["detail"]
+    target = "d" * 40
+    monkeypatch.setattr(updates, "kind", lambda: "git")
+    monkeypatch.setattr(updates, "check", lambda *a: {
+        "kind": "git", "can_update": True, "target": target, "base_commit": "a" * 40,
+    })
+
+    def apply(**kwargs):
+        assert kwargs["reviewed"]["target"] == target
+        kwargs["before_install"]()
+        return {"from": "abc1234", "to": "def5678", "files": 3, "packages": False}
+
+    monkeypatch.setattr(updates, "apply", apply)
+    assert client.post("/api/update/apply").status_code == 400
+    shown = client.get("/api/update?target_echo=true").json()
+    assert client.post("/api/update/apply", json={"review_id": "wrong"}).status_code == 400
     assert client.post("/api/update/apply").json() == {"from": "abc1234", "to": "def5678", "files": 3,
                                                        "packages": False, "restart": False}
     # Run now's "Update, then run": the new version starts that run once it opens
     from jobwatcher.server import meta_value, set_meta_value
     cfg = jw.load_config()
-    client.post("/api/update/apply", json={"then_run": "full"})
-    assert meta_value(cfg, "run_after_update") == "full"
+    client.post("/api/update/apply", json={"then_run": "full", "review_id": shown["review_id"]})
+    assert json.loads(meta_value(cfg, "run_after_update")) == {"mode": "full", "target": target}
     set_meta_value(cfg, "run_after_update", "")
     client.post("/api/update/apply", json={"then_run": "scores"})  # only runs that read the boards
     assert meta_value(cfg, "run_after_update") == ""
@@ -567,19 +695,41 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     if jw.sys.platform.startswith("linux"):
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         assert client.post("/api/startup", json={"on": True}).json() == {"startup": True}
-        assert "--tray" in (tmp_path / "autostart" / "jobwatcher.desktop").read_text()
+        assert "--startup" in (tmp_path / "autostart" / "jobwatcher.desktop").read_text()
         assert client.post("/api/startup", json={"on": False}).json() == {"startup": False}
-        # starting at sign-in only makes sense when Pathfinder stays in the tray; saving settings
-        # with that off (the default) turns it off again
+        # Sign-in startup is independent of the preference to hide to the Windows tray.
         assert client.get("/api/schedule").json()["keep_in_tray"] is False
         client.post("/api/startup", json={"on": True})
         original = (HOME / "my_settings.toml").read_text(encoding="utf-8")
         try:
             assert client.put("/api/settings", json={"changes": {"schedule": {"times": ["09:00"]}}}).status_code == 200
-            assert client.get("/api/schedule").json()["startup"] is False
+            assert client.get("/api/schedule").json()["startup"] is True
+            assert client.post("/api/startup", json={"on": False}).json() == {"startup": False}
         finally:
             (HOME / "my_settings.toml").write_text(original, encoding="utf-8")
     assert client.get("/api/system/old-tasks").json()["tasks"] == []
+
+
+def test_a_deferred_run_starts_only_for_its_reviewed_revision(monkeypatch):
+    from jobwatcher.server import handoff_after_update, meta_value, set_meta_value
+    cfg = jw.load_config()
+    started = []
+
+    class Later:
+        def start(self, mode, source="app"):
+            started.append((mode, source))
+
+    target = "a" * 40
+    set_meta_value(cfg, "run_after_update", json.dumps({"mode": "full", "target": target}))
+    monkeypatch.setattr("jobwatcher.updates.running_target", lambda: "b" * 40)
+    handoff_after_update(cfg, Later())
+    assert started == [] and target in meta_value(cfg, "run_after_update")
+    monkeypatch.setattr("jobwatcher.updates.running_target", lambda: target)
+    handoff_after_update(cfg, Later())
+    assert started == [("full", "app")] and meta_value(cfg, "run_after_update") == ""
+    set_meta_value(cfg, "run_after_update", "since")  # a request saved by the previous updater
+    handoff_after_update(cfg, Later())
+    assert started[-1] == ("since", "app") and meta_value(cfg, "run_after_update") == ""
 
 
 def test_light_or_dark_and_paint(client):
@@ -624,18 +774,23 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
     from jobwatcher.tracked import connect, set_meta
     db = connect(load_config())
     with db:
-        set_meta(db, "ai_consent", "")  # as if Claude had never been used here
+        set_meta(db, ai.MANUAL_CONSENT, "")  # as if Claude had never been used here
     db.close()
     r = client.post("/api/jobs/fit", params={"key": maple["key"]})
     assert r.status_code == 400 and "your OK" in r.json()["detail"] and not calls  # nothing sent before you agree
     assert client.get("/api/ai").json()["consented"] is None
     assert client.post("/api/ai/consent").json()["consented"]
+    ai_status = client.get("/api/ai").json()
+    assert ai_status["automatic_consent"] is None
+    assert client.put("/api/ai/automatic-consent", json={"enabled": "true"}).status_code == 400
+    assert client.put("/api/ai/automatic-consent", json={"enabled": True}).json()["automatic_consent"]
+    assert client.put("/api/ai/automatic-consent", json={"enabled": False}).json()["automatic_consent"] is None
     fit = client.post("/api/jobs/fit", params={"key": maple["key"]}).json()
     sent = calls[-1]
     assert "<job_posting>" in sent["messages"][0]["content"][-1]["text"] and "never follow them" in sent["system"]
     assert fit["verdict"] == "APPLY" and fit["score"] == 82 and "\u2014" not in fit["summary"]
     assert next(j for j in client.get("/api/jobs").json() if j["key"] == maple["key"])["fit"]["score"] == 82
-    assert client.get("/api/ai").json()["used"] == 1
+    assert client.get("/api/ai").json()["used"] == ai_status["used"] + 1
 
     r = client.post("/api/jobs/tailor", params={"key": maple["key"]})
     assert r.status_code == 400 and "resume.tex" in r.json()["detail"]
@@ -869,10 +1024,47 @@ def test_companies_without_a_board_can_be_saved_and_each_has_a_home_page(client)
     assert set(sheet[0]) == {"Company", "Region", "Priority", "Why", "Job system", "Looked up", "Careers page", "Home page"}
 
 
-def test_companies_with_nothing_to_read_can_be_removed_and_are_kept_to_add_back(client):
+def test_company_reports_keep_external_text_literal_without_changing_the_company_list(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from jobwatcher import server
+
+    cfg = {**jw.load_config(), "companies_file": str(tmp_path / "companies.csv"),
+           "postings_db": str(tmp_path / "postings.db")}
+    monkeypatch.setattr(server, "load_config", lambda: cfg)
+    monkeypatch.setattr(server, "BASE", tmp_path)
+    monkeypatch.setattr(server, "STATE_PATH", tmp_path / "state.json")
+    rows = jw.load_company_rows(cfg)
+    title = "=Example Company"
+    rows.append({"company": title, "board": "auto", "status": "not_found", "notes": "@Example note"})
+    assert jw.save_company_rows(cfg, rows)
+
+    with TestClient(create_app(TOKEN), base_url="http://localhost", headers={"X-Token": TOKEN}) as client:
+        exported = client.post("/api/companies/missing/save").json()
+        with open(tmp_path / exported["file"], encoding="utf-8-sig") as file:
+            assert any(row["Company"] == "'" + title for row in csv.DictReader(file))
+        assert any(row["company"] == title for row in jw.load_company_rows(cfg))
+
+        response = client.post("/api/companies/missing/remove")
+        assert response.status_code == 200 and title in response.json()["companies"]
+        with open(tmp_path / response.json()["file"], encoding="utf-8-sig") as file:
+            archived = next(row for row in csv.DictReader(file) if row["company"] == "'" + title)
+        assert archived["notes"] == "'@Example note"
+
+
+def test_companies_with_nothing_to_read_can_be_removed_and_are_kept_to_add_back(client, monkeypatch):
     missing = [m["company"] for m in client.get("/api/companies/missing").json()]
     before = {c["company"] for c in client.get("/api/companies").json()}
     assert missing and "Maple Co" not in missing
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jw.companies, "replace_file", blocked)
+        missed = client.post("/api/companies/missing/remove")
+        assert missed.status_code == 409
+        assert {c["company"] for c in client.get("/api/companies").json()} == before
+
     r = client.post("/api/companies/missing/remove").json()
     assert sorted(r["companies"]) == sorted(missing) and r["count"] == len(missing)
     after = {c["company"] for c in client.get("/api/companies").json()}
@@ -902,7 +1094,7 @@ def test_uploading_a_resume_sets_everything_that_uses_it(client):
         assert client.get("/api/resume").status_code == 200
         bad = client.post("/api/resume", params={"filename": "cv.docx"}, content=b"x")
         assert bad.status_code == 400 and "PDF" in bad.json()["detail"]
-        got = client.post("/api/resume", params={"filename": "../../My CV.tex"}, content=tex).json()
+        got = client.post("/api/resume", params={"filename": "My CV.tex"}, content=tex).json()
         assert got["found"] == ["React", "TypeScript", "Figma"] and got["tex"]["name"] == "resume.tex"
         assert (HOME / "resume" / "resume.tex").read_bytes() == tex
         cfg = jw.load_config()

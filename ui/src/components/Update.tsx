@@ -9,10 +9,12 @@ import { go } from "../router";
 
 const THREE_HOURS = 3 * 60 * 60 * 1000;
 const DISMISSED = "jw.updateDismissed";
+const UPDATE = "update?target_echo=true";
+type ReviewedInfo = UpdateInfo & { review_id?: string };
 
 /** Whether GitHub has a newer Pathfinder. The server asks GitHub at most every few hours. */
 export function useUpdate() {
-  return useQuery({ queryKey: ["update"], queryFn: () => api<UpdateInfo>("update"), refetchInterval: THREE_HOURS,
+  return useQuery({ queryKey: ["update"], queryFn: () => api<ReviewedInfo>(UPDATE), refetchInterval: THREE_HOURS,
     staleTime: THREE_HOURS });
 }
 
@@ -24,11 +26,13 @@ export function useApplyUpdate() {
   // program files were edited on this computer: the update waits for a yes
   const [question, setQuestion] = useState<{ text: string; answer: (yes: boolean) => void } | null>(null);
   const [packages, setPackages] = useState(false); // this version needs more installed, so opening takes longer
-  async function run(thenRun?: string, saveChanges = false): Promise<boolean> {
+  async function run(reviewId?: string, thenRun?: string, saveChanges = false): Promise<boolean> {
     clearUpdateStep();
     setState("working");
     try {
-      const r = await send<UpdateResult>("update/apply", "POST", { ...(thenRun ? { then_run: thenRun } : {}), save_changes: saveChanges });
+      const r = await send<UpdateResult>("update/apply", "POST", {
+        review_id: reviewId, ...(thenRun ? { then_run: thenRun } : {}), save_changes: saveChanges,
+      });
       setPackages(r.packages);
       setState(r.restart ? "restarting" : "reopen");
       client.invalidateQueries({ queryKey: ["update"] });
@@ -37,7 +41,7 @@ export function useApplyUpdate() {
       if (e instanceof ApiError && e.status === 428 && !saveChanges) {
         const yes = await new Promise<boolean>((resolve) => setQuestion({ text: e.message, answer: resolve }));
         setQuestion(null);
-        if (yes) return run(thenRun, true);
+        if (yes) return run(reviewId, thenRun, true);
         setState("idle");
         return false;
       }
@@ -178,7 +182,7 @@ export function UpdateNotice() {
           <p className="hint" style={{ marginTop: 16 }}>Your settings, company list, jobs and keys stay as they are.</p>
           <div className="card-foot" style={{ marginTop: 20 }}>
             {u.can_update ? (
-              <button className="button primary small" onClick={() => apply.run()} disabled={apply.state !== "idle"}>
+              <button className="button primary small" onClick={() => apply.run(u.review_id)} disabled={apply.state !== "idle"}>
                 {apply.state === "working" ? "Updating" : "Update now"}
               </button>
             ) : u.url ? <External href={u.url}>Download the new version</External> : null}
@@ -203,7 +207,7 @@ export function UpdatesPanel() {
   async function checkNow() {
     setChecking(true);
     try {
-      client.setQueryData(["update"], await api<UpdateInfo>("update?force=true"));
+      client.setQueryData(["update"], await api<ReviewedInfo>(`${UPDATE}&force=true`));
     } finally {
       setChecking(false);
     }
@@ -225,7 +229,7 @@ export function UpdatesPanel() {
       {u.newer && <WhatChanged u={u} />}
       <div className="card-foot">
         {u.newer && u.can_update && (
-          <button className="button primary" onClick={() => apply.run()} disabled={apply.state !== "idle"}>
+          <button className="button primary" onClick={() => apply.run(u.review_id)} disabled={apply.state !== "idle"}>
             {apply.state === "working" ? "Updating" : "Update now"}
           </button>
         )}
@@ -234,10 +238,9 @@ export function UpdatesPanel() {
         {u.url && u.newer && u.can_update && <External href={u.url}>See the code changes</External>}
       </div>
       <p className="hint" style={{ marginTop: 24 }}>
-        {u.kind === "git" ? "This folder is a git clone, so updating pulls the newest code from GitHub."
-          : u.kind === "download" ? "Updating downloads the newest code from GitHub into this folder, checks it's exactly that version, and swaps it in all at once."
-          : u.kind === "installed" ? "Updating downloads the new installer from Pathfinder's own release page, checks its SHA-256 against the release's checksums, then runs it."
-          : "This is the portable app: download the new portable ZIP from the release page and unzip it over this folder."}{" "}
+        {u.kind === "git" ? "This folder is a Git clone, so updating fast-forwards to the revision shown here."
+          : u.kind === "download" ? "Updating verifies the reviewed revision against GitHub's file manifest and keeps recoverable backups while replacing files."
+          : "Verified Windows update artifacts are not available. Check the release notes for source installation options."}{" "}
         Your settings, company list, jobs and keys are never touched. Checked {new Date(u.checked).toLocaleString()}.
       </p>
       <UpdatingNote apply={apply} />
@@ -248,7 +251,7 @@ export function UpdatesPanel() {
 // ------------------------------------------------------------------ before a run
 
 type Choice = "run" | "update" | "cancel";
-type Ask = { info: UpdateInfo; mode: string; resolve: (c: Choice) => void };
+type Ask = { info: ReviewedInfo; mode: string; resolve: (c: Choice) => void };
 let asking: Ask | null = null;
 const listeners = new Set<() => void>();
 const skipped = new Set<string>();  // versions you chose to run without, until the app reopens
@@ -261,9 +264,9 @@ function withTimeout<T>(p: Promise<T>, ms: number) {
 /** Run now asks GitHub first. With a newer version, you choose: update and then run, or run this
  *  version. Offline, slow (over 10 seconds) or already answered for this version: it just runs. */
 export async function checkBeforeRun(client: QueryClient, mode: string): Promise<Choice> {
-  let info: UpdateInfo;
+  let info: ReviewedInfo;
   try {
-    info = await withTimeout(api<UpdateInfo>("update?force=true"), 10_000);
+    info = await withTimeout(api<ReviewedInfo>(`${UPDATE}&force=true`), 10_000);
     client.setQueryData(["update"], info);
   } catch {
     return "run";
@@ -299,7 +302,7 @@ export function UpdateBeforeRun() {
   if (!ask) return null;
   const u = ask.info;
   const update = async () => {
-    if (await apply.run(ask.mode)) answer("update");  // if it didn't go through, the choice stays open
+    if (await apply.run(ask.info.review_id, ask.mode)) answer("update");  // if it didn't go through, the choice stays open
   };
   return createPortal(
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && answer("cancel")}>

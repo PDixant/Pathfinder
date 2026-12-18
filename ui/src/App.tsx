@@ -9,7 +9,7 @@ import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
 import { FeedbackNav } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
-import { connect, dismissToast, setRun, useLive } from "./live";
+import { connect, dismissToast, onLiveRefresh, setRun, useLive, type RefreshKind } from "./live";
 import { useCompanies, useMeta, useSummary } from "./queries";
 import { go, useRoute, type Screen } from "./router";
 import { Companies } from "./screens/Companies";
@@ -25,9 +25,9 @@ import { Analytics } from "./screens/Analytics";
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
 const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", outreach: "nori", settings: "sumi" };
 // Screens built around wide tables and boards get more room; the rest keep Kanso's 1200 px measure.
-const WIDE = new Set<Screen>(["jobs", "postings", "google", "pipeline", "companies", "analytics"]);
+const WIDE = new Set<Screen>(["jobs", "applied", "postings", "google", "pipeline", "companies", "analytics"]);
 const TITLES: Record<Screen, string> = {
-  dashboard: "Today", jobs: "Jobs", postings: "Jobs", google: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
+  dashboard: "Today", jobs: "Jobs", applied: "Jobs", postings: "Jobs", google: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
   companies: "Companies", analytics: "Analytics", activity: "Activity", settings: "Settings",
 };
 
@@ -67,21 +67,28 @@ export function App() {
     }
   }, [summary.data, live.run]);
 
-  // A run ended here, or one in a terminal finished: refresh everything.
+  // A run ended here, or one in a terminal finished: refresh the server-owned screens.
   const busyElsewhere = Boolean(summary.data?.busy_elsewhere);
   const wasBusy = useRef(busyElsewhere);
+  const queued = useRef(new Map<string, readonly string[]>());
+  const refreshTimer = useRef(0);
+  const queueRefresh = (kind: RefreshKind) => {
+    const keys = kind === "saved" ? [["jobs"], ["summary"], ["pipeline"]]
+      : kind === "changed" ? [["jobs"], ["summary"], ["pipeline"], ["outreach"]]
+      : kind === "schedule" ? [["schedule"], ["summary"]]
+      : [["jobs"], ["summary"], ["pipeline"], ["outreach"], ["companies"], ["runs"], ["discovery"],
+        ["analytics"], ["found-on-google"], ["postings"], ["companies-missing"], ["log"], ["schedule"]];
+    for (const queryKey of keys) queued.current.set(queryKey.join("\0"), queryKey);
+    window.clearTimeout(refreshTimer.current);
+    // Events from one edit or one reconnect land together, and a short run of edits counts as one burst.
+    refreshTimer.current = window.setTimeout(() => {
+      for (const queryKey of queued.current.values()) client.invalidateQueries({ queryKey: [...queryKey] });
+      queued.current.clear();
+    }, 200);
+  };
+  useEffect(() => onLiveRefresh(queueRefresh), [client]);
   useEffect(() => {
-    if (live.version > 0) client.invalidateQueries();
-  }, [live.version, client]);
-  // A run still going found something: show it now, so you can apply while the rest is read.
-  useEffect(() => {
-    if (live.saved > 0) {
-      client.invalidateQueries({ queryKey: ["jobs"] });
-      client.invalidateQueries({ queryKey: ["summary"] });
-    }
-  }, [live.saved, client]);
-  useEffect(() => {
-    if (wasBusy.current && !busyElsewhere) client.invalidateQueries();
+    if (wasBusy.current && !busyElsewhere) queueRefresh("finished");
     wasBusy.current = busyElsewhere;
   }, [busyElsewhere, client]);
 
@@ -102,7 +109,7 @@ export function App() {
   const groups: { label: string; items: NavItem[] }[] = [
     { label: "Find", items: [
       { screen: "dashboard", label: "Today" },
-      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open, also: ["postings", "google"] },
+      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open, also: ["applied", "postings", "google"] },
       { screen: "companies", label: "Companies", count: companies.data?.length },
     ] },
     { label: "Apply", items: [
@@ -150,7 +157,7 @@ export function App() {
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
           {route.screen === "dashboard" && <Dashboard />}
-          {(route.screen === "jobs" || route.screen === "postings" || route.screen === "google") && <JobsScreen view={route.screen} />}
+          {(route.screen === "jobs" || route.screen === "applied" || route.screen === "postings" || route.screen === "google") && <JobsScreen view={route.screen} />}
           {route.screen === "analytics" && <Analytics />}
           {route.screen === "companies" && <Companies />}
           {route.screen === "settings" && <Settings />}

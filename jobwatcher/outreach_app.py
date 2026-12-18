@@ -10,14 +10,15 @@ import base64
 import calendar
 import imaplib
 import math
+import ssl
 import subprocess
 import threading
 
 from .base import *  # noqa: F401,F403
 from . import ai, contacts
+from .keys import open_verified_imap
 from .tracked import connect, load_jobs, edit_job, update_job
 
-ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 EXECUTIVE = re.compile(r"\b(ceo|cto|cfo|coo|cio|cpo|cmo|chief|co-?founder|founder|president|chair(man|woman)?|"
                        r"board|vp|vice president|svp|evp|general manager|managing director)\b|talent intelligence", re.I)
 WAITING = ("Email", "Prepared", "No contact")
@@ -284,12 +285,32 @@ def merge_people(mine, posted, hit):
     return sorted(out.values(), key=place)
 
 
+def _trusted_default(p):
+    if p["verification"] == "invalid":
+        return False
+    if p["source"] == "you" or p["verification"] == "valid":
+        return True
+    if p["source"] == "posting":
+        return False  # named in a posting: pick the address yourself before a draft goes out
+    if p["source"] == "hunter" and p["kind"] in ("other", "team inbox"):
+        return False
+    return p["source"] == "hunter"
+
+
 def best_person(everyone):
     """The one the Jobs table offers, or None. Hunter's also-rans aren't offered without you choosing."""
-    p = everyone[0] if everyone else None
-    if not p or p["verification"] == "invalid" or (p["source"] == "hunter" and p["kind"] in ("other", "team inbox")):
-        return None
-    return p
+    for p in everyone:
+        if _trusted_default(p):
+            return p
+    return None
+
+
+def _resume_attach_allowed(person, resume):
+    if not resume.exists():
+        return False
+    if person.get("source") == "you" or person.get("verification") == "valid":
+        return True
+    return False
 
 
 def card(everyone, hit):
@@ -578,8 +599,9 @@ def start_draft(cfg, key, address):
     lines.append("Could you tell me whether my background looks like a fit, or point me to the right person to ask?"
                  + (" My resume is attached." if resume.exists() else ""))
     lines.append("Thank you," + (f"\n{name}" if name else ""))
-    attach = "" if not resume.exists() else (
-        resume.relative_to(BASE).as_posix() if BASE in resume.parents else str(resume))
+    attach = ""
+    if _resume_attach_allowed(person, resume):
+        attach = resume.relative_to(BASE).as_posix() if BASE in resume.parents else str(resume)
     stamp = dt.datetime.now(dt.timezone.utc).isoformat()
     db = connect(cfg)
     try:
@@ -690,7 +712,10 @@ def write_drafts(cfg, company, emails, follow_up=False, key=None):
     payload = {"model": cfg["outreach"].get("model") or "claude-sonnet-5-5", "max_tokens": 4000, "system": system,
                "tools": [tool], "tool_choice": {"type": "tool", "name": "save_drafts"},
                "messages": [{"role": "user", "content": content}]}
-    written = _call_claude(api_key, payload)
+    try:
+        written = ai.request_tool(cfg, payload, timeout=120).get("emails") or []
+    except ai.AIProblem as exc:
+        raise OutreachProblem(str(exc)) from None
 
     by_email = {c["email"].lower(): c for c in contacts}
     attach = "" if follow_up or not resume.exists() else (
@@ -749,28 +774,6 @@ def _verify(cfg, contacts, now):
         raise OutreachProblem(f"Hunter says these addresses don't work: {', '.join(bad)}. Pick someone else.")
 
 
-def _call_claude(api_key, payload):
-    try:
-        r = requests.post(ANTHROPIC_URL, json=payload, timeout=120, headers={
-            "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    except requests.RequestException as exc:
-        raise OutreachProblem(f"Could not reach Claude ({exc.__class__.__name__}). Check your connection.") from None
-    if r.status_code == 401:
-        raise OutreachProblem("Anthropic rejected the API key. Check it in Settings, under Keys.")
-    if r.status_code in (429, 529):
-        raise OutreachProblem("Claude is busy right now. Try again in a minute.")
-    if r.status_code >= 400:
-        try:
-            detail = r.json().get("error", {}).get("message", "")
-        except ValueError:
-            detail = ""
-        raise OutreachProblem(f"Claude answered {r.status_code}{': ' + detail if detail else ''}.")
-    for block in r.json().get("content", []):
-        if block.get("type") == "tool_use" and block.get("name") == "save_drafts":
-            return block.get("input", {}).get("emails") or []
-    return []
-
-
 def _tidy(text):
     """The rules ask for no em dashes; take out any that slip through."""
     return re.sub(r"\s*\u2014\s*", ", ", str(text or "")).strip()
@@ -821,9 +824,10 @@ def _set_status(cfg, draft_id, status, sent=False):
         db.close()
 
 
-def _message_fields(d):
+def _message_fields(cfg, d):
+    attachment = _out().approved_resume(cfg, d.get("company", ""), d.get("attach"))
     return {"to": d["to_email"], "to_name": d["to_name"], "subject": d["subject"], "body": d["body"],
-            "attach": [d["attach"]] if d.get("attach") else []}
+            "attach": attachment}
 
 
 def write_eml(cfg, draft_id):
@@ -834,7 +838,7 @@ def write_eml(cfg, draft_id):
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{d['id']:04d}_{o.slugify(d['to_name'] or d['to_email'].split('@')[0], 30)}.eml"
     try:
-        path.write_bytes(o.build_message(_message_fields(d), "", unsent=True).as_bytes())
+        path.write_bytes(o.build_message(_message_fields(cfg, d), "", unsent=True).as_bytes())
     except o.OutreachError as exc:
         raise OutreachProblem(str(exc)) from None
     if d["status"] == "draft":
@@ -866,13 +870,18 @@ def gmail_draft(cfg, draft_id):
         raise OutreachProblem("Add your Gmail address and app password in Settings, under Keys.")
     server = cfg["outreach"]["imap_server"]
     try:
-        imap = imaplib.IMAP4_SSL(server, timeout=30)
+        msg = o.build_message(_message_fields(cfg, d), address)
+    except o.OutreachError as exc:
+        raise OutreachProblem(str(exc)) from None
+    try:
+        imap = open_verified_imap(server, timeout=30)
         imap.login(address, password)
+    except ssl.SSLCertVerificationError:
+        raise OutreachProblem("Couldn't verify the mail server. No password was sent.") from None
     except (imaplib.IMAP4.error, OSError) as exc:
         raise OutreachProblem(f"Could not sign in to {server} ({exc}). Check the app password.") from None
     try:
         mailbox = o.drafts_mailbox(imap, cfg["outreach"]["drafts_folder"])
-        msg = o.build_message(_message_fields(d), address)
         status, _ = imap.append(f'"{mailbox}"', "\\Draft", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
         if status != "OK":
             raise OutreachProblem("Gmail refused the draft.")
@@ -926,9 +935,20 @@ def import_packet(cfg, folder):
     """Load the emails.json your Claude agent wrote into the app as drafts."""
     o = _out()
     try:
-        folder, emails = o.load_emails(BASE / folder)
+        candidate = BASE / folder
+        path = candidate.resolve(strict=True)
+        email_file = path / "emails.json"
+        if (candidate.is_symlink() or path.parent != o.OUT.resolve()
+                or not (path / "INSTRUCTIONS.md").is_file() or email_file.is_symlink()
+                or not email_file.is_file()):
+            raise OutreachProblem("Choose a completed outreach packet from Pathfinder's packet list.")
+        if email_file.stat().st_size > 2_000_000:
+            raise OutreachProblem("That outreach packet is larger than 2 MB.")
+        _, emails = o.load_emails(path)
     except o.OutreachError as exc:
         raise OutreachProblem(str(exc)) from None
+    except (OSError, ValueError, RuntimeError):
+        raise OutreachProblem("Choose a completed outreach packet from Pathfinder's packet list.") from None
     jobs = load_jobs(cfg).values()
     stamp = dt.datetime.now(dt.timezone.utc).isoformat()
     db = connect(cfg)
@@ -937,12 +957,15 @@ def import_packet(cfg, folder):
             for e in emails:
                 company = e.get("company") or ""
                 keys = [j["key"] for j in jobs if j["company"] == company and j.get("outreach") in (*WAITING, "Sent")]
-                attach = e.get("attach") or ""
+                try:
+                    attach = o.approved_resume(cfg, company, e.get("attach"))
+                except o.OutreachError as exc:
+                    raise OutreachProblem(str(exc)) from None
                 db.execute(
                     "INSERT INTO drafts (company, job_keys, to_email, to_name, subject, body, linkedin_note, attach,"
                     " follow_up, status, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (company, json.dumps(keys), e["to"], e.get("to_name", ""), e["subject"], e["body"],
-                     e.get("linkedin_note", ""), attach if isinstance(attach, str) else (attach[0] if attach else ""),
+                     e.get("linkedin_note", ""), attach,
                      1 if str(e["subject"]).lower().startswith("re:") else 0, "draft", stamp, stamp))
     finally:
         db.close()

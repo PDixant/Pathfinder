@@ -209,13 +209,23 @@ export function Drawer({ open, onClose, title, sub, foot, children }: {
   open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const close = useRef(onClose);
+  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const sheet = panel.current;
+    const previous = document.activeElement;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) close.current(); };
     window.addEventListener("keydown", onKey);
-    panel.current?.focus();
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    sheet?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (previous instanceof HTMLElement && previous.isConnected &&
+          (document.activeElement === document.body || sheet?.contains(document.activeElement))) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <aside className="sheet" ref={panel} tabIndex={-1} aria-label="Details">

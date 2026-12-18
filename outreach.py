@@ -35,6 +35,7 @@ import logging
 import mimetypes
 import os
 import re
+import ssl
 import sys
 import time
 from email.message import EmailMessage
@@ -45,6 +46,7 @@ import requests
 
 import job_watcher as jw
 from jobwatcher import contacts
+from jobwatcher.keys import open_verified_imap
 
 BASE = jw.BASE
 OUT = BASE / "outreach"
@@ -473,10 +475,7 @@ def load_everything(cfg, now):
 
 
 def save_everything(cfg, state, rows, excel, csv_changed, since):
-    if jw.take_pending_company_edits(cfg, rows):
-        csv_changed = True
-    if csv_changed:
-        jw.save_company_rows(cfg, rows)
+    jw.save_company_rows_with_edits(cfg, rows, dirty=csv_changed)
     jw.save_state(cfg, state, since)
     scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in rows}
     if not jw.write_excel(excel, state, cfg, scores):
@@ -614,11 +613,42 @@ def load_emails(folder):
         raise OutreachError(f"emails.json is not valid JSON: {exc}") from None
     if isinstance(emails, dict):
         emails = emails.get("emails", [])
+    if not isinstance(emails, list) or not all(isinstance(e, dict) for e in emails):
+        raise OutreachError("emails.json must contain a list of email objects.")
     problems = [f"email {i}: missing {f}" for i, e in enumerate(emails, start=1)
                 for f in ("to", "subject", "body") if not str(e.get(f, "")).strip()]
     if problems:
         raise OutreachError("; ".join(problems))
     return folder, emails
+
+
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+
+def approved_resume(cfg, company, attachment):
+    """Resolve an optional draft attachment against the user-selected resume files."""
+    if not attachment:
+        return ""
+    if isinstance(attachment, list) and len(attachment) == 1:
+        attachment = attachment[0]
+    if not isinstance(attachment, str):
+        raise OutreachError("A draft may attach one approved resume.")
+    o = cfg["outreach"]
+    try:
+        requested = BASE / attachment
+        path = requested.resolve(strict=True)
+        main = BASE / o["resume"]
+        tailored = BASE / o["tailored_resumes_folder"] if o["tailored_resumes_folder"] else None
+        company_name = jw.norm_name(company)
+        approved = not requested.is_symlink() and (path == main.resolve() or (
+            tailored is not None and path.parent == tailored.resolve()
+            and company_name and company_name in jw.norm_name(path.stem)))
+        if approved and path.suffix.lower() == ".pdf" and path.is_file():
+            if 0 < path.stat().st_size <= MAX_ATTACHMENT_BYTES:
+                return str(path)
+    except (OSError, ValueError, RuntimeError):
+        pass
+    raise OutreachError("The attachment isn't an approved resume PDF (up to 20 MB). Check your resume in Settings.")
 
 
 def build_message(e, sender, unsent=False):
@@ -652,7 +682,11 @@ def build_message(e, sender, unsent=False):
             raise OutreachError(f"attachment not found for {e['to']}: {file}")
         ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
         main, sub = ctype.split("/", 1)
-        msg.add_attachment(file.read_bytes(), maintype=main, subtype=sub, filename=file.name)
+        with file.open("rb") as source:
+            data = source.read(MAX_ATTACHMENT_BYTES + 1)
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            raise OutreachError("The resume attachment is larger than 20 MB.")
+        msg.add_attachment(data, maintype=main, subtype=sub, filename=file.name)
     return msg
 
 
@@ -660,6 +694,7 @@ def export_drafts(cfg, folder):
     """A drafts folder with, per email, a .md file to read or copy from and an .eml file that
     opens as an unsent, ready-to-edit draft in Outlook or Thunderbird."""
     folder, emails = load_emails(folder)
+    emails = [{**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))} for e in emails]
     out = folder / "drafts"
     out.mkdir(exist_ok=True)
     for i, e in enumerate(emails, start=1):
@@ -700,6 +735,8 @@ def drafts_mailbox(imap, fallback):
 
 def make_drafts(cfg, folder):
     folder, emails = load_emails(folder)
+    # Validate the entire packet before creating any drafts or using Gmail credentials.
+    emails = [{**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))} for e in emails]
     address = os.environ.get("GMAIL_ADDRESS", "").strip()
     password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
     if not address or not password:
@@ -708,8 +745,10 @@ def make_drafts(cfg, folder):
                             "(2-Step Verification must be on).")
     o = cfg["outreach"]
     try:
-        imap = imaplib.IMAP4_SSL(o["imap_server"])
+        imap = open_verified_imap(o["imap_server"], timeout=30)
         imap.login(address, password)
+    except ssl.SSLCertVerificationError:
+        raise OutreachError("Couldn't verify the mail server. No password was sent.") from None
     except (imaplib.IMAP4.error, OSError) as exc:
         raise OutreachError(f"could not sign in to {o['imap_server']} ({exc}). Check the app password.") from None
     made = []

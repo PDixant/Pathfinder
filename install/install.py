@@ -163,7 +163,7 @@ def install(minimal=False):
         sys.exit("This is the Microsoft Store version of Python, which Pathfinder can't use: it keeps the\n"
                  "files Pathfinder sets up in a private copy the rest of Windows can't see.\n"
                  "Double-click \"Install Pathfinder\" instead; it installs the python.org version if needed.")
-    made = {"shortcuts": [], "command": None, "commands": [], "path_entry": None}
+    made = {"shortcuts": [], "command": None, "commands": [], "path_entry": None, "minimal": minimal}
     try:  # shortcuts from an earlier install, under the old name, go once the new ones are made
         before = json.loads(MANIFEST.read_text(encoding="utf-8")).get("shortcuts", []) if MANIFEST.exists() else []
     except ValueError:

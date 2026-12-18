@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Draft, type OutreachCompany, type OutreachData, type Person } from "../api";
 import { Confirm, Empty, ErrorNote, External, Icon, Skeleton } from "../components/bits";
@@ -16,7 +16,7 @@ const STAGES: { id: OutreachCompany["stage"]; title: string }[] = [
   { id: "replied", title: "Replied" },
 ];
 
-export const useOutreach = () => useQuery({ queryKey: ["outreach"], queryFn: () => api<OutreachData>("outreach") });
+export const useOutreach = () => useQuery({ queryKey: ["outreach"], queryFn: ({ signal }) => api<OutreachData>("outreach", { signal }) });
 
 export function Outreach() {
   const data = useOutreach();
@@ -294,17 +294,66 @@ function NoWriter({ data }: { data: OutreachData }) {
 }
 
 export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first: boolean }) {
+  const client = useQueryClient();
   const refresh = useRefresh();
-  const [subject, setSubject] = useState(d.subject);
-  const [body, setBody] = useState(d.body);
-  const changed = subject !== d.subject || body !== d.body;
-  async function save() {
-    if (changed) await attempt(() => send(`outreach/drafts/${d.id}`, "PATCH", { subject, body }));
+  type DraftText = Pick<Draft, "subject" | "body">;
+  const [edit, setEdit] = useState<Partial<Record<keyof DraftText, { value: string }>>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
+  const saved = useRef<DraftText>(d);
+  const queued = useRef<{ input: DraftText; done: Promise<void> } | null>(null);
+  const subject = edit.subject?.value ?? d.subject;
+  const body = edit.body?.value ?? d.body;
+  const sameText = (a: DraftText, b: DraftText) => a.subject === b.subject && a.body === b.body;
+  useLayoutEffect(() => { saved.current = { subject: d.subject, body: d.body }; }, [d.subject, d.body]);
+
+  function save() {
+    const input = { subject, body };
+    const previous = queued.current;
+    if (previous && sameText(input, previous.input)) return previous.done;
+    const done = (previous?.done.catch(() => undefined) ?? Promise.resolve()).then(async () => {
+      if (!sameText(input, saved.current)) {
+        const fresh = await send<Draft>(`outreach/drafts/${d.id}`, "PATCH", input);
+        await client.cancelQueries({ queryKey: ["outreach"], exact: true });
+        saved.current = { subject: fresh.subject, body: fresh.body };
+        client.setQueryData<OutreachData>(["outreach"], (data) => data && ({
+          ...data, companies: data.companies.map((c) => ({
+            ...c, drafts: c.drafts.map((draft) => draft.id === d.id ? fresh : draft),
+          })),
+        }));
+      }
+      setEdit((current) => ({
+        subject: current.subject === edit.subject ? undefined : current.subject,
+        body: current.body === edit.body ? undefined : current.body,
+      }));
+      setSaveError(null);
+    }).catch((e) => {
+      setSaveError(e instanceof Error ? e.message : "The draft wasn't saved. Try again.");
+      throw e;
+    }).finally(() => { if (queued.current?.done === done) queued.current = null; });
+    queued.current = { input, done };
+    return done;
+  }
+  function blur(e: FocusEvent) {
+    // A handoff click saves once and can report failure before issuing its POST.
+    if (!(e.relatedTarget instanceof HTMLElement && e.relatedTarget.dataset.draftHandoff === String(d.id))) {
+      void save().catch(() => undefined);
+    }
   }
   async function act(path: string, done: string) {
-    await save();
-    await attempt(() => send(`outreach/drafts/${d.id}/${path}`, "POST"), done);
-    refresh();
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
+    try {
+      await save();
+      if (await attempt(() => send(`outreach/drafts/${d.id}/${path}`, "POST"), done)) refresh();
+    } catch {
+      // Keep the draft and the failed edit in the form. Nothing was handed off.
+    } finally {
+      acting.current = false;
+      setBusy(false);
+    }
   }
   const copy = (text: string, what: string) => navigator.clipboard?.writeText(text).then(() => toast(`${what} copied.`, "good"));
   return (
@@ -313,10 +362,13 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
         To <strong>{d.to_name || d.to_email}</strong> <span className="quiet">&lt;{d.to_email}&gt;{d.position ? `, ${d.position}` : ""}</span>
         {d.follow_up ? <span className="badge">Follow-up</span> : d.status === "opened" ? <span className="badge info">Opened in mail</span> : null}
       </p>
-      <label className="field-stack">Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={save} /></label>
+      <label className="field-stack">Subject<input value={subject} readOnly={busy}
+        onChange={(e) => { const value = e.target.value; setEdit((current) => ({ ...current, subject: { value } })); }} onBlur={blur} /></label>
       <label className="field-stack">Email
-        <textarea value={body} rows={Math.min(16, Math.max(7, body.split("\n").length + 2))} onChange={(e) => setBody(e.target.value)} onBlur={save} />
+        <textarea value={body} readOnly={busy} rows={Math.min(16, Math.max(7, body.split("\n").length + 2))}
+          onChange={(e) => { const value = e.target.value; setEdit((current) => ({ ...current, body: { value } })); }} onBlur={blur} />
       </label>
+      {saveError && <p className="error-note" role="alert">Draft not saved. {saveError}</p>}
       <p className="hint">
         {n(body.trim().split(/\s+/).length)} words.{d.attach ? ` Attaches ${d.attach.split("/").pop()}; check it's attached before you send.` : ""}
       </p>
@@ -325,11 +377,14 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
           <button className="text-button" onClick={() => copy(d.linkedin_note, "LinkedIn note")}>Copy</button></p>
       )}
       <div className="form-actions">
-        <button className={first ? "button primary" : "button"} onClick={() => act("open", "Opened in your mail app as a draft.")}>Open in mail app <Icon name="external" /></button>
-        {gmail && <button className="button" onClick={() => act("gmail", "Saved to Gmail Drafts.")}>Gmail draft</button>}
+        <button className={first ? "button primary" : "button"} disabled={busy} data-draft-handoff={d.id}
+          onClick={() => act("open", "Opened in your mail app as a draft.")}>Open in mail app <Icon name="external" /></button>
+        {gmail && <button className="button" disabled={busy} data-draft-handoff={d.id}
+          onClick={() => act("gmail", "Saved to Gmail Drafts.")}>Gmail draft</button>}
         <button className="button" onClick={() => copy(`Subject: ${subject}\n\n${body}`, "Email")}>Copy</button>
-        <button className="button" onClick={() => act("sent", "Marked sent. A follow-up is suggested if there's no reply.")}>I sent it</button>
-        <Confirm label="Delete" question={`Delete this draft to ${d.to_name || d.to_email}? You can't undo this.`} yes="Delete draft"
+        <button className="button" disabled={busy} data-draft-handoff={d.id}
+          onClick={() => act("sent", "Marked sent. A follow-up is suggested if there's no reply.")}>I sent it</button>
+        <Confirm label="Delete" disabled={busy} question={`Delete this draft to ${d.to_name || d.to_email}? You can't undo this.`} yes="Delete draft"
           onYes={() => attempt(() => send(`outreach/drafts/${d.id}`, "DELETE"), "Draft deleted.").then(refresh)} />
       </div>
     </article>

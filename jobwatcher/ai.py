@@ -76,10 +76,14 @@ def posting_block(job, text):
 
 
 # ----------------------------------------------------------------- your OK, once
-def consented(cfg):
+MANUAL_CONSENT = "ai_consent_v2"  # the previous disclosure did not include prior correspondence
+AUTOMATIC_CONSENT = "ai_auto_consent"
+
+
+def consented(cfg, *, automatic=False):
     db = connect(cfg)
     try:
-        return get_meta(db, "ai_consent", "") or None
+        return get_meta(db, AUTOMATIC_CONSENT if automatic else MANUAL_CONSENT, "") or None
     finally:
         db.close()
 
@@ -88,7 +92,16 @@ def give_consent(cfg):
     db = connect(cfg)
     try:
         with db:
-            set_meta(db, "ai_consent", dt.datetime.now(dt.timezone.utc).isoformat())
+            set_meta(db, MANUAL_CONSENT, dt.datetime.now(dt.timezone.utc).isoformat())
+    finally:
+        db.close()
+
+
+def set_automatic_consent(cfg, enabled):
+    db = connect(cfg)
+    try:
+        with db:
+            set_meta(db, AUTOMATIC_CONSENT, dt.datetime.now(dt.timezone.utc).isoformat() if enabled else "")
     finally:
         db.close()
 
@@ -122,8 +135,9 @@ def tool_call(payload, timeout=180):
         except ValueError:
             detail = ""
         raise AIProblem(f"Claude answered {r.status_code}{': ' + detail if detail else ''}.")
+    tool = payload["tool_choice"]["name"]
     for block in r.json().get("content", []):
-        if block.get("type") == "tool_use":
+        if block.get("type") == "tool_use" and block.get("name") == tool:
             return block.get("input") or {}
     raise AIProblem("Claude didn't return an answer. Try again.")
 
@@ -141,13 +155,24 @@ def used_this_month(cfg):
         db.close()
 
 
-def _count(cfg):
+def request_tool(cfg, payload, timeout=180, *, automatic=False):
+    """Reserve one attempt atomically before sending; never refund an uncertain delivery."""
+    _key()
     db = connect(cfg)
     try:
         with db:
-            set_meta(db, f"ai_uses_{_month()}", str(int(get_meta(db, f"ai_uses_{_month()}", "0")) + 1))
+            db.execute("BEGIN IMMEDIATE")
+            if not get_meta(db, AUTOMATIC_CONSENT if automatic else MANUAL_CONSENT, ""):
+                raise AIProblem(CONSENT_NEEDED)
+            month = f"ai_uses_{_month()}"
+            used = int(get_meta(db, month, "0"))
+            limit = int(cfg["ai"]["monthly_limit"])
+            if limit and used >= limit:
+                raise AIProblem(f"This month's limit of {limit} Claude requests is used up (Settings, AI help).")
+            set_meta(db, month, str(used + 1))
     finally:
         db.close()
+    return tool_call(payload, timeout=timeout)
 
 
 def _check_budget(cfg):
@@ -193,9 +218,10 @@ def _tidy(text):
 
 
 # ----------------------------------------------------------------- fit
-def fit(cfg, key):
+def fit(cfg, key, *, automatic=False):
     _key()
-    _require_consent(cfg)
+    if not consented(cfg, automatic=automatic):
+        raise AIProblem(CONSENT_NEEDED)
     _check_budget(cfg)
     job, text = _posting(cfg, key)
     resume, about = _resume_block(cfg), _about(cfg)
@@ -215,10 +241,10 @@ def fit(cfg, key):
             "gaps": {"type": "array", "items": {"type": "string"}},
             "requirements": {"type": "array", "items": {"type": "object", "required": ["text", "status"], "properties": {
                 "text": {"type": "string"}, "status": {"type": "string", "enum": ["MET", "PARTIAL", "MISSING"]}}}}}}}
-    out = tool_call({"model": cfg["ai"]["model"], "max_tokens": 2000, "system": FIT_RULES + "\n\n" + UNTRUSTED, "tools": [tool],
-                     "tool_choice": {"type": "tool", "name": "record_fit"},
-                     "messages": [{"role": "user", "content": content}]})
-    _count(cfg)
+    out = request_tool(cfg, {"model": cfg["ai"]["model"], "max_tokens": 2000,
+                           "system": FIT_RULES + "\n\n" + UNTRUSTED, "tools": [tool],
+                           "tool_choice": {"type": "tool", "name": "record_fit"},
+                           "messages": [{"role": "user", "content": content}]}, automatic=automatic)
     result = {"verdict": out.get("verdict", "STRETCH"), "score": max(0, min(100, int(out.get("score") or 0))),
               "summary": _tidy(out.get("summary")), "strengths": [_tidy(s) for s in out.get("strengths") or []][:4],
               "gaps": [_tidy(s) for s in out.get("gaps") or []][:5],
@@ -229,11 +255,11 @@ def fit(cfg, key):
     return result
 
 
-def score_new(cfg, keys, on_done=None, on_each=None):
+def score_new(cfg, keys, on_done=None, on_each=None, *, automatic=False):
     """Score matches that have no fit yet (after a run). Stops quietly at the monthly limit."""
-    if not cfg["ai"]["score_new_matches"] or not os.environ.get("ANTHROPIC_API_KEY"):
+    if (automatic and not cfg["ai"]["score_new_matches"]) or not os.environ.get("ANTHROPIC_API_KEY"):
         return 0
-    if not consented(cfg):
+    if not consented(cfg, automatic=automatic):
         log.info("Fit scores skipped: agree to what Pathfinder sends to Claude first (Settings, Claude and email).")
         return 0
     jobs = load_jobs(cfg)
@@ -242,7 +268,7 @@ def score_new(cfg, keys, on_done=None, on_each=None):
         if key not in jobs or jobs[key].get("fit"):
             continue
         try:
-            fit(cfg, key)
+            fit(cfg, key, automatic=automatic)
             done += 1
             if on_each:
                 on_each(key)
@@ -301,6 +327,15 @@ def latex_command(name, exe, tex_name):
     return [exe, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_name]
 
 
+def _compiler_env():
+    """Only what a TeX run needs, without API keys or other secrets from Pathfinder."""
+    allowed = {"HOME", "PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME"}
+    env = {k: v for k, v in os.environ.items()
+           if k in allowed or k.startswith(("TEX", "LANG", "LC_")) or k.endswith(("_ROOT", "_TREE"))}
+    env.update(openin_any="p", openout_any="p", shell_escape="f")
+    return env
+
+
 def tailor(cfg, key):
     _key()
     _require_consent(cfg)
@@ -322,7 +357,7 @@ def tailor(cfg, key):
             "verdict": {"type": "string", "enum": ["APPLY", "STRETCH", "SKIP"]},
             "numbers_to_find": {"type": "array", "items": {"type": "string"}},
             "notes": {"type": "string", "description": "Two sentences at most on what changed and why."}}}}
-    out = tool_call({
+    out = request_tool(cfg, {
         "model": a["model"], "max_tokens": 16000, "tools": [tool], "tool_choice": {"type": "tool", "name": "save_resume"},
         "system": "You edit a LaTeX resume for one job posting. Follow these rules exactly.\n\n" + rules
                   + "\n\nKeep the base resume's packages and commands. Never add commands that read or write files "
@@ -332,7 +367,6 @@ def tailor(cfg, key):
             + (f"About the person (facts you may use):\n{about}\n\n" if about else "")
             + f"Base resume (.tex):\n{base.read_text(encoding='utf-8')}\n\nReturn the complete edited .tex with save_resume.")}]}]},
         timeout=300)
-    _count(cfg)
     tex = str(out.get("tex") or "")
     if "\\begin{document}" not in tex:
         raise AIProblem("Claude didn't return a complete LaTeX file. Try again.")
@@ -352,16 +386,22 @@ def tailor(cfg, key):
         log.warning("Tailored resume for %s not built: new risky commands %s", job["company"], risky)
     elif exe:
         try:
-            env = {**os.environ, "openin_any": "p", "openout_any": "p", "shell_escape": "f"}  # TeX Live: own folder only
-            subprocess.run(latex_command(name, exe, tex_path.name), cwd=folder, capture_output=True, timeout=180,
-                           check=False, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if (folder / f"{stem}.pdf").exists():
-                pdf_path, made_with = folder / f"{stem}.pdf", name
+            pdf_out = folder / f"{stem}.pdf"
+            pdf_out.unlink(missing_ok=True)  # don't treat an old PDF as this compile's output
+            kwargs = dict(cwd=folder, capture_output=True, timeout=180, check=False, env=_compiler_env(),
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if os.name == "posix":
+                kwargs["start_new_session"] = True
+            completed = subprocess.run(latex_command(name, exe, tex_path.name), **kwargs)
+            if completed.returncode == 0 and pdf_out.exists():
+                pdf_path, made_with = pdf_out, name
                 for leftover in (".aux", ".log", ".out"):
                     (folder / f"{stem}{leftover}").unlink(missing_ok=True)
             else:
+                pdf_out.unlink(missing_ok=True)
                 problem = f"{name} could not build the PDF; open the .tex to see why."
         except (OSError, subprocess.TimeoutExpired) as exc:
+            (folder / f"{stem}.pdf").unlink(missing_ok=True)
             problem = f"{name} could not build the PDF ({exc.__class__.__name__})."
     result = {"tex": tex_path.relative_to(BASE).as_posix(),
               "pdf": pdf_path.relative_to(BASE).as_posix() if pdf_path else None, "compiler": made_with,

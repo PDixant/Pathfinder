@@ -103,7 +103,7 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
   const query = useQuery({ queryKey: ["feedback"], queryFn: () => api<Info>("feedback"), staleTime: 0, retry: false });
   // without the app details (the app couldn't read them) a report still works, just without them
   const info = { ...query, data: query.data ?? (query.isError ? { repo: "PDixant/findJobApplications", details: "", log: "" } : undefined) };
-  const [p, setP] = useState<ProblemFields>({ title: "", what: "", steps: "", expected: "", withDetails: true, withLog: true });
+  const [p, setP] = useState<ProblemFields>({ title: "", what: "", steps: "", expected: "", withDetails: false, withLog: false });
   const [i, setI] = useState<IdeaFields>({ title: "", idea: "", why: "" });
   const first = useRef<HTMLInputElement>(null);
 

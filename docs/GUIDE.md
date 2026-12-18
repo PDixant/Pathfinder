@@ -15,7 +15,7 @@ Everything in detail. New here? Start with the [README](../README.md).
 - **Every company, every run.** The ones with no job board found, or nothing Pathfinder can read, are tried once a day. A careers site that is slow to answer, or asks for a long pause, is left for the next run. Each company's job board is read through its public feed, usually in one request. For a company whose board isn't known yet, Pathfinder reads its careers page, which usually names the board.
 - **Two lists.** Every open posting is saved in `postings.db` (and `all_postings.csv` for Excel, which lists only postings first seen in the last 24 hours, or since the run before if that was longer ago, so it stays small; change that with `all_postings_hours` under `[advanced]`, or set `all_postings_csv = ""` to stop writing it). Only postings that pass your filters become your **matches**. Filtering happens on your computer, so after changing a filter, **Re-filter saved postings** (offered right after you save, and under **Other ways to run**) applies it instantly without asking any website again.
 - **Why it's here.** Open any match to see which of your titles, regions and skills it matched, so you can tune your filters.
-- **A week of detail.** `postings.db` keeps descriptions for a week. After each run, postings taken down more than 7 days ago are deleted, and open postings first seen more than 7 days ago keep only their title, place and link: enough for Pathfinder to know them, so they never come back as new. Jobs in your tracker keep everything. When enough space is freed, the file is made smaller. Change the window with `keep_postings_days` under `[advanced]` (0 keeps everything). **Jobs → All saved postings** shows the past week, or **Any time**.
+- **Five days of fresh postings.** Jobs shows the last five days by default; choose **Any time** to look further back. After each run, untracked postings taken down more than five days ago are deleted, and old open ones lose their descriptions but keep enough information to avoid appearing as new. Tracked jobs, including applications and their descriptions, aren't removed by cleanup. You can override disk retention with `keep_postings_days` under `[advanced]` (0 keeps everything); existing explicit values are preserved.
 - **Best matches first.** Every match gets a score from plain rules, no AI: title words (front end, full stack and web move a job up; backend, platform, data or hardware move it down), Senior or Lead roles (lower), the years it asks against yours, how many of your skills the description mentions, your regions in the order you listed them, recruiting agencies (lower), a listed pay range, and reposted or long-open jobs. **Match** shows the score out of 100 (75 and up is Strong, 60 Good, 40 Fair) with its biggest reason, and opening a job lists every reason. The list starts newest first; **Best match** puts the highest scores first, and Pathfinder remembers your choice. Tune it under **Settings → Which jobs → Best matches first**.
 - **It learns from you.** Jobs you mark Applied (or Interviewing, Offer, Rejected) teach it what you want and jobs you mark Skipped teach it what you don't, by company, title words and skills. Opening a posting from Pathfinder counts as half an application's worth of interest. Place and level keep their own rules, so applying to one California job doesn't move every California job up.
 - **Postings you open.** Every click on a posting's link is logged in `postings.db` with the screen it came from. A job you opened but never marked shows **Opened**, and **More → Only → Opened, still marked New** lists them so you can mark the ones you applied to.
@@ -140,7 +140,9 @@ Board IDs by hand: `job-boards.greenhouse.io/acme` is greenhouse `acme`, `jobs.l
 
 By default, Pathfinder runs only while its window is open, and closing the window quits it. While it's open, it also checks at the times under **Settings → Runs and alerts** (8:00, 12:00, 16:00 and 20:00 to start).
 
-Want it checking all day? Turn on **Keep running after closing**. Closing the window then leaves it in the tray by the clock (Windows), and **Start when you sign in** opens it there each time you sign in.
+After the first full scan, Pathfinder can catch up on the most recent missed time if it was within the last 12 hours. The times follow your local clock: a time skipped by the spring clock change is skipped, and a time repeated in the fall is scheduled only at its first occurrence. A re-filter, a single-company check, or a stopped scan does not satisfy a scheduled check. If a scheduled scan stops or fails, Pathfinder waits at least five minutes before retrying that same slot.
+
+Want it checking after you close the window? Turn on **Keep running after closing**, then reopen Pathfinder to enable its Windows tray icon. **Start when you sign in** is a separate choice, off by default. On Windows and Linux it opens Pathfinder at sign-in; it stays hidden only when the Windows tray is enabled and available. On macOS, sign-in startup is not offered.
 
 ## Updates
 
@@ -152,10 +154,17 @@ After an update, Pathfinder opens with a short note on what's new. Versions are 
 
 | How you got Pathfinder | How it updates |
 |---|---|
-| `git clone` | Pulls the new commits. If you changed code yourself, it stops and tells you which files. |
-| Download ZIP | Downloads the newest files into your folder. |
+| `git clone` | Fast-forwards to the reviewed commit. If you changed code yourself, it stops and tells you which files. Staged changes and deleted files are left for Git. |
+| Download ZIP | Downloads that reviewed commit, checks every file against GitHub's manifest, and can restore the folder if replacement is interrupted. |
+| Windows installer or portable app | Shows the release notes only. In-app installation stays unavailable until a Windows installer and portable archive can be verified; use the source install instead. |
 
-Your settings, company list, jobs and keys are never touched.
+Your settings, company list, jobs and keys are never touched. If Pathfinder cannot open after a downloaded-folder update, restore the interrupted replacement without importing the app:
+
+```bash
+python jobwatcher/update_archive.py
+```
+
+If that file was itself being replaced, run the backup copy instead: `python .jobwatcher-update/old/jobwatcher/update_archive.py`.
 
 ---
 
@@ -238,7 +247,7 @@ How each web search is doing is on **Companies → Finding new companies**: per 
 
 ## Pipeline and follow-ups
 
-The **Pipeline** screen has a column per status: New, Applied, Interviewing, Offer, Rejected and Skipped. Drag a card, or use its **Move to** menu. At the top: how many you've applied to, how often you hear back, how many you're interviewing for, and applications per week. **Time to follow up** lists applications and emails with no reply after a few days; **I followed up** resets the clock.
+Select **Apply** on a match you've already applied to. Pathfinder records the status; it never submits the application. The match moves to **Jobs → Applied**, where it stays visible through interviews, offers, and rejections, even when the posting closes. Use the arrow beside the status for other changes, or drag a card between columns on **Pipeline**. **Time to follow up** lists applications and emails with no reply after a few days; **I followed up** resets the clock.
 
 ## Phone alerts
 
@@ -268,7 +277,7 @@ Pathfinder has no server or account of its own: your settings, jobs, tracker, re
 | **Yahoo Finance** (through `yfinance`) | **Refresh signals**, about once a week | The stock tickers in your company list | Optional extra |
 | **GitHub** | A few times a day, when you update, and once a week for the open company list | A request for the newest version or the list. Nothing about you. | Built in |
 
-Each provider keeps and handles what it receives under its own terms; read them before you add its key. Pathfinder shows a short notice the first time it would send anything to Claude.
+Each provider keeps and handles what it receives under its own terms; read them before you add its key. Pathfinder asks before the first manual Claude action. Automatic scoring needs separate permission in **Settings, Claude and email**. Follow-up drafts include the previous email's subject and body. Fit, tailoring and drafting share the monthly request limit; attempted requests count even when the response is lost or fails.
 
 ## Where your keys are kept
 
@@ -285,7 +294,7 @@ If a computer has no password store (some Linux setups, like a server with no de
 ## Staying safe
 
 - **Only public websites.** Pathfinder reads careers pages only over `http` or `https`, and never on this computer or a private network (addresses like `localhost`, `192.168.x.x` or `10.x.x.x`). Every redirect and the address it finally connects to are checked too, and each page is capped in size. A company whose page breaks these rules shows why on the **Companies** screen.
-- **Checked updates.** A downloaded update must be exactly the version GitHub named, and it's copied in all at once or not at all.
+- **Checked updates.** A source update must be the revision you reviewed. Downloaded files are checked against that commit's manifest, and personal files are not replaced. The Windows installer is not downloaded from the app until its artifacts can be verified.
 - **Job postings are text, not instructions.** Claude is told to treat each posting as untrusted text to read. A tailored resume is never turned into a PDF if Claude added commands that would read your files or run programs, and LaTeX runs with those commands turned off.
 
 ---
@@ -346,15 +355,15 @@ pyinstaller --noconfirm packaging/pathfinder.spec   # dist/Pathfinder/Pathfinder
 iscc packaging\pathfinder.iss                       # optional installer, with Inno Setup 6
 ```
 
-These builds aren't code-signed, so Windows SmartScreen warns about them. They aren't attached to the releases on GitHub, which have the source code and what's new.
+These builds aren't code-signed, so Windows SmartScreen warns about them. GitHub releases contain the source and its notes. `.github/workflows/windows-candidates.yml` can build an installer and portable ZIP as a CI candidate; that workflow cannot publish a release, and Pathfinder does not install either file automatically.
 
 ## For developers
 
 - **Code:** the `jobwatcher` package. `runner` does a run, `boards` and `systems` read job boards, `filters` and `signals` decide matches, `server` is the app's API (on 127.0.0.1 only, with a per-launch token), `desktop` opens the window and `updates` handles updates.
 - **Packages:** `pyproject.toml` is the one list. `requirements.txt` has only what a run needs, `requirements-app.txt` adds the desktop app, `requirements-extras.txt` the optional stock metrics and pop-ups, and `requirements-dev.txt` the tests.
 - **Data folder:** `JOBWATCHER_HOME` overrides it. By default it's the source folder, or `%APPDATA%\JobWatcher` for an installed copy.
-- **Checks on GitHub:** `.github/workflows/tests.yml` runs the tests on Windows, macOS and Linux with Python 3.10 and 3.13, runs the real installer and uninstaller on each, checks the committed interface is up to date, and looks for known security problems in the packages (pip-audit and npm audit) every push and every Monday. Dependabot (`.github/dependabot.yml`) proposes package updates weekly.
-- **Releases:** a new version number merged into `main` becomes a release once the tests pass, with its notes from `CHANGELOG.md`. [CONTRIBUTING](../CONTRIBUTING.md#say-what-changed) says how to number a change.
+- **Checks on GitHub:** `.github/workflows/tests.yml` runs the tests on Windows, macOS and Linux with Python 3.10 and 3.12, then scans the history with Gitleaks. The Windows candidate workflow is separate and does not run the installer against user data.
+- **Releases:** a new version merged into `main` can become a source release after the tests for that commit pass, with notes from `CHANGELOG.md`. An older or already published version is not published again, and no Windows executable is attached. [CONTRIBUTING](../CONTRIBUTING.md#say-what-changed) says how to number a change.
 - **Tests** use fake job boards, a fake search service and a fake Claude, so they make no outside requests:
 
   ```bash

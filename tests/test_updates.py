@@ -1,6 +1,9 @@
 """The Update button: a clone pulls from GitHub, a downloaded folder copies GitHub's files over its own."""
+import hashlib
 import io
 import json
+import shutil
+from pathlib import Path
 import subprocess as sp
 import zipfile
 
@@ -8,6 +11,10 @@ import pytest
 
 from jobwatcher import updates
 from jobwatcher.config import find_git
+
+
+def apply_current(**kwargs):
+    return updates.apply(reviewed=updates.check("0.6.0", force=True), **kwargs)
 
 
 def _git(folder, *args):
@@ -35,6 +42,7 @@ def github(tmp_path, monkeypatch):
     sp.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
     monkeypatch.setattr(updates, "ROOT", mine)
     monkeypatch.setattr(updates, "make_my_copies", lambda: [])
+    monkeypatch.setattr(updates, "_official_origin", lambda url: url == str(remote))
     return mine, maintainer
 
 
@@ -54,7 +62,7 @@ def test_a_clone_sees_and_installs_new_versions(github):
     assert u["changes"][0]["message"] == "Years of experience filter"
 
     (mine / "config.toml").write_text("[jobs]\nmax_age_hours = 6\n")  # an old copy that edited the shared file
-    result = updates.apply()
+    result = apply_current()
     assert (mine / "jobwatcher" / "app.py").read_text() == "v2\n" and result["packages"] is True
     assert (mine / "config.toml").read_text() == "[jobs]\nmax_age_hours = 24\n"  # back to the shared one
     assert updates.packages_flag().exists()
@@ -82,19 +90,35 @@ def test_your_own_code_changes_wait_for_a_yes_then_are_kept(github):
     _publish(maintainer, jobwatcher__app_dot_py="v2\n")
     (mine / "jobwatcher" / "app.py").write_text("my experiment\n")
     with pytest.raises(updates.ChangedCode, match="jobwatcher/app.py"):
-        updates.apply()
+        apply_current()
     assert (mine / "jobwatcher" / "app.py").read_text() == "my experiment\n" and not _kept(mine)
-    updates.apply(save_changes=True)
+    apply_current(save_changes=True)
     assert (mine / "jobwatcher" / "app.py").read_text() == "v2\n"
     assert _kept(mine) == {"jobwatcher/app.py": "my experiment\n"}
 
-    _publish(maintainer, jobwatcher__app_dot_py="v3\n")  # staged and deleted files don't block it either
-    (mine / "jobwatcher" / "app.py").write_text("again\n")
+
+def test_update_declines_staged_changes_and_deletions_without_losing_either(github):
+    mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    (mine / "jobwatcher" / "app.py").write_text("staged\n")
     _git(mine, "add", "jobwatcher/app.py")
+    (mine / "jobwatcher" / "app.py").write_text("unstaged\n")
     (mine / "pyproject.toml").unlink()
-    updates.apply(save_changes=True)
-    assert (mine / "jobwatcher" / "app.py").read_text() == "v3\n" and (mine / "pyproject.toml").exists()
-    assert not _git(mine, "status", "--porcelain", "--untracked-files=no")
+    with pytest.raises(updates.UpdateProblem, match="staged changes or deleted"):
+        apply_current(save_changes=True)
+    assert (mine / "jobwatcher" / "app.py").read_text() == "unstaged\n"
+    assert _git(mine, "show", ":jobwatcher/app.py") == "staged"
+    assert not (mine / "pyproject.toml").exists()
+    assert not _kept(mine)
+
+
+def test_update_does_not_run_during_a_scan(github):
+    mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    with updates.RunLock(), pytest.raises(updates.UpdateBusy):
+        apply_current()
+    assert (mine / "jobwatcher" / "app.py").read_text() == "v1\n"
+    assert apply_current()["to"]
 
 
 def test_documents_and_other_versions_files_never_stop_an_update(github):
@@ -102,13 +126,13 @@ def test_documents_and_other_versions_files_never_stop_an_update(github):
     copied in all used to stop the update with a git message."""
     mine, maintainer = github
     _publish(maintainer, docs__cover_dot_png="picture", jobwatcher__app_dot_py="v2\n")
-    updates.apply()
+    apply_current()
     _publish(maintainer, jobwatcher__app_dot_py="v3\n", jobwatcher__new_dot_py="new\n", jobwatcher__extra_dot_py="extra\n")
     (mine / "docs" / "cover.png").write_text("picture, tagged")
     (mine / "jobwatcher" / "app.py").write_text("v1\n")
     (mine / "jobwatcher" / "new.py").write_text("new\n")
     (mine / "jobwatcher" / "extra.py").write_text("something of mine\n")
-    updates.apply()
+    apply_current()
     read = lambda name: (mine / name).read_text()  # noqa: E731
     assert (read("docs/cover.png"), read("jobwatcher/app.py"), read("jobwatcher/new.py"), read("jobwatcher/extra.py")) == (
         "picture", "v3\n", "new\n", "extra\n")
@@ -117,19 +141,18 @@ def test_documents_and_other_versions_files_never_stop_an_update(github):
 
 def test_nothing_is_touched_when_github_cant_be_reached(github):
     mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    reviewed = updates.check("0.6.0", force=True)
     (mine / "pyproject.toml").write_text("mine\n")
     _git(mine, "remote", "set-url", "origin", str(mine / "nowhere"))
-    with pytest.raises(updates.UpdateProblem, match="couldn't download"):
-        updates.apply(save_changes=True)
+    with pytest.raises(updates.UpdateProblem, match="does not track"):
+        updates.apply(save_changes=True, reviewed=reviewed)
     assert (mine / "pyproject.toml").read_text() == "mine\n" and not _kept(mine)
 
 
 class Reply:
     def __init__(self, data=None, content=b""):
-        self.status_code, self._data, self.content, self.url = 200, data, content, "https://github.com/x"
-
-    def json(self):
-        return self._data
+        self.status_code, self.content = 200, json.dumps(data).encode() if data is not None else content
 
     def raise_for_status(self):
         pass
@@ -163,6 +186,25 @@ def github_zip(sha, files, comment=True, top=None):
     return buf.getvalue()
 
 
+def zip_update(monkeypatch, sha, files, *, contents=None, zipped=None, matching=True, branch_latest=True,
+               metadata=None):
+    tree = "f" * 40
+    commit = {"sha": sha, "commit": {"message": "Update button\n\nDetails", "tree": {"sha": tree},
+                                    "committer": {"date": "2099-01-01T00:00:00Z"}}}
+    entries = []
+    for path, data in files.items():
+        data = data.encode() if isinstance(data, str) else data
+        blob = hashlib.sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False).hexdigest()
+        entries.append({"path": path, "type": "blob", "mode": "100644", "sha": blob, "size": len(data)})
+    fake_github(monkeypatch, {
+        f"/commits/{sha}": commit if matching else {"sha": "b" * 40},
+        "/commits/main": commit if branch_latest else {},
+        "/compare/": {"status": "ahead", "ahead_by": 1, "commits": []},
+        f"/trees/{tree}": {"sha": tree, "truncated": False, "tree": entries, **(metadata or {})},
+        "codeload": zipped if zipped is not None else github_zip(sha, files if contents is None else contents),
+    })
+
+
 def test_a_downloaded_folder_updates_from_github(tmp_path, monkeypatch):
     folder = tmp_path / "Pathfinder"
     (folder / "jobwatcher").mkdir(parents=True)
@@ -171,15 +213,13 @@ def test_a_downloaded_folder_updates_from_github(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "ROOT", folder)
     monkeypatch.setattr(updates, "make_my_copies", lambda: [])
     sha = "abc1234def5678" + "0" * 26
-    buf = github_zip(sha, {"jobwatcher/app.py": "v2\n", "jobwatcher/new_module.py": "new\n",
-                           "pyproject.toml": "deps = 2\n", ".git/config": "never copied\n"})
-    commit = {"sha": sha, "commit": {"message": "Update button\n\nDetails", "committer": {"date": "2099-01-01T00:00:00Z"}}}
-    fake_github(monkeypatch, {"codeload": buf, "/commits/main": commit})
+    zip_update(monkeypatch, sha, {"jobwatcher/app.py": "v2\n", "jobwatcher/new_module.py": "new\n",
+                                 "pyproject.toml": "deps = 2\n"})
 
     assert updates.kind() == "download"
     u = updates.check("0.6.0", force=True)
     assert u["newer"] and u["changes"][0]["message"] == "Update button"  # files older than GitHub's latest
-    result = updates.apply()
+    result = updates.apply(reviewed=u)
     assert result["to"] == "abc1234" and result["packages"] is True
     assert (folder / "jobwatcher" / "app.py").read_text() == "v2\n"
     assert (folder / "jobwatcher" / "new_module.py").exists() and not (folder / ".git").exists()
@@ -189,8 +229,9 @@ def test_a_downloaded_folder_updates_from_github(tmp_path, monkeypatch):
     updates.packages_flag().unlink(missing_ok=True)
 
 
-def test_packages_are_installed_on_the_next_start(monkeypatch):
+def test_packages_are_installed_on_the_next_start(monkeypatch, tmp_path):
     ran = []
+    monkeypatch.setattr(updates, "ROOT", tmp_path)
     monkeypatch.setattr(updates.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or sp.CompletedProcess(cmd, 0))
     monkeypatch.setattr(updates.sys, "prefix", "/venv")
     monkeypatch.setattr(updates.sys, "base_prefix", "/usr")
@@ -199,6 +240,32 @@ def test_packages_are_installed_on_the_next_start(monkeypatch):
     updates.packages_flag().write_text("x")
     assert updates.install_packages_if_needed() is True
     assert ran and ran[0][1:4] == ["-m", "pip", "install"] and not updates.packages_flag().exists()
+
+
+def test_failed_package_repair_keeps_pending_flag_and_install_mode(tmp_path, monkeypatch):
+    env = tmp_path / "venv"
+    env.mkdir()
+    (env / "jobwatcher-install.json").write_text('{"minimal": true}', encoding="utf-8")
+    flag = tmp_path / "update-packages"
+    flag.write_text("pending", encoding="utf-8")
+    monkeypatch.setattr(updates, "packages_flag", lambda: flag)
+    monkeypatch.setattr(updates.sys, "prefix", updates.sys.base_prefix)
+    assert updates.install_packages_if_needed() is False and flag.exists()
+    monkeypatch.setattr(updates.sys, "prefix", str(env))
+
+    def run(cmd, **kwargs):
+        assert flag.exists()
+        assert cmd[-1].endswith("[app]") and kwargs["timeout"] > 0
+        outcome = next(outcomes)
+        if outcome is None:
+            raise sp.TimeoutExpired(cmd, kwargs["timeout"])
+        return sp.CompletedProcess(cmd, outcome, stdout="", stderr="test error")
+
+    outcomes = iter((1, None, 0))
+    monkeypatch.setattr(updates.subprocess, "run", run)
+    assert updates.install_packages_if_needed() is False and flag.exists()
+    assert updates.install_packages_if_needed() is False and flag.exists()
+    assert updates.install_packages_if_needed() is True and not flag.exists()
 
 
 def _download_folder(tmp_path, monkeypatch):
@@ -214,38 +281,38 @@ def _download_folder(tmp_path, monkeypatch):
 def test_a_download_that_isnt_the_named_commit_changes_nothing(tmp_path, monkeypatch):
     folder = _download_folder(tmp_path, monkeypatch)
     sha, other = "a" * 40, "b" * 40
-    fake_github(monkeypatch, {"codeload": github_zip(other, {"jobwatcher/app.py": "evil\n"}),
-                              "/commits/main": {"sha": sha, "commit": {}}})
+    files = {"jobwatcher/app.py": "v2\n"}
+    zip_update(monkeypatch, sha, files, zipped=github_zip(other, files))
     with pytest.raises(updates.UpdateProblem, match="wasn't the version GitHub named"):
-        updates.apply()
+        apply_current()
     assert (folder / "jobwatcher" / "app.py").read_text() == "v1\n"
 
 
 def test_a_download_never_writes_outside_the_folder(tmp_path, monkeypatch):
     folder = _download_folder(tmp_path, monkeypatch)
     sha = "c" * 40
-    fake_github(monkeypatch, {"codeload": github_zip(sha, {"../outside.txt": "x", "jobwatcher/app.py": "v2\n"}),
-                              "/commits/main": {"sha": sha, "commit": {}}})
-    updates.apply()
-    assert not (tmp_path / "outside.txt").exists() and (folder / "jobwatcher" / "app.py").read_text() == "v2\n"
+    zip_update(monkeypatch, sha, {"jobwatcher/app.py": "v2\n"},
+               contents={"../outside.txt": "x", "jobwatcher/app.py": "v2\n"})
+    with pytest.raises(updates.UpdateProblem, match="unsafe path"):
+        apply_current()
+    assert not (tmp_path / "outside.txt").exists() and (folder / "jobwatcher" / "app.py").read_text() == "v1\n"
 
 
 def test_a_failed_update_puts_every_file_back(tmp_path, monkeypatch):
     folder = _download_folder(tmp_path, monkeypatch)
     sha = "d" * 40
-    fake_github(monkeypatch, {"codeload": github_zip(sha, {"jobwatcher/app.py": "v2\n", "jobwatcher/boards.py": "boards v2\n",
-                                                           "jobwatcher/new.py": "new\n"}),
-                              "/commits/main": {"sha": sha, "commit": {}}})
-    real, swapped = updates.replace_file, []
+    zip_update(monkeypatch, sha, {"jobwatcher/app.py": "v2\n", "jobwatcher/boards.py": "boards v2\n",
+                                 "jobwatcher/new.py": "new\n"})
+    real, swapped = updates.archive.replace_file, []
 
     def flaky(part, target):
         if target.name == "new.py":
             raise PermissionError(13, "in use", str(target))
         real(part, target)
         swapped.append(target.name)
-    monkeypatch.setattr(updates, "replace_file", flaky)
-    with pytest.raises(updates.UpdateProblem, match="put back as it was"):
-        updates.apply()
+    monkeypatch.setattr(updates.archive, "replace_file", flaky)
+    with pytest.raises(updates.UpdateProblem, match="put back"):
+        apply_current()
     assert swapped  # some files had already changed before the failure
     assert (folder / "jobwatcher" / "app.py").read_text() == "v1\n"
     assert (folder / "jobwatcher" / "boards.py").read_text() == "boards v1\n"
@@ -253,46 +320,31 @@ def test_a_failed_update_puts_every_file_back(tmp_path, monkeypatch):
     assert not list(folder.rglob("*.updating")) and not (folder / ".jobwatcher-version").exists()
 
 
-def _installed(monkeypatch, tmp_path, setup=b"MZ installer", sums=None, host="https://github.com"):
+def _installed(monkeypatch, tmp_path):
     exe = tmp_path / "app" / "Pathfinder.exe"
     exe.parent.mkdir()
     (exe.parent / "unins000.exe").write_bytes(b"")
     monkeypatch.setattr(updates.sys, "frozen", True, raising=False)
     monkeypatch.setattr(updates.sys, "executable", str(exe))
     monkeypatch.setattr(updates.sys, "platform", "win32")
-    base = f"{host}/{updates.REPO}/releases/download/v9.0.0"
-    sums = sums if sums is not None else f"{updates.hashlib.sha256(setup).hexdigest()}  PathfinderSetup.exe\n".encode()
+    base = f"https://github.com/{updates.REPO}/releases/download/v9.0.0"
     release = {"tag_name": "v9.0.0", "html_url": "https://github.com/x/releases/v9.0.0", "assets": [
         {"name": "PathfinderSetup.exe", "browser_download_url": f"{base}/PathfinderSetup.exe"},
         {"name": "SHA256SUMS.txt", "browser_download_url": f"{base}/SHA256SUMS.txt"}]}
-    fake_github(monkeypatch, {"releases/latest": release, "PathfinderSetup.exe": setup, "SHA256SUMS.txt": sums})
+    fake_github(monkeypatch, {"releases/latest": release})
     ran = []
     monkeypatch.setattr(updates.subprocess, "Popen", lambda cmd, **kw: ran.append(cmd))
     return ran
 
 
-def test_the_installed_app_runs_only_a_checked_installer(tmp_path, monkeypatch):
+def test_unverified_installer_assets_are_never_downloaded_or_run(tmp_path, monkeypatch):
     ran = _installed(monkeypatch, tmp_path)
     assert updates.kind() == "installed"
     u = updates.check("1.0.0", force=True)
-    assert u["newer"] and u["can_update"] and u["installed"]
-    result = updates.apply()
-    assert result["installer"] and result["to"] == "v9.0.0"
-    assert ran and ran[0][0].endswith("PathfinderSetup.exe") and "/SILENT" in ran[0]
-    updates.cache_path().unlink(missing_ok=True)
-
-
-def test_an_installer_that_doesnt_match_its_checksum_is_never_run(tmp_path, monkeypatch):
-    ran = _installed(monkeypatch, tmp_path, sums=f"{'0' * 64}  PathfinderSetup.exe\n".encode())
-    with pytest.raises(updates.UpdateProblem, match="doesn't match"):
-        updates.apply()
-    assert not ran
-
-
-def test_an_installer_from_anywhere_else_is_never_downloaded(tmp_path, monkeypatch):
-    ran = _installed(monkeypatch, tmp_path, host="https://evil.example")
-    with pytest.raises(updates.UpdateProblem, match="own release page"):
-        updates.apply()
+    assert u["newer"] and not u["can_update"] and u["installed"] and "not available" in u["problem"]
+    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: pytest.fail("unverified download"))
+    with pytest.raises(updates.UpdateProblem, match="unavailable"):
+        updates.apply(reviewed=u)
     assert not ran
 
 
@@ -301,7 +353,7 @@ def test_the_portable_app_points_to_the_release_page(tmp_path, monkeypatch):
     (tmp_path / "app" / "unins000.exe").unlink()
     assert updates.kind() == "portable"
     assert updates.check("1.0.0", force=True)["can_update"] is False
-    with pytest.raises(updates.UpdateProblem, match="portable ZIP"):
+    with pytest.raises(updates.UpdateProblem, match="unavailable"):
         updates.apply()
     updates.cache_path().unlink(missing_ok=True)
 
@@ -367,7 +419,7 @@ def test_an_update_says_whats_new_not_what_was_merged(github):
     assert u["newer"] and u["version"] == "1.10.0" and [r["version"] for r in u["news"]] == ["1.10.0", "1.9.0"]
     assert [c["message"] for c in u["changes"]] == ["Maps"] and "changelog" not in u
     said = []
-    result = updates.apply(step=said.append)
+    result = updates.apply(step=said.append, reviewed=u)
     assert said[0].startswith("Making sure your settings") and any("Downloading" in s for s in said) and "in place" in said[-1]
     assert result["packages"] is False
 
@@ -378,9 +430,9 @@ def test_a_new_version_number_alone_installs_no_packages(github):
     _publish(maintainer, pyproject_dot_toml=package.format("1.0.0", '"requests"'))
     _git(mine, "pull", "-q")
     _publish(maintainer, pyproject_dot_toml=package.format("1.1.0", '"requests"'))
-    assert updates.apply()["packages"] is False and not updates.packages_flag().exists()
+    assert apply_current()["packages"] is False and not updates.packages_flag().exists()
     _publish(maintainer, pyproject_dot_toml=package.format("1.2.0", '"requests", "pypdf"'))
-    assert updates.apply()["packages"] is True
+    assert apply_current()["packages"] is True
     updates.packages_flag().unlink()
 
 
@@ -402,3 +454,102 @@ def test_a_release_has_this_version_and_its_notes(tmp_path):
     (tmp_path / "CHANGELOG.md").write_text(NEW_LOG)
     with pytest.raises(SystemExit, match="CHANGELOG.md 1.10.0"):
         tool.release(tmp_path)
+
+
+def test_a_zip_update_preserves_personal_files_and_local_edits(tmp_path, monkeypatch):
+    folder = _download_folder(tmp_path, monkeypatch)
+    (folder / "my_settings.toml").write_text("personal\n")
+    first = "a" * 40
+    zip_update(monkeypatch, first, {"jobwatcher/app.py": "v2\n", "jobwatcher/boards.py": "keep\n",
+                                    "jobwatcher/old.py": "shipped\n"})
+    apply_current()
+    (folder / "jobwatcher" / "boards.py").write_text("local edit\n")
+    (folder / "jobwatcher" / "old.py").write_text("keep mine\n")
+    second = "b" * 40
+    zip_update(monkeypatch, second, {"jobwatcher/app.py": "v3\n", "jobwatcher/boards.py": "upstream\n"})
+    apply_current()
+    assert (folder / "jobwatcher" / "app.py").read_text() == "v3\n"
+    assert (folder / "jobwatcher" / "boards.py").read_text() == "upstream\n"
+    assert (folder / "jobwatcher" / "old.py").read_text() == "keep mine\n"
+    assert (folder / "my_settings.toml").read_text() == "personal\n"
+    assert _kept(folder)["jobwatcher/boards.py"] == "local edit\n"
+    assert not (folder / ".jobwatcher-update").exists()
+
+
+def test_a_linked_path_is_not_replaced(tmp_path, monkeypatch):
+    folder = _download_folder(tmp_path, monkeypatch)
+    outside = tmp_path / "outside.py"
+    outside.write_text("safe\n")
+    (folder / "jobwatcher" / "app.py").unlink()
+    (folder / "jobwatcher" / "app.py").symlink_to(outside)
+    zip_update(monkeypatch, "e" * 40, {"jobwatcher/app.py": "v2\n"})
+    with pytest.raises(updates.UpdateProblem, match="linked path"):
+        apply_current()
+    assert outside.read_text() == "safe\n" and (folder / "jobwatcher" / "app.py").is_symlink()
+
+
+def test_manual_recovery_restores_an_interrupted_zip_without_the_package(tmp_path):
+    root = tmp_path / "src"
+    package = root / "jobwatcher"
+    package.mkdir(parents=True)
+    shutil.copy(Path(updates.archive.__file__), package / "update_archive.py")
+    live = package / "app.py"
+    live.write_text("partial\n")
+    work = root / ".jobwatcher-update" / "old" / "jobwatcher"
+    work.mkdir(parents=True)
+    (work / "app.py").write_text("previous\n")
+    (root / ".jobwatcher-update" / "journal.json").write_text(
+        '[["jobwatcher/app.py", true], ["jobwatcher/new.py", false]]', encoding="utf-8")
+    (package / "new.py").write_text("new\n")
+    done = sp.run([__import__("sys").executable, str(package / "update_archive.py")],
+                  check=True, capture_output=True, text=True)
+    assert "No interrupted" in done.stdout
+    assert live.read_text() == "previous\n" and not (package / "new.py").exists()
+    assert not (root / ".jobwatcher-update").exists()
+    # The same command must recover the app when launched from the retained backup copy.
+    backup = root / ".jobwatcher-update" / "old" / "jobwatcher"
+    backup.mkdir(parents=True)
+    shutil.copy(Path(updates.archive.__file__), backup / "update_archive.py")
+    live.write_text("partial again\n")
+    (package / "new.py").write_text("new\n")
+    (backup.parent.parent / "journal.json").write_text(
+        '[["jobwatcher/app.py", true], ["jobwatcher/new.py", false]]', encoding="utf-8")
+    (backup / "app.py").write_text("previous\n")
+    done = sp.run([__import__("sys").executable, str(backup / "update_archive.py")],
+                  check=True, capture_output=True, text=True)
+    assert "No interrupted" in done.stdout
+    assert live.read_text() == "previous\n" and not (package / "new.py").exists()
+
+
+def test_an_older_window_cannot_apply_a_changed_target(monkeypatch):
+    answers = iter((
+        {"kind": "download", "can_update": True, "target": "a" * 40, "base_commit": None, "tree": "1" * 40},
+        {"kind": "download", "can_update": True, "target": "c" * 40, "base_commit": None, "tree": "2" * 40},
+    ))
+    monkeypatch.setattr(updates, "check", lambda *args, **kwargs: next(answers))
+    gate = updates.ReviewedUpdate()
+    first = gate.check("1.8.1", True)
+    second = gate.check("1.8.1", True)
+    assert second["can_update"] is False and "changed" in second["problem"]
+    assert gate.target(second["review_id"])["target"] == "c" * 40
+    with pytest.raises(updates.UpdateProblem):
+        gate.target(first["review_id"])
+    with pytest.raises(updates.UpdateProblem):
+        gate.target()
+
+
+def test_release_publication_never_replaces_a_newer_version():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("publish", Path(__file__).resolve().parent.parent / "packaging" / "publish_release.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    sha, other = "a" * 40, "b" * 40
+    assert tool.plan("v1.2.3", sha, sha, {}, {}) == "new-tag"
+    assert tool.plan("v1.2.3", sha, sha, {"v1.2.3": sha}, {}) == "existing-tag"
+    assert tool.plan("v1.2.3", sha, other, {}, {}) == "stale"
+    assert tool.plan("v1.2.3", sha, sha, {"v1.3.0": other}, {}) == "older"
+    released = {"v1.2.3": {"draft": False, "prerelease": False}}
+    assert tool.plan("v1.2.3", sha, sha, {"v1.2.3": sha}, released) == "released"
+    with pytest.raises(ValueError, match="different commit"):
+        tool.plan("v1.2.3", sha, sha, {"v1.2.3": other}, {})
+    assert tool.plan("v1.2.3", sha, sha, {"v1.2.3": sha}, {"v1.2.3": {"draft": True, "prerelease": False}}) == "manual"

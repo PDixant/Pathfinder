@@ -3,15 +3,23 @@
 
 const TOKEN_KEY = "jw.token";
 
+const EVENTS_KEY = "jw.events";
+
+function storeToken(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable; the token stays in memory */
+  }
+}
+
 function readToken(): string {
   const match = window.location.hash.match(/token=([^&]+)/);
   if (match) {
     const token = decodeURIComponent(match[1]);
-    try {
-      sessionStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      /* storage unavailable; the token stays in memory */
-    }
+    storeToken(TOKEN_KEY, token);
+    const events = window.location.hash.match(/events=([^&]+)/);
+    if (events) storeToken(EVENTS_KEY, decodeURIComponent(events[1]));
     history.replaceState(null, "", window.location.pathname + "#/dashboard");
     return token;
   }
@@ -22,7 +30,16 @@ function readToken(): string {
   }
 }
 
+function readEventsToken(): string {
+  try {
+    return sessionStorage.getItem(EVENTS_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export const TOKEN = readToken();
+const EVENTS_TOKEN = readEventsToken();
 
 /** You clicked a posting's link: tell the app which one, and from which screen. Never blocks the link. */
 export function logOpen(key: string, place: string) {
@@ -60,7 +77,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export function eventsUrl(): string {
-  return `/api/events?token=${encodeURIComponent(TOKEN)}`;
+  return `/api/events?token=${encodeURIComponent(EVENTS_TOKEN)}`;
 }
 
 // ------------------------------------------------------------------ shapes
@@ -110,7 +127,7 @@ export type Run = {
 export type Summary = {
   last_run: string | null;
   last_check: string | null;
-  jobs: { tracked: number; open: number; new_24h: number };
+  jobs: { tracked: number; open: number; new_24h: number; matches?: number; applications?: number };
   companies: { listed: number; enabled: number; results: Record<string, number> };
   postings: { total: number; open: number };
   usage: {
@@ -149,6 +166,7 @@ export type Job = {
   score: string;
   tier: string;
   applied: string | null;
+  application_recorded?: boolean;
   pay: Pay | null;
   work_auth: { id: string; label: string }[] | null;
   workplace: "remote" | "hybrid" | "on-site" | null;
@@ -188,13 +206,14 @@ export type JobDetailsData = { key: string; fit: Fit | null; tailored: Tailored 
 export type AiStatus = {
   key_set: boolean; used: number; limit: number; model: string; score_new_matches: boolean;
   resume_tex: string; resume_tex_found: boolean; latex: string | null; rules_found: boolean;
-  unscored: number; scoring: boolean; consented: string | null;
+  unscored: number; scoring: boolean; consented: string | null; automatic_consent: string | null;
 };
 
 export type FollowUp = { key: string; company: string; title: string; kind: "application" | "email"; days: number };
 
 export type Pipeline = {
   by_status: Record<string, number>; applied_total: number; applied_weeks: { week: string; applied: number }[];
+  undated_applications: number;
   heard_back: number; response_rate: number | null; fit: Record<Verdict, number>;
   follow_ups: FollowUp[]; follow_up_after_days: number;
 };
@@ -295,6 +314,11 @@ export function resultInfo(result: string) {
 // ------------------------------------------------------------------ editing
 
 export type JobEdit = Partial<Pick<Job, "status" | "notes" | "outreach">>;
+export type JobUndo = {
+  group: "status" | "outreach";
+  before: Record<string, string | number | boolean | null>;
+  after: Record<string, string | number | boolean | null>;
+};
 
 export type FieldKind = string; // list, number, bool, text, regions, choice:a,b, choices:a,b
 export type RegionValue = { name: string; color: string; match: string[] };

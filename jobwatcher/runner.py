@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import queue
+import uuid
+from contextlib import closing
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
@@ -15,15 +17,25 @@ from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
 from .countries import places_in_countries
 from .openlists import explore
+from .runstate import clocks, complete_run, record_attempt, scan_baseline
 
 
-def fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap):
+def _detail_body(value):
+    """A description worth saving, or None when the board omitted it."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value or None
+
+
+def fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards, detail_cap,
+                tracked=(), keep_days=5):
     """Runs in a worker thread. Downloads one board's full list (normally a single request)
     and returns every posting; filtering happens later, locally, against the saved list.
 
-    Workday, SmartRecruiters and Greenhouse lists carry no descriptions, so a description is fetched
-    only for postings that could match (right title, fresh enough, in one of your regions)
-    and only once: it is saved and never requested again."""
+    Detail requests go first to likely matches that have no saved description, then to undated
+    postings on a board's first read, then to a bounded refresh of descriptions still kept for
+    ranking. The cap is per board per run."""
     entry = entry_for(row)
     careers = row.get("careers_url") if SETTINGS["career_sites"] else ""
     hint = (row.get("ats") or "").strip().lower()
@@ -65,36 +77,61 @@ def fetch_board(row, state, rules, has_text, now, max_age, window_start, known_b
         return {"row": row, "missing": True}
     provider, res = loaded
     first_check = f"{provider}:{res['slug']}" not in known_boards
-
-    def worth_a_detail_request(job):
+    tracked = set(tracked)
+    retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
+    missing, learn_dates, refresh = [], [], []
+    for job in res["jobs"]:
+        job["text"] = _detail_body(job.get("text"))
+        if job["text"] or not job.get("load_detail"):
+            continue
+        saved = detail_state.get(job["key"]) if isinstance(detail_state, dict) else None
+        posted = job.get("posted") or (parse_date(saved[1]) if saved else None)
+        too_old = posted is not None and (now - posted > max_age or (window_start and posted < window_start))
+        if too_old and job["key"] not in tracked:
+            continue
         if not rules.title_ok(job["title"]):
-            return False
-        posted = job.get("posted")
-        if posted is None and first_check:
-            return False  # undated and already up the first time this board was read
-        if posted is not None and (now - posted > max_age or (window_start and posted < window_start)):
-            return False
-        return job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
+            continue
+        if not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None):
+            continue
+        has_text = bool(saved and saved[3])
+        if not has_text:
+            (learn_dates if posted is None and first_check else missing).append(job)
+            continue
+        checked = parse_date(saved[2]) if saved else None
+        first_seen = parse_date(saved[0]) if saved else None
+        retained = job["key"] in tracked or retain_for is None or (
+            first_seen is not None and now - first_seen <= retain_for)
+        if retained and (checked is None or now - checked >= dt.timedelta(days=1)):
+            refresh.append(job)
 
     details = 0
+    for job in (*missing, *learn_dates, *refresh):
+        if details >= detail_cap:
+            break
+        details += 1
+        try:
+            extra = job["load_detail"]() or {}
+        except RateLimited:
+            extra, detail_cap = {}, 0  # stop asking this site for details until next run
+        except Exception:
+            extra = {}
+        else:
+            job["detail_attempted"] = True
+        if not isinstance(extra, dict):
+            extra = {}
+        if extra.get("locations"):
+            job["locations"] = extra["locations"]
+        body = _detail_body(extra.get("text"))
+        if body:
+            job["text"] = body
+        job["url"] = extra.get("url") or job["url"]
+        job["posted"] = job.get("posted") or extra.get("posted")
     postings = []
     for job in res["jobs"]:
-        if (job.get("text") is None and job.get("load_detail") and job["key"] not in has_text
-                and details < detail_cap and worth_a_detail_request(job)):
-            details += 1
-            try:
-                d = job["load_detail"]() or {}
-            except RateLimited:
-                d, detail_cap = {}, 0  # stop asking this site for details until next run
-            except Exception:
-                d = {}
-            if d.get("locations"):
-                job["locations"] = d["locations"]
-            if "text" in d:
-                job["text"] = d["text"]
-            job["url"] = d.get("url") or job["url"]
-            job["posted"] = job.get("posted") or d.get("posted")
-        postings.append({k: job.get(k) for k in ("key", "title", "locations", "url", "posted", "text")})
+        saved = {k: job.get(k) for k in ("key", "title", "locations", "url", "posted", "text")}
+        if job.get("detail_attempted"):
+            saved["detail_attempted"] = True
+        postings.append(saved)
     meta = {k: v for k, v in res.items() if k != "jobs"}
     return {"row": row, "provider": provider, "res": meta, "postings": postings, "details": details}
 
@@ -229,7 +266,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             detections_left -= 1
         todo.append(r)
 
-    has_text, known_boards = store.keys_with_text(), store.boards()
+    detail_state, known_boards = store.detail_states(), store.boards()
+    tracked = set(state.get("jobs") or ())
     detail_cap = int(cfg.get("max_detail_requests_per_board", 25))
     delay = cfg.get("request_delay_seconds", 0)
 
@@ -240,7 +278,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             return {"row": row, "deferred": "the run was cancelled"}
         reading[row["company"]] = time.monotonic()
         try:
-            out = fetch_board(row, state, rules, has_text, now, max_age, window_start, known_boards, detail_cap)
+            out = fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards,
+                              detail_cap, tracked, store.keep_days)
         except Stopped:
             return {"row": row, "deferred": "the run was cancelled"}
         finally:
@@ -330,7 +369,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         board = f"{provider}:{slug}"
         stats["new_postings"] += store.save_board(board, company, provider, out["postings"], now,
                                                   res.get("complete", True), board not in known_boards, commit=False,
-                                                  closes=rules.region_for if res.get("places_only") else None)
+                                                  closes=rules.region_for if res.get("places_only") else None,
+                                                  keep_keys=tracked)
         stats["fetched"] += 1
         stats["details"] += out["details"]
         nothing_read = provider == "website" and not out["postings"]
@@ -377,35 +417,72 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         lanes[lane_of(row, state)].append(row)
     at_once = max(1, int(cfg.get("parallel_requests", 8)))
     answers, batch, done = queue.Queue(), [], 0
-    pools = [ThreadPoolExecutor(max_workers=min(at_once, LANES.get(lane, 2)), initializer=part_of_run) for lane in lanes]
+    # Each site keeps its own workers. Queue two reads per worker instead of one future for every
+    # selected board; a slow site then cannot pile up the others' results.
+    pools, slots = [], []
+
+    def launch(slot, row):
+        future = slot["pool"].submit(work, row)
+        future.add_done_callback(lambda finished, owner=slot: answers.put((owner, finished)))
+        slot["inflight"] += 1
+
+    def fill(slot):
+        rows = slot["rows"]
+        while not CANCEL.is_set() and slot["inflight"] < slot["cap"] and slot["next"] < len(rows):
+            launch(slot, rows[slot["next"]])
+            slot["next"] += 1
+
+    def take(out):
+        nonlocal done, last_answer, last_note, batch, last_save
+        done, last_answer = done + 1, time.monotonic()
+        batch.append(out)
+        outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
+                   else "missing" if out.get("missing") else "read")
+        emit("board_done", done=done, total=len(todo), company=out["row"]["company"],
+             ok=outcome == "read", outcome=outcome)
+        if done == len(todo) or time.monotonic() - last_note >= 30:
+            last_note = time.monotonic()
+            log.info("  ...%d of %d boards read (%.1f min)", done, len(todo), (last_note - started) / 60)
+        # Also save once a full worker window is waiting. The time interval still flushes slower
+        # sites; this only stops a fast site from holding every unread result until that interval.
+        pending_limit = sum(slot["cap"] for slot in slots) or 1
+        if batch and done < len(todo) and not CANCEL.is_set() and (
+                len(batch) >= pending_limit or time.monotonic() - last_save >= SAVE_EVERY):
+            save(batch)
+            batch.clear()
+            last_save = time.monotonic()
+
     try:
-        for pool, waiting in zip(pools, lanes.values()):
-            for row in waiting:
-                pool.submit(work, row).add_done_callback(answers.put)
+        for lane, rows in lanes.items():
+            workers = min(at_once, LANES.get(lane, 2))
+            pool = ThreadPoolExecutor(max_workers=workers, initializer=part_of_run,
+                                      initargs=(True, run_event_id()))
+            pools.append(pool)
+            slot = {"pool": pool, "rows": rows, "next": 0, "inflight": 0, "cap": workers * 2}
+            slots.append(slot)
+            fill(slot)
         while done < len(todo):
+            if CANCEL.is_set():
+                for slot in slots:  # boards not started are recorded without joining the worker queue
+                    rows = slot["rows"]
+                    while slot["next"] < len(rows):
+                        take({"row": rows[slot["next"]], "deferred": "the run was cancelled"})
+                        slot["next"] += 1
+                if all(slot["inflight"] == 0 for slot in slots):
+                    break
             try:
-                out = answers.get(timeout=1).result()
+                slot, future = answers.get(timeout=1)
             except queue.Empty:
-                out = None
                 if time.monotonic() - last_answer >= WAITING_AFTER and not CANCEL.is_set():
                     last_answer = time.monotonic()
                     slow = [c for c, _ in sorted(list(reading.items()), key=lambda x: x[1])]
                     if slow:
                         emit("waiting", companies=slow[:10])
                         log.info("  Waiting for %s to answer.", ", ".join(slow[:5]) + (f" and {len(slow) - 5} more" if len(slow) > 5 else ""))
-            if out:
-                done, last_answer = done + 1, time.monotonic()
-                batch.append(out)
-                outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
-                           else "missing" if out.get("missing") else "read")
-                emit("board_done", done=done, total=len(todo), company=out["row"]["company"],
-                     ok=outcome == "read", outcome=outcome)
-                if done == len(todo) or time.monotonic() - last_note >= 30:
-                    last_note = time.monotonic()
-                    log.info("  ...%d of %d boards read (%.1f min)", done, len(todo), (last_note - started) / 60)
-            if batch and done < len(todo) and time.monotonic() - last_save >= SAVE_EVERY and not CANCEL.is_set():
-                save(batch)
-                batch, last_save = [], time.monotonic()
+                continue
+            slot["inflight"] -= 1
+            take(future.result())
+            fill(slot)
     finally:
         for pool in pools:
             pool.shutdown(wait=True, cancel_futures=True)
@@ -440,41 +517,75 @@ RUN_LABELS = {"full": "Checked every company", "refilter": "Re-filtered saved po
               "career_pages": "Found job boards", "check": "Checked one company", "scores": "Refreshed company signals"}
 
 
+class RunControl:
+    """Keep an early Stop request with the run that owns it, even before its lock is acquired."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requested = self.attached = self.sealed = False
+        self.cancelled = False
+
+    def cancel(self):
+        with self.lock:
+            if self.sealed:
+                return False
+            self.requested = True
+            if self.attached:
+                CANCEL.set()
+            return True
+
+    def attach(self):
+        with self.lock:
+            self.attached = True
+            CANCEL.clear()
+            if self.requested:
+                CANCEL.set()
+
+    def is_cancelled(self):
+        with self.lock:
+            return self.cancelled or self.requested or CANCEL.is_set()
+
+    def seal(self):
+        with self.lock:
+            if not self.sealed:
+                self.cancelled = self.requested or CANCEL.is_set()
+                self.sealed = True
+            return self.cancelled
+
+    def detach(self):
+        with self.lock:
+            if self.attached:
+                CANCEL.clear()
+            self.attached = False
+            self.sealed = True
+
+
 def run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, offline=False,
-             search=None, look_back=None, find_pages=False, only=None, label=None, source="command line"):
+             search=None, look_back=None, find_pages=False, only=None, label=None, source="command line",
+             *, started=None, run_id=None, control=None, scheduled_slot=None, summary=None, raise_if_busy=False):
     """search: True runs the web search now, False skips it, None runs it when it is due.
     only: read just these companies (names), or "missing" for the ones with no board or nothing
     readable. Only one run happens at a time across the app, terminals and the scheduled task.
     Every run is recorded for the app's Activity screen."""
-    lock = RunLock()
-    if not lock.acquire():
-        log.warning("Another Pathfinder run is in progress (the app, a terminal or the scheduled "
-                    "task), so this one was skipped.")
-        emit("run_skipped", reason="busy")
-        return []
-    CANCEL.clear()
+    run_id = run_id or uuid.uuid4().hex
     label = label or (RUN_LABELS["refilter"] if offline else RUN_LABELS["search"] if search
                       else RUN_LABELS["since"] if since_check else RUN_LABELS["full"])
-    record = _try(start_run_record, cfg, label, source)
-    emit("run_started", offline=offline, label=label)
-    summary = {}
-    part_of_run()
+    summary = {} if summary is None else summary
+    companies_added = summary.setdefault("companies_added", [])
+
+    def note_added(kind, data):
+        if kind == "company_added" and data.get("run_id") == run_id:
+            companies_added.append((data["company"], data.get("how", "")))
+
+    on_event(note_added)
     try:
-        found = _run_once(cfg, since_check, hours, verify, refresh, offline, search, look_back, find_pages,
-                          only, summary)
-        status = "cancelled" if CANCEL.is_set() else "finished"
-        if record:
-            _try(finish_run_record, cfg, record, status, summary)
-        emit("run_finished", new=len(found))
-        return found
-    except Exception as exc:
-        if record:
-            _try(finish_run_record, cfg, record, "failed", {**summary, "error": str(exc)})
-        emit("run_failed", error=str(exc))
-        raise
+        return _run_lifecycle(
+            cfg, label, source, offline, summary, started, run_id, control, scheduled_slot,
+            lambda now, lifecycle: _run_once(cfg, since_check, hours, verify, refresh, offline, search,
+                                              look_back, find_pages, only, summary, now, lifecycle),
+            raise_if_busy=raise_if_busy)
     finally:
-        part_of_run(False)
-        lock.release()
+        off_event(note_added)
 
 
 def _try(fn, *args):
@@ -486,36 +597,82 @@ def _try(fn, *args):
         return None
 
 
-def refresh_scores(cfg, source="app"):
+def refresh_scores(cfg, source="app", *, started=None, run_id=None, control=None):
     """Refresh stock metrics and company signals now (the app's Refresh signals, --refresh-metrics)."""
-    lock = RunLock()
-    if not lock.acquire():
-        emit("run_skipped", reason="busy")
-        raise Busy("Another Pathfinder run is in progress. Try again when it finishes.")
-    CANCEL.clear()
-    record = _try(start_run_record, cfg, RUN_LABELS["scores"], source)
-    emit("run_started", offline=True, label=RUN_LABELS["scores"])
-    try:
+    summary = {}
+
+    def work(now, lifecycle):
         emit("phase", name="metrics")
         rows = load_company_rows(cfg)
-        refresh_metrics(cfg, rows, force=True)
-        rescore(rows)
-        save_company_rows(cfg, rows)
+        if not stopping():
+            refresh_metrics(cfg, rows, force=True)
+            rescore(rows)
+            save_company_rows(cfg, rows)
+        summary["companies"] = len(rows)
+        return []
+
+    _run_lifecycle(cfg, RUN_LABELS["scores"], source, True, summary, started, run_id or uuid.uuid4().hex,
+                   control, None, work)
+
+
+def _run_lifecycle(cfg, label, source, offline, summary, started, run_id, control, scheduled_slot, work,
+                   *, raise_if_busy=True):
+    lock, control = RunLock(), control or RunControl()
+    if not lock.acquire():
+        emit("run_skipped", run_id=run_id, reason="busy")
+        if raise_if_busy:
+            raise Busy("Another Pathfinder run is in progress. Try again when it finishes.")
+        log.warning("Another Pathfinder run is in progress, so this one was skipped.")
+        return []
+    record = None
+    # These settings are shared for historical reasons; don't leave a finished run's working
+    # state (including its mutable website page cache) attached to the process.
+    before = SETTINGS.copy()
+    try:
+        if scheduled_slot is not None:
+            baseline = scan_baseline(cfg)
+            if baseline is None or baseline >= scheduled_slot:
+                emit("run_skipped", run_id=run_id, reason="covered")
+                return []
+        control.attach()
+        part_of_run(run_id=run_id)
+        now = started or dt.datetime.now(dt.timezone.utc)
+        LIMITER.reset()
+        record_attempt(cfg, now)
+        record = _try(start_run_record, cfg, label, source, now)
+        emit("run_started", offline=offline, label=label, started=now.isoformat())
+        found = work(now, control) if not stopping() else []
+        status = "cancelled" if control.seal() else "finished"
+        finished = dt.datetime.now(dt.timezone.utc)
         if record:
-            _try(finish_run_record, cfg, record, "finished", {"companies": len(rows)})
-        emit("run_finished", new=0)
+            _try(finish_run_record, cfg, record, status, summary, finished)
+        emit("run_finished", status=status, finished=finished.isoformat(), new=len(found))
+        return found
+    except (Stopped, KeyboardInterrupt) as exc:
+        finished = dt.datetime.now(dt.timezone.utc)
+        if record:
+            _try(finish_run_record, cfg, record, "cancelled", summary, finished)
+        emit("run_finished", run_id=run_id, status="cancelled", finished=finished.isoformat(), new=0)
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        return []
     except Exception as exc:
+        finished = dt.datetime.now(dt.timezone.utc)
         if record:
-            _try(finish_run_record, cfg, record, "failed", {"error": str(exc)})
-        emit("run_failed", error=str(exc))
+            _try(finish_run_record, cfg, record, "failed", {**summary, "error": str(exc)}, finished)
+        emit("run_failed", run_id=run_id, error=str(exc), finished=finished.isoformat())
         raise
     finally:
+        for key in SETTINGS.keys() - before.keys():
+            SETTINGS.pop(key, None)
+        SETTINGS.update(before)
+        part_of_run(False)
+        control.detach()
         lock.release()
 
 
 def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, offline=False,
-              search=None, look_back=None, find_pages=False, only=None, summary=None):
-    now = dt.datetime.now(dt.timezone.utc)
+              search=None, look_back=None, find_pages=False, only=None, summary=None, now=None, control=None):
     started = time.monotonic()
     SETTINGS["search_terms"] = cfg.get("search_terms") or SETTINGS["search_terms"]
     SETTINGS["max_pages"] = int(cfg.get("max_pages_per_search", 10))
@@ -527,7 +684,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     retry = float(cfg.get("retry_board_search_hours", 24))
     SETTINGS["guess_every"] = (dt.timedelta(hours=retry) if cfg.get("check_all_every_run", True) and retry > 0
                                else None)
-    LIMITER.reset()
     with _ROBOTS_LOCK:
         _ROBOTS.clear()
     rules = Rules(cfg)
@@ -537,9 +693,12 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         log.info("Workday companies are read in full: Pathfinder doesn't know which country \"%s\" is in.", unknown)
     excel_path = BASE / cfg.get("excel_file", "job_tracker.xlsx")
     state = load_state(cfg)  # tracked jobs come from postings.db; Excel edits apply until the app is used
+    run_times = clocks(cfg, state)
+    if run_times["last_check"]:
+        state["last_check"] = run_times["last_check"]
     SETTINGS["website_pages"] = state.setdefault("website_pages", {})
     state.pop("rejected", None)  # replaced by the local postings store
-    since_check = since_check or cfg.get("since_last_check_by_default", False)
+    since_check = since_check or (not offline and only is None and cfg.get("since_last_check_by_default", False))
     window_start = check_window(cfg, state, now, since_check, hours)
     if window_start:
         log.info("CHECK  looking for postings since %s (last check: %s)",
@@ -580,10 +739,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     summary = {} if summary is None else summary
     companies_added = summary.setdefault("companies_added", [])
 
-    def note_added(kind, data):
-        if kind == "company_added":
-            companies_added.append((data["company"], data.get("how", "")))
-    on_event(note_added)
     targeted = only is not None and only != "missing"
     if targeted:
         search = False  # checking one company: no web search, no metrics refresh
@@ -619,12 +774,13 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     elif targeted:
         rows = [r for r in rows if r["company"] in set(only)]
 
-    store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), float(cfg.get("keep_postings_days", 7)))
-    gone = store.forget_providers(DROPPED_SOURCES)
-    if gone:
-        log.info("Removed %d saved postings from job feeds Pathfinder no longer reads.", gone)
+    keep_days = float(cfg.get("keep_postings_days", 5))
+    store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days)
     share = megabytes = 0
     try:
+        gone = store.forget_providers(DROPPED_SOURCES)
+        if gone:
+            log.info("Removed %d saved postings from job feeds Pathfinder no longer reads.", gone)
         stats, new_jobs = Counter(), []
 
         def track_new(boards=None):
@@ -649,9 +805,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
             changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, track_new,
                                        everyone=only is not None)
             csv_dirty = changed or csv_dirty
-        csv_dirty = take_pending_company_edits(cfg, all_rows) or csv_dirty  # edits made in the app meanwhile
-        if csv_dirty:
-            save_company_rows(cfg, all_rows)
+        save_company_rows_with_edits(cfg, all_rows, dirty=csv_dirty)
 
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")
@@ -669,12 +823,11 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         csv_name = cfg.get("all_postings_csv", "all_postings.csv")
         if csv_name:  # "" turns the spreadsheet copy off
             hours_kept = float(cfg.get("all_postings_hours", 24))
-            previous = parse_date(state.get("last_run"))
+            previous = parse_date(run_times["last_scan"] or run_times["schedule_legacy_baseline"])
             if hours_kept and previous:  # never shorter than the gap since the last run
                 hours_kept = max(hours_kept, (now - previous).total_seconds() / 3600 + 1)
-            store.export_csv(BASE / csv_name, set(state["jobs"]), hours=hours_kept, now=now)
-        keep_days = float(cfg.get("keep_postings_days", 7))
-        gone, dropped = store.prune(keep_days, set(state["jobs"]), now)
+            store.export_csv(BASE / csv_name, state["jobs"], hours=hours_kept, now=now)
+        gone, dropped = store.prune(keep_days, state["jobs"], now)
         if gone or dropped:
             log.info("Saved postings trimmed to %g days: %d taken-down postings deleted, %d older descriptions "
                      "dropped (their postings are kept so they never come back as new).", keep_days, gone, dropped)
@@ -685,9 +838,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
     if megabytes >= 20 and not stopping():  # can take a while, so a stopped run leaves it for the next
         # Give the freed space back to the disk. Skipped quietly if the app is busy with the file.
         try:
-            db = sqlite3.connect(BASE / cfg.get("postings_db", "postings.db"), timeout=5)
-            db.execute("VACUUM")
-            db.close()
+            with closing(sqlite3.connect(BASE / cfg.get("postings_db", "postings.db"), timeout=5)) as db:
+                db.execute("VACUUM")
             log.info("postings.db made smaller: %.0f MB given back.", megabytes)
         except sqlite3.Error as exc:
             log.info("postings.db wasn't made smaller this time (%s); trying again next run.", exc)
@@ -704,11 +856,14 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
         report.sort(key=lambda j: j.get("posted") or j["found"], reverse=True)
         state["last_check_report"] = {"from": window_start.isoformat(), "to": now.isoformat(),
                                       "keys": [j["key"] for j in report]}
-        if not hours and not stopping():  # stopped part way: the next check still covers this stretch
-            state["last_check"] = now.isoformat()
-            for j in report:
-                j["reported"] = now.isoformat()
     state["last_run"] = now.isoformat()
+    scan = not offline and only is None
+    # Save the report cursor with this run's results. A stop or failure skips it, and the
+    # database clock below is what scheduling reads.
+    if scan and window_start and not hours and not control.is_cancelled():
+        state["last_check"] = now.isoformat()
+        for j in report:
+            j["reported"] = now.isoformat()
 
     emit("phase", name="save")
     save_state(cfg, state, since=now)  # keeps edits made in the app during the run
@@ -733,7 +888,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
              len(new_jobs), open_total, (time.monotonic() - started) / 60)
     for line in new_jobs:
         log.info("  NEW  %s", line)
-    off_event(note_added)
     if new_jobs and not offline:
         from .alerts import new_matches as phone_alert
         phone_alert(cfg, [state["jobs"][k] for k in summary.get("new_keys", [])] or new_jobs)
@@ -750,6 +904,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
             notify(len(report), "\n".join(f"{j['company']}: {j['title']}" for j in report[:5]))
     elif new_jobs and cfg.get("desktop_notifications", True):
         notify(len(new_jobs), "\n".join(new_jobs[:5]))
+    if not control.seal() and (scan or offline):
+        reported = [j["key"] for j in report] if scan and window_start and not hours else None
+        complete_run(cfg, now, scan=scan, refilter=offline, reported=reported)
     return report if window_start else new_jobs
 
 

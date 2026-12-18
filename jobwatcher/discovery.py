@@ -739,7 +739,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         return r, ("hit", hit, system), True, None
 
     queries = 0
-    with ThreadPoolExecutor(max_workers=4, initializer=part_of_run) as pool:
+    with ThreadPoolExecutor(max_workers=4, initializer=part_of_run, initargs=(True, run_event_id())) as pool:
         for done, (r, outcome, searched, failed) in enumerate(pool.map(look_up, todo), 1):
             emit("step_progress", name="career_pages", done=done, total=len(todo))
             if failed:
@@ -815,7 +815,7 @@ def add_company(cfg, link, name=None):
                          "careers_url": clean_url(link), "enabled": "yes", "notes": f"Added by you {today}"})
             message = (f"Added {label}: careers page {clean_url(link)}. "
                        "The next run checks whether it uses a job board and reads it.")
-    save_company_rows(cfg, rows)
+    require_company_rows_saved(cfg, rows)
     save_json(STATE_PATH, state)
     return message
 
@@ -971,7 +971,10 @@ def import_companies(cfg, paths, save=True):
                         by_site.setdefault(site_domain(url), row)
     if not save:
         return added, updated, seen
-    save_company_rows(cfg, rows)
+    if not (added or updated):
+        print(f"Read {seen} company rows. No changes were needed.")
+        return added, updated, seen
+    require_company_rows_saved(cfg, rows)
     print(f"Read {seen} company rows. Added {len(added)} new companies and filled in missing details "
           f"for {len(updated)} you already had. Saved to {companies_path(cfg).name}.")
     regions = Counter(r["region"] for r in added)

@@ -7,7 +7,7 @@ Every point comes with a reason, so the score can be checked and tuned."""
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
-from .signals import norm_title
+from .signals import norm_title, regex_ascii_lower
 from .skills import mentioned, patterns
 
 # Statuses that mean you wanted the job, and the one that means you didn't.
@@ -51,12 +51,17 @@ class Ranker:
         # What the description is checked for: when this changes, saved readings are read again.
         self.resume = patterns((cfg.get("resume") or {}).get("skills") or [])
         self.signature = "|".join([t for t, _ in self.prefer] + ["resume"] + [t for t, _ in self.resume])
+        self._prefer_literals = [(t, p, t.lower() if t.isascii() else None) for t, p in self.prefer]
 
     # ------------------------------------------------------------------ the description
     def read_text(self, text):
         """What the score needs from a description, kept with the other signals."""
         text = text or ""
-        return {"words": all_matches(self.prefer, text), "skills": mentioned(self.resume, text),
+        low = regex_ascii_lower(text)
+        # Most preferred terms aren't mentioned. Search with the original whole-word
+        # patterns only when a literal could match; keep Unicode configured terms on regex.
+        words = [t for t, p, literal in self._prefer_literals if (literal is None or literal in low) and p.search(text)]
+        return {"words": words, "skills": mentioned(self.resume, text),
                 "agency_text": bool(AGENCY_TEXT.search(text))}
 
     # ------------------------------------------------------------------ learning
@@ -148,13 +153,39 @@ class Ranker:
         return {"score": round(sum(r[1] for r in reasons), 1), "reasons": reasons}
 
 
+_REQUISITION_BOARDS = {"adp", "amazon", "ashby", "bamboohr", "breezy", "eightfold", "gem", "greenhouse",
+                         "lever", "oracle", "rippling", "smartrecruiters", "workable", "workday"}
+_WORKDAY_REPOST = re.compile(r"(_[\w-]*\d)-\d{1,2}$")
+
+
+def requisition_identity(key):
+    """Stable board requisition, or None when the key is not an ATS requisition id.
+    Workday's -1/-2 repost suffix is the same requisition."""
+    provider, _, rest = str(key or "").partition(":")
+    if provider not in _REQUISITION_BOARDS or not rest:
+        return None
+    if provider == "workday":
+        name = _WORKDAY_REPOST.sub(r"\1", rest.rsplit("/", 1)[-1].lower())
+        return ("workday", name) if name else None
+    slug, separator, req = rest.partition(":")
+    if separator:
+        req = req.strip()
+        return (provider, req.lower()) if req else None
+    return (provider, slug.strip().lower()) if provider == "amazon" and slug.strip() else None
+
+
 def same_job_groups(jobs, ranks):
-    """Open postings of the same job (same company, same title) in one group. Returns
-    {key: (first key, copies)}: the first is the one you acted on, or the best scored, or the newest."""
+    """Open postings of the same job in one group. The same ATS requisition stays together, including a
+    Workday repost, but two requisitions with the same title stay separate. Postings with no requisition
+    id still group by company and title. Returns {key: (first key, copies)}: the first is the one you
+    acted on, or the best scored, or the newest."""
     groups = defaultdict(list)
     for j in jobs:
-        if j.get("open"):
-            groups[((j.get("company") or "").lower(), norm_title(j.get("title")))].append(j)
+        if not j.get("open"):
+            continue
+        company = (j.get("company") or "").lower()
+        identity = requisition_identity(j.get("key"))
+        groups[(company, identity or norm_title(j.get("title")))].append(j)
     out = {}
     for group in groups.values():
         if len(group) < 2:

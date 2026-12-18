@@ -16,13 +16,13 @@ RANGE = re.compile(
 PAY_WORDS = re.compile(r"salary|pay|compensation|wage|base|range|ote|earn", re.I)
 
 AUTH_RULES = [
-    ("citizens_only", "Citizens only", re.compile(
+    ("citizens_only", "Citizens only", ("citizen",), re.compile(
         r"\b(must|need to|required to) (be|hold) (a )?(u\.?s\.?|united states|us|canadian) citizen|"
         r"\b(u\.?s\.?|united states) citizenship (is )?required|\bcitizens only\b", re.I)),
-    ("clearance", "Security clearance", re.compile(
+    ("clearance", "Security clearance", ("clearance", "top secret", "ts/sci", "public trust"), re.compile(
         r"security clearance|secret clearance|top secret|\bts/sci\b|active clearance|clearance (is )?required|"
         r"\bpublic trust\b", re.I)),
-    ("no_sponsorship", "No visa sponsorship", re.compile(
+    ("no_sponsorship", "No visa sponsorship", ("sponsor",), re.compile(
         r"\b(not|unable to|cannot|can't|won't|will not|do not|does not)\s+(be able to\s+)?(provide\s+|offer\s+)?"
         r"(visa\s+|immigration\s+|work permit\s+)?sponsor|without (the need for |requiring )?(current or future )?"
         r"(visa |employer )?sponsorship|sponsorship (is )?not (available|offered|provided)", re.I)),
@@ -85,8 +85,19 @@ def pay_range(text, place=""):
     return None
 
 
-def work_auth(text):
-    return [{"id": key, "label": label} for key, label, rx in AUTH_RULES if text and rx.search(text)]
+def regex_ascii_lower(text):
+    """Conservative literal prefilter for ASCII needles in Python's Unicode re.I patterns."""
+    # Besides ASCII, re.I matches dotted/dotless I, long S and Kelvin sign to ASCII
+    # literals. Kelvin sign already lowercases to k; these replacements cover the rest.
+    return text.lower().replace("i\u0307", "i").replace("\u0131", "i").replace("\u017f", "s")
+
+
+def work_auth(text, low=None):
+    if not text:
+        return []
+    low = regex_ascii_lower(text) if low is None else low
+    return [{"id": key, "label": label} for key, label, needles, rx in AUTH_RULES
+            if any(needle in low for needle in needles) and rx.search(text)]
 
 
 def workplace(title, locations, text):
@@ -105,8 +116,8 @@ def workplace(title, locations, text):
     return ""
 
 
-def relocation(text):
-    if not text:
+def relocation(text, low=None):
+    if not text or "relocation" not in (regex_ascii_lower(text) if low is None else low):
         return None
     if RELOCATION_NO.search(text):
         return False
@@ -169,6 +180,9 @@ def years_required(text):
 def _years_in(text):
     most = None
     for sentence in re.split(r"(?<=[.!?;])\s+|\u2022", text):
+        low = sentence.lower()
+        if "yr" not in low and "year" not in low:
+            continue
         if not re.search(r"experience|\bexp\b|background in|track record", sentence, re.I):
             continue
         if WANTED_ONLY.search(sentence):
@@ -184,8 +198,9 @@ def _years_in(text):
 def read(job, text):
     """All the signals for one tracked job."""
     place = " ".join([job.get("region") or "", *(job.get("locations") or [])])
-    return {"pay": pay_range(text, place), "work_auth": work_auth(text),
-            "workplace": workplace(job.get("title"), job.get("locations"), text), "relocation": relocation(text),
+    low = regex_ascii_lower(text) if text else ""
+    return {"pay": pay_range(text, place), "work_auth": work_auth(text, low),
+            "workplace": workplace(job.get("title"), job.get("locations"), text), "relocation": relocation(text, low),
             "years": years_required(text), "emails": posting_emails(text)}
 
 
@@ -199,23 +214,30 @@ def posting_history(db, jobs, now=None):
     """Reposted (the same title at the same company appeared before) and long-open postings,
     from the saved postings."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    companies = sorted({j["company"] for j in jobs})
-    seen = {}
+    groups = {j["key"]: (j["company"], norm_title(j["title"])) for j in jobs}
+    relevant = set(groups.values())
+    companies = sorted({company for company, _ in relevant})
+    oldest_by_group, first_by_key = {}, {}
     for i in range(0, len(companies), 200):
         chunk = companies[i:i + 200]
         for r in db.execute(f"SELECT key, company, title, first_seen FROM postings WHERE company IN "
                             f"({','.join('?' * len(chunk))})", chunk):
-            seen.setdefault((r["company"], norm_title(r["title"])), []).append((r["first_seen"], r["key"]))
+            group = r["company"], norm_title(r["title"])
+            if group not in relevant or (first := parse_date(r["first_seen"])) is None:
+                continue
+            oldest = oldest_by_group.get(group)
+            if oldest is None or first < oldest:
+                oldest_by_group[group] = first
+            if groups.get(r["key"]) == group:
+                first_by_key[r["key"]] = first
     out = {}
+    repost_window = dt.timedelta(days=7)
     for j in jobs:
-        group = sorted(seen.get((j["company"], norm_title(j["title"])), []))
-        mine = next((f for f, k in group if k == j["key"]), None)
-        first = parse_date(mine)
-        earlier = [f for f, k in group if k != j["key"] and first and parse_date(f) and parse_date(f) < first - dt.timedelta(days=7)]
-        oldest = parse_date(group[0][0]) if group else first
-        out[j["key"]] = {"reposted": bool(earlier),
-                         "open_days": (now - oldest).days if oldest and j.get("open") else None,
-                         "long_open": bool(oldest and j.get("open") and (now - oldest).days >= LONG_OPEN_DAYS)}
+        first = first_by_key.get(j["key"])
+        oldest = oldest_by_group.get(groups[j["key"]])
+        open_days = (now - oldest).days if oldest and j.get("open") else None
+        out[j["key"]] = {"reposted": bool(first and oldest and oldest < first - repost_window),
+                         "open_days": open_days, "long_open": open_days is not None and open_days >= LONG_OPEN_DAYS}
     return out
 
 

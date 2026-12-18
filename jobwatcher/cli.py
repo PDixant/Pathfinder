@@ -7,7 +7,7 @@ import sys
 import time
 
 from .base import LOG_PATH, SETTINGS, Busy, RunLock, guard_logs, log
-from .companies import companies_path
+from .companies import CompanySaveError, companies_path
 from .config import ConfigError, describe_config, load_config, load_env
 from .discovery import add_company, import_companies
 from .runner import refresh_scores, run_once
@@ -63,19 +63,24 @@ def main():
     if args.refresh_metrics and not args.loop:
         cfg = settings()
         if cfg is None:
-            sys.exit(1)
+            return 1
         try:
             refresh_scores(cfg, source="command line")
         except Busy as exc:
             log.error("%s", exc)
-            sys.exit(1)
+            return 1
+        except KeyboardInterrupt:
+            return 130
+        except Exception:
+            log.exception("Refreshing signals failed")
+            return 1
         log.info("Stock metrics and company signals refreshed. Run the watcher to see them in the tracker.")
-        return
+        return 0
 
     if args.show_config or args.add or args.import_files:
         cfg = settings()
         if cfg is None:
-            sys.exit(1)
+            return 1
         SETTINGS["career_sites"] = bool(cfg["career_sites"]["enabled"])
         if args.show_config:
             print(describe_config(cfg))
@@ -89,30 +94,42 @@ def main():
                         print(message)
                         if not message.startswith("Already"):
                             print(f"Saved to {companies_path(cfg).name}. Run the watcher to read it now.")
-            except (ConfigError, Busy) as exc:
+            except (ConfigError, Busy, CompanySaveError) as exc:
                 log.error("%s", exc)
-                sys.exit(1)
-        return
+                return 1
+        return 0
 
     search = True if args.search else (False if args.no_search else None)
     while True:
         cfg = settings()
         if cfg is None and not args.loop:
-            sys.exit(1)
+            return 1
         if cfg is not None:
             try:
                 run_once(cfg, since_check=args.since_last_check, hours=args.hours,
                          verify=args.verify, refresh=args.refresh_metrics, offline=args.refilter,
-                         search=search, look_back=args.look_back, find_pages=args.find_career_pages)
+                         search=search, look_back=args.look_back, find_pages=args.find_career_pages,
+                         raise_if_busy=True)
                 # only the first cycle of --loop forces these
                 args.verify = args.refresh_metrics = args.find_career_pages = False
                 search, args.look_back = (False if args.no_search else None), None
+            except Busy as exc:
+                log.error("%s", exc)
+                if not args.loop:
+                    return 1
+            except KeyboardInterrupt:
+                return 130
             except Exception:
                 log.exception("Run failed")
+                if not args.loop:
+                    return 1
         if not args.loop:
-            break
+            return 0
         minutes = args.interval or (cfg or {}).get("interval_minutes", 30)
-        time.sleep(max(minutes, 5) * 60)
+        try:
+            time.sleep(max(minutes, 5) * 60)
+        except KeyboardInterrupt:
+            return 130
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

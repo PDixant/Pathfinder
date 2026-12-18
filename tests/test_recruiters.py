@@ -164,16 +164,62 @@ def test_claude_writes_about_that_match_only(home, monkeypatch):
                                                 "status": "New", "open": True, "found": NOW.isoformat(), "outreach": "Email"})
     outreach_app.find_contacts(cfg, "Cedar")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
-    monkeypatch.setattr(outreach_app.ai, "consented", lambda cfg: True)
+    outreach_app.ai.give_consent(cfg)
     monkeypatch.setattr(outreach, "load_about_me", lambda cfg: "Name: Sam Lee")
     sent = []
-    monkeypatch.setattr(outreach_app, "_call_claude", lambda k, p: (sent.append(p), [
-        {"to": "rita@maple.example", "subject": "s", "body": "b", "linkedin_note": "n"}])[1])
+    monkeypatch.setattr(outreach_app.ai, "tool_call", lambda p, timeout: (sent.append(p), {"emails": [
+        {"to": "rita@maple.example", "subject": "s", "body": "b", "linkedin_note": "n"}]})[1])
     made = outreach_app.write_drafts(cfg, "Cedar", ["rita@maple.example"], key="greenhouse:cedar:2")
     assert made[0]["job_keys"] == ["greenhouse:cedar:2"]
     assert "Data Engineer" not in sent[0]["messages"][0]["content"][-1]["text"]
     jobs = tracked.load_jobs(cfg)
     assert jobs["greenhouse:cedar:2"]["outreach"] == "Prepared" and jobs["greenhouse:cedar:9"]["outreach"] == "Email"
+
+
+def test_fit_tailor_after_scan_drafts_and_followups_share_the_same_allowance(home, tmp_path, monkeypatch):
+    cfg, _ = home
+    ai = outreach_app.ai
+    cfg["ai"].update(monthly_limit=5, score_new_matches=True, resume_tex="resume.tex", resume_rules="rules.md")
+    cfg["outreach"].update(resume="not-present.pdf", tailored_resumes_folder="resumes", verify_emails=False)
+    (tmp_path / "resume.tex").write_text(r"\begin{document}Fixture\end{document}", encoding="utf-8")
+    monkeypatch.setattr(ai, "BASE", tmp_path)
+    monkeypatch.setattr(outreach, "BASE", tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
+    monkeypatch.setattr(ai, "compiler", lambda: (None, None))
+    monkeypatch.setattr(ai, "_about", lambda cfg: "Name: Sam Lee")
+    monkeypatch.setattr(ai, "_posting", lambda cfg, key: (tracked.load_jobs(cfg)[key], "Role description"))
+    monkeypatch.setattr(outreach, "load_about_me", lambda cfg: "Name: Sam Lee")
+    monkeypatch.setattr(outreach_app, "_text_of", lambda cfg, key: "Role description")
+    address, first, second = "rita@maple.example", "greenhouse:cedar:2", "greenhouse:alder:0"
+    called = []
+
+    def vendor(payload, *, timeout):
+        tool = payload["tool_choice"]["name"]
+        called.append((tool, payload["messages"][0]["content"][-1]["text"]))
+        return {
+            "record_fit": {"verdict": "APPLY", "score": 90},
+            "save_resume": {"tex": r"\begin{document}Fixture\end{document}"},
+            "save_drafts": {"emails": [{"to": address, "subject": "Original", "body": "Original text"}]},
+        }[tool]
+
+    monkeypatch.setattr(ai, "tool_call", vendor)
+    ai.give_consent(cfg)
+    assert ai.score_new(cfg, [second], automatic=True) == 0 and not called
+    assert ai.fit(cfg, first)["score"] == 90
+    assert ai.tailor(cfg, first)["pdf"] is None
+    ai.set_automatic_consent(cfg, True)
+    assert ai.score_new(cfg, [second], automatic=True) == 1
+    draft, = outreach_app.write_drafts(cfg, "Cedar", [address], key=first)
+    outreach_app.mark_sent(cfg, draft["id"])
+    follow_up, = outreach_app.write_drafts(cfg, "Cedar", [address], follow_up=True)
+    assert follow_up["subject"] == "Re: Original" and "Original text" in called[-1][1]
+    assert [tool for tool, _ in called] == ["record_fit", "save_resume", "record_fit", "save_drafts", "save_drafts"]
+    assert ai.used_this_month(cfg) == 5
+    with pytest.raises(ai.AIProblem, match="limit of 5"):
+        ai.fit(cfg, first)
+    with pytest.raises(outreach_app.OutreachProblem, match="limit of 5"):
+        outreach_app.write_drafts(cfg, "Cedar", [address], follow_up=True)
+    assert len(called) == 5
 
 
 def test_picked_companies_are_looked_up_in_order_until_hunter_refuses(home, monkeypatch):
@@ -213,9 +259,9 @@ def test_the_person_offered_first(home):
     me = {"name": "Kim Yu", "position": "", "email": "kim@x.example", "kind": "added by you", "executive": False,
           "verification": "not checked", "source": "you"}
     assert first(asked=False) is None and first() == {"state": "none"}
-    assert first(posted=["careers@x.example"], asked=False)["source"] == "posting"
+    assert first(posted=["careers@x.example"], asked=False) is None  # posting inboxes are not auto-offered
     assert first(posted=["careers@x.example"], emails=[RITA])["email"] == "rita@maple.example"  # a recruiter beats an inbox
-    assert first(posted=["jane.doe@x.example"], emails=[RITA])["name"] == "Jane Doe"  # named for this very job
+    assert first(posted=["jane.doe@x.example"], emails=[RITA])["email"] == "rita@maple.example"  # pick posting addresses yourself
     assert first(mine=[me], posted=["jane.doe@x.example"], emails=[RITA])["email"] == "kim@x.example"
     assert first(mine=[{**me, "verification": "invalid"}]) == {"state": "none"}
 
@@ -253,7 +299,7 @@ def test_a_posting_address_works_without_hunter(home, monkeypatch):
     monkeypatch.delenv("HUNTER_API_KEY")
     monkeypatch.setattr(outreach_app, "_text_of", lambda cfg, k: "Questions? careers [at] elm [dot] example" if ":elm:" in k else "")
     made = outreach_app.start_drafts(cfg, ["greenhouse:elm:4", "greenhouse:cedar:2"])
-    assert [d["to_email"] for d in made] == ["careers@elm.example"] and made[0]["body"].startswith("Hi there,") and asked == []
+    assert made == [] and asked == []  # posting-only contacts need you to pick the address first
 
 
 def test_no_second_credit_when_nobody_is_left_to_find(home, monkeypatch):

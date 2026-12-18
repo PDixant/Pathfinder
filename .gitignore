@@ -65,6 +65,10 @@ companies.csv.old
 
 # Left by the Update button: which commit a downloaded folder has, and files mid-swap
 .jobwatcher-version
+.jobwatcher-update
+.jobwatcher-update-clean-*/
+.jobwatcher-update.lock
+.jobwatcher-update-packages
 *.updating
 packaging/version_info.txt
 companies_removed.csv

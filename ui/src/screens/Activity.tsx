@@ -14,7 +14,7 @@ export function Activity() {
   const live = useLive();
   const summary = useSummary();
   const busyElsewhere = Boolean(summary.data?.busy_elsewhere);
-  const runs = useQuery({ queryKey: ["runs", live.version], queryFn: () => api<RunRecord[]>("runs?limit=60"),
+  const runs = useQuery({ queryKey: ["runs"], queryFn: () => api<RunRecord[]>("runs?limit=60"),
     refetchInterval: busyElsewhere ? 10_000 : 60_000 });
   const logQuery = useQuery({ queryKey: ["log"], queryFn: () => api<{ lines: string[] }>("log?lines=400"),
     refetchInterval: busyElsewhere ? 10_000 : false });

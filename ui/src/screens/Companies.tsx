@@ -42,7 +42,7 @@ const columns: ColumnDef<Company, any>[] = [ // eslint-disable-line @typescript-
     cell: (c) => (
       <span className={`cell-stack ${c.row.original.enabled ? "" : "is-off"}`}>
         <span className="cell-main">{c.row.original.company}
-          {c.row.original.pending && <span className="pending-mark" title="Edited during a run; saved when it finishes">edited</span>}
+          {c.row.original.pending && <span className="pending-mark" title="Queued; not yet saved to the company list">pending</span>}
           <SiteLink c={c.row.original} /></span>
         <span className="cell-sub">{c.row.original.region || "No region"}</span>
       </span>

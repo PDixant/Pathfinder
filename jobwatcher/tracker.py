@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
+from .spreadsheet import append_values, web_link
 
 
 # ----------------------------------------------------------------- excel
@@ -71,7 +72,7 @@ def write_excel(path, state, cfg, scores):
                   key=lambda j: (j["open"], j["found"], j.get("posted") or ""), reverse=True)
 
     def style_job_cells(ws, r, j, cols):
-        if j.get("url"):
+        if web_link(j.get("url")):
             ws.cell(r, cols["Title"]).hyperlink = j["url"]
             ws.cell(r, cols["Title"]).font = Font(color="0563C1", underline="single")
         if region_colors.get(j["region"]):
@@ -90,7 +91,7 @@ def write_excel(path, state, cfg, scores):
     ws.row_dimensions[1].height = 22
     for j in jobs:
         score = scores.get(j["company"], ("", ""))[0]
-        ws.append([
+        append_values(ws, [
             to_local_naive(j["found"]), to_local_naive(j.get("posted")), j["company"],
             int(score) if str(score).isdigit() else None, j["title"],
             "; ".join(dict.fromkeys(j["locations"])), j["region"], j["level"], ", ".join(j["stack"]),
@@ -151,10 +152,10 @@ def write_excel(path, state, cfg, scores):
             if not j:
                 continue
             score = scores.get(j["company"], ("", ""))[0]
-            sc.append([to_local_naive(j.get("posted")), to_local_naive(j["found"]), j["company"],
-                       int(score) if str(score).isdigit() else None, j["title"],
-                       "; ".join(dict.fromkeys(j["locations"])), j["region"], j["level"],
-                       ", ".join(j["stack"])])
+            append_values(sc, [to_local_naive(j.get("posted")), to_local_naive(j["found"]), j["company"],
+                               int(score) if str(score).isdigit() else None, j["title"],
+                               "; ".join(dict.fromkeys(j["locations"])), j["region"], j["level"],
+                               ", ".join(j["stack"])])
             r = sc.max_row
             sc.cell(r, 1).number_format = sc.cell(r, 2).number_format = "yyyy-mm-dd hh:mm"
             style_job_cells(sc, r, j, cols)
@@ -200,18 +201,21 @@ def write_excel(path, state, cfg, scores):
                      "PENDING": "EDEDED", "ERROR": "F4B183", "NO JOBS READ": "FCE4D6"}
     for name, c in ordered:
         score, tier = scores.get(name, ("", ""))
-        cs.append([c.get("priority", ""), c.get("region", ""), name,
-                   int(score) if str(score).isdigit() else None, tier, c.get("provider", ""),
-                   c.get("slug", ""), c["result"], c.get("open", 0), c.get("matches", 0),
-                   to_local_naive(c.get("checked")), c.get("error", "")])
+        append_values(cs, [c.get("priority", ""), c.get("region", ""), name,
+                           int(score) if str(score).isdigit() else None, tier, c.get("provider", ""),
+                           c.get("slug", ""), c["result"], c.get("open", 0), c.get("matches", 0),
+                           to_local_naive(c.get("checked")), c.get("error", "")])
         r = cs.max_row
         cs.cell(r, 11).number_format = "yyyy-mm-dd hh:mm"
         cs.cell(r, 8).fill = fill(result_colors.get(c["result"], "FFE699"))
         if tier in TIER_COLORS:
             cs.cell(r, 4).fill = cs.cell(r, 5).fill = fill(TIER_COLORS[tier])
-        if c.get("careers_url"):
-            cs.cell(r, 12).hyperlink = c["careers_url"]
-            cs.cell(r, 12).font = Font(color="0563C1", underline="single")
+        if web_link(c.get("careers_url")):
+            cell = cs.cell(r, 12)
+            if not cell.value:
+                cell.value = c["careers_url"]
+            cell.hyperlink = c["careers_url"]
+            cell.font = Font(color="0563C1", underline="single")
     for col, w in zip("ABCDEFGHIJKL", [9, 20, 28, 7, 6, 15, 26, 12, 13, 9, 17, 60]):
         cs.column_dimensions[col].width = w
     cs.freeze_panes = "A2"

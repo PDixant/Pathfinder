@@ -30,6 +30,7 @@ export function Analytics() {
     <>
       <header className="page-head">
         <h1>Analytics</h1>
+        <p className="lede">This is a snapshot of the tracker right now. It is not a stored history of past cohorts.</p>
         <div className="segmented" role="group" aria-label="Days shown">
           {SPANS.map((s) => <button key={s} aria-pressed={span === s} onClick={() => setSpan(s)}>{s} days</button>)}
         </div>

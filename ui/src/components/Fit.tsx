@@ -96,7 +96,7 @@ export function MatchCell({ job }: { job: Job }) {
   return (
     <span className="cell-stack match-cell" title={`${outOf100(job.rank.score)} out of 100, from these points:\n` + job.rank.reasons.map(([t, p]) => `${p > 0 ? "+" : ""}${p}  ${t}`).join("\n")}>
       <span className={`match-word ${tone}`}>{label} <span className="num">{outOf100(job.rank.score)}</span></span>
-      {top && <span className="cell-sub">{top[0]}</span>}
+      {top && <span className="cell-sub">{top[0].split(/\s+/).slice(0, 3).join(" ")}</span>}
     </span>
   );
 }

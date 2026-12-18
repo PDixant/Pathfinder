@@ -47,7 +47,7 @@ export function Dashboard() {
   }, [here, client]);
   const companies = useCompanies();
   const live = useLive();
-  const schedule = useQuery({ queryKey: ["schedule", live.version], queryFn: () => api<ScheduleStatus>("schedule") });
+  const schedule = useQuery({ queryKey: ["schedule"], queryFn: () => api<ScheduleStatus>("schedule") });
   const s = summary.data;
   const sch = schedule.data;
 
