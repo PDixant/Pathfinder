@@ -108,14 +108,26 @@ def client():
     saved.rmdir()
 
 
-def wait_for_run(c, status=("finished", "cancelled", "failed", "skipped"), timeout=30):
+def wait_for_run(c, status=("finished", "cancelled", "failed", "skipped"), timeout=30, *, not_id=None):
+    """Wait until /api/runs/current reaches a terminal status.
+
+    Pass not_id= the previous run's id when you just POSTed a new run: otherwise a
+    still-finished prior run can look "done" before the new one replaces it (Windows flake).
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         run = c.get("/api/runs/current").json()
-        if run and run["status"] in status:
+        if run and run["status"] in status and run.get("id") != not_id:
             return run
         time.sleep(0.1)
     raise AssertionError(f"run did not reach {status}")
+
+
+def post_and_wait(c, body, status=("finished", "cancelled", "failed", "skipped"), timeout=30):
+    prev = c.get("/api/runs/current").json() or {}
+    started = c.post("/api/runs", json=body)
+    assert started.status_code == 202, started.text
+    return started, wait_for_run(c, status=status, timeout=timeout, not_id=prev.get("id"))
 
 
 def test_guard(client):
@@ -171,9 +183,7 @@ def test_saved_posting_views_work_before_a_scan(tmp_path, monkeypatch, existing)
 
 
 def test_full_run_and_reads(client):
-    started = client.post("/api/runs", json={"mode": "full"})
-    assert started.status_code == 202
-    run = wait_for_run(client)
+    started, run = post_and_wait(client, {"mode": "full"})
     assert run["status"] == "finished" and run["total"] == 25 and run["done"] == 25
     assert run["new"] == ["Maple Co: Senior Frontend Developer (Canada - BC)"]
 
@@ -233,13 +243,14 @@ def test_events_stream_a_refilter(client):
     deadline = time.monotonic() + 5
     while "hello" not in seen and time.monotonic() < deadline:
         time.sleep(0.05)
+    prev = client.get("/api/runs/current").json() or {}
     assert client.post("/api/runs", json={"mode": "refilter"}).status_code == 202
     t.join(20)
     assert seen[0] == "hello" and "run_started" in seen and "log" in seen and seen[-1] == "run_finished"
     assert "board_done" not in seen  # re-filtering makes no requests
     # run_started carries the run, so a window learns about runs it didn't start (the scheduler's)
     assert started and started[0]["status"] == "running" and started[0]["mode"] == "refilter"
-    assert wait_for_run(client)["status"] == "finished"
+    assert wait_for_run(client, not_id=prev.get("id"))["status"] == "finished"
     assert finished[0]["run_id"] == finished[0]["run"]["id"] == started[0]["id"]
     assert finished[0]["run"]["status"] == "finished"
     summary = client.get("/api/summary").json()
@@ -294,8 +305,7 @@ def test_edit_a_job(client):
     assert client.patch("/api/jobs", params={"key": key}, json={"status": "Maybe"}).status_code == 400
     assert client.patch("/api/jobs", params={"key": "nope"}, json={"status": "New"}).status_code == 404
     # A run keeps the edit, and the Excel copy shows it.
-    client.post("/api/runs", json={"mode": "refilter"})
-    wait_for_run(client)
+    post_and_wait(client, {"mode": "refilter"})
     job = client.get("/api/jobs").json()[0]
     assert (job["status"], job["notes"], job["outreach"]) == ("Applied", "Referred by Sam", "Sent")
     assert jw.read_excel_edits(HOME / "job_tracker.xlsx")[key]["status"] == "Applied"
@@ -525,23 +535,21 @@ def test_second_launch_finds_the_open_app(client, monkeypatch):
 # ----------------------------------------------------------------- Phases 3 and 4
 def test_run_history_and_targeted_runs(client):
     assert client.post("/api/runs", json={"mode": "check"}).status_code == 400  # which company?
-    assert client.post("/api/runs", json={"mode": "check", "company": "Maple Co"}).status_code == 202
-    run = wait_for_run(client)
+    _, run = post_and_wait(client, {"mode": "check", "company": "Maple Co"})
     assert run["status"] == "finished" and run["total"] == 1  # read just that company
     history = client.get("/api/runs").json()
     assert history[0]["label"] == "Checked Maple Co" and history[0]["source"] == "app"
     assert history[0]["summary"]["boards_read"] == 1 and history[0]["summary"]["companies"] == ["Maple Co"]
     assert any(h["status"] == "cancelled" for h in history)  # earlier runs are kept
 
-    client.post("/api/runs", json={"mode": "career_pages"})
-    run = wait_for_run(client)
+    _, run = post_and_wait(client, {"mode": "career_pages"})
     assert run["status"] == "finished" and (run["total"] or 0) < 25  # only companies with no board
     from jobwatcher import runner
     real = runner.refresh_metrics
     runner.refresh_metrics = lambda cfg, rows, force=False: True
     try:
-        client.post("/api/runs", json={"mode": "scores"})
-        assert wait_for_run(client)["status"] == "finished"
+        _, scores = post_and_wait(client, {"mode": "scores"})
+        assert scores["status"] == "finished"
     finally:
         runner.refresh_metrics = real
     assert client.get("/api/runs").json()[0]["label"] == "Refreshed company signals"
@@ -865,8 +873,7 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
     client.put("/api/settings", json={"changes": {"ai": {"monthly_limit": 300}}})
 
     # a run keeps the fit and tailored resume
-    client.post("/api/runs", json={"mode": "refilter"})
-    wait_for_run(client)
+    post_and_wait(client, {"mode": "refilter"})
     again = next(j for j in client.get("/api/jobs").json() if j["key"] == maple["key"])
     assert again["fit"]["verdict"] == "APPLY" and again["tailored"] is True
 
