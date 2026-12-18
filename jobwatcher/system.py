@@ -11,17 +11,20 @@ OLD_VALUES = ("Job Watcher",)  # its name before; still counts, and goes when st
 
 
 def launch_command(*, at_login=False):
-    """How to start the app without a terminal: the installed program, the shortcut's program
-    from the installer's .venv, or pythonw with app.py."""
+    """How to start the app without a terminal: pythonw + app.py (avoids unsigned pip shims that
+    Smart App Control blocks), then the frozen build, then the old jobwatcher-app shim."""
     extra = ["--startup"] if at_login else []
     if getattr(sys, "frozen", False):
         return [sys.executable, *extra]
     scripts = Path(sys.executable).parent
+    app = SOURCE_DIR / "app.py"
+    pythonw = scripts / "pythonw.exe"
+    if app.exists() and (pythonw.exists() or (scripts / "python.exe").exists()):
+        return [str(pythonw if pythonw.exists() else scripts / "python.exe"), str(app), *extra]
     for name in ("jobwatcher-app.exe", "jobwatcher-app"):
         if (scripts / name).exists():
             return [str(scripts / name), *extra]
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    return [str(pythonw if pythonw.exists() else Path(sys.executable)), str(SOURCE_DIR / "app.py"), *extra]
+    return [str(Path(sys.executable)), str(app), *extra]
 
 
 def _quote(cmd):

@@ -459,8 +459,8 @@ def test_installer_remakes_a_venv_from_another_python():
 
 
 def test_a_click_hands_over_to_a_hidden_console(monkeypatch, tmp_path):
-    """jobwatcher-app.exe (no terminal) starts jobwatcher.exe with its console hidden, the way a
-    terminal runs it, and sends its errors to job_watcher_errors.log."""
+    """pythonw + app.py (no terminal) starts python.exe + app.py with its console hidden, so Smart
+    App Control is not asked to trust the unsigned jobwatcher.exe shim."""
     import subprocess
     import sys
 
@@ -468,8 +468,10 @@ def test_a_click_hands_over_to_a_hidden_console(monkeypatch, tmp_path):
 
     scripts = tmp_path / "Scripts"
     scripts.mkdir()
+    (scripts / "python.exe").write_bytes(b"")
     (scripts / "jobwatcher.exe").write_bytes(b"")
     started = {}
+    app = Path(desktop.__file__).resolve().parent.parent / "app.py"
 
     class FakePopen:
         pid = 4321
@@ -483,7 +485,7 @@ def test_a_click_hands_over_to_a_hidden_console(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "RELAUNCHED", False)
     monkeypatch.setattr(desktop.subprocess, "Popen", FakePopen)
     assert desktop.hand_over_to_hidden_console(["--tray"]) is True
-    assert started["cmd"] == [str(scripts / "jobwatcher.exe"), "--tray"]
+    assert started["cmd"] == [str(scripts / "python.exe"), str(app), "--tray"]
     assert started["creationflags"] & desktop.CREATE_NO_WINDOW
     assert started["env"]["JOBWATCHER_RELAUNCHED"] == "1"
     assert started["stdout"] == subprocess.DEVNULL and started["stderr"] not in (None, subprocess.DEVNULL)
@@ -493,6 +495,19 @@ def test_a_click_hands_over_to_a_hidden_console(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "RELAUNCHED", False)
     monkeypatch.setattr(sys, "stdout", object())  # typed in a terminal: runs right there
     assert desktop.hand_over_to_hidden_console([]) is False
+
+
+def test_windows_shortcuts_launch_pythonw_not_the_pip_shim():
+    """Smart App Control blocks .venv\\Scripts\\jobwatcher-app.exe; shortcuts must use pythonw."""
+    from pathlib import Path
+
+    inst = _load("install/install.py", "jw_install_launch")
+    assert inst.win_shortcut_arg(r"E:\Projects\app.py") == r"E:\Projects\app.py"
+    assert inst.win_shortcut_arg(r"E:\My Projects\app.py") == r'"E:\My Projects\app.py"'
+    text = (Path(__file__).resolve().parent.parent / "install" / "install.py").read_text(encoding="utf-8")
+    assert "pythonw.exe" in text and "$s.Arguments" in text
+    assert "$s.TargetPath = {ps_quote(pythonw)}" in text
+    assert "Smart App Control" in text
 
 
 def test_installer_puts_a_shortcut_at_the_top_of_the_folder(monkeypatch, tmp_path):

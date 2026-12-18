@@ -99,6 +99,14 @@ def ps_quote(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def win_shortcut_arg(path):
+    """One argument for a .lnk Arguments field (quoted when the path has spaces)."""
+    text = str(path)
+    if any(ch in text for ch in ' \t"'):
+        return '"' + text.replace('"', '\\"') + '"'
+    return text
+
+
 def windows_folder(name):
     """A special folder such as Desktop, which OneDrive may have moved."""
     out = subprocess.run(["powershell", "-NoProfile", "-Command", f"[Environment]::GetFolderPath('{name}')"],
@@ -193,6 +201,12 @@ def install(minimal=False):
     cli_exe = SCRIPTS / ("jobwatcher.exe" if WINDOWS else "jobwatcher")
     icon_ico = ROOT / "jobwatcher" / "assets" / "icon.ico"
     icon_png = ROOT / "jobwatcher" / "assets" / "icon.png"
+    # Windows Smart App Control blocks unsigned pip shim .exes (jobwatcher-app.exe). Launch
+    # through pythonw.exe (from the official Python install / venv) + app.py instead.
+    pythonw = SCRIPTS / "pythonw.exe"
+    if not pythonw.exists():
+        pythonw = PYTHON
+    app_py = ROOT / "app.py"
 
     step("Adding Pathfinder to your menu, your Desktop and this folder")
     if WINDOWS:
@@ -200,7 +214,9 @@ def install(minimal=False):
             link = folder / f"{NAME}.lnk"
             powershell(
                 "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + ps_quote(link) + "); "
-                f"$s.TargetPath = {ps_quote(app_exe)}; $s.WorkingDirectory = {ps_quote(ROOT)}; "
+                f"$s.TargetPath = {ps_quote(pythonw)}; "
+                f"$s.Arguments = {ps_quote(win_shortcut_arg(app_py))}; "
+                f"$s.WorkingDirectory = {ps_quote(ROOT)}; "
                 f"$s.IconLocation = {ps_quote(icon_ico)}; "
                 "$s.Description = 'Find fresh software jobs and track your applications'; $s.Save()")
             made["shortcuts"].append(str(link))
