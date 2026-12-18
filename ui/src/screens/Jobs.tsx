@@ -7,7 +7,7 @@ import { ActiveFilterStrip, type FilterChip } from "../components/ActiveFilterSt
 import { Empty, ErrorNote, External, Icon, PillSelect, QuickView, SearchInput, Tabs, useDismiss, usePopSide } from "../components/bits";
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
-import { FitBadge, Flags, MatchCell, MatchReasons, payText, WORKPLACES } from "../components/Fit";
+import { FitBadge, Flags, GapList, MatchCell, MatchReasons, payText, WORKPLACES, type GapBrief } from "../components/Fit";
 import { toast, useLatestRun } from "../live";
 import { Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
 import { ago, day, formatCompactPay, foundAt, fromRun, n, plural, when, withinDay } from "../format";
@@ -538,7 +538,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
   const notesChanged = notes !== job.notes;
   const description = useQuery({
     queryKey: ["description", job.key],
-    queryFn: () => api<{ text: string | null }>(`description?key=${encodeURIComponent(job.key)}`),
+    queryFn: () => api<{ text: string | null; gaps?: GapBrief }>(`description?key=${encodeURIComponent(job.key)}`),
     staleTime: Infinity,
   });
   return (
@@ -546,6 +546,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
       <FitPanel job={job} />
       <WhyMatched job={job} />
       <MatchReasons job={job} />
+      <GapList gaps={description.data?.gaps} />
       <section className="sheet-section" aria-label="About the job">
         <dl className="facts">
           {job.pay && <div><dt>Pay</dt><dd>{payText(job.pay)} <span className="quiet">({job.pay.text})</span></dd></div>}

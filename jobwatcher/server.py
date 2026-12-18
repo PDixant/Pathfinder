@@ -1258,13 +1258,19 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         if db is None:
             raise HTTPException(404, "No postings saved yet.")
         try:
-            row = db.execute("SELECT text, url FROM postings WHERE key=?", (key,)).fetchone()
+            row = db.execute("SELECT text, url, title FROM postings WHERE key=?", (key,)).fetchone()
         finally:
             db.close()
         if not row:
             raise HTTPException(404, "That posting is not in your saved postings.")
         text = zlib.decompress(row["text"]).decode("utf-8") if row["text"] is not None else None
-        return {"key": key, "text": text, "url": row["url"]}
+        out = {"key": key, "text": text, "url": row["url"]}
+        if (cfg.get("resume") or {}).get("gap_list_beta"):
+            from . import gap as gap_mod
+            title = row["title"] if "title" in row.keys() else ""
+            job = files.jobs(cfg).get(key) or {}
+            out["gaps"] = gap_mod.for_posting(cfg, title or job.get("title") or "", text)
+        return out
 
     @app.get("/api/postings")
     def postings(q: str = "", where: str = "", status: str = "open", page: int = 1, size: int = 100, days: int = 0):

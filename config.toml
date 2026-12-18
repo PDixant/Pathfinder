@@ -76,6 +76,10 @@ skills = []
 # With no skills above, nothing is checked.
 min_skills = 2
 
+# Beta: show a have / missing / wish skill list on each job (local only, no Claude).
+# Off by default while the feature is still being shaped.
+gap_list_beta = false
+
 
 # ---------------------------------------------------------------------
 # 2. Where

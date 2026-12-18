@@ -61,6 +61,7 @@ Pathfinder then reads your skills from it, on your computer and without AI:
 
 - **As a filter.** A posting has to mention at least **2** of your skills to be a match (**Skills a job must mention**). Raise it to be stricter, or set 0 to turn the filter off. Jobs already in your matches stay.
 - **For the order.** Matches that mention more of your skills come first, and opening a job lists them.
+- **Gap list (beta).** Optional. Turn on **Resume gap list (beta)** under Which jobs. Opening a match then shows which required skills you have, which are missing, and which are only preferred — still on your computer, with no Claude call. It is a checkable list, not a second Match percent.
 
 Check the list after an upload: add a skill it missed, or remove one you'd rather not be matched on. **Jobs → Found on Google** says when a job was left out for this.
 

@@ -11,6 +11,8 @@ FIELDS = {
         ("skills", "list", "Read from your resume when you upload it. Add or remove any: matches that mention more of them come first"),
         ("min_skills", "number", "A posting has to mention at least this many of them to be a match. 2 drops jobs outside "
                                  "your field; higher is stricter. 0 = only use them for the order"),
+        ("gap_list_beta", "bool", "Beta: on each job, list skills the posting asks for that your resume list doesn't "
+                                  "cover. Stays on your computer; no Claude call. Still being improved"),
     ],
     "jobs": [
         ("titles", "list", "A job title must contain at least one of these"),

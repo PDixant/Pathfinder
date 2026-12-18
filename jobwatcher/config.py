@@ -56,7 +56,7 @@ DEFAULTS = {
     # 3b. Companies from open lists of job boards
     "explore": {"enabled": True, "boards_per_run": 1000, "recheck_days": 60},
     # 3c. What your resume says you know
-    "resume": {"skills": [], "min_skills": 2},
+    "resume": {"skills": [], "min_skills": 2, "gap_list_beta": False},
     # 3d. Putting the best matches first
     "ranking": {
         "enabled": True,

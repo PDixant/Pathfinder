@@ -37,7 +37,7 @@ const LABELS: Record<string, string> = {
   boards_per_run: "Boards per run", recheck_days: "Check again after (days)",
   good_title_words: "Title words that move a job up", poor_title_words: "Title words that move a job down",
   prefer_words: "Skills that move a job up", senior: "Senior and Lead roles", learn_from_choices: "Learn from Applied and Skipped",
-  skills: "Your skills", min_skills: "Skills a job must mention",
+  skills: "Your skills", min_skills: "Skills a job must mention", gap_list_beta: "Resume gap list (beta)",
   years_experience: "Your years of experience", years_over_ok: "Stretch allowance (years)", too_many_years: "Jobs asking for more",
 };
 const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
