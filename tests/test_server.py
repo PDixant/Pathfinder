@@ -503,6 +503,20 @@ def test_applied_date_is_stamped(client):
     client.patch("/api/jobs", params={"key": key}, json={"status": "New"})
     client.patch("/api/jobs", params={"key": key}, json={"status": "Applied"})
     assert client.get("/api/jobs").json()[0]["applied"]
+    assert client.patch("/api/jobs", params={"key": key}, json={"status": "New"}).json()["applied"] is None
+    client.patch("/api/jobs", params={"key": key}, json={"status": "Applied"})
+
+
+def test_pipeline_response_rate_uses_the_same_application_cohort():
+    from jobwatcher.server import pipeline_stats
+
+    stats = pipeline_stats({
+        "known": {"status": "Applied", "applied": FRESH.isoformat()},
+        "older": {"status": "Interviewing"},
+        "imported": {"status": "Rejected"},
+        "undone": {"status": "New", "applied": FRESH.isoformat()},
+    })
+    assert (stats["applied_total"], stats["heard_back"], stats["response_rate"]) == (3, 2, 67)
 
 
 def test_outreach_from_contacts_to_follow_up(client, monkeypatch):

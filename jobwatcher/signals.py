@@ -199,23 +199,30 @@ def posting_history(db, jobs, now=None):
     """Reposted (the same title at the same company appeared before) and long-open postings,
     from the saved postings."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    companies = sorted({j["company"] for j in jobs})
-    seen = {}
+    groups = {j["key"]: (j["company"], norm_title(j["title"])) for j in jobs}
+    relevant = set(groups.values())
+    companies = sorted({company for company, _ in relevant})
+    oldest_by_group, first_by_key = {}, {}
     for i in range(0, len(companies), 200):
         chunk = companies[i:i + 200]
         for r in db.execute(f"SELECT key, company, title, first_seen FROM postings WHERE company IN "
                             f"({','.join('?' * len(chunk))})", chunk):
-            seen.setdefault((r["company"], norm_title(r["title"])), []).append((r["first_seen"], r["key"]))
+            group = r["company"], norm_title(r["title"])
+            if group not in relevant or (first := parse_date(r["first_seen"])) is None:
+                continue
+            oldest = oldest_by_group.get(group)
+            if oldest is None or first < oldest:
+                oldest_by_group[group] = first
+            if groups.get(r["key"]) == group:
+                first_by_key[r["key"]] = first
     out = {}
+    repost_window = dt.timedelta(days=7)
     for j in jobs:
-        group = sorted(seen.get((j["company"], norm_title(j["title"])), []))
-        mine = next((f for f, k in group if k == j["key"]), None)
-        first = parse_date(mine)
-        earlier = [f for f, k in group if k != j["key"] and first and parse_date(f) and parse_date(f) < first - dt.timedelta(days=7)]
-        oldest = parse_date(group[0][0]) if group else first
-        out[j["key"]] = {"reposted": bool(earlier),
-                         "open_days": (now - oldest).days if oldest and j.get("open") else None,
-                         "long_open": bool(oldest and j.get("open") and (now - oldest).days >= LONG_OPEN_DAYS)}
+        first = first_by_key.get(j["key"])
+        oldest = oldest_by_group.get(groups[j["key"]])
+        open_days = (now - oldest).days if oldest and j.get("open") else None
+        out[j["key"]] = {"reposted": bool(first and oldest and oldest < first - repost_window),
+                         "open_days": open_days, "long_open": open_days is not None and open_days >= LONG_OPEN_DAYS}
     return out
 
 

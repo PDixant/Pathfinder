@@ -526,10 +526,16 @@ def follow_ups(cfg, jobs, now=None):
     return sorted(due, key=lambda d: -d["days"])
 
 
+def is_application(job):
+    status = job.get("status") or "New"
+    return status in APPLICATION_STATUSES or (status != "New" and bool(job.get("applied")))
+
+
 def pipeline_stats(jobs, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     by_status = Counter(j.get("status") or "New" for j in jobs.values())
-    applied = [parse_date(j.get("applied")) for j in jobs.values() if j.get("applied")]
+    applications = [j for j in jobs.values() if is_application(j)]
+    applied = [parse_date(j.get("applied")) for j in applications if j.get("applied")]
     applied = [a for a in applied if a]
     weeks = []
     start = (now - dt.timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -537,7 +543,7 @@ def pipeline_stats(jobs, now=None):
         lo = start - dt.timedelta(weeks=back)
         weeks.append({"week": lo.date().isoformat(), "applied": sum(1 for a in applied if lo <= a < lo + dt.timedelta(weeks=1))})
     heard = sum(by_status.get(s, 0) for s in ("Interviewing", "Offer", "Rejected"))
-    sent = len(applied)
+    sent = len(applications)
     fits = Counter((j.get("fit") or {}).get("verdict") for j in jobs.values() if j.get("open") and j.get("fit"))
     return {"by_status": {s: by_status.get(s, 0) for s in STATUSES}, "applied_total": sent,
             "applied_weeks": weeks, "heard_back": heard,
@@ -816,6 +822,8 @@ def create_app(token, dev=False, schedule=False):
         return {
             "last_run": state.get("last_run"), "last_check": state.get("last_check"), "edits_in": edits_in(cfg),
             "jobs": {"tracked": len(jobs), "open": sum(1 for j in jobs.values() if j.get("open")),
+                     "matches": sum(1 for j in jobs.values() if j.get("open") and not is_application(j)),
+                     "applications": sum(1 for j in jobs.values() if is_application(j)),
                      "new_24h": sum(1 for j in jobs.values()
                                     if (parse_date(j.get("found")) or now) > now - dt.timedelta(hours=24))},
             "companies": {"listed": len(rows), "enabled": enabled, "results": dict(results)},
@@ -888,14 +896,23 @@ def create_app(token, dev=False, schedule=False):
         same = same_job_groups(tracked.values(), ranks)
         asked, mine, posted = outreach_app.looked_up(cfg), outreach_app.my_contacts(cfg), {}
         for j in tracked.values():
-            posted.setdefault(j.get("company", ""), []).extend((found.get(j["key"]) or {}).get("emails") or [])
+            by_company = posted.setdefault(j.get("company", ""), {})
+            for email in (found.get(j["key"]) or {}).get("emails") or ():
+                by_company.setdefault(email.lower(), email)
 
+        recruiter_cards = {}
         def recruiter(j):
             company = j.get("company", "")
             if company in outreach_app.LOOKING and company not in asked:
                 return {"state": "looking"}
-            emails = [*((found.get(j["key"]) or {}).get("emails") or []), *posted.get(company, [])]
-            return outreach_app.card(outreach_app.merge_people(mine.get(company, []), emails, asked.get(company)), asked.get(company))
+            own = tuple((found.get(j["key"]) or {}).get("emails") or ())
+            cache_key = company, own
+            if cache_key not in recruiter_cards:
+                # Preserve the job's first choice while sharing common cards for the company.
+                emails = (*own, *posted[company].values())
+                hit = asked.get(company)
+                recruiter_cards[cache_key] = outreach_app.card(outreach_app.merge_people(mine.get(company, []), emails, hit), hit)
+            return recruiter_cards[cache_key]
         out = []
         for j in tracked.values():
             score, tier = scores.get(j.get("company"), ("", ""))
@@ -950,7 +967,7 @@ def create_app(token, dev=False, schedule=False):
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         hub.publish("job_changed", {"key": key})
-        return {k: job.get(k) for k in ("key", "status", "notes", "outreach", "outreach_sent")}
+        return {k: job.get(k) for k in ("key", "status", "notes", "outreach", "outreach_sent", "applied")}
 
     def ai_problem(fn, *args):
         try:

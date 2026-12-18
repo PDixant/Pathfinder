@@ -467,6 +467,24 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .menu-item:hover:not(:disabled) { background: var(--surface-sunken); }
 .menu-item:disabled { color: var(--text-disabled); cursor: default; }
 
+.application-status { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.status-pill {
+  display: inline-flex; gap: 4px; align-items: center; justify-content: center;
+  min-height: 32px; border: 1px solid var(--line-hair); border-radius: 999px;
+  padding: 3px 8px; background: var(--surface); color: var(--text); cursor: pointer;
+  font: 500 13px/18px var(--font-sans);
+}
+.status-pill:hover { border-color: var(--line-strong); background: var(--surface-sunken); }
+.status-pill.quick { background: var(--surface-highlight); }
+.status-pill.more { min-width: 32px; padding: 0 4px; }
+.status-pill .ico { width: 14px; height: 14px; }
+.application-status-popover {
+  position: fixed; z-index: 45; width: min(176px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); overflow-y: auto;
+  padding: 4px; border: 1px solid var(--line-hair); border-radius: var(--r-s);
+  background: var(--surface-raised); box-shadow: var(--e2);
+}
+
 .tooltip {
   position: fixed; z-index: 40; max-width: 320px; padding: var(--s3) var(--s4); border-radius: var(--r-s); pointer-events: none;
   background: var(--surface-raised); box-shadow: var(--e2), 0 0 0 1px var(--line-hair);
@@ -922,7 +940,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .pcard a:hover { text-decoration: underline; text-decoration-color: var(--light); }
 .pcard-company { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .pcard-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
-.pcard .inline-select { justify-self: start; width: calc(100% + var(--s3)); min-width: 0; height: 28px; margin-left: calc(-1 * var(--s3)); font-size: 13px; color: var(--text-tertiary); text-overflow: ellipsis; }
+.pcard .application-status { justify-self: start; }
 
 /* the L-bracket: two 8 px arms on opposite corners mark the chosen card */
 .bracketed::before, .bracketed::after { content: ""; position: absolute; width: 8px; height: 8px; border: 0 solid var(--light); pointer-events: none; }

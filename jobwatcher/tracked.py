@@ -269,6 +269,8 @@ def edit_job(cfg, key, changes):
                     raise ValueError(f"Status must be one of {', '.join(STATUSES)}")
                 if changes["status"] == "Applied" and not job.get("applied"):
                     job["applied"] = now  # when you applied, for follow-ups and stats
+                if changes["status"] == "New" and job.get("status") != "New":
+                    job.pop("applied", None)  # undoing an application returns it to matches
                 if changes["status"] != job.get("status"):
                     job["status_changed"] = now
                 job["status"] = changes["status"]

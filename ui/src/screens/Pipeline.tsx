@@ -7,6 +7,7 @@ import { day, n, plural } from "../format";
 import { toast, useLive } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go } from "../router";
+import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
 
 const LIMIT: Record<string, number> = { New: 30, Skipped: 12, Rejected: 12 };
 const HELP: Record<string, string> = {
@@ -31,7 +32,7 @@ export function Pipeline() {
   const edit = useEditJob();
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const statuses = meta.data?.statuses ?? ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
+  const statuses = meta.data?.statuses ?? APPLICATION_STATUSES;
 
   const columns = useMemo(() => {
     const out: Record<string, Job[]> = Object.fromEntries(statuses.map((s) => [s, []]));
@@ -104,15 +105,14 @@ export function Pipeline() {
                         Follow up: {due.get(j.key)!.days} days, no reply
                       </span>
                     )}
-                    <select className="inline-select" value={j.status || "New"} aria-label={`Move ${j.title}`}
-                      onChange={(e) => move(j.key, e.target.value)}>
-                      {statuses.map((s) => <option key={s} value={s}>{s === (j.status || "New") ? `In ${s}` : `Move to ${s}`}</option>)}
-                    </select>
+                    <ApplicationStatus title={j.title} status={j.status} choices={statuses}
+                      onChange={(next) => move(j.key, next)} />
                   </li>
                 ))}
               </ul>
               {list.length > limit && (
-                <button className="text-button" style={{ marginTop: 12, marginLeft: 4 }} onClick={() => go("jobs")}>
+                <button className="text-button" style={{ marginTop: 12, marginLeft: 4 }}
+                  onClick={() => go(isApplication(status) ? "applied" : "jobs")}>
                   {plural(list.length - limit, "more")} in Jobs
                 </button>
               )}

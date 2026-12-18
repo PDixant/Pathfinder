@@ -15,21 +15,12 @@ POSTINGS_SCHEMA = """
 """
 
 
-def _aware(stamp):
-    """A saved time as a UTC-aware datetime (older rows may lack the offset)."""
-    try:
-        t = dt.datetime.fromisoformat(stamp) if stamp else None
-    except ValueError:
-        return None
-    return t.replace(tzinfo=dt.timezone.utc) if t and t.tzinfo is None else t
-
-
 # ----------------------------------------------------------------- local postings store
 class PostingStore:
     """Every posting from every board, kept locally in SQLite. Filtering reads from here,
     so changing your rules or re-running the filters never touches the job boards."""
 
-    def __init__(self, path, keep_days=7):
+    def __init__(self, path, keep_days=5):
         self.keep_days = keep_days  # descriptions are kept for postings first seen within this many days
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
@@ -111,7 +102,7 @@ class PostingStore:
         return r[0] or 0, r[1] or 0
 
     def prune(self, keep_days, keep_keys=(), now=None):
-        """Keep postings.db to about a week of detail. Postings taken down more than keep_days ago are
+        """Bound untracked posting detail. Postings taken down more than keep_days ago are
         deleted. Open postings first seen more than keep_days ago lose their saved description but
         keep their row, so the next read still knows them and they never come back as new. Jobs
         in your tracker keep everything. Returns (deleted, descriptions dropped)."""
@@ -120,7 +111,7 @@ class PostingStore:
         since = ((now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=keep_days)).isoformat()
         self.db.execute("CREATE TEMP TABLE IF NOT EXISTS keep (key TEXT PRIMARY KEY)")
         self.db.execute("DELETE FROM keep")
-        self.db.executemany("INSERT OR IGNORE INTO keep (key) VALUES (?)", [(k,) for k in keep_keys])
+        self.db.executemany("INSERT OR IGNORE INTO keep (key) VALUES (?)", ((k,) for k in keep_keys))
         gone = self.db.execute("DELETE FROM postings WHERE open=0 AND closed IS NOT NULL AND closed < ?"
                                " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
         dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
@@ -146,19 +137,22 @@ class PostingStore:
         """The 'all postings' list for Excel: open postings first seen in the last `hours` hours
         (0 for every open posting), newest first. Each run rewrites it, so it never grows past a
         day's worth. Older postings stay in postings.db, which needs them to tell new from seen."""
-        rows = self.db.execute(
-            "SELECT first_seen, posted, company, title, locations, provider, url, key FROM postings"
-            " WHERE open=1 ORDER BY COALESCE(posted, first_seen) DESC").fetchall()
+        where, params = "open=1", ()
         if hours:
             since = (now or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(hours=hours)
-            rows = [r for r in rows if _aware(r["first_seen"]) and _aware(r["first_seen"]) >= since]
+            where += " AND julianday(first_seen) >= julianday(?)"
+            params = (since.isoformat(),)
         tmp = path.with_name(path.stem + ".saving.csv")
         try:
             with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
                 w.writerow(["First seen", "Posted", "Company", "Title", "Location", "Board",
                             "In your tracker", "Link"])
-                for r in rows:
+                # Filter before sorting and iterate the cursor without holding every output row in memory.
+                for r in self.db.execute(
+                    "SELECT first_seen, posted, company, title, locations, provider, url, key FROM postings"
+                    f" WHERE {where} ORDER BY COALESCE(posted, first_seen) DESC", params
+                ):
                     first, posted = to_local_naive(r["first_seen"]), to_local_naive(r["posted"])
                     w.writerow([f"{first:%Y-%m-%d %H:%M}" if first else "",
                                 f"{posted:%Y-%m-%d}" if posted else "", csv_text(r["company"]),

@@ -14,23 +14,25 @@ import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "
 import { go, useRoute } from "../router";
 import { useRunActions } from "../components/RunControls";
 import { FoundOnGoogle } from "./FoundOnGoogle";
+import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
 
 /** Jobs: your matches, or every saved posting. The tabs share one header so the line can slide. */
-export function JobsScreen({ view }: { view: "jobs" | "postings" | "google" }) {
-  const jobs = useJobs();
+export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "google" }) {
   const summary = useSummary();
   return (
     <>
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
-          { id: "jobs", label: "Your matches", count: jobs.data ? n(jobs.data.filter((j) => j.open).length) : "" },
+          { id: "jobs", label: "Your matches", count: summary.data ? n(summary.data.jobs.matches ?? summary.data.jobs.open) : "" },
+          { id: "applied", label: "Applied", count: summary.data?.jobs.applications != null ? n(summary.data.jobs.applications) : "" },
           { id: "postings", label: "All saved postings", count: summary.data ? n(summary.data.postings.open) : "" },
           { id: "google", label: "Found on Google", count: "" },
         ]} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
-      {view === "jobs" ? <Matches /> : view === "google" ? <FoundOnGoogle /> : <Postings />}
+      {view === "jobs" || view === "applied" ? <Matches key={view} applied={view === "applied"} />
+        : view === "google" ? <FoundOnGoogle /> : <Postings />}
     </>
   );
 }
@@ -45,7 +47,7 @@ const NO_FILTERS: Filters = {
   text: "", regions: [], level: "", status: "", outreach: "", fit: "", workplace: "", only: "", closed: false, found: "",
   repeats: false,
 };
-const FOUND_CHOICES: Record<string, string> = { run: "Latest run", day: "Last 24 hours" };
+const FOUND_CHOICES: Record<string, string> = { recent: "Last 5 days", run: "Latest run", day: "Last 24 hours" };
 const FIT_CHOICES: Record<string, string> = { APPLY: "Apply", STRETCH: "Stretch", SKIP: "Skip", none: "Not scored" };
 const ONLY: Record<string, (j: Job) => boolean> = {
   "With a pay range": (j) => Boolean(j.pay),
@@ -57,7 +59,7 @@ const ONLY: Record<string, (j: Job) => boolean> = {
   "Opened, still marked New": (j) => Boolean(j.opened) && j.status === "New",
 };
 
-function Matches() {
+function Matches({ applied }: { applied: boolean }) {
   const jobs = useJobs();
   const meta = useMeta();
   const route = useRoute();
@@ -65,24 +67,30 @@ function Matches() {
   const foundParam = route.params.get("found");
   const summary = useSummary();
   const lastRun = useLatestRun(summary.data?.last_run ?? null);
+  const defaults = applied ? { ...NO_FILTERS, closed: true, repeats: true } : { ...NO_FILTERS, found: "recent" };
+  const preferences = applied ? "appliedFilters" : "jobFiltersV2";
   const [filters, setFilters] = useState<Filters>(() => {
-    const saved = loadPrefs("jobFilters", NO_FILTERS);
-    return foundParam && foundParam in FOUND_CHOICES ? { ...NO_FILTERS, found: foundParam } : saved;
+    const saved = loadPrefs(preferences, applied ? defaults : { ...loadPrefs("jobFilters", defaults), found: "recent",
+      status: "", outreach: "", only: "" });
+    return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : saved;
   });
   const [selected, setSelected] = useState<string | null>(picked);
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
   // A link to the latest run's matches works from this screen too.
-  useEffect(() => { if (foundParam && foundParam in FOUND_CHOICES) setFilters({ ...NO_FILTERS, found: foundParam }); }, [foundParam]);
-  useEffect(() => savePrefs("jobFilters", filters), [filters]);
+  useEffect(() => { if (foundParam && foundParam in FOUND_CHOICES) setFilters((f) => ({ ...f, found: foundParam })); }, [foundParam]);
+  useEffect(() => savePrefs(preferences, filters), [preferences, filters]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   // Newest first unless you pick Best match, which is remembered.
   const [order, setOrder] = useState<"match" | "found">(() => (loadPrefs("jobOrder", { by: "found" }).by === "match" ? "match" : "found"));
   const orderBy = (by: "match" | "found") => { setOrder(by); savePrefs("jobOrder", { by }); };
   const { start, busy } = useRunActions();
 
+  const cohort = useMemo(() => (jobs.data ?? []).filter((j) => isApplication(j.status, j.applied) === applied || j.key === picked),
+    [jobs.data, applied, picked]);
   const shown = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
-    return (jobs.data ?? []).filter((j) => {
+    const cutoff = Date.now() - 5 * 86_400_000;
+    return cohort.filter((j) => {
       if (!filters.closed && !j.open && j.key !== picked) return false;
       if (!filters.repeats && j.same_as && j.key !== picked) return false;
       if (filters.regions.length && !filters.regions.includes(j.region)) return false;
@@ -92,12 +100,15 @@ function Matches() {
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
       if (filters.workplace && j.workplace !== filters.workplace) return false;
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
+      if (filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
+        && j.found && Date.parse(j.found) < cutoff) return false;
       if (filters.found === "run" && !fromRun(j.found, lastRun)) return false;
       if (filters.found === "day" && !withinDay(j.found)) return false;
+      if (!words.length) return true;
       const hay = `${j.title} ${j.company} ${j.locations.join(" ")} ${j.stack.join(" ")}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-  }, [jobs.data, filters, picked, lastRun]);
+  }, [cohort, filters, picked, lastRun]);
 
   // A posting you just opened shows as opened without waiting for the next refresh.
   const client = useQueryClient();
@@ -117,35 +128,39 @@ function Matches() {
   const withFit = Boolean(jobs.data?.some((j) => j.fit));
   const columns = useMemo(() => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), setWriting, withFit, picks, setPicks),
     [meta.data, lastRun, onEdit, withFit, picks]);
-  const pickedJobs = useMemo(() => shown.filter((j) => picks.includes(j.key)), [shown, picks]);
+  const pickedJobs = useMemo(() => {
+    const selectedKeys = new Set(picks);
+    return shown.filter((j) => selectedKeys.has(j.key));
+  }, [shown, picks]);
   const job = jobs.data?.find((j) => j.key === selected) ?? null;
   const about = jobs.data?.find((j) => j.key === writing) ?? null;
-  const filtered = JSON.stringify({ ...filters, closed: false, repeats: false }) !== JSON.stringify(NO_FILTERS);
+  const filtered = JSON.stringify(filters) !== JSON.stringify(defaults);
   const closeMessage = useCallback(() => setWriting(null), []);
   const close = () => {
     setSelected(null);
-    if (picked) history.replaceState(null, "", "#/jobs");
+    if (picked) go(applied ? "applied" : "jobs");
   };
 
   return (
     <>
-      <ScoreUnscored />
-      {unmarked >= 3 && filters.only !== "Opened, still marked New" && (
+      {!applied && <ScoreUnscored />}
+      {!applied && unmarked >= 3 && filters.only !== "Opened, still marked New" && (
         <div className="notice info" role="status">
           <Icon name="info" />
           <span>You opened {plural(unmarked, "job")} that {unmarked === 1 ? "is" : "are"} still marked New. Marking the ones you
             applied to or passed on keeps your Pipeline right and moves similar jobs up or down.{" "}
-            <button className="text-button" onClick={() => set({ only: "Opened, still marked New" })}>Show them</button></span>
+            <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, only: "Opened, still marked New" })}>Show them</button></span>
         </div>
       )}
       <div className="toolbar" role="search">
-        <SearchInput value={filters.text} onChange={(text) => set({ text })} label="Search your matches"
+        <SearchInput value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
           placeholder="Title, company, place or stack" />
         <PillSelect label="Found" value={filters.found} onChange={(found) => set({ found })} options={Object.keys(FOUND_CHOICES)}
           labels={FOUND_CHOICES} any="Any time" />
         <RegionFilter regions={meta.data?.regions.map((r) => r.name) ?? []} value={filters.regions} onChange={(regions) => set({ regions })} />
         <PillSelect label="Fit" value={filters.fit} onChange={(fit) => set({ fit })} options={Object.keys(FIT_CHOICES)} labels={FIT_CHOICES} />
-        <PillSelect label="Status" value={filters.status} onChange={(status) => set({ status })} options={meta.data?.statuses ?? []} />
+        <PillSelect label="Status" value={filters.status} onChange={(status) => set({ status })}
+          options={(meta.data?.statuses ?? APPLICATION_STATUSES).filter((status) => status === "Skipped" || isApplication(status) === applied)} />
         <PillSelect label="Outreach" value={filters.outreach} onChange={(outreach) => set({ outreach })}
           options={["None", ...(meta.data?.outreach ?? [])]} />
         <MoreFilters filters={filters} set={set} />
@@ -154,18 +169,22 @@ function Matches() {
             <button aria-pressed={order === "found"} onClick={() => orderBy("found")}>Newest</button>
             <button aria-pressed={order === "match"} onClick={() => orderBy("match")}>Best match</button>
           </span>
-          {jobs.data && <span className="num">{n(shown.length)} of {n(filters.closed ? jobs.data.length : jobs.data.filter((j) => j.open).length)}</span>}
-          {filtered && <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, closed: filters.closed })}>Clear filters</button>}
+          {jobs.data && <span className="num">{n(shown.length)} of {n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}</span>}
+          {filtered && <button className="text-button" onClick={() => setFilters(defaults)}>Clear filters</button>}
         </span>
       </div>
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks} />}
       <ErrorNote error={jobs.error} />
       {!jobs.data ? !jobs.error && <TableSkeleton label="Loading your matches" slow="The first time after an update takes longer, because every saved job description is read again." /> : shown.length === 0 ? (
-        jobs.data.length ? (
+        cohort.length ? (
           <Empty title="Nothing fits these filters"
-            action={<button className="button" onClick={() => setFilters({ ...NO_FILTERS, closed: filters.closed })}>Clear filters</button>}>
+            action={<button className="button" onClick={() => setFilters(defaults)}>Clear filters</button>}>
             Clear a filter, or turn on Show closed under More.
+          </Empty>
+        ) : applied ? (
+          <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>See matches</button>}>
+            Mark a match as applied and it will appear here, including when the job posting closes.
           </Empty>
         ) : (
           <Empty title="No matches yet"
@@ -174,7 +193,7 @@ function Matches() {
           </Empty>
         )
       ) : (
-        <Table key={order} label="Your matches" data={shown} columns={columns} rowKey={(j) => j.key} selected={selected}
+        <Table key={order} label={applied ? "Applied jobs" : "Your matches"} data={shown} columns={columns} rowKey={(j) => j.key} selected={selected}
           onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order, desc: true }]} paged
           rowClass={(j) => (j.open ? "" : "is-closed")} />
       )}
@@ -265,12 +284,9 @@ function MoreFilters({ filters, set }: { filters: Filters; set: (p: Partial<Filt
   );
 }
 
-function StatusSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; quiet?: boolean }) {
+function StatusSelect({ job, meta, onEdit }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void }) {
   return (
-    <select className={quiet ? "inline-select" : undefined} value={job.status} aria-label={`Status for ${job.title}`}
-      onChange={(e) => onEdit({ status: e.target.value })}>
-      {(meta?.statuses ?? [job.status]).map((s) => <option key={s} value={s}>{s}</option>)}
-    </select>
+    <ApplicationStatus title={job.title} status={job.status} choices={meta?.statuses} onChange={(status) => onEdit({ status })} />
   );
 }
 
@@ -362,7 +378,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
     },
     {
       id: "status", header: "Status", accessorKey: "status", size: 116,
-      cell: (c) => <StatusSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
+      cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
       id: "outreach", header: "Outreach", accessorKey: "outreach", size: 124,
@@ -668,7 +684,7 @@ function Postings() {
   const [q, setQ] = useState("");
   const [where, setWhere] = useState("");
   const [status, setStatus] = useState("open");
-  const [span, setSpan] = useState<"week" | "all">("week");
+  const [span, setSpan] = useState<"recent" | "all">("recent");
   const [page, setPage] = useState(1);
   const [debounced, setDebounced] = useState({ q: "", where: "" });
   useEffect(() => {
@@ -679,7 +695,7 @@ function Postings() {
   const postings = useQuery({
     queryKey: ["postings", debounced, status, page, size, span],
     queryFn: () => api<PostingPage>(`postings?${new URLSearchParams({
-      q: debounced.q, where: debounced.where, status, page: String(page), size: String(size), days: span === "week" ? "7" : "0",
+      q: debounced.q, where: debounced.where, status, page: String(page), size: String(size), days: span === "recent" ? "5" : "0",
     })}`),
     placeholderData: keepPreviousData,
   });
@@ -708,14 +724,14 @@ function Postings() {
           ))}
         </div>
         <div className="segmented" role="group" aria-label="First seen">
-          {([["week", "Past week"], ["all", "Any time"]] as const).map(([v, label]) => (
+          {([["recent", "Last 5 days"], ["all", "Any time"]] as const).map(([v, label]) => (
             <button key={v} aria-pressed={span === v} onClick={() => { setSpan(v); setPage(1); }}>{label}</button>
           ))}
         </div>
         <span className="toolbar-end">{data && <span className="num">{plural(data.total, "posting")}, newest first</span>}</span>
       </div>
-      <p className="hint" style={{ marginBottom: 16 }}>Every posting from every board, matched or not. Details are kept for a
-        week: after that, postings taken down are deleted and older ones keep only their title and link, so the file stays small.</p>
+      <p className="hint" style={{ marginBottom: 16 }}>Shows postings first seen in the last five days by default.
+        Choose Any time to see older saved postings. Applications stay in the Applied tab.</p>
       <ErrorNote error={postings.error} />
       {!data ? <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
         <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false} />

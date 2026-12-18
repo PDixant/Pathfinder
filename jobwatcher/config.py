@@ -97,7 +97,7 @@ DEFAULTS = {
     "postings_db": "postings.db",
     "all_postings_csv": "all_postings.csv",
     "all_postings_hours": 24,
-    "keep_postings_days": 7,
+    "keep_postings_days": 5,
     "request_delay_seconds": 0,
     "host_min_interval_seconds": {},
     "website_seconds_between_requests": 1.0,

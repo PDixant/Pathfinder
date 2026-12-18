@@ -112,6 +112,7 @@ STATE_PATH = BASE / "job_watcher_state.json"
 LOG_PATH = BASE / "job_watcher.log"
 
 STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped"]
+APPLICATION_STATUSES = frozenset(("Applied", "Interviewing", "Offer", "Rejected"))
 # Outreach column: you pick Email (and later Sent / Replied); outreach.py sets the others.
 OUTREACH = ["Email", "Prepared", "No contact", "Sent", "Follow-up", "Replied"]
 OUTREACH_COLORS = {"Email": "FFF2CC", "Prepared": "DDEBF7", "No contact": "EDEDED", "Sent": "E4DFEC",

@@ -7,8 +7,13 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 ## 1.8.2 (2026-12-18): Safer saves and reliability
 
+**Added**
+
+- **Applied has its own Jobs tab.** Select **Apply** to record an application, or use the arrow for other statuses. Your applications stay visible when listings close.
+
 **Changed**
 
+- **Jobs defaults to the last five days.** Choose **Any time** to look further back. The default disk cleanup trims untracked posting data after five days without removing your application history.
 - **Automatic Claude scoring needs its own permission** in Settings, Claude and email. Manual Claude actions ask again to explain what follow-up drafts share. The monthly request limit now includes drafts.
 
 **Fixed**

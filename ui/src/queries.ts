@@ -61,20 +61,32 @@ export function useEditJob() {
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: ({ key, changes }: { key: string; changes: JobEdit; quiet?: boolean }) =>
-      send<JobEdit>(`jobs?key=${encodeURIComponent(key)}`, "PATCH", changes),
+      send<JobEdit & { applied?: string | null }>(`jobs?key=${encodeURIComponent(key)}`, "PATCH", changes),
     onMutate: async ({ key, changes }) => {
       await client.cancelQueries({ queryKey: ["jobs"] });
-      const before = client.getQueryData<Job[]>(["jobs"]);
+      const before = client.getQueryData<Job[]>(["jobs"])?.find((job) => job.key === key);
       client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((j) => (j.key === key ? { ...j, ...changes } : j)));
       return { before };
     },
-    onError: (e, _vars, ctx) => {
-      if (ctx?.before) client.setQueryData(["jobs"], ctx.before);
+    onError: (e, { key, changes }, ctx) => {
+      const before = ctx?.before;
+      if (before) client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((job) => {
+        if (job.key !== key) return job;
+        const restored = { ...job };
+        for (const k of ["status", "notes", "outreach"] as const) {
+          if (k in changes && job[k] === changes[k]) restored[k] = before[k];
+        }
+        return restored;
+      }));
       toast(e instanceof Error ? e.message : "The change was not saved.", "bad");
     },
-    onSuccess: (_data, { key, changes, quiet }, ctx) => {
+    onSuccess: (data, { key, changes, quiet }, ctx) => {
+      if ("status" in changes && "applied" in data) {
+        client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((job) =>
+          job.key === key && job.status === data.status ? { ...job, applied: data.applied ?? null } : job));
+      }
       // Status and Outreach save on one click, so offer a way back.
-      const old = ctx?.before?.find((j) => j.key === key);
+      const old = ctx?.before;
       if (quiet || !old || !("status" in changes || "outreach" in changes)) return;
       const what = "status" in changes ? `Status set to ${changes.status}` : `Outreach set to ${changes.outreach || "none"}`;
       const back: JobEdit = "status" in changes ? { status: old.status } : { outreach: old.outreach };

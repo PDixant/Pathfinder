@@ -110,7 +110,7 @@ export type Run = {
 export type Summary = {
   last_run: string | null;
   last_check: string | null;
-  jobs: { tracked: number; open: number; new_24h: number };
+  jobs: { tracked: number; open: number; new_24h: number; matches?: number; applications?: number };
   companies: { listed: number; enabled: number; results: Record<string, number> };
   postings: { total: number; open: number };
   usage: {
