@@ -641,6 +641,7 @@ def test_active_filters_stay_visible(apps, pages):
     generation = filter_contract()["generation"]
     _assert_jobs_toolbars(page, generation)
     _tab(page, "Your matches").click()
+    expect(page.get_by_role("searchbox", name="Search your matches")).to_be_visible()
     expect(page.get_by_text("Last 5 days", exact=True).first).to_be_visible()
     _choose_level(page, "Mid")
     if generation == "legacy":
@@ -786,6 +787,17 @@ def _choose_level(page, value):
         opener.first.click()
         page.get_by_role("option", name="Level").click()
         page.get_by_role("option", name=value).click()
+        return
+    # The More pill's hit target is an invisible button. Its visible word can be missing from
+    # innerText while the button is still there, which is how the rest of this gate opens Level.
+    more = page.get_by_role("search").get_by_role("button", name="More filters")
+    if more.count() and more.first.is_visible():
+        more.first.click()
+        group = page.get_by_role("group", name="More filters")
+        expect(group).to_be_visible()
+        group.get_by_label("Level").select_option(value)
+        page.keyboard.press("Escape")
+        expect(group).to_be_hidden()
         return
     raise AssertionError("Jobs has no Level control to set an active facet")
 
