@@ -633,23 +633,40 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
     class Reply:
         status_code = 200
 
-        def json(self):
-            return {"tag_name": "v9.0.0", "html_url": "https://github.com/x/releases/v9.0.0"}
+        def iter_content(self, size):
+            yield b'{"tag_name":"v9.0.0"}'
+
+        def close(self):
+            pass
     monkeypatch.setattr(updates.requests, "get", lambda *a, **k: Reply())
     monkeypatch.setattr(updates, "kind", lambda: "installed")
     u = client.get("/api/update", params={"force": True}).json()
     assert u["newer"] is True and u["latest"] == "v9.0.0" and u["current"] == jw.__version__
     assert u["installed"] and not u["can_update"]
     r = client.post("/api/update/apply")
-    assert r.status_code == 400 and "installer" in r.json()["detail"]
-    monkeypatch.setattr(updates, "apply", lambda **kw: {"from": "abc1234", "to": "def5678", "files": 3, "packages": False})
+    assert r.status_code == 400 and "unavailable" in r.json()["detail"]
+    target = "d" * 40
+    monkeypatch.setattr(updates, "kind", lambda: "git")
+    monkeypatch.setattr(updates, "check", lambda *a: {
+        "kind": "git", "can_update": True, "target": target, "base_commit": "a" * 40,
+    })
+
+    def apply(**kwargs):
+        assert kwargs["reviewed"]["target"] == target
+        kwargs["before_install"]()
+        return {"from": "abc1234", "to": "def5678", "files": 3, "packages": False}
+
+    monkeypatch.setattr(updates, "apply", apply)
+    assert client.post("/api/update/apply").status_code == 400
+    shown = client.get("/api/update?target_echo=true").json()
+    assert client.post("/api/update/apply", json={"review_id": "wrong"}).status_code == 400
     assert client.post("/api/update/apply").json() == {"from": "abc1234", "to": "def5678", "files": 3,
                                                        "packages": False, "restart": False}
     # Run now's "Update, then run": the new version starts that run once it opens
     from jobwatcher.server import meta_value, set_meta_value
     cfg = jw.load_config()
-    client.post("/api/update/apply", json={"then_run": "full"})
-    assert meta_value(cfg, "run_after_update") == "full"
+    client.post("/api/update/apply", json={"then_run": "full", "review_id": shown["review_id"]})
+    assert json.loads(meta_value(cfg, "run_after_update")) == {"mode": "full", "target": target}
     set_meta_value(cfg, "run_after_update", "")
     client.post("/api/update/apply", json={"then_run": "scores"})  # only runs that read the boards
     assert meta_value(cfg, "run_after_update") == ""
@@ -670,6 +687,28 @@ def test_schedule_setup_and_updates(client, monkeypatch, tmp_path):
         finally:
             (HOME / "my_settings.toml").write_text(original, encoding="utf-8")
     assert client.get("/api/system/old-tasks").json()["tasks"] == []
+
+
+def test_a_deferred_run_starts_only_for_its_reviewed_revision(monkeypatch):
+    from jobwatcher.server import handoff_after_update, meta_value, set_meta_value
+    cfg = jw.load_config()
+    started = []
+
+    class Later:
+        def start(self, mode, source="app"):
+            started.append((mode, source))
+
+    target = "a" * 40
+    set_meta_value(cfg, "run_after_update", json.dumps({"mode": "full", "target": target}))
+    monkeypatch.setattr("jobwatcher.updates.running_target", lambda: "b" * 40)
+    handoff_after_update(cfg, Later())
+    assert started == [] and target in meta_value(cfg, "run_after_update")
+    monkeypatch.setattr("jobwatcher.updates.running_target", lambda: target)
+    handoff_after_update(cfg, Later())
+    assert started == [("full", "app")] and meta_value(cfg, "run_after_update") == ""
+    set_meta_value(cfg, "run_after_update", "since")  # a request saved by the previous updater
+    handoff_after_update(cfg, Later())
+    assert started[-1] == ("since", "app") and meta_value(cfg, "run_after_update") == ""
 
 
 def test_light_or_dark_and_paint(client):

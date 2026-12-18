@@ -87,5 +87,6 @@ Pathfinder would notice the change, give it a version:
 2. Put the same number in `jobwatcher/__init__.py` and `pyproject.toml`. Raise the last number for fixes, the middle one
    for something new, and the first when people have to change something themselves. A test checks that all three agree.
 
-Once it's merged into `main` and the tests pass, `.github/workflows/release.yml` publishes that version as a release on
-GitHub with the same notes. A change nobody would notice needs no new version, and no release is made.
+Once it's merged into `main` and the tests for that commit pass, `.github/workflows/release.yml` can publish that
+version as a source release on GitHub with the same notes. It does not attach Windows executables, and it leaves an
+older or already published version unchanged. A change nobody would notice needs no new version, and no release is made.

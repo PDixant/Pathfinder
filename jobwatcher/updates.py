@@ -3,29 +3,26 @@ Update button installs it and restarts.
 
 How a copy updates depends on how it was set up:
   git        a clone of the repository: every new commit on GitHub is a new version, and updating is
-             a fast-forward `git pull`. Your settings and data are never in git, so it can't clash.
+             a fast-forward to the reviewed commit from the configured Pathfinder repository.
   download   a folder from GitHub's "Download ZIP": the latest commit on GitHub is compared with the
              one this folder has, and updating downloads that commit and copies its files over Job
              Watcher's own. Your files (settings, company list, data, keys) are never in a download.
-  installed  the Windows installer: new releases on GitHub. Updating downloads the new release's
-             PathfinderSetup.exe, checks its SHA-256 against the release's SHA256SUMS.txt, and runs it.
-  portable   the portable ZIP of the Windows app: new releases on GitHub; you download the new ZIP.
+  installed  Windows release notifications only until the native update path is verified.
+  portable   Windows release notifications; replacement is manual when verified assets are available.
 When an update changes the packages Pathfinder needs, they're installed as the app starts again.
 
-What's downloaded is checked before anything changes: only from this project's own GitHub addresses,
-over HTTPS, size-capped, and it must be exactly the commit (or the installer) GitHub named. A
-downloaded folder's files are swapped in all at once, and put back as they were if anything fails.
+Source ZIPs are compared with the reviewed commit's Git tree before installation. Individual file
+replacements are atomic, and a journal allows rollback if replacing the full set is interrupted.
 """
 from __future__ import annotations
 
 import base64
-import io
+import contextlib
 import subprocess
 import tempfile
-import zipfile
 
 from .base import *  # noqa: F401,F403
-from . import news
+from . import news, update_archive as archive
 from .config import find_git, make_my_copies
 
 OFFICIAL_REPO = "PDixant/findJobApplications"
@@ -35,12 +32,12 @@ if REPO != OFFICIAL_REPO:
 BRANCH = os.environ.get("JOBWATCHER_UPDATE_BRANCH", "main")
 ROOT = SOURCE_DIR  # the Pathfinder folder being updated
 CHECK_EVERY = dt.timedelta(hours=3)
-PACKAGE_FILES = ("pyproject.toml", "requirements.txt", "requirements-app.txt", "requirements-extras.txt")
 SHARED_FILES = ("config.toml", "companies.csv")  # yours are copies of these, so they can be put back
-NEVER_FROM_DOWNLOAD = {".git", ".venv", "node_modules", ".app_window", "outreach", "resumes", "resume"}
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
-SETUP_NAME, SUMS_NAME = "PathfinderSetup.exe", "SHA256SUMS.txt"
-MAX_ZIP_BYTES, MAX_SETUP_BYTES = 80_000_000, 300_000_000
+MAX_ZIP_BYTES, MAX_API_BYTES = 80_000_000, 4_000_000
+CHECK_LOCK = threading.Lock()
+SHA = re.compile(r"[0-9a-f]{40}\Z")
+TAG = re.compile(r"v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z", re.ASCII)
 
 
 class UpdateProblem(Exception):
@@ -53,11 +50,12 @@ def version_file():
 
 
 def cache_path():
-    return BASE / ".app_window" / "update.json"
+    key = hashlib.sha256(os.fsencode(ROOT.resolve()) + b"\0" + f"{REPO}/{BRANCH}".encode()).hexdigest()[:20]
+    return BASE / ".app_window" / f"update-{key}.json"
 
 
 def packages_flag():
-    return BASE / ".app_window" / "update-packages"
+    return ROOT / ".jobwatcher-update-packages"
 
 
 def kind():
@@ -73,10 +71,19 @@ def _version(text):
 
 def _github(path):
     try:
-        r = requests.get(f"https://api.github.com/{path}", timeout=10,
-                         headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
-        return r.json() if r.status_code == 200 else None
-    except (requests.RequestException, ValueError):
+        body = bytearray()
+        with contextlib.closing(requests.get(f"https://api.github.com/{path}", timeout=10, stream=True,
+                                            allow_redirects=False, headers={"Accept": "application/vnd.github+json",
+                                                                            "User-Agent": USER_AGENT})) as r:
+            if r.status_code != 200:
+                return None
+            for block in r.iter_content(archive.CHUNK):
+                if len(body) + len(block) > MAX_API_BYTES:
+                    return None
+                body.extend(block)
+        obj = json.loads(body)
+        return obj if isinstance(obj, dict) else None
+    except (requests.RequestException, ValueError, UnicodeError):
         return None
 
 
@@ -101,7 +108,8 @@ def _out(result):
 
 
 def _change(sha, date, message):
-    return {"sha": sha[:7], "date": date, "message": (message or "").strip().splitlines()[0][:200] if message else ""}
+    lines = (message or "").strip().splitlines()
+    return {"sha": sha[:7], "date": date, "message": lines[0][:200] if lines else ""}
 
 
 def _worth_showing(changes):
@@ -119,25 +127,47 @@ def changelog_at(ref):
 
 
 # ----------------------------------------------------------------- checking
+def _official_origin(url):
+    allowed = (f"https://github.com/{REPO}", f"git@github.com:{REPO}", f"ssh://git@github.com/{REPO}")
+    return url.removesuffix(".git").casefold() in {entry.casefold() for entry in allowed}
+
+
+def _git_upstream():
+    url = _out(git("config", "--get-all", "remote.origin.url"))
+    upstream = f"refs/remotes/origin/{BRANCH}"
+    if (not _official_origin(url)
+            or _out(git("rev-parse", "--symbolic-full-name", "@{u}")) != upstream
+            or git("check-ref-format", upstream).returncode):
+        raise UpdateProblem("This checkout does not track Pathfinder's update branch. Update it with Git.")
+    return upstream
+
+
+def _fetch(upstream):
+    fetched = git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin",
+                  f"+refs/heads/{BRANCH}:{upstream}")
+    if fetched.returncode:
+        raise UpdateProblem("Git couldn't download the Pathfinder update. Check your connection and try again.")
+    latest = _out(git("rev-parse", "--verify", f"{upstream}^{{commit}}"))
+    if not SHA.fullmatch(latest):
+        raise UpdateProblem("Git didn't return a valid update revision.")
+    return latest
+
+
 def _check_git():
     head = _out(git("rev-parse", "HEAD"))
     date = _out(git("log", "-1", "--format=%cI"))
-    fetched = git("fetch", "--quiet", "origin", timeout=60)
-    if fetched.returncode != 0:
-        return {"commit": head[:7], "date": date, "newer": False,
-                "problem": "Couldn't reach GitHub to check for updates. Pathfinder tries again later."}
-    upstream = _out(git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")) or f"origin/{BRANCH}"
-    behind = int(_out(git("rev-list", "--count", f"HEAD..{upstream}")) or 0)
-    ahead = int(_out(git("rev-list", "--count", f"{upstream}..HEAD")) or 0)
-    log_ = _out(git("log", "--format=%H%x1f%cI%x1f%s", "-n", "30", f"HEAD..{upstream}"))
+    latest = _fetch(_git_upstream())
+    behind = int(_out(git("rev-list", "--count", f"{head}..{latest}")) or 0)
+    ahead = int(_out(git("rev-list", "--count", f"{latest}..{head}")) or 0)
+    log_ = _out(git("log", "--format=%H%x1f%cI%x1f%s", "-n", "30", f"{head}..{latest}"))
     changes = [_change(*line.split("\x1f", 2)) for line in log_.splitlines() if line.count("\x1f") == 2]
-    latest = _out(git("rev-parse", upstream))
     problem = None
     if behind and ahead:
         problem = ("This folder has commits that aren't on GitHub, so it can't update by itself. "
                    "Run git pull in the Pathfinder folder.")
     return {"commit": head[:7], "date": date, "latest": latest[:7], "newer": behind > 0, "behind": behind,
-            "changelog": git("show", f"{upstream}:CHANGELOG.md").stdout if behind else "",
+            "target": latest if behind and not ahead else None, "base_commit": head,
+            "changelog": git("show", f"{latest}:CHANGELOG.md").stdout if behind else "",
             "changes": changes, "can_update": behind > 0 and not ahead, "problem": problem,
             "url": f"https://github.com/{REPO}/compare/{head[:12]}...{latest[:12]}" if behind else None}
 
@@ -150,19 +180,26 @@ def _newest_code_time():
 
 
 def _check_download():
-    mine = load_json(version_file(), {})
+    mine = _local_version()
     latest = _github(f"repos/{REPO}/commits/{BRANCH}")
     if not latest:
         return {"commit": (mine.get("commit") or "")[:7] or None, "date": mine.get("date"), "newer": False,
                 "problem": "Couldn't reach GitHub to check for updates. Pathfinder tries again later."}
-    sha, info = latest["sha"], latest.get("commit") or {}
+    sha, info = latest.get("sha"), latest.get("commit") or {}
+    tree = (info.get("tree") or {}).get("sha")
+    if not isinstance(sha, str) or not SHA.fullmatch(sha) or not isinstance(tree, str) or not SHA.fullmatch(tree):
+        raise UpdateProblem("GitHub didn't supply a valid source revision.")
     when = (info.get("committer") or {}).get("date")
     out = {"commit": (mine.get("commit") or "")[:7] or None, "date": mine.get("date"), "latest": sha[:7],
+           "target": sha, "base_commit": mine.get("commit"), "tree": tree, "target_date": when,
            "url": f"https://github.com/{REPO}/commits/{BRANCH}"}
     if mine.get("commit"):
         if mine["commit"] == sha:
             return {**out, "newer": False, "behind": 0, "changes": []}
         compare = _github(f"repos/{REPO}/compare/{mine['commit']}...{sha}") or {}
+        if compare.get("status") != "ahead":
+            return {**out, "newer": False, "can_update": False,
+                    "problem": "Couldn't verify that GitHub's source is newer than this folder."}
         commits = list(reversed(compare.get("commits") or []))[:30]
         changes = [_change(c["sha"], ((c.get("commit") or {}).get("committer") or {}).get("date"),
                            (c.get("commit") or {}).get("message")) for c in commits]
@@ -171,22 +208,23 @@ def _check_download():
     # A folder from before updates were tracked: compare its files' age with GitHub's latest.
     code_time, remote = _newest_code_time(), parse_date(when)
     newer = bool(remote and (code_time is None or remote - code_time > dt.timedelta(minutes=10)))
-    return {**out, "newer": newer, "behind": None, "can_update": True, "changelog": changelog_at(sha) if newer else "",
+    return {**out, "newer": newer, "behind": None, "can_update": newer, "changelog": changelog_at(sha) if newer else "",
             "changes": [_change(sha, when, info.get("message"))] if newer else []}
 
 
-def _release_assets(body):
-    """The installer and checksum file of a release, as download addresses."""
-    found = {a.get("name"): a.get("browser_download_url") for a in body.get("assets") or []}
-    return found.get(SETUP_NAME), found.get(SUMS_NAME)
+def _local_version():
+    mine = load_json(version_file(), {})
+    if (not isinstance(mine, dict) or ("commit" in mine and
+            (not isinstance(mine["commit"], str) or not SHA.fullmatch(mine["commit"])))):
+        raise UpdateProblem("This folder's source version marker is invalid. No update was applied.")
+    return mine
 
 
 def _check_release(current, how):
     body = _github(f"repos/{REPO}/releases/latest") or {}
-    latest = body.get("tag_name")
-    newer = bool(latest) and _version(latest) > _version(current)
-    setup, sums = _release_assets(body)
-    can = newer and how == "installed" and sys.platform == "win32" and bool(setup and sums)
+    latest = body.get("tag_name") or ""
+    newer = (isinstance(latest, str) and bool(TAG.fullmatch(latest)) and not body.get("draft")
+             and not body.get("prerelease") and _version(latest) > _version(current))
     changes, behind = [], None
     if newer:  # every change between your version's tag and the new one, newest first
         compare = _github(f"repos/{REPO}/compare/v{current}...{latest}") or {}
@@ -195,16 +233,24 @@ def _check_release(current, how):
                            (c.get("commit") or {}).get("message")) for c in commits]
         behind = compare.get("ahead_by") or (len(changes) or None)
         changes = changes or [_change("", body.get("published_at"), body.get("name") or latest)]
-    return {"latest": latest, "newer": newer, "url": body.get("html_url"), "can_update": can,
+    return {"latest": latest, "newer": newer, "url": f"https://github.com/{REPO}/releases/tag/{latest}" if newer else None,
+            "can_update": False, "problem": "Verified Windows update artifacts are not available." if newer else None,
             "behind": behind, "changes": changes, "changelog": changelog_at(latest) if newer else ""}
 
 
 def check(current, force=False):
     """Is there a newer Pathfinder? Asks GitHub at most every few hours unless forced."""
+    with CHECK_LOCK:
+        return _check(current, force)
+
+
+def _check(current, force):
     data = load_json(cache_path(), {})
     how = kind()
-    fresh = (data.get("kind") == how and data.get("checked")
-             and dt.datetime.now(dt.timezone.utc) - parse_date(data["checked"]) < CHECK_EVERY)
+    data = data if isinstance(data, dict) else {}
+    checked = parse_date(data.get("checked")) if isinstance(data.get("checked"), str) else None
+    fresh = (data.get("kind") == how and data.get("current") == current and checked and
+             dt.timedelta() <= dt.datetime.now(dt.timezone.utc) - checked < CHECK_EVERY)
     if force or not fresh:
         try:
             found = (_check_git() if how == "git" else _check_download() if how == "download"
@@ -217,42 +263,115 @@ def check(current, force=False):
         data = {"news": fresh_news, "version": fresh_news[0]["version"] if fresh_news else None,
                 "newer": False, "behind": None, "changes": [], "can_update": False, "problem": None, "url": None,
                 "commit": None, "date": None, "latest": None, **found, "kind": how,
-                "checked": dt.datetime.now(dt.timezone.utc).isoformat()}
+                "current": current, "checked": dt.datetime.now(dt.timezone.utc).isoformat()}
         cache_path().parent.mkdir(parents=True, exist_ok=True)
-        save_json(cache_path(), data)
+        _atomic_cache(data)
     return {**data, "current": current, "installed": how in ("installed", "portable")}
 
 
+def _atomic_cache(data):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache_path().parent, delete=False) as file:
+        tmp = Path(file.name)
+        json.dump(data, file)
+    try:
+        replace_file(tmp, cache_path())
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+class ReviewedUpdate:
+    """Compatibility for the existing UI, which doesn't echo the revision that it showed.
+
+    Once this server has shown two different targets, a legacy request is ambiguous even if
+    the latest check was forced. A future client can echo the exact target it displayed.
+    """
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.shown = None
+        self.ambiguous = False
+
+    def check(self, current, force, supports_target=False):
+        with self.lock:
+            info = check(current, force)
+            if info.get("can_update") and info.get("target"):
+                identity = _identity(info)
+                self.ambiguous |= self.shown is not None and _identity(self.shown) != identity
+                self.shown = info = {**info, "review_id": hashlib.sha256(repr(identity).encode()).hexdigest()}
+            if self.ambiguous and not supports_target and info.get("can_update"):
+                return {**info, "can_update": False, "problem": "The update target changed. Reopen Pathfinder and review it again."}
+            return info
+
+    def target(self, expected=None):
+        with self.lock:
+            if not self.shown or (self.ambiguous and expected is None) or (
+                    expected is not None and expected != self.shown["review_id"]):
+                raise UpdateProblem("Check for updates and review the current version before applying it. "
+                                    "If the target changed, reopen Pathfinder first.")
+            return self.shown
+
+
+def _identity(info):
+    return tuple(info.get(key) for key in ("kind", "target", "base_commit", "tree"))
+
+
 # ----------------------------------------------------------------- updating
-def apply(save_changes=False, step=lambda text: None):
+def apply(save_changes=False, step=lambda text: None, *, reviewed=None, before_install=lambda: None):
     """Bring this folder up to date. Returns what changed; the app then restarts to use it (or, for
     the installed app, closes while the checked installer puts the new version in and reopens it). save_changes: you said
     yes to keeping copies of program files you edited, and updating anyway. step(text) is told what's
     happening, in words for the window."""
+    how = kind()
+    if how in ("portable", "installed"):
+        raise UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
+    if not reviewed or not reviewed.get("can_update") or reviewed.get("kind") != how:
+        raise UpdateProblem("Check for updates and review the version before applying it.")
     try:
-        with RunLock():
-            return _apply(save_changes, step)
+        with _source_lock(), RunLock():
+            return _apply(reviewed, save_changes, step, before_install)
     except Busy:
         raise UpdateBusy("A scan, company edit or update is in progress. Try again when it finishes.") from None
+    except archive.ArchiveProblem as exc:
+        raise UpdateProblem(str(exc)) from exc
+    except OSError as exc:
+        raise UpdateProblem(f"Pathfinder couldn't access an update file ({exc.__class__.__name__}).") from exc
 
 
-def _apply(save_changes, step):
-    how = kind()
-    if how == "portable":
-        raise UpdateProblem("Download the new portable ZIP from the release page and unzip it over this one.")
-    if how == "installed":
-        step("Downloading the new version")
-        return _apply_installed()
+def _source_lock():
+    return RunLock(archive.regular_target(ROOT, ".jobwatcher-update.lock"))
+
+
+def recover_before_launch():
+    if kind() in ("installed", "portable"):
+        return
+    try:
+        with _source_lock(), RunLock():
+            archive.recover(ROOT)
+            install_packages_if_needed()  # a failed repair leaves its marker for the next launch
+    except Busy:
+        if (ROOT / archive.TRANSACTION).exists() or packages_flag().exists():
+            raise UpdateProblem("An update or scan is in progress. Wait for it to finish before reopening Pathfinder.") from None
+    except (archive.ArchiveProblem, OSError) as exc:
+        raise UpdateProblem(str(exc)) from exc
+
+
+def running_target():
+    if kind() == "git":
+        return _out(git("rev-parse", "HEAD"))
+    if kind() == "download":
+        return _local_version().get("commit")
+    return None
+
+
+def _apply(reviewed, save_changes, step, before_install):
     step("Making sure your settings and company list are safe")
-    if how == "git":
-        result = _apply_git(save_changes, step)
+    if reviewed["kind"] == "git":
+        result = _apply_git(reviewed, save_changes, step, before_install)
     else:
-        make_my_copies()  # your settings and companies are in your own files before anything changes
-        result = _apply_download(step)
-    if result["packages"]:
-        packages_flag().parent.mkdir(parents=True, exist_ok=True)
-        packages_flag().write_text("pyproject.toml changed", encoding="utf-8")
-    cache_path().unlink(missing_ok=True)
+        result = _apply_download(reviewed, step, before_install)
+    try:
+        cache_path().unlink(missing_ok=True)
+    except OSError:
+        log.warning("Couldn't clear the old update check; applied revision will still be checked before applying again.")
     log.info("Updated Pathfinder from %s to %s.", result.get("from") or "an older version", result["to"])
     return result
 
@@ -287,10 +406,10 @@ def _from_another_version(name):
     return (ROOT / name).exists() and _published(ROOT, name)
 
 
-def _same_as_new(name):
+def _same_as_new(name, sha):
     """Whether a file already here is the very one the update brings."""
     here = git("hash-object", "--", name)
-    return here.returncode == 0 and here.stdout.strip() == _out(git("rev-parse", f"@{{u}}:{name}"))
+    return here.returncode == 0 and here.stdout.strip() == _out(git("rev-parse", f"{sha}:{name}"))
 
 
 def _set_aside(names, folder):
@@ -305,15 +424,48 @@ def _set_aside(names, folder):
     return kept
 
 
-def _apply_git(save_changes=False, step=lambda text: None):
-    if (ROOT / ".git" / "MERGE_HEAD").exists():
-        raise UpdateProblem("A git merge is half done in this folder. In the Pathfinder folder run "
-                            "git merge --abort, then press Update again.")
+def _apply_git(reviewed, save_changes, step, before_install):
+    upstream = _git_upstream()
+    git_dir = Path(_out(git("rev-parse", "--absolute-git-dir")))
+    if any((git_dir / name).exists() for name in
+           ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "index.lock")):
+        raise UpdateProblem("A Git operation is in progress. Finish it in Git before updating.")
+    if _out(git("config", "--bool", "core.sparseCheckout")) == "true":
+        raise UpdateProblem("This sparse checkout must be updated with Git.")
+    old = _out(git("rev-parse", "HEAD"))
+    target = reviewed["target"]
+    if old != reviewed.get("base_commit") or old == target or not SHA.fullmatch(target):
+        raise UpdateProblem("This checkout changed since you reviewed the update. Check it again.")
+    step("Downloading the new version from GitHub")
+    if _fetch(upstream) != target:
+        raise UpdateProblem("GitHub's revision changed since you reviewed it. Check again before applying.")
+    if git("merge-base", "--is-ancestor", old, target).returncode:
+        raise UpdateProblem("This checkout can't fast-forward to the reviewed update. Update it with Git.")
+    incoming = git("diff", "--name-only", "--no-renames", "-z", old, target)
+    if incoming.returncode:
+        raise UpdateProblem("Git couldn't verify the reviewed revision.")
+    changed = [name for name in incoming.stdout.split("\0") if name]
+    tree = git("ls-tree", "-r", "-z", target)
+    if tree.returncode:
+        raise UpdateProblem("Git couldn't verify the reviewed revision's files.")
+    seen = set()
+    for entry in tree.stdout.split("\0"):
+        if not entry:
+            continue
+        meta, name = entry.split("\t", 1)
+        key = tuple(map(archive._key, archive.safe_name(name)))
+        if key in seen or not archive.source_file(name) or not meta.startswith(("100644 blob ", "100755 blob ")):
+            raise UpdateProblem("The reviewed Git revision contains unsupported or private paths.")
+        seen.add(key)
+    for name in changed:
+        archive.regular_target(ROOT, name)
     changed_here = _changed_files()
-    if any(status[0] != " " or status[1] == "D" for _, status in changed_here):
+    if any(status != " M" for _, status in changed_here):
         raise UpdateProblem("This folder has staged changes or deleted files. Update with Git after saving "
                             "those changes; Pathfinder hasn't changed your files.")
     dirty = [name for name, _ in changed_here]
+    for name in dirty:
+        archive.regular_target(ROOT, name)
     others = [d for d in dirty if d not in SHARED_FILES]
     mine = [d for d in others if not _from_another_version(d)]
     code = [d for d in mine if _is_program(d)]
@@ -321,48 +473,91 @@ def _apply_git(save_changes=False, step=lambda text: None):
         listed = ", ".join(code[:3]) + (f" and {len(code) - 3} more" if len(code) > 3 else "")
         raise ChangedCode(f"Pathfinder's program files were changed on this computer: {listed}. Updating puts the new version "
                           "in their place. Copies of yours are saved first.")
-    old = _out(git("rev-parse", "HEAD"))
-    step("Downloading the new version from GitHub")
-    fetched = git("fetch", "--quiet", timeout=300)
-    if fetched.returncode != 0:
-        said = (fetched.stderr or fetched.stdout or "").strip()
-        raise UpdateProblem("git couldn't download the update: " + (said.splitlines()[-1] if said else "no reason given"))
-    if git("merge-base", "--is-ancestor", "HEAD", "@{u}").returncode != 0:
-        raise UpdateProblem("This folder has its own commits that aren't on GitHub, so it can't update by itself. "
-                            "Run git pull in the Pathfinder folder.")
-    make_my_copies()  # only after the checkout and fetched update have passed preflight
-    if any(d in SHARED_FILES for d in dirty):
-        # Move edits to shipped defaults into personal files before restoring the shipped copies.
-        from .config import keep_shared_file_edits, make_my_copies as make_copies_in
-        make_copies_in(ROOT)
-        keep_shared_file_edits(ROOT, force=True)
-    # files the new version adds that are already here, for example copied in by hand
-    added = [n for n in (git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "@{u}").stdout or "").split("\0")
-             if n and (ROOT / n).is_file() and n not in dirty]
+    added_paths = git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", old, target)
+    if added_paths.returncode:
+        raise UpdateProblem("Git couldn't check which files the update adds.")
+    added = [n for n in added_paths.stdout.split("\0") if n and (ROOT / n).exists()]
+    # Git's index is clean at this point. Keep exact working bytes of all paths we touch,
+    # including shared-file migration outputs, until the fast-forward has succeeded.
+    migrating = any(n in SHARED_FILES for n in dirty)
+    personal = [MY_SETTINGS, MY_COMPANIES, *(f"{name}.your-edits" for name in SHARED_FILES)] if migrating else []
+    for name in personal:
+        archive.regular_target(ROOT, name)
+    packages = _packages_changed(changed, lambda ref: git("show", f"{ref}:pyproject.toml").stdout, old, target)
+    prior_flag = _flag_snapshot()
     step("Putting the new version in place")
-    folder = ROOT / f"{dt.datetime.now():%Y-%m-%d %H%M%S}.your-edits"
+    folder = Path(tempfile.mkdtemp(prefix="pathfinder-", suffix=".your-edits", dir=ROOT))
+    backup = folder / "rollback"
+    saved = dirty + added + personal
+    absent = [name for name in saved if not (ROOT / name).exists()]
+    _set_aside(saved, backup)
     try:
-        kept = _set_aside(mine + [n for n in added if not _same_as_new(n)], folder)
+        before_install()
+        if packages:
+            _mark_packages()
+        kept = _set_aside(mine + [n for n in added if not _same_as_new(n, target)], folder)
+        if migrating:
+            from .config import keep_shared_file_edits, make_my_copies as make_copies_in
+            make_copies_in(ROOT)
+            keep_shared_file_edits(ROOT, force=True)
         for i in range(0, len(dirty), 50):
-            git("checkout", "--quiet", "HEAD", "--", *dirty[i:i + 50])  # the shared copies go back too; yours are in my_ files
+            if git("--literal-pathspecs", "checkout", "--quiet", old, "--", *dirty[i:i + 50]).returncode:
+                raise UpdateProblem("Git couldn't prepare locally edited files.")
         for name in added:
             (ROOT / name).unlink()
-    except OSError as exc:
-        raise UpdateProblem(f"Couldn't replace {getattr(exc, 'filename', None) or 'a file'}. Close anything that has it open, "
-                            "then press Update again.") from None
-    merged = git("merge", "--ff-only", "--quiet", "@{u}", timeout=300)
-    if merged.returncode != 0:
-        if kept:
-            shutil.copytree(kept, ROOT, dirs_exist_ok=True)  # as it was
-        said = (merged.stderr or merged.stdout or "").strip()
-        raise UpdateProblem("git couldn't put the update in: " + (said.splitlines()[-1] if said else "no reason given"))
+        merged = git("merge", "--ff-only", "--quiet", "--no-autostash", "--no-overwrite-ignore", target, timeout=300)
+        if merged.returncode or _out(git("rev-parse", "HEAD")) != target:
+            raise UpdateProblem("Git couldn't put the reviewed update in place.")
+    except Exception as exc:
+        if _out(git("rev-parse", "HEAD")) != old:
+            raise UpdateProblem(f"The Git operation did not finish normally. Local backups are in {folder}.") from exc
+        _restore_flag(prior_flag)
+        try:
+            if backup.exists():
+                shutil.copytree(backup, ROOT, dirs_exist_ok=True)
+            for name in absent:
+                (ROOT / name).unlink(missing_ok=True)
+        except OSError:
+            raise UpdateProblem(f"Couldn't restore local files. Backups are retained in {folder}.") from exc
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    if backup.exists():
+        shutil.rmtree(backup, ignore_errors=True)
     if kept:
         log.info("Kept copies of %d changed files in %s before updating.", len(mine) + len(added), kept.name)
-    new = _out(git("rev-parse", "HEAD"))
-    changed = _out(git("diff", "--name-only", old, new)).splitlines()
-    return {"from": old[:7], "to": new[:7], "files": len(changed),
-            "packages": any(name in PACKAGE_FILES and not (name == "pyproject.toml" and _only_the_version(
-                git("show", f"{old}:{name}").stdout, git("show", f"{new}:{name}").stdout)) for name in changed)}
+    else:
+        shutil.rmtree(folder, ignore_errors=True)
+    return {"from": old[:7], "to": target[:7], "files": len(changed), "packages": packages}
+
+
+def _packages_changed(changed, contents, old, new):
+    # The source installer/repair uses project metadata, not the parallel development requirements.
+    return "pyproject.toml" in changed and not _only_the_version(contents(old), contents(new))
+
+
+def _flag_snapshot():
+    try:
+        return packages_flag().read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _restore_flag(prior):
+    flag = packages_flag()
+    if prior is None:
+        flag.unlink(missing_ok=True)
+    else:
+        flag.write_bytes(prior)
+
+
+def _mark_packages():
+    flag = archive.regular_target(ROOT, packages_flag().name)
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    # Mark before modifying code so a crash cannot leave newer code without a repair attempt.
+    with flag.open("a", encoding="utf-8") as file:
+        file.write("pending\n")
+        file.flush()
+        os.fsync(file.fileno())
 
 
 def _only_the_version(old, new):
@@ -373,140 +568,82 @@ def _only_the_version(old, new):
     return bool(old) and rest(old) == rest(new)
 
 
-def _get(url, limit, timeout=120):
-    """Download from GitHub over HTTPS, up to limit bytes."""
+def _download(url, path, limit, timeout=120):
+    """Stream from codeload, without following a redirect outside the reviewed URL."""
     try:
-        r = requests.get(url, timeout=timeout, stream=True, headers={"User-Agent": USER_AGENT})
-        r.raise_for_status()
-        return read_capped(r, limit)
-    except TooBig:
-        raise UpdateProblem("The download was far bigger than any Pathfinder version, so it was stopped.") from None
+        deadline = time.monotonic() + timeout
+        with contextlib.closing(requests.get(url, timeout=(10, 15), stream=True, allow_redirects=False,
+                                            headers={"User-Agent": USER_AGENT})) as r, path.open("xb") as file:
+            if r.status_code != 200:
+                raise UpdateProblem("GitHub didn't return the requested archive directly.")
+            for block in r.iter_content(archive.CHUNK):
+                limit -= len(block)
+                if limit < 0:
+                    raise UpdateProblem("The ZIP download exceeded its size limit.")
+                if time.monotonic() > deadline:
+                    raise UpdateProblem("The ZIP download exceeded its time limit.")
+                file.write(block)
     except requests.RequestException as exc:
         raise UpdateProblem(f"The download didn't work ({exc.__class__.__name__}). Try again in a minute.") from None
 
 
-def _is_commit(archive, sha):
-    """GitHub names the commit in the ZIP it makes: as the archive's comment, and in its one top folder."""
-    if archive.comment.decode("ascii", "replace").strip() == sha:
-        return True
-    tops = {Path(m.filename).parts[0] for m in archive.infolist() if Path(m.filename).parts}
-    return len(tops) == 1 and next(iter(tops)).endswith("-" + sha)
-
-
-def _apply_download(step=lambda text: None):
-    latest = _github(f"repos/{REPO}/commits/{BRANCH}")
-    if not latest:
-        raise UpdateProblem("Couldn't reach GitHub. Check the internet connection and try again.")
-    sha = str(latest.get("sha") or "")
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise UpdateProblem("GitHub's answer didn't name a version. Try again in a minute.")
+def _apply_download(reviewed, step, before_install):
+    archive.recover(ROOT)
+    previous = _local_version()
+    old, sha, tree = previous.get("commit"), reviewed["target"], reviewed["tree"]
+    if (old != reviewed.get("base_commit") or old == sha or not SHA.fullmatch(sha) or not SHA.fullmatch(tree)):
+        raise UpdateProblem("This folder changed since you reviewed the update. Check it again.")
+    # Query the immutable commit, not the current branch tip, and verify its recorded tree.
+    commit = _github(f"repos/{REPO}/commits/{sha}") or {}
+    if commit.get("sha") != sha or ((commit.get("commit") or {}).get("tree") or {}).get("sha") != tree:
+        raise UpdateProblem("GitHub didn't return the reviewed commit and source tree.")
+    manifest = _github(f"repos/{REPO}/git/trees/{tree}?recursive=1")
+    if not manifest or manifest.get("sha") != tree:
+        raise UpdateProblem("GitHub didn't return the reviewed source manifest.")
+    expected = archive.manifest(manifest)
     step("Downloading the new version from GitHub")
+    work = ROOT / archive.TRANSACTION
+    work.mkdir(mode=0o700)
     try:
-        archive = zipfile.ZipFile(io.BytesIO(_get(f"https://codeload.github.com/{REPO}/zip/{sha}", MAX_ZIP_BYTES)))
-    except zipfile.BadZipFile:
-        raise UpdateProblem("The download wasn't a complete ZIP. Try again in a minute.") from None
-    if not _is_commit(archive, sha):
-        raise UpdateProblem("The download wasn't the version GitHub named, so nothing was changed. Try again later.")
-    old = load_json(version_file(), {}).get("commit")
-    root = ROOT.resolve()
-    with tempfile.TemporaryDirectory(prefix="jobwatcher-update-") as tmp:
-        tmp = Path(tmp)
-        for member in archive.infolist():
-            parts = Path(member.filename.replace("\\", "/")).parts[1:]  # inside the top folder GitHub adds
-            if (not parts or member.is_dir() or parts[0] in NEVER_FROM_DOWNLOAD or ".." in parts
-                    or any(":" in p for p in parts)):
-                continue
-            staged = tmp.joinpath(*parts)
-            staged.parent.mkdir(parents=True, exist_ok=True)
-            staged.write_bytes(archive.read(member))
-        changes = []
-        for staged in sorted(p for p in tmp.rglob("*") if p.is_file()):
-            rel = staged.relative_to(tmp)
-            target = ROOT / rel
-            if root not in target.resolve().parents:
-                continue  # never anything outside the Pathfinder folder
-            data = staged.read_bytes()
-            if not (target.exists() and target.read_bytes() == data):
-                changes.append((rel, target, data))
-        mine, theirs = ROOT / "pyproject.toml", tmp / "pyproject.toml"
-        same_packages = mine.exists() and theirs.exists() and _only_the_version(
-            mine.read_text(encoding="utf-8"), theirs.read_text(encoding="utf-8"))
+        path, stage = work / "source.zip", work / "new"
+        _download(f"https://codeload.github.com/{REPO}/zip/{sha}", path, MAX_ZIP_BYTES)
+        archive.extract(path, stage, sha, expected)
+        path.unlink()
+        changes, edits = archive.plan(ROOT, expected, previous.get("files"))
+
+        def metadata(folder):
+            file = folder / "pyproject.toml"
+            if file.is_file() and file.stat().st_size <= 1_000_000:
+                return file.read_text(encoding="utf-8", errors="replace")
+            return ""
+
+        packages = _packages_changed({rel for rel, _ in changes}, metadata, ROOT, stage)
+        for name in (*SHARED_FILES, MY_SETTINGS, MY_COMPANIES):
+            archive.regular_target(ROOT, name)
+        prior_flag = _flag_snapshot()
+        before_install()
+        make_my_copies()
+        if packages:
+            _mark_packages()
         step("Putting the new version in place")
-        _swap_in(changes, tmp)
-    when = ((latest.get("commit") or {}).get("committer") or {}).get("date")
-    save_json(version_file(), {"commit": sha, "date": when})
-    names = {str(rel).replace("\\", "/") for rel, _, _ in changes} & set(PACKAGE_FILES)
-    packages = bool(names - {"pyproject.toml"} or ("pyproject.toml" in names and not same_packages))
+        try:
+            archive.install(ROOT, work, changes, edits, {"commit": sha, "date": reviewed["target_date"],
+                                                          "files": {name: blob[0] for name, blob in expected.items()}})
+        except Exception:
+            _restore_flag(prior_flag)
+            raise
+    finally:
+        if work.exists() and not (work / "journal.json").exists():
+            archive.recover(ROOT)
     return {"from": (old or "")[:7] or None, "to": sha[:7], "files": len(changes), "packages": packages}
-
-
-def _swap_in(changes, scratch):
-    """Write every changed file, all or nothing. Each new file is written beside its target first,
-    then the old ones are kept aside while the new ones take their place, and put back if anything fails."""
-    parts, kept, done = [], scratch / ".kept", []
-    try:
-        for rel, target, data in changes:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            part = target.with_name(target.name + ".updating")  # same folder, so each swap is instant
-            part.write_bytes(data)
-            parts.append(part)
-        for (rel, target, _), part in zip(changes, parts):
-            if target.exists():
-                (kept / rel).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(target, kept / rel)
-            replace_file(part, target)
-            done.append((rel, target))
-    except OSError as exc:
-        for rel, target in reversed(done):
-            try:
-                if (kept / rel).exists():
-                    shutil.copy2(kept / rel, target)
-                else:
-                    target.unlink(missing_ok=True)
-            except OSError:
-                log.exception("Couldn't put %s back after a failed update", rel)
-        for part in parts:
-            part.unlink(missing_ok=True)
-        raise UpdateProblem(f"The update couldn't write {getattr(exc, 'filename', None) or 'a file'}, so this "
-                            "folder was put back as it was. Close anything using Pathfinder's files and try again.") from None
-
-
-def _apply_installed():
-    """Download the newest release's installer, check it against the release's own checksums, and
-    run it. It closes Pathfinder, installs the new version and opens it again."""
-    body = _github(f"repos/{REPO}/releases/latest") or {}
-    tag = body.get("tag_name")
-    setup, sums = _release_assets(body)
-    official = f"https://github.com/{REPO}/releases/download/"
-    if not (tag and setup and sums):
-        raise UpdateProblem("The newest release has no installer yet. Try again later, or download it from the release page.")
-    if not (setup.startswith(official) and sums.startswith(official)):
-        raise UpdateProblem("The release's files aren't on Pathfinder's own release page, so they weren't downloaded.")
-    expected = None
-    for line in _get(sums, 200_000, timeout=30).decode("utf-8", "replace").splitlines():
-        bits = line.strip().split()
-        if len(bits) == 2 and bits[1].lstrip("*") == SETUP_NAME:
-            expected = bits[0].lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", expected or ""):
-        raise UpdateProblem(f"The release's {SUMS_NAME} doesn't list the installer, so it wasn't run.")
-    data = _get(setup, MAX_SETUP_BYTES, timeout=600)
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise UpdateProblem("The downloaded installer doesn't match the release's checksum, so it wasn't run. "
-                            "Try again later, or download it from the release page.")
-    path = Path(tempfile.mkdtemp(prefix="pathfinder-update-")) / SETUP_NAME
-    path.write_bytes(data)
-    flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0  # detached, its own process group
-    subprocess.Popen([str(path), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
-                     close_fds=True, creationflags=flags)
-    log.info("Installing Pathfinder %s with its checked installer (SHA-256 %s).", tag, expected[:12])
-    return {"from": None, "to": tag, "files": 1, "packages": False, "installer": True}
 
 
 def install_packages_if_needed():
     """After an update that changed Pathfinder's packages: install them, as the app starts again
     (before, Windows would refuse to replace files the running app had open)."""
-    flag = packages_flag()
-    if not flag.exists() or getattr(sys, "frozen", False):
+    legacy = BASE / ".app_window" / "update-packages"
+    flags = [p for p in (packages_flag(), legacy) if p.exists()]
+    if not flags or getattr(sys, "frozen", False):
         return False
     if sys.prefix == sys.base_prefix:
         log.warning("Pathfinder was updated and needs new packages, but it isn't running from its own "
@@ -533,7 +670,8 @@ def install_packages_if_needed():
         log.warning("Couldn't install the new packages: %s Double-click Install Pathfinder to finish the update.",
                     (done.stderr or done.stdout or "").strip()[-400:])
         return False
-    flag.unlink(missing_ok=True)
+    for flag in flags:
+        flag.unlink(missing_ok=True)
     return True
 
 

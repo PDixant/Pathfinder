@@ -191,8 +191,11 @@ def open_app(argv):
     migrate_install()
     if os.environ.pop("JOBWATCHER_AFTER_UPDATE", None):
         time.sleep(1.5)  # let the copy that updated finish closing
-    from .updates import install_packages_if_needed
-    install_packages_if_needed()
+    from .updates import recover_before_launch, UpdateProblem
+    try:
+        recover_before_launch()
+    except UpdateProblem as exc:
+        return fail(str(exc))
     try:
         import uvicorn
         from .server import create_app

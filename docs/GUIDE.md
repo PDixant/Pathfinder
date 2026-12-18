@@ -152,10 +152,17 @@ After an update, Pathfinder opens with a short note on what's new. Versions are 
 
 | How you got Pathfinder | How it updates |
 |---|---|
-| `git clone` | Pulls the new commits. If you changed code yourself, it stops and tells you which files. |
-| Download ZIP | Downloads the newest files into your folder. |
+| `git clone` | Fast-forwards to the reviewed commit. If you changed code yourself, it stops and tells you which files. Staged changes and deleted files are left for Git. |
+| Download ZIP | Downloads that reviewed commit, checks every file against GitHub's manifest, and can restore the folder if replacement is interrupted. |
+| Windows installer or portable app | Shows the release notes only. In-app installation stays unavailable until a Windows installer and portable archive can be verified; use the source install instead. |
 
-Your settings, company list, jobs and keys are never touched.
+Your settings, company list, jobs and keys are never touched. If Pathfinder cannot open after a downloaded-folder update, restore the interrupted replacement without importing the app:
+
+```bash
+python jobwatcher/update_archive.py
+```
+
+If that file was itself being replaced, run the backup copy instead: `python .jobwatcher-update/old/jobwatcher/update_archive.py`.
 
 ---
 
@@ -285,7 +292,7 @@ If a computer has no password store (some Linux setups, like a server with no de
 ## Staying safe
 
 - **Only public websites.** Pathfinder reads careers pages only over `http` or `https`, and never on this computer or a private network (addresses like `localhost`, `192.168.x.x` or `10.x.x.x`). Every redirect and the address it finally connects to are checked too, and each page is capped in size. A company whose page breaks these rules shows why on the **Companies** screen.
-- **Checked updates.** A downloaded update must be exactly the version GitHub named, and it's copied in all at once or not at all.
+- **Checked updates.** A source update must be the revision you reviewed. Downloaded files are checked against that commit's manifest, and personal files are not replaced. The Windows installer is not downloaded from the app until its artifacts can be verified.
 - **Job postings are text, not instructions.** Claude is told to treat each posting as untrusted text to read. A tailored resume is never turned into a PDF if Claude added commands that would read your files or run programs, and LaTeX runs with those commands turned off.
 
 ---
@@ -346,15 +353,15 @@ pyinstaller --noconfirm packaging/pathfinder.spec   # dist/Pathfinder/Pathfinder
 iscc packaging\pathfinder.iss                       # optional installer, with Inno Setup 6
 ```
 
-These builds aren't code-signed, so Windows SmartScreen warns about them. They aren't attached to the releases on GitHub, which have the source code and what's new.
+These builds aren't code-signed, so Windows SmartScreen warns about them. GitHub releases contain the source and its notes. `.github/workflows/windows-candidates.yml` can build an installer and portable ZIP as a CI candidate; that workflow cannot publish a release, and Pathfinder does not install either file automatically.
 
 ## For developers
 
 - **Code:** the `jobwatcher` package. `runner` does a run, `boards` and `systems` read job boards, `filters` and `signals` decide matches, `server` is the app's API (on 127.0.0.1 only, with a per-launch token), `desktop` opens the window and `updates` handles updates.
 - **Packages:** `pyproject.toml` is the one list. `requirements.txt` has only what a run needs, `requirements-app.txt` adds the desktop app, `requirements-extras.txt` the optional stock metrics and pop-ups, and `requirements-dev.txt` the tests.
 - **Data folder:** `JOBWATCHER_HOME` overrides it. By default it's the source folder, or `%APPDATA%\JobWatcher` for an installed copy.
-- **Checks on GitHub:** `.github/workflows/tests.yml` runs the tests on Windows, macOS and Linux with Python 3.10 and 3.13, runs the real installer and uninstaller on each, checks the committed interface is up to date, and looks for known security problems in the packages (pip-audit and npm audit) every push and every Monday. Dependabot (`.github/dependabot.yml`) proposes package updates weekly.
-- **Releases:** a new version number merged into `main` becomes a release once the tests pass, with its notes from `CHANGELOG.md`. [CONTRIBUTING](../CONTRIBUTING.md#say-what-changed) says how to number a change.
+- **Checks on GitHub:** `.github/workflows/tests.yml` runs the tests on Windows, macOS and Linux with Python 3.10 and 3.12, then scans the history with Gitleaks. The Windows candidate workflow is separate and does not run the installer against user data.
+- **Releases:** a new version merged into `main` can become a source release after the tests for that commit pass, with notes from `CHANGELOG.md`. An older or already published version is not published again, and no Windows executable is attached. [CONTRIBUTING](../CONTRIBUTING.md#say-what-changed) says how to number a change.
 - **Tests** use fake job boards, a fake search service and a fake Claude, so they make no outside requests:
 
   ```bash

@@ -25,6 +25,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 - **Incomplete ADP results don't close unseen jobs.**
 - **Spreadsheet exports keep job and company text as text.**
 - **Failed package updates can retry.** Pathfinder also leaves staged Git changes and deleted files alone and won't update during a scan.
+- **An update installs the revision you reviewed.** A downloaded copy checks GitHub's file list before replacing files and can restore an interrupted replacement. Windows installer and portable updates stay manual until those downloads can be verified.
 
 ## 1.8.1 (2026-12-17): Runs that don't wait for slow sites
 

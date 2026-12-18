@@ -126,6 +126,36 @@ def set_meta_value(cfg, name, value):
         db.close()
 
 
+def handoff_after_update(cfg, runs):
+    """Consume only a request for the running revision, and only after Runs accepts it."""
+    db = connect(cfg)
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            value = get_meta(db, "run_after_update")
+            if not value:
+                return
+            if value in AFTER_UPDATE_MODES:  # the previous updater only saved these after success
+                mode = value
+            else:
+                try:
+                    pending = json.loads(value)
+                    mode = pending["mode"]
+                    if pending["target"] != updates.running_target():
+                        return
+                except (TypeError, ValueError, KeyError, updates.UpdateProblem):
+                    return
+            if mode not in AFTER_UPDATE_MODES:
+                return
+            runs.start(mode, source="app")
+            set_meta(db, "run_after_update", "")
+            log.info("Updated. Started the run you asked for.")
+    except (sqlite3.Error, HTTPException) as exc:
+        log.info("The run requested after the update is still pending: %s", exc)
+    finally:
+        db.close()
+
+
 def theme_choice(cfg):
     if cfg is None:
         return "system"
@@ -607,6 +637,7 @@ def code_stamp():
 def create_app(token, dev=False, schedule=False):
     hub, files, companies_file = EventHub(), Files(), CompaniesFile()
     runs, job_signals = Runs(hub), Signals()
+    reviewed_update = updates.ReviewedUpdate()
     imports = {}  # spreadsheet previews waiting for confirmation
     try:
         use_app_for_edits(load_config())  # from now on the app is where you edit
@@ -638,20 +669,8 @@ def create_app(token, dev=False, schedule=False):
         def run_after_update():
             """You pressed Update, then run: the new version starts the run you asked for."""
             cfg, _ = files.config()
-            if cfg is None:
-                return
-            try:
-                mode = meta_value(cfg, "run_after_update")
-                if mode:
-                    set_meta_value(cfg, "run_after_update", "")
-            except sqlite3.Error:
-                return
-            if mode in AFTER_UPDATE_MODES:
-                log.info("Updated. Starting the run you asked for.")
-                try:
-                    runs.start(mode, source="app")
-                except HTTPException as exc:
-                    log.info("The run you asked for didn't start: %s", exc.detail)
+            if cfg is not None:
+                handoff_after_update(cfg, runs)
         threading.Timer(3.0, run_after_update).start()  # once the window has opened
 
     @app.middleware("http")
@@ -1796,8 +1815,8 @@ def create_app(token, dev=False, schedule=False):
         return {"needed": False}
 
     @app.get("/api/update")
-    def update(force: bool = False):
-        return updates.check(__version__, force=force)
+    def update(force: bool = False, target_echo: bool = False):
+        return reviewed_update.check(__version__, force, supports_target=target_echo)
 
     @app.get("/api/news")
     def whats_new():
@@ -1828,20 +1847,39 @@ def create_app(token, dev=False, schedule=False):
         to start as soon as the new version opens (from Run now's update check)."""
         if runs.active():
             raise HTTPException(409, "A run is going. Update when it finishes.")
+        saved_cfg = None
         try:
+            if updates.kind() in ("installed", "portable"):
+                raise updates.UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
+            reviewed = reviewed_update.target(body.get("review_id"))
+            then_run = str(body.get("then_run") or "")
+
+            def save_handoff():
+                nonlocal saved_cfg
+                if then_run in AFTER_UPDATE_MODES:
+                    cfg, _ = files.config()
+                    if cfg is None:
+                        raise updates.UpdateProblem("Fix your Pathfinder settings before requesting a run after the update.")
+                    try:
+                        set_meta_value(cfg, "run_after_update", json.dumps({"mode": then_run, "target": reviewed["target"]}))
+                    except sqlite3.Error as exc:
+                        raise updates.UpdateProblem("Pathfinder couldn't save your run request. No update was applied.") from exc
+                    saved_cfg = cfg
+
             result = updates.apply(save_changes=body.get("save_changes") is True,
-                                   step=lambda text: hub.publish("update_step", {"text": text}))
+                                   step=lambda text: hub.publish("update_step", {"text": text}),
+                                   reviewed=reviewed, before_install=save_handoff)
         except updates.ChangedCode as exc:
             raise HTTPException(428, str(exc)) from None  # the window asks, then sends save_changes
         except updates.UpdateBusy as exc:
             raise HTTPException(409, str(exc)) from None
         except updates.UpdateProblem as exc:
+            if saved_cfg is not None:
+                try:
+                    set_meta_value(saved_cfg, "run_after_update", "")
+                except sqlite3.Error:
+                    log.warning("Couldn't clear the run requested after a failed update.")
             raise HTTPException(400, str(exc)) from None
-        then_run = str(body.get("then_run") or "")
-        if then_run in AFTER_UPDATE_MODES:
-            cfg, _ = files.config()
-            if cfg is not None:
-                set_meta_value(cfg, "run_after_update", then_run)
         close = getattr(app.state, "close_for_restart", None)
         if close:
             # The installer reopens the app itself once the new version is in; anything else reopens here.
