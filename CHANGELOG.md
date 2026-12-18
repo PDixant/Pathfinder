@@ -15,7 +15,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 - **Analytics shows Good or Strong yield**, how many of a company's matches are actually strong, not only how many it has.
 - **Settings keeps the core skills in front**, with one **Copy TOML**. The save bar holds the page until you save or choose to leave. Leaving with unsaved changes asks in Pathfinder's own dialog. Removing a skill waits until that save, then one note lists what was dropped, with Undo.
 - **Outreach hides skipped roles**, and picking a contact stays quiet.
-- **The Applied pill is the toggle.** It stays on the row. Click it, or press A, to put the job back to New. Skip stays off that row. On a New job, Applied and Skip still appear when you hover or focus. Interviewing, Offer, and Rejected still change through **Move**.
+- **The Applied and Skipped pills are the toggles.** Each stays on the row. Click it, or press A or S, to put the job back to New. The other hover control stays off that row. On a New job, Applied and Skip still appear when you hover or focus. Interviewing, Offer, and Rejected still change through **Move**.
 - **On is green.** Checked boxes, switches that are on, selected skills, and filters you have set use the theme's green.
 - **The Jobs note about opened jobs is one line**, with **Show them**, and the close button at the end of the bar.
 

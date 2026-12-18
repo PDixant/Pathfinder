@@ -40,9 +40,9 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   const stage = STAGE[current] ?? "";
   const appliedOn = current === "Applied";
   const skippedOn = current === "Skipped";
-  // Later stages use Move. A New row offers Applied and Skip on hover. Once Applied, the
-  // sticky pill is the toggle back to New, and Skip stays off that row.
-  const showApplied = current === "New" || skippedOn;
+  // Later stages use Move. A New row offers Applied and Skip on hover. Once Applied or
+  // Skipped, that sticky pill is the toggle back to New, and the other hover control stays off the row.
+  const showHoverToggles = current === "New";
 
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
@@ -123,17 +123,20 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
       {appliedOn ? (
         <button type="button" className={`status-badge ${stage}`} title="Applied (A)" aria-pressed={appliedOn}
           aria-label={`Applied, ${title}`} onClick={() => onChange("New")}>{current}</button>
+      ) : skippedOn ? (
+        <button type="button" className={`status-badge ${stage}`} title="Skip (S)" aria-pressed={skippedOn}
+          aria-label={`Skip ${title}`} onClick={() => onChange("New")}>{current}</button>
       ) : (
         <span className={`status-badge ${stage}`}>{current}</span>
       )}
       <span className="status-actions">
-        {showApplied && (
+        {showHoverToggles && (
           <button type="button" className="status-action" title="Applied (A)" aria-pressed={appliedOn}
             aria-label={`Applied, ${title}`} onClick={() => onChange("Applied")}>Applied</button>
         )}
-        {!appliedOn && (
+        {showHoverToggles && (
           <button type="button" className="status-action is-skip" title="Skip (S)" aria-pressed={skippedOn}
-            aria-label={`Skip ${title}`} onClick={() => onChange(skippedOn ? "New" : "Skipped")}>Skip</button>
+            aria-label={`Skip ${title}`} onClick={() => onChange("Skipped")}>Skip</button>
         )}
         {move}
         {menu}

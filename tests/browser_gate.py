@@ -429,6 +429,22 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
     expect(row.get_by_role("button", name=f"Skip {TITLE}")).not_to_be_visible()
 
+    older.focus()
+    with page.expect_response(_response("jobs", "PATCH")) as skip:
+        page.keyboard.press("s")
+    assert skip.value.ok
+    expect(older.locator(".status-badge", has_text="Skipped")).to_be_visible()
+    older.hover()
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).to_have_count(1)
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).to_have_attribute("aria-pressed", "true")
+    expect(older.get_by_role("button", name=f"Applied, {OLDER}")).not_to_be_visible()
+    with page.expect_response(_response("jobs", "PATCH")) as unskip:
+        older.get_by_role("button", name=f"Skip {OLDER}").click()
+    assert unskip.value.ok
+    _leave_row(page)
+    expect(older.get_by_text("New", exact=True)).to_be_visible()
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).not_to_be_visible()
+
     page.get_by_role("button", name="Clear all").click()
     expect(page.get_by_role("button", name="Remove Found: Any time")).to_have_count(0)
     expect(page.get_by_role("button", name="Remove Level: Mid")).to_have_count(0)
