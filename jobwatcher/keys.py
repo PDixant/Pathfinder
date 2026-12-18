@@ -28,7 +28,27 @@ KEYS = {
     "GMAIL_APP_PASSWORD": "Gmail app password",
     "NTFY_TOPIC": "ntfy topic (phone alerts)",
 }
+# Convert / fit / drafts: which saved AI key is active. Anthropic is wired today; others are selectable now.
+AI_PROVIDERS = {
+    "anthropic": ("ANTHROPIC_API_KEY", "Anthropic (Claude)"),
+    "gemini": ("GEMINI_API_KEY", "Google Gemini"),
+    "openai": ("OPENAI_API_KEY", "OpenAI"),
+}
 SOURCES = {}  # name -> "environment", "password store" or ".env", filled by load_keys
+
+
+def active_ai_provider(cfg=None):
+    a = (cfg or {}).get("ai") or {}
+    raw = a.get("active_ai") or a.get("provider") or "anthropic"  # provider: older name, if any
+    return raw if raw in AI_PROVIDERS else "anthropic"
+
+
+def ai_key_name(provider=None, cfg=None):
+    return AI_PROVIDERS[provider or active_ai_provider(cfg)][0]
+
+
+def ai_key_set(cfg=None):
+    return bool(os.environ.get(ai_key_name(cfg=cfg), "").strip())
 
 
 class NoPasswordStore(ValueError):
@@ -139,8 +159,14 @@ def save_key(name, value, env_path=None, plain_file_ok=False):
 
 
 def delete_key(name, env_path=None):
+    """Remove a key from the password store and .env, and clear it for this session.
+
+    Keys that came from the process environment are cleared for this run too; they can
+    reappear on the next start if the OS still exports them.
+    """
     if name not in KEYS:
         raise ValueError(f"Unknown key {name}")
+    was_environment = SOURCES.get(name) == "environment"
     store = _keyring()
     if store:
         try:
@@ -148,9 +174,9 @@ def delete_key(name, env_path=None):
         except Exception:
             pass
     _remove_from_env(env_path or ENV_PATH, name)
-    if SOURCES.get(name) != "environment":
-        os.environ.pop(name, None)
-        SOURCES.pop(name, None)
+    os.environ.pop(name, None)
+    SOURCES.pop(name, None)
+    return {"was_environment": was_environment}
 
 
 def _env_candidates(path=None):

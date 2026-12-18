@@ -5,6 +5,17 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.10 (2026-12-18): AI tray, Set active, Remove button
+
+**Added**
+
+- **AI providers tray** under Settings → Keys: Anthropic, Gemini, and OpenAI together, with **Set active** for which one Pathfinder should use.
+- **Remove** is a normal button on every saved key (including ones that came from the environment).
+
+**Changed**
+
+- Active AI provider is saved in settings (`ai.active_ai`). Convert still runs on Anthropic until other providers are wired.
+
 ## 1.9.9 (2026-12-18): More AI keys under Keys
 
 **Added**

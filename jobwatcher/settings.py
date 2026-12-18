@@ -110,9 +110,12 @@ FIELDS = {
                                  "time you open Pathfinder"),
     ],
     "ai": [
-        ("score_new_matches", "bool", "Ask Claude for a fit score on each new match (needs your Anthropic key)"),
-        ("monthly_limit", "number", "Never use more Claude requests than this in a month (fit scores and tailored resumes)"),
-        ("model", "text", "The Claude model for fit scores and tailored resumes"),
+        ("active_ai", "choice:anthropic,gemini,openai",
+         "Which AI is active for Convert and fit scores. Save that provider's key under Keys, then pick it here "
+         "(or use Set active on the Keys tray). Convert and fit still run on Anthropic until other providers are wired."),
+        ("score_new_matches", "bool", "Ask the active AI for a fit score on each new match (needs that provider's key)"),
+        ("monthly_limit", "number", "Never use more AI requests than this in a month (fit scores and tailored resumes)"),
+        ("model", "text", "Model id for the active provider (Claude model name when Anthropic is active)"),
         ("resume_tex", "text", "Your base LaTeX resume, in the Pathfinder folder"),
         ("resume_rules", "text", "Your rules for tailoring it (a text file; built-in rules if missing)"),
     ],
@@ -125,7 +128,7 @@ FIELDS = {
 SECTION_TITLES = {"resume": "Your resume", "jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
                   "explore": "Open company lists", "ranking": "Best matches first",
                   "career_sites": "Careers websites", "tracker": "Runs and alerts", "outreach": "Recruiter emails",
-                  "schedule": "Automatic runs", "ai": "AI help (Claude)", "alerts": "Phone alerts"}
+                  "schedule": "Automatic runs", "ai": "AI help", "alerts": "Phone alerts"}
 
 
 def _value(cfg, section, key):
