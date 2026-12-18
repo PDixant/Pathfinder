@@ -251,10 +251,12 @@ function MoveTo({ title, status, choices, onChange }: {
             }
           }}>
           {options.map((choice) => (
-            <button key={choice} type="button" className="menu-item" role="menuitem" onClick={() => {
-              close();
-              onChange(choice);
-            }}>{choice}</button>
+            <button key={choice} type="button" className="menu-item" role="menuitem"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                onChange(choice);
+              }}>{choice}</button>
           ))}
         </div>, document.body)}
     </span>

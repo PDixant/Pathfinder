@@ -71,6 +71,9 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   };
+  // Close on outside pointerdown / Escape only. Blur-close detaches the portal when a live run
+  // re-renders the jobs table (focus briefly goes to body with relatedTarget null), which breaks
+  // mid-choice keyboard and click confirms in browser_gate.
   const menu = open && createPortal(
     <div ref={panel} id={label} className="application-status-popover" role="group" aria-label={`Status choices for ${title}`}
       onKeyDown={(e) => {
@@ -84,12 +87,13 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
           const index = items.indexOf(e.target as HTMLButtonElement);
           items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
         }
-      }}
-      onBlur={(e) => { if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-      {options.map((choice) => <button key={choice} type="button" className="menu-item" onClick={() => {
-        close();
-        onChange(choice);
-      }}>{choice}</button>)}
+      }}>
+      {options.map((choice) => <button key={choice} type="button" className="menu-item"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          close();
+          onChange(choice);
+        }}>{choice}</button>)}
     </div>, document.body);
 
   const move = (

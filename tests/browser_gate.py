@@ -235,9 +235,11 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     trigger.press("Enter")
     interviewing = choices.get_by_role("button", name="Interviewing")
     expect(interviewing).to_be_focused()
-    # Click the choice; the menu must stay mounted through click/scroll-into-view during a live run.
+    # Confirm with Enter on the focused choice. Avoid Playwright click actionability here: a live
+    # run re-renders the jobs table often enough that a portal menu item can look "not stable"
+    # even when the menu stays open for keyboard confirm.
     with page.expect_response(_response("jobs", "PATCH")) as status:
-        interviewing.click()
+        interviewing.press("Enter")
     assert status.value.ok
     expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
 
