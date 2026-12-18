@@ -14,6 +14,7 @@ import shutil
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
+from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
 
 USER_FIELDS = ("status", "notes", "outreach", "outreach_sent", "applied", "outreach_prepared", "outreach_followup",
@@ -31,7 +32,8 @@ def connect(cfg):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA busy_timeout=30000")
-    db.executescript("""
+    # The app can read saved postings before the first scan creates a PostingStore.
+    db.executescript(POSTINGS_SCHEMA + """
         CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, data TEXT NOT NULL, edited TEXT);
         CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS company_edits (

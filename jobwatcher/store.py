@@ -4,6 +4,16 @@ from __future__ import annotations
 from .base import *  # noqa: F401,F403
 
 
+POSTINGS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS postings (
+        key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
+        locations TEXT, url TEXT, posted TEXT, first_seen TEXT, last_seen TEXT,
+        closed TEXT, open INTEGER, baseline INTEGER, text BLOB);
+    CREATE INDEX IF NOT EXISTS postings_board ON postings(board);
+    CREATE INDEX IF NOT EXISTS postings_open ON postings(open);
+"""
+
+
 def _aware(stamp):
     """A saved time as a UTC-aware datetime (older rows may lack the offset)."""
     try:
@@ -23,13 +33,7 @@ class PostingStore:
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
-        self.db.executescript("""
-            CREATE TABLE IF NOT EXISTS postings (
-                key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
-                locations TEXT, url TEXT, posted TEXT, first_seen TEXT, last_seen TEXT,
-                closed TEXT, open INTEGER, baseline INTEGER, text BLOB);
-            CREATE INDEX IF NOT EXISTS postings_board ON postings(board);
-            CREATE INDEX IF NOT EXISTS postings_open ON postings(open);""")
+        self.db.executescript(POSTINGS_SCHEMA)
 
     def keys_with_text(self):
         return {r[0] for r in self.db.execute("SELECT key FROM postings WHERE text IS NOT NULL")}

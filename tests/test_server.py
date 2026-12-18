@@ -126,6 +126,31 @@ def test_guard(client):
     assert client.get("/api/nothing-here").status_code == 404
 
 
+@pytest.mark.parametrize("existing", ["none", "tracker-only", "with-postings"])
+def test_saved_posting_views_work_before_a_scan(tmp_path, monkeypatch, existing):
+    from fastapi.testclient import TestClient
+    from jobwatcher import server
+
+    cfg = {**jw.load_config(), "postings_db": str(tmp_path / "postings.db")}
+    monkeypatch.setattr(server, "load_config", lambda: cfg)
+    if existing != "none":
+        with closing(jw.sqlite3.connect(jw.db_path(cfg))) as db, db:
+            db.execute("CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT)")
+            db.execute("INSERT INTO meta VALUES ('edits_in', 'app')")
+    if existing == "with-postings":
+        with closing(jw.PostingStore(jw.db_path(cfg)).db) as db, db:
+            db.execute("INSERT INTO postings (key, title, first_seen, open) VALUES (?, ?, ?, 1)",
+                       ("saved", "Existing posting", FRESH.isoformat()))
+
+    with TestClient(create_app(TOKEN), base_url="http://localhost", headers={"X-Token": TOKEN}) as c:
+        postings = c.get("/api/postings")
+        assert postings.status_code == 200
+        assert [r["key"] for r in postings.json()["rows"]] == (["saved"] if existing == "with-postings" else [])
+        assert c.get("/api/found-on-google").json()["jobs"] == []
+        assert c.get("/api/analytics").status_code == 200
+    assert jw.edits_in(cfg) == "app"
+
+
 def test_full_run_and_reads(client):
     started = client.post("/api/runs", json={"mode": "full"})
     assert started.status_code == 202
