@@ -6,7 +6,7 @@ import {
   type ScheduleStatus, type SettingField, type SettingsData,
 } from "../api";
 import { useRunActions } from "../components/RunControls";
-import { Confirm, ErrorNote, Icon, Skeleton, Tabs } from "../components/bits";
+import { Confirm, Empty, ErrorNote, Icon, SearchInput, Skeleton, Tabs } from "../components/bits";
 import { toast } from "../live";
 import { hex, n } from "../format";
 import { go, setLeaveGuard, useRoute, type Route } from "../router";
@@ -53,6 +53,42 @@ const TABS: { id: TabId; label: string; sections: string[] }[] = [
   { id: "privacy", label: "Privacy & Usage", sections: [] },
   { id: "updates", label: "Updates", sections: [] },
 ];
+
+/** Extra Settings cards that are not rows in the config field catalog. */
+type PanelId =
+  | "claude_help" | "connections" | "phone_alerts" | "background"
+  | "keys" | "appearance" | "privacy" | "updates"
+  | "search_list" | "resume_upload" | "query_help";
+
+const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[] = [
+  { id: "resume_upload", tab: "jobs", section: "resume",
+    hay: "resume upload pdf latex base resume about me" },
+  { id: "query_help", tab: "search", section: "search",
+    hay: "how searches work google query sites pages monthly limit" },
+  { id: "search_list", tab: "search", section: "search",
+    hay: "searches each run sends built searches your own searches bring back remove" },
+  { id: "phone_alerts", tab: "runs", section: "alerts",
+    hay: "alerts on your phone ntfy topic private test alert" },
+  { id: "background", tab: "runs",
+    hay: "running in the background start when you sign in pause automatic runs tray keep running" },
+  { id: "claude_help", tab: "claude",
+    hay: "what claude can see and use anthropic scoring resume latex tailored drafts automatic scoring" },
+  { id: "connections", tab: "claude",
+    hay: "people you know linkedin connections csv import" },
+  { id: "keys", tab: "keys",
+    hay: "keys and accounts password store serper brave serpapi hunter anthropic gmail ntfy api key" },
+  { id: "appearance", tab: "appearance",
+    hay: "appearance light dark theme density comfortable compact kanso structural tiger eye infrared nori sumi sandhya utthana match my computer" },
+  { id: "privacy", tab: "privacy",
+    hay: "privacy usage local usage log share weekly summary install id telemetry analytics amplitude" },
+  { id: "updates", tab: "updates",
+    hay: "updates check for updates whats new version release" },
+];
+
+function matchesWords(hay: string, text: string) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return !words.length || words.every((w) => hay.includes(w));
+}
 
 const id = (section: string, key: string) => `${section}.${key}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -122,12 +158,14 @@ export function Settings() {
   });
   const [draft, setDraft] = useState<Record<string, { value: unknown }>>({});
   const [previewResult, setPreviewResult] = useState<{ key: string; data?: SettingsPreview; error?: string }>();
+  const [query, setQuery] = useState("");
   const saved = useQuery({ queryKey: ["search-queries"], queryFn: () => api<SearchPreview>("search/queries"), enabled: tab === "search" });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [justSaved, setJustSaved] = useState(false);
   const { start } = useRunActions();
+  const querying = Boolean(query.trim());
 
   const original = useMemo(() => {
     const out: Record<string, unknown> = {};
@@ -292,6 +330,71 @@ export function Settings() {
     window.setTimeout(() => document.getElementById("search-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
   };
 
+  const fieldHay = (sectionTitle: string, tabLabel: string, f: SettingField) =>
+    [LABELS[f.key] ?? f.key, f.key, sectionTitle, f.help ?? "", tabLabel].join(" ").toLowerCase();
+
+  const hitsByTab = useMemo(() => {
+    const counts: Record<TabId, number> = {
+      jobs: 0, search: 0, runs: 0, claude: 0, keys: 0, appearance: 0, privacy: 0, updates: 0,
+    };
+    if (!querying) return counts;
+    for (const t of TABS) {
+      if (matchesWords(t.label.toLowerCase(), query)) counts[t.id] += 1;
+      for (const s of settings.data?.sections.filter((sec) => t.sections.includes(sec.id)) ?? []) {
+        if (matchesWords(`${s.title} ${t.label}`.toLowerCase(), query)) counts[t.id] += 1;
+        for (const f of s.fields) {
+          if (hidden(s, f)) continue;
+          if (matchesWords(fieldHay(s.title, t.label, f), query)) counts[t.id] += 1;
+        }
+      }
+      for (const p of PANELS.filter((panel) => panel.tab === t.id)) {
+        if (matchesWords(p.hay, query)) counts[t.id] += 1;
+      }
+    }
+    return counts;
+  }, [query, querying, settings.data, draft]); // draft/hidden may hide search.titles
+
+  const matchCount = useMemo(
+    () => TABS.reduce((sum, t) => sum + hitsByTab[t.id], 0),
+    [hitsByTab],
+  );
+
+  // Jump to the first tab with hits when the open tab has none.
+  useEffect(() => {
+    if (!querying || !settings.data) return;
+    if (hitsByTab[tab] > 0) return;
+    const first = TABS.find((t) => hitsByTab[t.id] > 0);
+    if (first) go("settings", { tab: first.id });
+  }, [querying, query, tab, hitsByTab, settings.data]);
+
+  const sectionTitleHit = (s: SettingsData["sections"][number]) =>
+    querying && matchesWords(`${s.title} ${current.label}`.toLowerCase(), query);
+
+  const tabLabelHit = querying && matchesWords(current.label.toLowerCase(), query);
+
+  const panelShown = (panel: PanelId, section?: SettingsData["sections"][number]) => {
+    if (!querying) return true;
+    if (tabLabelHit || (section && sectionTitleHit(section))) return true;
+    const meta = PANELS.find((p) => p.id === panel);
+    return Boolean(meta && matchesWords(meta.hay, query));
+  };
+
+  const fieldShown = (s: SettingsData["sections"][number], f: SettingField) => {
+    if (hidden(s, f)) return false;
+    if (!querying) return true;
+    if (sectionTitleHit(s) || tabLabelHit) return true;
+    return matchesWords(fieldHay(s.title, current.label, f), query);
+  };
+
+  const sectionShown = (s: SettingsData["sections"][number]) => {
+    if (!querying) return true;
+    if (sectionTitleHit(s) || tabLabelHit) return true;
+    if (s.fields.some((f) => fieldShown(s, f))) return true;
+    return PANELS.some((p) => p.section === s.id && matchesWords(p.hay, query));
+  };
+
+  const visibleSections = sections.filter(sectionShown);
+
   return (
     <>
       <header className="page-head with-tabs">
@@ -301,9 +404,24 @@ export function Settings() {
         </div>
         <p className="lede">Saved in my_settings.toml, which is yours alone: updates to Pathfinder never change it. Runs use your changes from their next start.</p>
         <Tabs label="Settings" active={tab} onPick={(t) => go("settings", { tab: t })}
-          items={TABS.map((t) => ({ id: t.id, label: t.label, count: changedIn(t) ? `${changedIn(t)} changed` : undefined }))} />
+          items={TABS.map((t) => ({
+            id: t.id,
+            label: t.label,
+            count: querying
+              ? (hitsByTab[t.id] ? n(hitsByTab[t.id]) : undefined)
+              : (changedIn(t) ? `${changedIn(t)} changed` : undefined),
+          }))} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
+      <div className="toolbar" role="search">
+        <SearchInput value={query} onChange={setQuery} label="Search settings"
+          placeholder="Setting name, section, or help text" />
+        {querying && (
+          <span className="toolbar-end">
+            <span className="num">{n(matchCount)} matching</span>
+          </span>
+        )}
+      </div>
       <ErrorNote error={settings.error} />
       {justSaved && !dirty && (
         <div className="notice info" role="status">
@@ -318,24 +436,31 @@ export function Settings() {
       <div className="settings-layout">
         <div className="settings-forms">
           {!settings.data && current.sections.length > 0 && <Skeleton height={400} style={{ borderRadius: 12 }} />}
-          {tab === "claude" && <ClaudeHelp />}
-          {sections.map((s) => (
+          {querying && matchCount === 0 ? (
+            <Empty small title="No settings fit this search">Try part of a setting name or section, or clear the search.</Empty>
+          ) : (
+            <>
+          {tab === "claude" && panelShown("claude_help") && <ClaudeHelp />}
+          {visibleSections.map((s) => (
             <section key={s.id} className="card settings-section" aria-labelledby={`sec-${s.id}`}>
               <h2 id={`sec-${s.id}`}>{s.title}</h2>
-              {s.id === "resume" && <ResumeUpload />}
-              {s.fields.filter((f) => !hidden(s, f)).map((f) => (
+              {s.id === "resume" && panelShown("resume_upload", s) && <ResumeUpload />}
+              {s.fields.filter((f) => fieldShown(s, f)).map((f) => (
                 <Fragment key={f.key}>
                   <Field field={f} value={value(s.id, f)} changed={Boolean(changes[s.id] && f.key in changes[s.id])}
                     onChange={(v) => set(s.id, f.key, v)} />
-                  {s.id === "search" && f.key === "my_queries" && <><SearchBuilder
-                    start={() => ({ sites: listValue(s, "sites"), places: listValue(s, "places"),
-                      titles: listValue(s, "titles") })}
-                    own={listValue(s, "my_queries")}
-                    onAdd={(added) => set("search", "my_queries", [...listValue(s, "my_queries"), ...added])} /><QueryHelp /></>}
+                  {s.id === "search" && f.key === "my_queries" && (
+                    <SearchBuilder
+                      start={() => ({ sites: listValue(s, "sites"), places: listValue(s, "places"),
+                        titles: listValue(s, "titles") })}
+                      own={listValue(s, "my_queries")}
+                      onAdd={(added) => set("search", "my_queries", [...listValue(s, "my_queries"), ...added])} />
+                  )}
                 </Fragment>
               ))}
-              {s.id === "alerts" && <PhoneAlerts />}
-              {s.id === "search" && (
+              {s.id === "search" && panelShown("query_help", s) && <QueryHelp />}
+              {s.id === "alerts" && panelShown("phone_alerts", s) && <PhoneAlerts />}
+              {s.id === "search" && panelShown("search_list", s) && (
                 <SearchList data={preview ?? saved.data} unsaved={dirty}
                   onEdit={(q, mine) => {
                     if (!mine) {
@@ -366,12 +491,14 @@ export function Settings() {
               )}
             </section>
           ))}
-          {tab === "runs" && <Background />}
-          {tab === "claude" && <Connections />}
-          {tab === "keys" && <Keys />}
-          {tab === "appearance" && <Appearance />}
-          {tab === "privacy" && <PrivacyUsage />}
-          {tab === "updates" && <UpdatesPanel />}
+          {tab === "runs" && panelShown("background") && <Background />}
+          {tab === "claude" && panelShown("connections") && <Connections />}
+          {tab === "keys" && panelShown("keys") && <Keys />}
+          {tab === "appearance" && panelShown("appearance") && <Appearance />}
+          {tab === "privacy" && panelShown("privacy") && <PrivacyUsage />}
+          {tab === "updates" && panelShown("updates") && <UpdatesPanel />}
+            </>
+          )}
         </div>
         <PlainWords summary={preview?.summary ?? settings.data?.summary} saved={settings.data?.summary} dirty={dirty}
           problem={previewError ?? saveError} onSearches={showSearches} />

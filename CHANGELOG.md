@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.5 (2026-12-18): Search in Settings
+
+**Added**
+
+- **Search in Settings.** Find a setting by name, section, or help text. Matching tabs show a count, and Pathfinder opens the first tab that has a hit.
+
 ## 1.9.4 (2026-12-18): Start menu after Smart App Control fix
 
 **Fixed**
