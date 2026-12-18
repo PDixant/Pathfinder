@@ -85,9 +85,7 @@ def test_cli_exits_unsuccessfully_if_company_csv_cannot_be_saved(cfg, monkeypatc
         raise PermissionError("test: spreadsheet in use")
 
     monkeypatch.setattr(companies, "replace_file", blocked)
-    with pytest.raises(SystemExit) as exc:
-        cli.main()
-    assert exc.value.code == 1
+    assert cli.main() == 1
     assert "Saved to" not in capsys.readouterr().out
     assert [r["company"] for r in companies.load_company_rows(cfg)] == ["Maple"]
 
