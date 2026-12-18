@@ -19,7 +19,7 @@ from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
 
 USER_FIELDS = ("status", "notes", "outreach", "outreach_sent", "applied", "outreach_prepared", "outreach_followup",
-               "fit", "tailored", "status_changed", "application_recorded")
+               "fit", "tailored", "status_changed", "application_recorded", "presented_new_at")
 BACKUP_NAME = "job_watcher_state.before-database.json"
 
 

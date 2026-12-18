@@ -16,6 +16,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 **Fixed**
 
 - **Report a problem, Suggest a feature, and Support Pathfinder are in the side menu again**, under Help. **?** in the top bar still opens the same three.
+- **A New match older than two days becomes Old.** Your last run's New matches stay New for 24 hours after you open them, even when that run's dates are already older. The Jobs note about opened jobs still marked New is gone.
 
 ## 1.9.0 (2026-12-18): Screens that use the window
 
@@ -29,7 +30,6 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 - **Outreach hides skipped roles**, and picking a contact stays quiet.
 - **The Applied and Skipped pills are the toggles.** Each stays on the row. Click it, or press A or S, to put the job back to New. The other hover control stays off that row. On a New job, Applied and Skip still appear when you hover or focus. Interviewing, Offer, and Rejected still change through **Move**.
 - **On is green.** Checked boxes, switches that are on, selected skills, and filters you have set use the theme's green.
-- **The Jobs note about opened jobs is one line**, with **Show them**, and the close button at the end of the bar.
 
 ## 1.8.2 (2026-12-18): Safer saves and reliability
 

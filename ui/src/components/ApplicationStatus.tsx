@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./bits";
 
-export const APPLICATION_STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
+export const APPLICATION_STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped", "Old"];
 const APPLICATION_HISTORY = new Set(["Applied", "Interviewing", "Offer", "Rejected"]);
 
 export const isApplication = (status: string, applied?: string | null, recorded?: boolean) =>
@@ -15,6 +15,7 @@ const STAGE: Record<string, string> = {
   Offer: "is-applied",
   Rejected: "is-rejected",
   Skipped: "is-skipped",
+  Old: "is-old",
 };
 
 /** Other stages, then New last, so a move menu opens on the next stage rather than on clearing. */

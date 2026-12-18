@@ -543,7 +543,8 @@ button.status-badge.is-skipped:focus-visible {
   color: var(--semantic-negative, var(--negative));
   background: color-mix(in srgb, var(--negative) 10%, var(--fill-chip, var(--surface)));
 }
-.status-badge.is-skipped, .status-menu.is-skipped {
+.status-badge.is-skipped, .status-menu.is-skipped,
+.status-badge.is-old, .status-menu.is-old {
   color: var(--text-secondary);
   background: var(--fill-sunken, var(--surface-sunken));
 }
