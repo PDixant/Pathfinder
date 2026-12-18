@@ -117,7 +117,7 @@ FIELDS = {
         ("monthly_limit", "number", "Never use more AI requests than this in a month (fit scores and tailored resumes)"),
         ("model", "text",
          "Model id for the active provider. Defaults: claude-sonnet-5-5, gemini-3.6-flash, gpt-4o-mini, "
-         "or llama3.1 for Ollama. Retired Claude/Gemini ids are upgraded automatically."),
+         "or qwen2.5 for Ollama. Retired Claude/Gemini ids are upgraded automatically."),
         ("ollama_base", "text",
          "Ollama OpenAI-compatible base URL (default http://127.0.0.1:11434/v1). Install free from "
          "https://ollama.com/download — docs https://github.com/ollama/ollama/blob/main/docs/README.md . "

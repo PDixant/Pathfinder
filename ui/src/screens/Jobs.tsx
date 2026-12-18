@@ -270,10 +270,17 @@ function Matches({ applied }: { applied: boolean }) {
       client.invalidateQueries({ queryKey: ["ai"] });
       client.invalidateQueries({ queryKey: ["job-details", job.key] });
       const name = (saved.pdf || saved.tex).split("/").pop() || saved.tex;
-      toast(`Converted resume saved for ${job.company} as ${name}.`, "good", {
-        label: saved.pdf ? "Open PDF" : "Open resume",
-        run: () => openSavedResume(saved),
-      });
+      const tip = saved.overleaf || saved.problem;
+      toast(
+        tip
+          ? `Converted resume saved for ${job.company} as ${name}. ${tip}`
+          : `Converted resume saved for ${job.company} as ${name}.`,
+        tip && !saved.pdf ? "bad" : "good",
+        {
+          label: saved.pdf ? "Open PDF" : "Open resume",
+          run: () => openSavedResume(saved),
+        },
+      );
       setSelected(job.key);
     } catch (e) {
       toast(e instanceof Error ? e.message : "That resume didn't convert. Try again in a minute.", "bad");
@@ -881,13 +888,20 @@ function useClaude(job: Job, what: "fit" | "tailor") {
       } else {
         const saved = result as Tailored;
         const name = (saved.pdf || saved.tex).split("/").pop() || saved.tex;
-        toast(`Converted resume saved for ${job.company} as ${name}.`, "good", {
-          label: saved.pdf ? "Open PDF" : "Open resume",
-          run: () => {
-            send("files/open", "POST", { path: saved.pdf || saved.tex })
-              .catch((e) => toast(e instanceof Error ? e.message : "That file didn't open.", "bad"));
+        const tip = saved.overleaf || saved.problem;
+        toast(
+          tip
+            ? `Converted resume saved for ${job.company} as ${name}. ${tip}`
+            : `Converted resume saved for ${job.company} as ${name}.`,
+          tip && !saved.pdf ? "bad" : "good",
+          {
+            label: saved.pdf ? "Open PDF" : "Open resume",
+            run: () => {
+              send("files/open", "POST", { path: saved.pdf || saved.tex })
+                .catch((e) => toast(e instanceof Error ? e.message : "That file didn't open.", "bad"));
+            },
           },
-        });
+        );
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Claude couldn't do that. Try again in a minute.", "bad");

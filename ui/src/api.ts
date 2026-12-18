@@ -195,8 +195,9 @@ export type Fit = {
 };
 
 export type Tailored = {
-  tex: string; pdf: string | null; compiler: string | null; problem: string | null; verdict: Verdict | null;
-  numbers_to_find: string[]; notes: string; at: string;
+  tex: string; pdf: string | null; compiler: string | null; problem: string | null;
+  overleaf?: string | null; needs_xelatex?: boolean;
+  verdict: Verdict | null; numbers_to_find: string[]; notes: string; at: string;
 };
 
 export type Connection = { first: string; last: string; url: string; position: string; connected: string };

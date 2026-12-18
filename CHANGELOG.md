@@ -5,6 +5,14 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.14 (2026-12-18): Overleaf XeLaTeX tip for Convert
+
+**Fixed**
+
+- **Overleaf** ignores `% !TEX program` comments. Convert now leaves a comment that says **Menu → Compiler → XeLaTeX**, returns an `overleaf` tip on Convert, and the toast shows it when the `.tex` needs Xe/Lua.
+- Resumes that use `\ifPDFTeX` / fontspec dual-engine blocks still count as pdfLaTeX-capable; Convert asks the model to keep that block so Overleaf's default pdfLaTeX keeps working.
+- **Ollama default model is `qwen2.5`** (more reliable tool calls than `llama3.1` for Convert). If a model answers without tools, the toast says to pull/set `qwen2.5`, `llama3.2`, or `mistral-nemo`.
+
 ## 1.9.13 (2026-12-18): Convert progress in the top bar
 
 **Added**

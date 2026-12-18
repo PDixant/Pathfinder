@@ -197,12 +197,31 @@ FONTSPEC_TEX = r"""\documentclass[letterpaper,11pt]{article}
 \end{document}"""
 
 
+DUAL_ENGINE_TEX = r"""\documentclass[letterpaper,11pt]{article}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{helvet}
+\else
+  \usepackage{fontspec}
+  \setmainfont{Mona Sans}
+\fi
+\begin{document}
+\section{Experience} Built React apps.
+\end{document}"""
+
+
 def test_fontspec_resumes_need_xelatex_not_pdflatex(monkeypatch):
     assert ai.needs_unicode_engine(FONTSPEC_TEX)
     assert not ai.needs_unicode_engine(BASE_TEX)
+    assert not ai.needs_unicode_engine(DUAL_ENGINE_TEX)  # ifPDFTeX still builds with pdflatex
     hinted = ai.ensure_tex_program_comment(FONTSPEC_TEX)
     assert hinted.startswith("% !TEX program = xelatex")
+    assert "Overleaf ignores" in hinted
+    assert "Menu → Compiler → XeLaTeX" in hinted
     assert ai.ensure_tex_program_comment(hinted) == hinted  # do not double the hint
+    assert ai.ensure_tex_program_comment(DUAL_ENGINE_TEX) == DUAL_ENGINE_TEX
+    assert ai.overleaf_compiler_tip(FONTSPEC_TEX)
+    assert ai.overleaf_compiler_tip(DUAL_ENGINE_TEX) is None
 
     def which(name):
         return {"pdflatex": "/usr/bin/pdflatex", "xelatex": "/usr/bin/xelatex"}.get(name)
@@ -212,6 +231,7 @@ def test_fontspec_resumes_need_xelatex_not_pdflatex(monkeypatch):
     assert ai.compiler(FONTSPEC_TEX)[0] != "pdflatex"
     monkeypatch.setattr(ai.shutil, "which", lambda name: "/usr/bin/pdflatex" if name == "pdflatex" else None)
     assert ai.compiler(FONTSPEC_TEX) == (None, None)
+    assert ai.compiler(DUAL_ENGINE_TEX) == ("pdflatex", "/usr/bin/pdflatex")
     assert "XeLaTeX" in ai._missing_compiler_problem(FONTSPEC_TEX)
 
 
