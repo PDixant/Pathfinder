@@ -4,7 +4,13 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+
+import pytest
 from pathlib import Path
+
+_CI = os.environ.get("GITHUB_ACTIONS") == "true"
+_HEARTBEAT_SECONDS = 60
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(tempfile.mkdtemp(prefix="jobwatcher-test-"))
@@ -24,3 +30,31 @@ config = config.replace("[explore]\n", "[explore]\nenabled = false\n", 1)
 (HOME / "my_settings.toml").write_text(config, encoding="utf-8")  # your own settings file
 for name in ("about_me.example.md",):
     shutil.copy(ROOT / name, HOME / name)
+
+
+def pytest_collection_finish(session):
+    if _CI:
+        print(f"COLLECTED {len(session.items)} tests", flush=True)
+
+
+def pytest_runtest_logstart(nodeid, location):
+    if _CI:
+        print(f"START {nodeid}", flush=True)
+
+
+@pytest.fixture(autouse=True)
+def _ci_test_heartbeat(request):
+    """GitHub Actions only prints pytest output when the step finishes; heartbeats show the active test."""
+    if not _CI:
+        yield
+        return
+    stop = threading.Event()
+    nodeid = request.node.nodeid
+
+    def beat():
+        while not stop.wait(_HEARTBEAT_SECONDS):
+            print(f"STILL {nodeid}", flush=True)
+
+    threading.Thread(target=beat, daemon=True).start()
+    yield
+    stop.set()
