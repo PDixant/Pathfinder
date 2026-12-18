@@ -111,7 +111,7 @@ ENV_PATH = BASE / ".env"
 STATE_PATH = BASE / "job_watcher_state.json"
 LOG_PATH = BASE / "job_watcher.log"
 
-STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped"]
+STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped", "Old"]
 APPLICATION_STATUSES = frozenset(("Applied", "Interviewing", "Offer", "Rejected"))
 # Outreach column: you pick Email (and later Sent / Replied); outreach.py sets the others.
 OUTREACH = ["Email", "Prepared", "No contact", "Sent", "Follow-up", "Replied"]
@@ -124,6 +124,7 @@ STATUS_COLORS = {
     "Offer": ("C6EFCE", "006100"),
     "Rejected": ("F8CBAD", "843C0C"),
     "Skipped": ("D9D9D9", "404040"),
+    "Old": ("EDEDED", "595959"),
 }
 LEVEL_COLORS = {"Senior/Lead": "FFE699", "Mid": "E2EFDA", "Unlabelled": None}
 TIER_COLORS = {"A": "C6EFCE", "B": "FFF2CC", "C": "F8CBAD"}

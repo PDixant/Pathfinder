@@ -38,7 +38,7 @@ export function Pipeline() {
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const lanes = useMemo(
-    () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New"),
+    () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New" && status !== "Old"),
     [meta.data?.statuses],
   );
 
@@ -161,7 +161,7 @@ export function Pipeline() {
 }
 
 function cardAge(j: Job) {
-  if (j.status === "New" || !j.status) return j.posted ? `posted ${day(j.posted)}` : `found ${day(j.found)}`;
+  if (j.status === "New" || j.status === "Old" || !j.status) return j.posted ? `posted ${day(j.posted)}` : `found ${day(j.found)}`;
   if (j.application_recorded && !j.applied) return "applied, date unknown";
   const d = since(j.applied);
   return d == null ? "" : d === 0 ? "applied today" : `applied ${plural(d, "day")} ago`;

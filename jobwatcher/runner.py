@@ -867,6 +867,10 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
 
     emit("phase", name="save")
     save_state(cfg, state, since=now)  # keeps edits made in the app during the run
+    # This run is now last_run. Age New matches the run did not just present; a last-run
+    # match that is already past two days waits for the app to open it.
+    from .aging import age_saved_jobs
+    state["jobs"] = age_saved_jobs(cfg, present=False, now=now, last_run=now)
     write_excel(excel_path, state, cfg, scores)
 
     if offline:

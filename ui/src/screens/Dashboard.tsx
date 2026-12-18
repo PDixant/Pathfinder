@@ -56,7 +56,7 @@ export function Dashboard() {
   const lastRun = useLatestRun(s?.last_run ?? null);
   const during = Boolean(lastRun) && lastRun !== s?.last_run; // showing what the run going now has found
   const { latestRun, earlier, latest } = useMemo(() => {
-    const open = (jobs.data ?? []).filter((j) => j.open);
+    const open = (jobs.data ?? []).filter((j) => j.open && (j.status || "New") !== "Old");
     const byFound = [...open].sort((a, b) => (b.found ?? "").localeCompare(a.found ?? ""));
     const latestRun = lastRun ? byFound.filter((j) => fromRun(j.found, lastRun)) : [];
     const earlier = byFound.filter((j) => withinDay(j.found) && !latestRun.includes(j));

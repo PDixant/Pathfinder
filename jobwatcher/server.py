@@ -125,8 +125,10 @@ class Files:
         return self._cached("companies", [path, CONFIG_PATH], lambda: load_company_rows(cfg))
 
     def jobs(self, cfg):
-        """Tracked jobs, from postings.db (cheap to read every time)."""
-        return load_jobs(cfg)
+        """Tracked jobs, from postings.db. Reading them is the app pulling the tracker, so New
+        matches past two days age here, and a last-run match starts its 24 hour hold."""
+        from .aging import age_saved_jobs
+        return age_saved_jobs(cfg, present=True)
 
     def forget(self, key):
         with self._lock:
