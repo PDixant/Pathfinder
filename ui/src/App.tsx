@@ -52,6 +52,26 @@ export function App() {
     if (TOKEN) connect();
   }, []);
 
+  // Local telemetry: screen views (allowlisted enums only). Never blocks navigation.
+  useEffect(() => {
+    if (!TOKEN) return;
+    fetch("/api/telemetry/screen", {
+      method: "POST",
+      keepalive: true,
+      headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ screen: route.screen }),
+    }).catch(() => { /* best effort */ });
+  }, [route.screen]);
+
+  // Soft invite to share weekly summary (dismissible; after 5 opens or 3 active days).
+  const telemetry = useQuery({
+    queryKey: ["telemetry"],
+    queryFn: () => api<{ should_prompt?: boolean; share_weekly?: boolean }>("telemetry"),
+    staleTime: 60_000,
+  });
+  const [inviteGone, setInviteGone] = useState(false);
+  const showInvite = Boolean(telemetry.data?.should_prompt) && !telemetry.data?.share_weekly && !inviteGone;
+
   // Your light or dark choice (the page usually arrives with it already; this covers the dev server).
   const appearance = useQuery({ queryKey: ["appearance"], queryFn: () => api<{ theme: ThemeChoice; paint: PaintChoice }>("appearance") });
   useEffect(() => {
@@ -156,6 +176,27 @@ export function App() {
               <div>
                 <span>Your settings have a problem, so Pathfinder isn't using them yet. {meta.data.settings_problem}</span>
                 {route.screen !== "settings" && <button className="text-button" onClick={() => go("settings")}>Open Settings</button>}
+              </div>
+            </div>
+          )}
+          {showInvite && (
+            <div className="notice info" role="status">
+              <Icon name="info" size={20} />
+              <div>
+                <span>
+                  Pathfinder keeps a private usage log on this computer. Later you can opt in to share a weekly
+                  summary of allowlisted counts — never résumé or job text. Review it in Settings.
+                </span>
+                <button className="text-button" onClick={() => go("settings", { tab: "privacy" })}>Review &amp; turn on</button>
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setInviteGone(true);
+                    send("telemetry", "PUT", { dismiss_prompt: true }).then(() => client.invalidateQueries({ queryKey: ["telemetry"] })).catch(() => {});
+                  }}
+                >
+                  No thanks
+                </button>
               </div>
             </div>
           )}

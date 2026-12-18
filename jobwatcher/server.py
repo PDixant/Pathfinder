@@ -42,6 +42,7 @@ from .ranking import Ranker, same_job_groups
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
+from . import telemetry
 from .alerts_api import alerts_router
 from . import __version__
 from . import keys as keystore
@@ -359,7 +360,15 @@ class Runs:
             except Exception:
                 self.thread, self.current, self.control = prior_thread, None, None
                 raise
-            return self._snapshot_locked()
+            snap = self._snapshot_locked()
+        try:
+            cfg = load_config()
+            telemetry.record(cfg, "scan_run_started", {
+                "trigger": "scheduled" if source == "schedule" else "manual",
+            })
+        except Exception:
+            pass
+        return snap
 
     def cancel(self):
         with self.lock:
@@ -466,6 +475,7 @@ class Runs:
         threading.Thread(target=work, name="jobwatcher-recruiters-picked", daemon=True).start()
 
     def _on_event(self, kind, data):
+        scan_done = None
         with self.lock:
             run = self.current
             if not data.get("run_id"):
@@ -501,9 +511,31 @@ class Runs:
                                    if kind == "run_skipped" else ""),
                                requests=dict(LIMITER.counts.most_common(6)) if run["phase"] != "starting" else {})
                     run["cancelled"] = run["status"] == "cancelled"
+                    scan_done = (kind, run.get("cancelled"), data.get("status"), len(run.get("new") or []))
             if kind in ("run_started", "run_finished", "run_failed", "run_skipped"):
                 data = {**data, "run": self._snapshot_locked()}
             self.hub.publish(kind, data)
+        if scan_done:
+            self._record_scan_done(*scan_done)
+
+    @staticmethod
+    def _record_scan_done(kind, cancelled, status, new_n):
+        """Local telemetry for scan completion. Never blocks the run event path."""
+        try:
+            cfg = load_config()
+            if kind == "run_finished":
+                outcome = "cancelled" if cancelled or status == "cancelled" else "ok"
+            elif kind == "run_failed":
+                outcome = "failed"
+            else:
+                outcome = "cancelled"
+            telemetry.record(cfg, "scan_run_completed", {
+                "outcome": outcome,
+                "new_matches_bucket": "0" if new_n <= 0 else "1_to_10" if new_n <= 10 else (
+                    "11_to_50" if new_n <= 50 else "51_plus"),
+            })
+        except Exception:
+            pass
 
 
 # ----------------------------------------------------------------- signals from descriptions
@@ -695,6 +727,10 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         pass  # the window shows the settings problem
     from .amplitude_client import get_client
     get_client()  # one shared Amplitude client for this process (no-op without AMPLITUDE_API_KEY)
+    try:
+        telemetry.record(load_config(), "app_session_started", {"trigger": "launch"})
+    except Exception:
+        pass
     log_handler = LogToEvents(hub)
     guard_logs(log_handler)
     log.addHandler(log_handler)
@@ -766,6 +802,10 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         bring = getattr(app.state, "focus", None)
         if bring:
             threading.Thread(target=bring, daemon=True).start()
+        try:
+            telemetry.record(config_or_fail(), "app_session_started", {"trigger": "focus_return"})
+        except Exception:
+            pass
         return {"focused": bool(bring)}
 
     started_on = code_stamp()
@@ -1028,9 +1068,11 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         key = str(body.get("key") or "")[:300]
         if not key:
             raise HTTPException(400, "Send the posting's key.")
+        place = str(body.get("place") or "")
         job = files.jobs(cfg).get(key) or {}
-        log_open(cfg, key, str(body.get("place") or ""), job.get("company") or str(body.get("company") or ""),
+        log_open(cfg, key, place, job.get("company") or str(body.get("company") or ""),
                  job.get("title") or str(body.get("title") or ""))
+        telemetry.record_job_open(cfg, place, job_key=key)
         from .amplitude_client import track_event
         # device_id: this process's app token (urlsafe, ≥5 chars); no authenticated user id.
         track_event("Job Opened", device_id=str(token))
@@ -1047,6 +1089,10 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         undo = body.get("undo")
         if (not changes and undo is None) or (changes and "undo" in body):
             raise HTTPException(400, "Send status, notes or outreach.")
+        prior_status = None
+        if "status" in changes:
+            prior = files.jobs(cfg).get(key) or {}
+            prior_status = prior.get("status") or "New"
         reverse = {}
         try:
             job = edit_job(cfg, key, changes, undo=undo, capture=reverse)
@@ -1056,6 +1102,14 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             raise HTTPException(409, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
+        if prior_status is not None:
+            try:
+                had_open = bool(open_counts(cfg).get(key, (0, None))[0])
+            except Exception:
+                had_open = False
+            telemetry.record_status(
+                cfg, prior_status, job.get("status") or "New",
+                had_prior_open=had_open, source=str(body.get("source") or "table"), job_key=key)
         hub.publish("job_changed", {"key": key})
         return {**{k: job.get(k) for k in ("key", "outreach_sent", "applied", "application_recorded")},
                 "status": job.get("status") or "New", "notes": job.get("notes") or "", "outreach": job.get("outreach") or "",
@@ -1577,11 +1631,38 @@ def create_app(token, dev=False, schedule=False, events_token=None):
 
     @app.put("/api/settings")
     def put_settings(body: dict = Body(...)):
+        changes = body.get("changes") or {}
+        before = None
         try:
-            cfg = settings_module.save(body.get("changes") or {})
+            before = load_config()
+        except ConfigError:
+            pass
+        try:
+            cfg = settings_module.save(changes)
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
         files.forget("config")
+        # Map which settings sections changed → allowlisted settings_saved.section values.
+        section_map = {
+            "jobs": "which_jobs", "resume": "which_jobs", "places": "which_jobs", "ranking": "which_jobs",
+            "search": "finding_companies", "explore": "finding_companies", "career_sites": "finding_companies",
+            "schedule": "runs_alerts", "tracker": "runs_alerts", "alerts": "runs_alerts",
+            "ai": "claude_email", "outreach": "claude_email",
+        }
+        for mapped in {section_map[s] for s in changes if s in section_map}:
+            telemetry.record(cfg, "settings_saved", {"section": mapped})
+        # Beta flags (names only, on/off) — no résumé content.
+        for flag, path in (("gap_list_beta", ("resume", "gap_list_beta")),
+                           ("resume_match_local_v1", ("resume", "resume_match_local_v1"))):
+            try:
+                new_val = (cfg.get(path[0]) or {}).get(path[1])
+                old_val = ((before or {}).get(path[0]) or {}).get(path[1]) if before else None
+            except Exception:
+                continue
+            if new_val is not None and bool(new_val) != bool(old_val):
+                telemetry.record(cfg, "beta_flag_toggled", {
+                    "flag_name": flag, "state": "on" if new_val else "off",
+                })
         hub.publish("settings_changed", {})
         return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg)}
 
@@ -1984,6 +2065,59 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         Nothing is sent from here; the app fills in GitHub's form and you submit it yourself."""
         return feedback.feedback_info()
 
+    # ------------------------------------------------------------- privacy / telemetry (local)
+    @app.get("/api/telemetry")
+    def telemetry_status():
+        cfg = config_or_fail()
+        st = telemetry.status(cfg)
+        st["should_prompt"] = telemetry.should_prompt(cfg)
+        return st
+
+    @app.put("/api/telemetry")
+    def telemetry_options(body: dict = Body(...)):
+        cfg = config_or_fail()
+        st = telemetry.set_options(
+            cfg,
+            local_logging=body.get("local_logging"),
+            share_weekly=body.get("share_weekly"),
+            dismiss_prompt=bool(body.get("dismiss_prompt")),
+        )
+        if any(k in body for k in ("local_logging", "share_weekly")):
+            telemetry.record(cfg, "settings_saved", {"section": "privacy"})
+        st["should_prompt"] = telemetry.should_prompt(cfg)
+        return st
+
+    @app.get("/api/telemetry/preview")
+    def telemetry_preview():
+        return telemetry.preview(config_or_fail())
+
+    @app.get("/api/telemetry/export")
+    def telemetry_export():
+        return telemetry.export_json(config_or_fail())
+
+    @app.post("/api/telemetry/clear")
+    def telemetry_clear():
+        return telemetry.clear_history(config_or_fail())
+
+    @app.post("/api/telemetry/reset-install-id")
+    def telemetry_reset_id():
+        st = telemetry.reset_install_id(config_or_fail())
+        st["should_prompt"] = telemetry.should_prompt(config_or_fail())
+        return st
+
+    @app.post("/api/telemetry/screen")
+    def telemetry_screen(body: dict = Body(...)):
+        """UI navigated to a screen. Fire-and-forget; never blocks the window."""
+        cfg = config_or_fail()
+        screen = str(body.get("screen") or "")
+        mapped = telemetry.screen_for_route(screen)
+        if mapped:
+            telemetry.record(cfg, "screen_viewed", {"screen": mapped})
+        tab = telemetry.jobs_tab_for_route(screen)
+        if tab:
+            telemetry.record(cfg, "jobs_tab_switched", {"tab": tab})
+        return {"ok": True}
+
     @app.get("/api/appearance")
     def appearance():
         cfg, _ = files.config()
@@ -2003,6 +2137,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             set_meta_value(cfg, "theme", theme)
         if paint is not None:
             set_meta_value(cfg, "paint", paint)
+        telemetry.record(cfg, "settings_saved", {"section": "appearance"})
         return {"theme": theme_choice(cfg), "paint": paint_choice(cfg)}
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
