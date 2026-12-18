@@ -5,13 +5,16 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
-## 1.9.12 (2026-12-18): Current Claude and Gemini defaults
+## 1.9.12 (2026-12-18): Current Claude and Gemini defaults + Ollama install links
 
 **Fixed**
 
 - **Gemini Convert/fit** no longer calls shut-down `gemini-2.0-flash` (404). Default is `gemini-3.6-flash`; other retired 1.5/2.0 ids in Settings → Model are upgraded too.
 - **Claude** keeps default `claude-sonnet-5-5` (current Sonnet). Retired ids still in Settings → Model (Sonnet 4.5 / Claude 3.x, etc.) are upgraded to that default. Messages API version header updated for Sonnet 5.5.
-- Or **Set active (Ollama)** for local Convert with no cloud model.
+
+**Added**
+
+- **Ollama install docs in-app** (and README / GUIDE): links to [ollama.com/download](https://ollama.com/download), getting started, tool-capable models, and API docs so free local Convert is obvious. Any tool-capable model tag works under **AI help → Model**.
 
 ## 1.9.11 (2026-12-18): Convert uses the active AI (incl. Ollama)
 

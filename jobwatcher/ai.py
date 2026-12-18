@@ -433,7 +433,8 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
         if provider == "ollama":
             raise AIProblem(
                 f"Could not reach Ollama at {ollama_base(cfg)} ({exc.__class__.__name__}). "
-                "Start Ollama (ollama serve), pull a tool-capable model, then try again."
+                "Install from https://ollama.com/download , start it, pull a tool-capable model "
+                "(https://ollama.com/search?c=tools), set that tag under AI help → Model, then try again."
             ) from None
         raise AIProblem(f"Could not reach OpenAI ({exc.__class__.__name__}). Check your connection.") from None
     if r.status_code == 401:
@@ -480,7 +481,7 @@ def test_ollama(cfg=None):
         r = requests.get(f"{base}/models", timeout=8)
     except requests.RequestException as exc:
         return False, (f"Could not reach Ollama at {base} ({exc.__class__.__name__}). "
-                       "Install Ollama, run it, then try again.")
+                       "Install from https://ollama.com/download , start it, then Test again.")
     if r.status_code >= 400:
         return False, f"Ollama answered {r.status_code} at {base}/models."
     try:

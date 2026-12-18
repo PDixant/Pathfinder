@@ -245,7 +245,7 @@ function Matches({ applied }: { applied: boolean }) {
       return true;
     }
     if (ai.data && !ai.data.key_set) {
-      toast("Set active an AI under Settings → Keys (cloud key or Ollama) to convert a resume.", "bad", {
+      toast("Set active an AI under Settings → Keys — Ollama is free locally (ollama.com), or use a cloud key.", "bad", {
         label: "Open Keys",
         run: () => go("settings", { tab: "keys" }),
         persist: true,
@@ -907,7 +907,7 @@ function FitPanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.key_set
-            ? "Set active an AI in Settings → Keys (cloud key or local Ollama), then Pathfinder scores how well each match fits your resume."
+            ? "Set active an AI in Settings → Keys — free via Ollama (ollama.com) or a cloud key — then Pathfinder scores how well each match fits your resume."
             : "The active AI reads the posting and your resume and says Apply, Stretch or Skip, with what you have and what's missing."}
         </p>
       )}

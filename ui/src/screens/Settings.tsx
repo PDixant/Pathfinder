@@ -6,7 +6,7 @@ import {
   type ScheduleStatus, type SettingField, type SettingsData,
 } from "../api";
 import { useRunActions } from "../components/RunControls";
-import { Confirm, Empty, ErrorNote, Icon, SearchInput, Skeleton, Tabs } from "../components/bits";
+import { Confirm, Empty, ErrorNote, External, Icon, SearchInput, Skeleton, Tabs } from "../components/bits";
 import { toast } from "../live";
 import { hex, n } from "../format";
 import { go, setLeaveGuard, useRoute, type Route } from "../router";
@@ -77,7 +77,7 @@ const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[] = [
   { id: "connections", tab: "claude",
     hay: "people you know linkedin connections csv import" },
   { id: "keys", tab: "keys",
-    hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai ollama local google claude gmail ntfy api key set active remove ai providers" },
+    hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai ollama local free install download google claude gmail ntfy api key set active remove ai providers" },
   { id: "appearance", tab: "appearance",
     hay: "appearance light dark theme density comfortable compact kanso structural tiger eye infrared nori sumi sandhya utthana match my computer" },
   { id: "privacy", tab: "privacy",
@@ -1464,7 +1464,9 @@ function Keys() {
         <div className="ai-key-tray-head">
           <h3 id="ai-tray-title">AI providers</h3>
           <p className="hint">
-            Save a cloud key and Set active, or use Ollama for free local Convert (no key). Fit scores and Convert use the active provider.
+            Prefer free Convert? Install{" "}
+            <External href="https://ollama.com">Ollama</External>, pull any tool-capable model, Set active below — no API key, nothing leaves this computer.
+            Or save a cloud key and Set active. Fit scores and Convert use the active provider.
           </p>
         </div>
         {AI_TRAY.map((slot) => {
@@ -1484,13 +1486,21 @@ function Keys() {
         <div className={`key-row ${active === "ollama" ? "is-active-ai" : ""}`}>
           <div className="field-label">
             <span>
-              Ollama (local)
+              Ollama (local) — free
               {active === "ollama" ? <span className="ai-active-pill">Active</span> : null}
             </span>
             <small className="key-note">
-              Free local models via Ollama&apos;s OpenAI-compatible API. Install Ollama, pull a tool-capable model
-              (e.g. <code>ollama pull llama3.1</code>), Set active here, and set the model under AI help if needed.
-              Base URL defaults to <code>http://127.0.0.1:11434/v1</code>.
+              Unlimited local Convert and fit scores with no cloud bill.{" "}
+              <External href="https://ollama.com/download">Install Ollama</External>
+              {" · "}
+              <External href="https://github.com/ollama/ollama/blob/main/docs/README.md">Getting started</External>
+              {" · "}
+              <External href="https://ollama.com/search?c=tools">Models with tools</External>
+              {" · "}
+              <External href="https://github.com/ollama/ollama/blob/main/docs/api.md">API docs</External>
+              . Pull any tool-capable tag you like (e.g. <code>ollama pull llama3.1</code>), put that exact name under{" "}
+              <strong>AI help → Model</strong>, then Set active. Default base URL{" "}
+              <code>http://127.0.0.1:11434/v1</code>.
             </small>
             <small className="key-state on">
               <Icon name="check" size={14} />
@@ -1499,6 +1509,7 @@ function Keys() {
           </div>
           <div className="field-control" style={{ width: "100%" }}>
             <div className="key-controls" style={{ width: "100%" }}>
+              <External href="https://ollama.com/download" className="button">Install</External>
               <button className="button" type="button" onClick={testOllama} disabled={ollamaBusy || busyActive}>
                 Test
               </button>
