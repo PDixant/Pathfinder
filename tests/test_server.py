@@ -870,7 +870,7 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
     r = client.post("/api/jobs/tailor", params={"key": maple["key"]})
     assert r.status_code == 400 and "resume.tex" in r.json()["detail"]
     (HOME / "resume.tex").write_text("\\documentclass{article}\\begin{document}Base\\end{document}")
-    monkeypatch.setattr(ai, "compiler", lambda: (None, None))
+    monkeypatch.setattr(ai, "compiler", lambda tex=None: (None, None))
     t = client.post("/api/jobs/tailor", params={"key": maple["key"]}).json()
     assert t["tex"].startswith("resumes/") and t["pdf"] is None and t["numbers_to_find"] == ["users served"]
     made = HOME / t["tex"]

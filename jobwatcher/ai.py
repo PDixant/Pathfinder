@@ -58,7 +58,8 @@ DEFAULT_RESUME_RULES = """Tailor the resume to the posting:
 - Reframe adjacent experience honestly; never add a tool, language, title, date or domain the
   person hasn't used.
 - Skills: the posting's tools the person knows first; drop unrelated ones to save space.
-- One page. No summary section. No em dashes. Keep the LaTeX template, commands and packages as they are."""
+- One page. No summary section. No em dashes. Keep the LaTeX template, commands, packages, fontspec/font
+  setup and any % !TEX program comment as they are (XeLaTeX resumes stay XeLaTeX)."""
 
 
 class AIProblem(Exception):
@@ -374,12 +375,67 @@ def _file_name(text):
     return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")[:60] or "Resume"
 
 
-def compiler():
-    for name in ("tectonic", "pdflatex", "xelatex", "lualatex"):
+# fontspec / OpenType fonts need XeLaTeX or LuaLaTeX; pdflatex fails with a cryptic error.
+_UNICODE_ENGINE_HINT = re.compile(r"%\s*!TEX\s+(?:TS-)?program\s*=\s*(xe|lua)latex", re.I)
+_FONTSPEC = re.compile(r"\\usepackage(?:\[[^\]]*\])?\{fontspec\}")
+_SETFONT = re.compile(r"\\(?:setmainfont|setsansfont|setmonofont|newfontfamily)\b")
+_UNICODE_PKG = re.compile(r"\\usepackage(?:\[[^\]]*\])?\{(?:unicode-math|polyglossia|xeCJK)\}")
+_TEX_PROGRAM = re.compile(r"%\s*!TEX\s+(?:TS-)?program\s*=", re.I)
+
+
+def needs_unicode_engine(tex):
+    """True when this .tex must be built with XeLaTeX or LuaLaTeX (not pdflatex)."""
+    if not tex:
+        return False
+    return bool(_UNICODE_ENGINE_HINT.search(tex) or _FONTSPEC.search(tex)
+                or _SETFONT.search(tex) or _UNICODE_PKG.search(tex))
+
+
+def ensure_tex_program_comment(tex):
+    """Tell Overleaf / TeX editors to use XeLaTeX when the file needs it."""
+    if not needs_unicode_engine(tex) or _TEX_PROGRAM.search(tex):
+        return tex
+    return "% !TEX program = xelatex\n" + tex.lstrip("\n")
+
+
+def compiler(tex=None):
+    """Pick a LaTeX binary. Skip pdflatex when the .tex needs fontspec / OpenType fonts."""
+    unicode = needs_unicode_engine(tex) if tex is not None else False
+    # Prefer Xe/Lua first whenever we know the source needs them; otherwise still prefer them so a
+    # MiKTeX install that has both does not default to pdflatex for modern resumes.
+    order = (("xelatex", "lualatex", "tectonic") if unicode
+             else ("xelatex", "lualatex", "tectonic", "pdflatex"))
+    for name in order:
         found = shutil.which(name)
         if found:
             return name, found
     return None, None
+
+
+def _missing_compiler_problem(tex):
+    if needs_unicode_engine(tex):
+        if shutil.which("pdflatex"):
+            return ("This resume needs XeLaTeX or LuaLaTeX (fontspec / OpenType fonts). "
+                    "pdflatex cannot build it. Install XeLaTeX via MiKTeX, or on Overleaf set "
+                    "Menu → Compiler → XeLaTeX.")
+        return ("Install LaTeX with XeLaTeX or LuaLaTeX (MiKTeX) to get a PDF automatically. "
+                "On Overleaf, set Menu → Compiler → XeLaTeX for this file.")
+    return "Install LaTeX (MiKTeX with pdflatex/xelatex, or Tectonic) to get a PDF automatically."
+
+
+def _compile_failure_problem(name, completed, tex):
+    blob = b""
+    if completed is not None:
+        blob = (getattr(completed, "stderr", b"") or b"") + (getattr(completed, "stdout", b"") or b"")
+    text = blob.decode("utf-8", "replace") if isinstance(blob, (bytes, bytearray)) else str(blob or "")
+    low = text.lower()
+    if "fontspec" in low and ("xetex" in low or "luatex" in low or "pdflatex" in low):
+        return ("This resume uses fontspec and needs XeLaTeX or LuaLaTeX "
+                f"(not {name}). On Overleaf: Menu → Compiler → XeLaTeX.")
+    if needs_unicode_engine(tex) and name == "pdflatex":
+        return ("This resume needs XeLaTeX or LuaLaTeX (not pdflatex). "
+                "On Overleaf: Menu → Compiler → XeLaTeX.")
+    return f"{name} could not build the PDF; open the .tex to see why."
 
 
 # Commands that read or write files, run programs or rebuild other commands. A tailored resume may
@@ -446,8 +502,10 @@ def tailor(cfg, key):
     out = request_tool(cfg, {
         "model": a["model"], "max_tokens": 16000, "tools": [tool], "tool_choice": {"type": "auto"},
         "system": "You edit a LaTeX resume for one job posting. Follow these rules exactly.\n\n" + rules
-                  + "\n\nKeep the base resume's packages and commands. Never add commands that read or write files "
-                    "or run programs (such as \\input, \\include, \\write18 or \\openin).\n\n" + UNTRUSTED,
+                  + "\n\nKeep the base resume's packages, font setup (fontspec / setmainfont), and any "
+                    "% !TEX program comment. Never switch a XeLaTeX resume to pdflatex packages. "
+                    "Never add commands that read or write files or run programs "
+                    "(such as \\input, \\include, \\write18 or \\openin).\n\n" + UNTRUSTED,
         "messages": [{"role": "user", "content": [{"type": "text", "text": (
             posting_block(job, text) + "\n\n"
             + (f"{extras}\n\n" if extras else "")
@@ -463,10 +521,11 @@ def tailor(cfg, key):
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
     tex_path = folder / f"{stem}.tex"
     tex = re.sub(r"(?<=\w)\s*---\s*(?=\w)", ", ", tex.replace("\u2014", ", "))  # no em dashes, in either form
+    tex = ensure_tex_program_comment(tex)
     tex_path.write_text(tex, encoding="utf-8")
     pdf_path, made_with, problem = None, None, None
     risky = unsafe_tex(tex, base.read_text(encoding="utf-8"))
-    name, exe = compiler()
+    name, exe = compiler(tex)
     if risky:
         listed = ", ".join("\\" + r if r != "^^" else "^^ escapes" for r in risky[:4])
         problem = (f"Not turned into a PDF: the tailored resume has commands your base resume doesn't ({listed}), "
@@ -487,13 +546,13 @@ def tailor(cfg, key):
                     (folder / f"{stem}{leftover}").unlink(missing_ok=True)
             else:
                 pdf_out.unlink(missing_ok=True)
-                problem = f"{name} could not build the PDF; open the .tex to see why."
+                problem = _compile_failure_problem(name, completed, tex)
         except (OSError, subprocess.TimeoutExpired) as exc:
             (folder / f"{stem}.pdf").unlink(missing_ok=True)
             problem = f"{name} could not build the PDF ({exc.__class__.__name__})."
     result = {"tex": tex_path.relative_to(BASE).as_posix(),
               "pdf": pdf_path.relative_to(BASE).as_posix() if pdf_path else None, "compiler": made_with,
-              "problem": problem or (None if pdf_path else "Install LaTeX (MiKTeX or Tectonic) to get a PDF automatically."),
+              "problem": problem or (None if pdf_path else _missing_compiler_problem(tex)),
               "verdict": out.get("verdict"), "numbers_to_find": [_tidy(n) for n in out.get("numbers_to_find") or []],
               "notes": _tidy(out.get("notes")), "at": dt.datetime.now(dt.timezone.utc).isoformat()}
     update_job(cfg, key, {"tailored": result})
@@ -502,4 +561,4 @@ def tailor(cfg, key):
 
 __all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "tool_def", "used_this_month", "compiler",
            "FIT_RULES", "DEFAULT_RESUME_RULES", "UNTRUSTED", "posting_block", "consented", "give_consent",
-           "unsafe_tex", "latex_command", "CONSENT_NEEDED"]
+           "unsafe_tex", "latex_command", "needs_unicode_engine", "ensure_tex_program_comment", "CONSENT_NEEDED"]

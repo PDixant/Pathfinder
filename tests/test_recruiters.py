@@ -185,7 +185,7 @@ def test_fit_tailor_after_scan_drafts_and_followups_share_the_same_allowance(hom
     monkeypatch.setattr(ai, "BASE", tmp_path)
     monkeypatch.setattr(outreach, "BASE", tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
-    monkeypatch.setattr(ai, "compiler", lambda: (None, None))
+    monkeypatch.setattr(ai, "compiler", lambda tex=None: (None, None))
     monkeypatch.setattr(ai, "_about", lambda cfg: "Name: Sam Lee")
     monkeypatch.setattr(ai, "_posting", lambda cfg, key: (tracked.load_jobs(cfg)[key], "Role description"))
     monkeypatch.setattr(outreach, "load_about_me", lambda cfg: "Name: Sam Lee")

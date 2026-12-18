@@ -54,7 +54,9 @@ export function ClaudeHelp() {
         </Item>
         <Item done={a.rules_found}>{a.rules_found ? "Your resume rules found" : "No rules file, so the built-in resume rules are used"}</Item>
         <Item done={Boolean(a.latex)}>
-          {a.latex ? `LaTeX found (${a.latex}), so tailored resumes come with a PDF` : "No LaTeX found. Install MiKTeX or Tectonic for PDFs; until then you get the .tex"}
+          {a.latex
+            ? `LaTeX found (${a.latex}), so tailored resumes come with a PDF. Resumes that use fontspec need XeLaTeX or LuaLaTeX (on Overleaf: Menu → Compiler → XeLaTeX).`
+            : "No LaTeX found. Install MiKTeX (with XeLaTeX) or Tectonic for PDFs; until then you get the .tex. fontspec resumes need XeLaTeX on Overleaf too."}
         </Item>
       </ul>
       <p className="hint">
