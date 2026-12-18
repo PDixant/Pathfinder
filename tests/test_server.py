@@ -551,7 +551,7 @@ def test_pipeline_response_rate_uses_the_same_application_cohort():
         "imported": {"status": "Rejected"},
         "undone": {"status": "New", "applied": FRESH.isoformat()},
     })
-    assert (stats["applied_total"], stats["heard_back"], stats["response_rate"]) == (3, 2, 67)
+    assert (stats["applied_total"], stats["heard_back"], stats["response_rate"], stats["undated_applications"]) == (3, 2, 67, 2)
 
 
 def test_outreach_from_contacts_to_follow_up(client, monkeypatch):

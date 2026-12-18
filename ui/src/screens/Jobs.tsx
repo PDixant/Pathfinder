@@ -85,7 +85,7 @@ function Matches({ applied }: { applied: boolean }) {
   const orderBy = (by: "match" | "found") => { setOrder(by); savePrefs("jobOrder", { by }); };
   const { start, busy } = useRunActions();
 
-  const cohort = useMemo(() => (jobs.data ?? []).filter((j) => isApplication(j.status, j.applied) === applied || j.key === picked),
+  const cohort = useMemo(() => (jobs.data ?? []).filter((j) => isApplication(j.status, j.applied, j.application_recorded) === applied || j.key === picked),
     [jobs.data, applied, picked]);
   const shown = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);

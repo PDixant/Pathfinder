@@ -149,6 +149,7 @@ export type Job = {
   score: string;
   tier: string;
   applied: string | null;
+  application_recorded?: boolean;
   pay: Pay | null;
   work_auth: { id: string; label: string }[] | null;
   workplace: "remote" | "hybrid" | "on-site" | null;
@@ -195,6 +196,7 @@ export type FollowUp = { key: string; company: string; title: string; kind: "app
 
 export type Pipeline = {
   by_status: Record<string, number>; applied_total: number; applied_weeks: { week: string; applied: number }[];
+  undated_applications: number;
   heard_back: number; response_rate: number | null; fit: Record<Verdict, number>;
   follow_ups: FollowUp[]; follow_up_after_days: number;
 };
@@ -295,6 +297,11 @@ export function resultInfo(result: string) {
 // ------------------------------------------------------------------ editing
 
 export type JobEdit = Partial<Pick<Job, "status" | "notes" | "outreach">>;
+export type JobUndo = {
+  group: "status" | "outreach";
+  before: Record<string, string | number | boolean | null>;
+  after: Record<string, string | number | boolean | null>;
+};
 
 export type FieldKind = string; // list, number, bool, text, regions, choice:a,b, choices:a,b
 export type RegionValue = { name: string; color: string; match: string[] };

@@ -5,8 +5,8 @@ import { Icon } from "./bits";
 export const APPLICATION_STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
 const APPLICATION_HISTORY = new Set(["Applied", "Interviewing", "Offer", "Rejected"]);
 
-export const isApplication = (status: string, applied?: string | null) =>
-  APPLICATION_HISTORY.has(status) || (status !== "New" && Boolean(applied));
+export const isApplication = (status: string, applied?: string | null, recorded?: boolean) =>
+  APPLICATION_HISTORY.has(status) || (status !== "New" && Boolean(applied || recorded));
 
 export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSES, onChange }: {
   title: string; status: string; choices?: string[]; onChange: (status: string) => void;

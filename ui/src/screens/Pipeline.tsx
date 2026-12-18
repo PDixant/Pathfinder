@@ -4,7 +4,7 @@ import { api, send, type Job, type Pipeline as PipelineData } from "../api";
 import { ErrorNote, External, Skeleton, useTip } from "../components/bits";
 import { FitBadge } from "../components/Fit";
 import { day, n, plural } from "../format";
-import { toast, useLive } from "../live";
+import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go } from "../router";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
@@ -18,8 +18,7 @@ const HELP: Record<string, string> = {
 };
 
 export function usePipeline() {
-  const live = useLive();
-  return useQuery({ queryKey: ["pipeline", live.version], queryFn: () => api<PipelineData>("pipeline") });
+  return useQuery({ queryKey: ["pipeline"], queryFn: ({ signal }) => api<PipelineData>("pipeline", { signal }) });
 }
 
 const since = (iso: string | null | undefined) =>
@@ -126,6 +125,7 @@ export function Pipeline() {
 
 function cardAge(j: Job) {
   if (j.status === "New" || !j.status) return j.posted ? `posted ${day(j.posted)}` : `found ${day(j.found)}`;
+  if (j.application_recorded && !j.applied) return "applied, date unknown";
   const d = since(j.applied);
   return d == null ? "" : d === 0 ? "applied today" : `applied ${plural(d, "day")} ago`;
 }
@@ -137,7 +137,8 @@ function Stats({ p }: { p: PipelineData }) {
   const week = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
     <section className="stats" aria-label="Your numbers">
-      <div className="stat"><span className="eyebrow">Applied</span><span className="t-display-m">{n(p.applied_total)}</span><small>in total</small></div>
+      <div className="stat"><span className="eyebrow">Applied</span><span className="t-display-m">{n(p.applied_total)}</span>
+        <small>{p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "in total"}</small></div>
       <div className="stat">
         <span className="eyebrow">Heard back</span>
         <span className="t-display-m">{p.response_rate == null ? "None" : `${p.response_rate}%`}</span>
@@ -146,7 +147,7 @@ function Stats({ p }: { p: PipelineData }) {
       <div className="stat"><span className="eyebrow">Interviewing</span><span className="t-display-m">{n(p.by_status.Interviewing ?? 0)}</span><small>right now</small></div>
       <div className="stat"><span className="eyebrow">Rated apply</span><span className="t-display-m">{n(p.fit.APPLY)}</span><small>open matches</small></div>
       <figure className="weeks">
-        <figcaption className="eyebrow">Applications per week</figcaption>
+        <figcaption className="eyebrow">Dated applications per week</figcaption>
         <div className="week-bars" onMouseLeave={tip.hide}>
           {p.applied_weeks.map((w) => (
             <div key={w.week} className="week"
@@ -160,7 +161,7 @@ function Stats({ p }: { p: PipelineData }) {
           <span>This week, {n(p.applied_weeks[p.applied_weeks.length - 1].applied)}</span>
         </div>
         <table className="sr-only">
-          <caption>Applications per week</caption>
+          <caption>Dated applications per week</caption>
           <tbody>{p.applied_weeks.map((w) => <tr key={w.week}><th>{week(w.week)}</th><td>{w.applied}</td></tr>)}</tbody>
         </table>
         {tip.node}

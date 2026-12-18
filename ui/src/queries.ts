@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, send, type Company, type Job, type TodayJob, type JobEdit, type Meta, type Summary } from "./api";
+import { api, send, type Company, type Job, type TodayJob, type JobEdit, type JobUndo, type Meta, type Summary } from "./api";
 import { toast } from "./live";
 
 // checked every 15 s, so a fixed settings file or new files on disk show without a reload
@@ -9,16 +9,18 @@ export const useMeta = () =>
 export const useSummary = () =>
   useQuery({
     queryKey: ["summary"],
-    queryFn: () => api<Summary>("summary"),
+    queryFn: ({ signal }) => api<Summary>("summary", { signal }),
     // Poll faster while a terminal or the scheduled task is running, to see when it ends.
     refetchInterval: (q) => (q.state.data?.busy_elsewhere ? 10_000 : 60_000),
   });
 
-export const useJobs = () => useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("jobs"), refetchInterval: 60_000 });
+export const useJobs = () => useQuery({
+  queryKey: ["jobs"], queryFn: ({ signal }) => api<Job[]>("jobs", { signal }), refetchInterval: 60_000,
+});
 
 // Today's list doesn't wait for every description to be read. Its key sits under "jobs", so whatever refreshes one refreshes both.
 export const useTodayJobs = () =>
-  useQuery({ queryKey: ["jobs", "today"], queryFn: () => api<TodayJob[]>("jobs/today"), refetchInterval: 60_000 });
+  useQuery({ queryKey: ["jobs", "today"], queryFn: ({ signal }) => api<TodayJob[]>("jobs/today", { signal }), refetchInterval: 60_000 });
 
 export const useCompanies = () =>
   useQuery({ queryKey: ["companies"], queryFn: () => api<Company[]>("companies"), refetchInterval: 120_000 });
@@ -56,21 +58,47 @@ export function savePrefs(key: string, value: object) {
 
 // ------------------------------------------------------------------ edits
 
-/** Save a job's Status, Notes or Outreach. The screen updates at once; a refusal undoes it. */
+type JobWrite = JobEdit & { applied?: string | null; application_recorded?: boolean | null; undo?: JobUndo | null };
+type EditRequest = { key: string; changes?: JobEdit; undo?: JobUndo; quiet?: boolean };
+
+function withServerWrite(job: Job, data: JobWrite, request: EditRequest): Job | null {
+  const group = request.undo?.group ?? (request.changes && "status" in request.changes ? "status"
+    : request.changes && "outreach" in request.changes ? "outreach" : "notes");
+  const next = { ...job };
+  if (group === "status") {
+    const expected = request.undo ? request.undo.after.status : request.changes?.status;
+    if (job.status !== expected) return null;
+    next.status = data.status ?? job.status;
+    next.applied = data.applied ?? null;
+    if (data.application_recorded) next.application_recorded = true;
+    else delete next.application_recorded;
+  } else if (group === "notes") {
+    if (job.notes !== request.changes?.notes) return null;
+    next.notes = data.notes ?? job.notes;
+  } else if ((job.outreach || "") !== (request.undo ? request.undo.after.outreach || "" : request.changes?.outreach || "")) {
+    return null;
+  } else {
+    next.outreach = data.outreach ?? "";
+  }
+  return next;
+}
+
+/** Save a job's Status, Notes or Outreach. The screen updates at once; a refusal puts back only that field. */
 export function useEditJob() {
   const client = useQueryClient();
   const mutation = useMutation({
-    mutationFn: ({ key, changes }: { key: string; changes: JobEdit; quiet?: boolean }) =>
-      send<JobEdit & { applied?: string | null }>(`jobs?key=${encodeURIComponent(key)}`, "PATCH", changes),
-    onMutate: async ({ key, changes }) => {
+    mutationFn: ({ key, changes, undo }: EditRequest) =>
+      send<JobWrite>(`jobs?key=${encodeURIComponent(key)}`, "PATCH", undo ? { undo } : changes),
+    onMutate: async ({ key, changes, undo }) => {
       await client.cancelQueries({ queryKey: ["jobs"] });
+      if (undo || !changes) return {};
       const before = client.getQueryData<Job[]>(["jobs"])?.find((job) => job.key === key);
       client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((j) => (j.key === key ? { ...j, ...changes } : j)));
       return { before };
     },
     onError: (e, { key, changes }, ctx) => {
       const before = ctx?.before;
-      if (before) client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((job) => {
+      if (before && changes) client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((job) => {
         if (job.key !== key) return job;
         const restored = { ...job };
         for (const k of ["status", "notes", "outreach"] as const) {
@@ -80,23 +108,29 @@ export function useEditJob() {
       }));
       toast(e instanceof Error ? e.message : "The change was not saved.", "bad");
     },
-    onSuccess: (data, { key, changes, quiet }, ctx) => {
-      if ("status" in changes && "applied" in data) {
-        client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((job) =>
-          job.key === key && job.status === data.status ? { ...job, applied: data.applied ?? null } : job));
-      }
-      // Status and Outreach save on one click, so offer a way back.
-      const old = ctx?.before;
-      if (quiet || !old || !("status" in changes || "outreach" in changes)) return;
-      const what = "status" in changes ? `Status set to ${changes.status}` : `Outreach set to ${changes.outreach || "none"}`;
-      const back: JobEdit = "status" in changes ? { status: old.status } : { outreach: old.outreach };
-      toast(`${what} for ${old.title}.`, "info", { label: "Undo", run: () => undo({ key, changes: back, quiet: true }) });
+    onSuccess: (data, request) => {
+      let title = "";
+      client.setQueryData<Job[]>(["jobs"], (jobs) => jobs?.map((job) => {
+        if (job.key !== request.key) return job;
+        const next = withServerWrite(job, data, request);
+        if (!next) return job;
+        title = job.title;
+        return next;
+      }));
+      // Status and Outreach save on one click. Undo restores the exact previous timestamp too.
+      if (request.quiet || !data.undo || !title) return;
+      const what = data.undo.group === "status" ? `Status set to ${data.status}` : `Outreach set to ${data.outreach || "none"}`;
+      const undo = data.undo;
+      toast(`${what} for ${title}.`, "info", { label: "Undo", run: () => revert({ key: request.key, undo, quiet: true }) });
     },
-    onSettled: () => {
+    onSettled: (_data, _error, { changes, undo }) => {
+      if (undo || !changes || "status" in changes || "outreach" in changes) {
+        client.invalidateQueries({ queryKey: ["pipeline"] });
+      }
       client.invalidateQueries({ queryKey: ["jobs", "today"] });
       client.invalidateQueries({ queryKey: ["summary"] });
     },
   });
-  const undo = mutation.mutate;
+  const revert = mutation.mutate;
   return mutation;
 }

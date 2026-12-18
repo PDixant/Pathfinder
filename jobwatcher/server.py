@@ -603,11 +603,6 @@ def follow_ups(cfg, jobs, now=None):
     return sorted(due, key=lambda d: -d["days"])
 
 
-def is_application(job):
-    status = job.get("status") or "New"
-    return status in APPLICATION_STATUSES or (status != "New" and bool(job.get("applied")))
-
-
 def pipeline_stats(jobs, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     by_status = Counter(j.get("status") or "New" for j in jobs.values())
@@ -619,11 +614,11 @@ def pipeline_stats(jobs, now=None):
     for back in range(7, -1, -1):
         lo = start - dt.timedelta(weeks=back)
         weeks.append({"week": lo.date().isoformat(), "applied": sum(1 for a in applied if lo <= a < lo + dt.timedelta(weeks=1))})
-    heard = sum(by_status.get(s, 0) for s in ("Interviewing", "Offer", "Rejected"))
+    heard = sum(j.get("status") in ("Interviewing", "Offer", "Rejected") for j in applications)
     sent = len(applications)
     fits = Counter((j.get("fit") or {}).get("verdict") for j in jobs.values() if j.get("open") and j.get("fit"))
     return {"by_status": {s: by_status.get(s, 0) for s in STATUSES}, "applied_total": sent,
-            "applied_weeks": weeks, "heard_back": heard,
+            "applied_weeks": weeks, "undated_applications": sent - len(applied), "heard_back": heard,
             "response_rate": round(heard / sent * 100) if sent else None,
             "fit": {"APPLY": fits.get("APPLY", 0), "STRETCH": fits.get("STRETCH", 0), "SKIP": fits.get("SKIP", 0)}}
 
@@ -1002,6 +997,7 @@ def create_app(token, dev=False, schedule=False):
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
+                **({"application_recorded": True} if j.get("application_recorded") else {}),
                 "rank": ranks.get(j["key"]), "recruiter": recruiter(j),
                 "opened": opened.get(j["key"], (0, None))[0], "last_opened": opened.get(j["key"], (0, None))[1],
                 "same_as": same[j["key"]][0] if j["key"] in same and same[j["key"]][0] != j["key"] else None,
@@ -1029,16 +1025,22 @@ def create_app(token, dev=False, schedule=False):
     def edit(key: str, body: dict = Body(...)):
         cfg = config_or_fail()
         changes = {k: body[k] for k in ("status", "notes", "outreach") if k in body}
-        if not changes:
+        undo = body.get("undo")
+        if (not changes and undo is None) or (changes and "undo" in body):
             raise HTTPException(400, "Send status, notes or outreach.")
+        reverse = {}
         try:
-            job = edit_job(cfg, key, changes)
+            job = edit_job(cfg, key, changes, undo=undo, capture=reverse)
         except KeyError:
             raise HTTPException(404, "That job is not in your tracker.") from None
+        except JobEditConflict as exc:
+            raise HTTPException(409, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         hub.publish("job_changed", {"key": key})
-        return {k: job.get(k) for k in ("key", "status", "notes", "outreach", "outreach_sent", "applied")}
+        return {**{k: job.get(k) for k in ("key", "outreach_sent", "applied", "application_recorded")},
+                "status": job.get("status") or "New", "notes": job.get("notes") or "", "outreach": job.get("outreach") or "",
+                "undo": reverse or None}
 
     def ai_problem(fn, *args):
         try:

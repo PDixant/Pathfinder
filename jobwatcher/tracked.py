@@ -19,7 +19,7 @@ from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
 
 USER_FIELDS = ("status", "notes", "outreach", "outreach_sent", "applied", "outreach_prepared", "outreach_followup",
-               "fit", "tailored", "status_changed")
+               "fit", "tailored", "status_changed", "application_recorded")
 BACKUP_NAME = "job_watcher_state.before-database.json"
 
 
@@ -229,7 +229,12 @@ def save_state(cfg, state, since):
                 "SELECT key, data FROM jobs WHERE edited IS NOT NULL AND edited > ?", (since,))}
             for key, mine in newer.items():
                 if key in jobs:
-                    jobs[key].update({f: mine.get(f) for f in USER_FIELDS if f in mine})
+                    jobs[key].update({f: mine[f] for f in USER_FIELDS if f in mine})
+                    # An edit can clear a timestamp. Absence in the newer row wins for those fields;
+                    # fit and tailoring stay when this row simply never had them.
+                    for field in ("applied", "application_recorded", "outreach_sent", "status_changed"):
+                        if field not in mine:
+                            jobs[key].pop(field, None)
             db.executemany(
                 "INSERT INTO jobs (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
                 [(k, json.dumps(j, default=str)) for k, j in jobs.items()])
@@ -253,7 +258,51 @@ def add_found(cfg, jobs):
         db.close()
 
 
-def edit_job(cfg, key, changes):
+def is_application(job):
+    status = job.get("status") or "New"
+    return status in APPLICATION_STATUSES or (status != "New" and bool(job.get("applied") or job.get("application_recorded")))
+
+
+UNDO_FIELDS = {
+    "status": ("status", "status_changed", "applied", "application_recorded"),
+    "outreach": ("outreach", "outreach_sent"),
+}
+
+
+class JobEditConflict(ValueError):
+    pass
+
+
+def _edit_snapshot(job, group):
+    values = {k: job.get(k) for k in UNDO_FIELDS[group]}
+    values[group] = values[group] or ("New" if group == "status" else "")
+    return values
+
+
+def _undo_job_edit(job, undo):
+    if not isinstance(undo, dict) or undo.get("group") not in tuple(UNDO_FIELDS):
+        raise ValueError("Invalid job undo.")
+    group = undo["group"]
+    before, after = undo.get("before"), undo.get("after")
+    if any(not isinstance(snapshot, dict) or snapshot.keys() != set(UNDO_FIELDS[group])
+           for snapshot in (before, after)):
+        raise ValueError("Invalid job undo.")
+    allowed = STATUSES if group == "status" else ("", *OUTREACH)
+    if before[group] not in allowed or any(
+        type(before[k]) not in ((bool, type(None)) if k == "application_recorded" else (str, int, float, type(None)))
+        for k in UNDO_FIELDS[group] if k != group
+    ):
+        raise ValueError("Invalid job undo.")
+    if _edit_snapshot(job, group) != after:
+        raise JobEditConflict("This job has changed since that edit; nothing was undone.")
+    for k, value in before.items():
+        if value is None:
+            job.pop(k, None)
+        else:
+            job[k] = value
+
+
+def edit_job(cfg, key, changes, *, undo=None, capture=None):
     """The app's edit of one job: status, notes and outreach. Returns the job."""
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     db = connect(cfg)
@@ -264,16 +313,25 @@ def edit_job(cfg, key, changes):
             if not row:
                 raise KeyError(key)
             job = json.loads(row["data"])
+            group = next((k for k in UNDO_FIELDS if k in changes), None)
+            before = _edit_snapshot(job, group) if capture is not None and group else None
+            if undo is not None:
+                _undo_job_edit(job, undo)
             if "status" in changes:
-                if changes["status"] not in STATUSES:
+                status = changes["status"]
+                old_status = job.get("status") or "New"
+                if status not in STATUSES:
                     raise ValueError(f"Status must be one of {', '.join(STATUSES)}")
-                if changes["status"] == "Applied" and not job.get("applied"):
-                    job["applied"] = now  # when you applied, for follow-ups and stats
-                if changes["status"] == "New" and job.get("status") != "New":
-                    job.pop("applied", None)  # undoing an application returns it to matches
-                if changes["status"] != job.get("status"):
+                if status == "New":
+                    job.pop("applied", None)  # resetting an application returns it to matches
+                    job.pop("application_recorded", None)
+                elif status in APPLICATION_STATUSES and not is_application(job):
+                    job["applied"] = now  # first recorded transition, including a direct move to a later stage
+                elif status == "Skipped" and old_status in APPLICATION_STATUSES and not job.get("applied"):
+                    job["application_recorded"] = True  # known legacy application, but its date is unknown
+                if status != old_status:
                     job["status_changed"] = now
-                job["status"] = changes["status"]
+                job["status"] = status
             if "notes" in changes:
                 job["notes"] = str(changes["notes"] or "")[:5000]
             if "outreach" in changes:
@@ -283,6 +341,8 @@ def edit_job(cfg, key, changes):
                 if value == "Sent" and job.get("outreach") != "Sent" and not job.get("outreach_sent"):
                     job["outreach_sent"] = now  # starts the follow-up clock
                 job["outreach"] = value
+            if before is not None and before != (after := _edit_snapshot(job, group)):
+                capture.update(group=group, before=before, after=after)
             db.execute("UPDATE jobs SET data=?, edited=? WHERE key=?", (json.dumps(job, default=str), now, key))
         return job
     finally:
