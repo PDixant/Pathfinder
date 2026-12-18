@@ -89,7 +89,7 @@ cd findJobApplications
 | To | Do this |
 |---|---|
 | **Open it** | Click **Pathfinder** on your Desktop or Start menu, or type `pathfinder` in any terminal. |
-| **Check for jobs now** | Press **Run now**, low in the side bar. If a newer Pathfinder is out, it first shows what changed and offers to update, then runs. Its progress shows right there on every screen, and in full on **Today**, step by step: reading the job boards, then saving the postings, finding your matches and saving your tracker. While the window is open, it also checks by itself a few times a day. |
+| **Check for jobs now** | Press **Run now** in the top bar. The arrow beside it is **Other ways to run**. If a newer Pathfinder is out, it first shows what changed and offers to update, then runs. Progress stays in that same control on every screen, and **Today** still lists each step: reading the job boards, then saving the postings, finding your matches and saving your tracker. While the window is open, it also checks by itself a few times a day. |
 | **See what's new since last time** | **Today** splits new matches into **From your last run** and **Earlier in the last day**, so a morning run shows exactly what was posted overnight. In **Jobs**, the **Found** filter does the same, and a dot marks each job your last run found. |
 | **Change what it looks for** | Open **Settings**. The **In plain words** card sums up what your settings do and marks what your unsaved changes affect. |
 | **Use a new resume** | **Settings → Which jobs → Replace resume**. Your skills are read again, and the old file is kept. |
@@ -211,7 +211,7 @@ Open **Jobs → Found on Google** to see what's leaving jobs out. The usual caus
 
 </details>
 
-**Found a bug, or have an idea?** Under **Help** in the side menu, press **Report a problem** or **Suggest a feature**. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
+**Found a bug, or have an idea?** Press **?** in the top bar, then **Report a problem** or **Suggest a feature**. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
 
 ## Learn more
 

@@ -13,6 +13,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 **Changed**
 
+- **Run now and Help sit in the top bar.** **Run now** is a compact control, with other ways to run beside it, and it still starts, shows progress, and stops a run. **?** opens Report a problem, Suggest a feature, and Support Pathfinder. The forms are the same.
 - **Jobs defaults to the last five days.** Choose **Any time** to look further back. The default disk cleanup trims untracked posting data after five days without removing your application history.
 - **Automatic Claude scoring needs its own permission** in Settings, Claude and email. Manual Claude actions ask again to explain what follow-up drafts share. The monthly request limit now includes drafts.
 
