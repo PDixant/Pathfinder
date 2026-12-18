@@ -10,7 +10,7 @@ import { toast } from "../live";
 import { hex, n } from "../format";
 import { go, useRoute } from "../router";
 import { useMeta } from "../queries";
-import { applyPaint, applyTheme, currentChoice, currentPaint, type PaintChoice, type ThemeChoice } from "../theme";
+import { applyDensity, applyPaint, applyTheme, currentChoice, currentDensity, currentPaint, type DensityChoice, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
 import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
@@ -763,6 +763,10 @@ function Appearance() {
         ))}
       </div>
 
+      <h3 className="theme-group" id="appearance-density">Density</h3>
+      <p className="hint">Comfortable is the desktop workbench. Compact shortens rows and the space above titles so more of a long list stays on screen. Reading screens keep a calm measure either way.</p>
+      <DensityChoices />
+
       <h3 className="theme-group" id="appearance-paint">Theme</h3>
       <p className="hint">The whole look: page, cards, text and accent. Each has a light and a dark version. Sandhyā and Utthāna are design languages of their own; the rest come from Kanso.</p>
       <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-paint">
@@ -790,6 +794,27 @@ const SOURCE_TEXT: Record<string, string> = {
 };
 
 /** Which folder this Pathfinder reads and saves in, one click from opening it. */
+function DensityChoices() {
+  const [density, setDensity] = useState<DensityChoice>(currentDensity);
+  const choices: { id: DensityChoice; label: string; note: string }[] = [
+    { id: "comfortable", label: "Comfortable", note: "Taller rows and a little air above each title." },
+    { id: "compact", label: "Compact", note: "Shorter rows for triage on a large monitor." },
+  ];
+  return (
+    <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-density">
+      {choices.map((c) => (
+        <label key={c.id} className={`theme-choice ${density === c.id ? "is-on" : ""}`}>
+          <input type="radio" name="density" value={c.id} checked={density === c.id} onChange={() => { applyDensity(c.id); setDensity(c.id); }} />
+          <span className="theme-text">
+            <span className="theme-label">{c.label}</span>
+            <span className="hint">{c.note}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function YourFolder() {
   const meta = useMeta();
   if (!meta.data?.folder) return null;

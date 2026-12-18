@@ -54,8 +54,10 @@
   --s1: 2px; --s2: 4px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
   --s7: 32px; --s8: 48px; --s9: 64px; --s10: 96px; --s11: 128px;
   --margin: clamp(20px, 4vw, 96px); /* page margins grow and shrink with the window */
-  --content-max: 1200px; /* Kanso content-max: pages sit centred at this width, the rest is even space either side */
-  --content-wide: 1440px; /* Jobs, Pipeline and Companies: tables and boards need the room */
+  --content-max: 1200px; /* reading and settings stay inside a calm measure */
+  --content-wide: 100%; /* tables and boards use the window; density sets the margins */
+  --bonnet: 32px; /* space above a title, not Kanso's 128px editorial bonnet */
+  --row-h: 52px;
   --bar: 64px;
 
   /* shape */
@@ -258,6 +260,15 @@
   --stroke-control: color-mix(in srgb, var(--text-secondary) 42%, var(--canvas));
 }
 
+/* Desktop density. Comfortable is the default; compact is chosen in Settings, Appearance. */
+:root[data-density="compact"] {
+  --bonnet: 16px;
+  --row-h: 40px;
+  --margin: clamp(16px, 1.6vw, 28px);
+}
+:root[data-density="compact"] .button.small { height: 32px; }
+:root[data-density="compact"] .data { font-size: 13px; line-height: 18px; }
+
 /* ================================================================ base */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -278,7 +289,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 500; }
 ::selection { background: var(--fill-highlight, var(--surface-highlight)); color: var(--text); }
 
 /* the jewel focus ring: 2 px of paint, offset 2 px (a soft halo in the dark) */
-:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; border-radius: var(--r-s); }
+:focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px; border-radius: var(--r-s); }
 /* dark */ :where([data-theme="dark"]) :focus-visible { box-shadow: 0 0 0 6px color-mix(in srgb, var(--light) 16%, transparent); }
 
 .num { font-variant-numeric: tabular-nums; }
@@ -483,7 +494,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
 /* ================================================================ surfaces */
-.card { background: var(--fill-chip, var(--surface)); border-radius: var(--r-m); padding: var(--s6); box-shadow: var(--edge), inset 0 0 0 1px var(--stroke-soft, transparent); }
+.card { background: var(--fill-chip, var(--surface)); border-radius: var(--r-m); padding: var(--s6); box-shadow: var(--edge); }
 .card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2) var(--s5); margin-bottom: var(--s5); }
 .card-head h2 { font: 500 20px/28px var(--font-sans); }
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s5); margin-top: var(--s6); }
@@ -590,7 +601,7 @@ a.nav-item { text-decoration: none; border-bottom: 0; }
   transition: color var(--quick) var(--glide), background-color var(--quick) var(--glide);
 }
 .nav-item:hover { color: var(--text); background: var(--fill-sunken, var(--surface-sunken)); }
-.nav-item.is-active { color: var(--text); font-weight: 500; background: var(--fill-highlight, var(--surface-highlight)); box-shadow: inset 0 0 0 1px var(--stroke-soft, transparent); }
+.nav-item.is-active { color: var(--text); font-weight: 500; }
 .nav-item .num { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .nav-light {
   position: absolute; left: var(--s2); top: 0; width: 2px; height: 20px; border-radius: 1px; background: var(--light);
@@ -606,7 +617,7 @@ a.nav-item { text-decoration: none; border-bottom: 0; }
 .offline-note { display: flex; gap: var(--s3); align-items: center; font: 400 13px/16px var(--font-sans); color: var(--negative); }
 
 .content { --page-max: var(--content-max); position: relative; height: 100%; overflow: auto; scroll-behavior: smooth; background: color-mix(in srgb, var(--canvas) 55%, var(--fill-canvas, var(--canvas))); }
-.content.is-wide { --page-max: var(--content-wide); }
+.content.is-wide { --page-max: var(--content-wide); --margin: clamp(20px, 2.4vw, 40px); }
 .topbar {
   position: sticky; top: 0; z-index: 8; display: flex; align-items: center; justify-content: space-between; gap: var(--s5);
   height: var(--bar); padding: 0 max(var(--margin), calc((100% - var(--page-max)) / 2)); background: color-mix(in srgb, var(--fill-canvas, var(--canvas)) 92%, transparent);
@@ -630,7 +641,7 @@ a.nav-item { text-decoration: none; border-bottom: 0; }
 
 /* the page: a long bonnet (128 px from the top of the window), centred, content up to 1200 px
    (1440 px on the table and board screens), with the margins growing evenly on both sides */
-.page { width: 100%; max-width: calc(var(--page-max) + 2 * var(--margin)); margin: 0 auto; padding: calc(var(--s11) - var(--bar)) var(--margin) var(--s10); }
+.page { width: 100%; max-width: var(--page-max, none); margin: 0 auto; padding: var(--bonnet) var(--margin) var(--s8); box-sizing: border-box; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s5) var(--s7); padding-bottom: var(--s6); }
 .page-head h1 { font: 400 32px/38px var(--font-display); letter-spacing: -0.005em; }
 .page-head .lede { flex: 0 0 100%; max-width: none; padding-right: max(0px, calc(100% - 68ch)); margin-top: calc(-1 * var(--s3)); color: var(--text-secondary); }
@@ -708,7 +719,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .th-sort { display: inline-flex; gap: var(--s2); align-items: center; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; letter-spacing: inherit; }
 .th-sort:hover { color: var(--text); }
 .th-sort[data-dir] { color: var(--text); }
-.data td { height: 64px; padding: var(--s4); border-bottom: 1px solid var(--stroke-control, var(--line-strong)); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+.data td { height: var(--row-h, 52px); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--stroke-control, var(--line-strong)); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
 .data td:has(.application-status) { overflow: visible; }
 .data td:first-child { position: relative; }
 .data tbody tr { transition: background-color var(--quick) var(--glide); }

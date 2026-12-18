@@ -47,3 +47,18 @@ export function onPaintChange(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+// Desktop density. Comfortable is the default workbench; compact fits more rows.
+// Kept on this computer only (the design audit's density tier, not a server setting).
+export type DensityChoice = "comfortable" | "compact";
+const DENSITY_KEY = "pathfinder-density";
+
+export function currentDensity(): DensityChoice {
+  const c = document.documentElement.getAttribute("data-density");
+  return c === "compact" ? "compact" : "comfortable";
+}
+
+export function applyDensity(choice: DensityChoice) {
+  document.documentElement.setAttribute("data-density", choice);
+  try { localStorage.setItem(DENSITY_KEY, choice); } catch { /* private mode */ }
+}
