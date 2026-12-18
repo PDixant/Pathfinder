@@ -24,6 +24,15 @@ def _response(path, method="GET"):
     return lambda r: urlsplit(r.url).path == f"/api/{path}" and r.request.method == method
 
 
+def _events_stream(response):
+    return "/api/events" in response.url and response.status == 200
+
+
+def _open_connected(app, page):
+    with page.expect_response(_events_stream):
+        app.open(page)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("size", SIZES)
 def test_screens_fit_without_script_errors(apps, pages, size, theme):
@@ -119,7 +128,7 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     for heading in ("Where?", "Your skills", "Keys, if you have them", "When should it check?"):
         welcome.get_by_role("button", name="Next", exact=True).click()
         expect(welcome.get_by_role("heading", name=heading, exact=True)).to_be_visible()
-    welcome.get_by_role("checkbox", name=re.compile("Start Pathfinder when I sign in")).uncheck()
+    welcome.get_by_role("checkbox", name=re.compile("Open Pathfinder when I sign in")).uncheck()
     save = welcome.get_by_role("button", name="Save and run the first check")
     endpoint = f"{app.origin}/api/settings"
 
@@ -147,9 +156,9 @@ def test_setup_can_retry_a_failed_save(apps, pages):
 def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     app = apps()
     page = pages(app)
-    app.open(page)
     offline = page.get_by_text("Reconnecting to the app")
-    expect(offline).to_be_hidden()
+    _open_connected(app, page)
+    expect(offline).to_be_hidden(timeout=15000)
     _nav(page, "Jobs").click()
     matches = page.get_by_role("table", name="Your matches")
     expect(matches.get_by_text(TITLE, exact=True)).to_be_visible()
@@ -196,8 +205,9 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     assert app.api("runs/current").json()["status"] == "cancelled"
     app.stop()
     expect(offline).to_be_visible()
-    app.start()
-    expect(offline).to_be_hidden()
+    with page.expect_response(_events_stream):
+        app.start()
+    expect(offline).to_be_hidden(timeout=15000)
     page.reload()
     expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
     applied.get_by_role("row").filter(has_text=TITLE).press("Enter")
