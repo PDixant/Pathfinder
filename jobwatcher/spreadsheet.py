@@ -14,8 +14,11 @@ def csv_text(value):
     """Prevent spreadsheet interpretation without changing the saved source value."""
     if not isinstance(value, str) or not value:
         return value
-    trimmed = value.lstrip().lstrip("\ufeff").lstrip()
-    if value[0] in "\t\r\n" or (trimmed and trimmed[0] in "=+-@"):
+    # Keep scanning when whitespace and BOMs are mixed, not just one run of each.
+    i = 0
+    while i < len(value) and (value[i].isspace() or value[i] == "\ufeff"):
+        i += 1
+    if any(c in value[:i] for c in "\t\r\n") or (i < len(value) and value[i] in "=+-@"):
         return "'" + value
     return value
 
@@ -26,6 +29,9 @@ def web_link(value):
         return False
     try:
         parsed = urlsplit(value)
-        return parsed.scheme in {"http", "https"} and bool(parsed.hostname) and parsed.username is None
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+            return False
+        port = parsed.port  # raises for malformed or out-of-range explicit ports
+        return port is None or port > 0
     except ValueError:
         return False

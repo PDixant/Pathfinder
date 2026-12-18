@@ -1241,19 +1241,43 @@ def create_app(token, dev=False, schedule=False):
             removed = [r for r in fresh if r["company"] in gone and r.get("region") != "From config file"]
             if removed:
                 path = BASE / REMOVED_FILE
-                new_file = not path.exists()
-                columns = list(removed[0].keys())
-                with open(path, "a", newline="", encoding="utf-8-sig") as f:
-                    w = csv.DictWriter(f, fieldnames=["removed"] + columns, extrasaction="ignore")
-                    if new_file:
-                        w.writeheader()
+                # Save the recovery copy before removing anything. A retry of the same
+                # rows on the same day must not append the same recovery entry twice.
+                tmp = path.with_suffix(".saving.csv")
+                try:
+                    archived, columns = [], []
+                    if path.exists():
+                        with open(path, newline="", encoding="utf-8-sig") as f:
+                            reader = csv.DictReader(f)
+                            columns = reader.fieldnames or []
+                            archived = list(reader)
                     today = dt.date.today().isoformat()
-                    for r in removed:
-                        w.writerow({"removed": today, **{k: csv_text(v) for k, v in r.items()}})
-                save_company_rows(cfg, [r for r in fresh if r not in removed])
+                    entries = [{**{k: csv_text(v) for k, v in r.items()}, "removed": today} for r in removed]
+                    columns = list(dict.fromkeys(["removed", *columns, *(k for r in entries for k in r)]))
+                    recorded = {tuple(r.get(k, "") or "" for k in columns) for r in archived}
+                    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+                        w = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+                        w.writeheader()
+                        w.writerows(archived)
+                        for row in entries:
+                            key = tuple(row.get(k, "") or "" for k in columns)
+                            if key not in recorded:
+                                w.writerow(row)
+                                recorded.add(key)
+                    replace_file(tmp, path)
+                except OSError:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        log.warning("Couldn't remove the temporary company archive %s.", tmp.name)
+                    raise HTTPException(409, f"Couldn't save {REMOVED_FILE}. No companies were removed.") from None
+                require_company_rows_saved(cfg, [r for r in fresh if r not in removed])
             out["removed"] = [r["company"] for r in removed]
-        if not companies_file.try_change(change):
-            raise HTTPException(409, "A run is using your company list. Try again when it finishes.")
+        try:
+            if not companies_file.try_change(change):
+                raise HTTPException(409, "A run is using your company list. Try again when it finishes.")
+        except CompanySaveError as exc:
+            raise HTTPException(409, str(exc)) from None
         files.forget("companies")
         if out["removed"]:
             log.info("Removed %d companies Pathfinder couldn't read jobs from (kept in %s).",
@@ -1311,8 +1335,11 @@ def create_app(token, dev=False, schedule=False):
         def change():
             SETTINGS["career_sites"] = bool(cfg["career_sites"]["enabled"])
             out["message"] = add_company(cfg, link, (body.get("name") or "").strip() or None)
-        if not companies_file.try_change(change):
-            raise HTTPException(409, "A run is going. Add the company when it finishes.")
+        try:
+            if not companies_file.try_change(change):
+                raise HTTPException(409, "A run is going. Add the company when it finishes.")
+        except CompanySaveError as exc:
+            raise HTTPException(409, str(exc)) from None
         files.forget("companies")
         return out
 
@@ -1351,8 +1378,11 @@ def create_app(token, dev=False, schedule=False):
         def change():
             added, updated, _ = import_companies(cfg, [path])
             out.update(added=len(added), updated=len(updated))
-        if not companies_file.try_change(change):
-            raise HTTPException(409, "A run is going. Import when it finishes.")
+        try:
+            if not companies_file.try_change(change):
+                raise HTTPException(409, "A run is going. Import when it finishes.")
+        except CompanySaveError as exc:
+            raise HTTPException(409, str(exc)) from None
         path.unlink(missing_ok=True)
         imports.pop(upload_id, None)
         files.forget("companies")

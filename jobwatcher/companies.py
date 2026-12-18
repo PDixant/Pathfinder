@@ -16,6 +16,10 @@ def companies_path(cfg):
     return BASE / cfg.get("companies_file", MY_COMPANIES)
 
 
+class CompanySaveError(OSError):
+    """A requested company-list change did not reach the CSV."""
+
+
 def load_company_rows(cfg):
     """Rows from companies.csv, plus any extra_companies listed in config.toml."""
     rows, path = [], companies_path(cfg)
@@ -56,6 +60,16 @@ def save_company_rows(cfg, rows):
             tmp.unlink(missing_ok=True)
         except OSError:
             log.warning("Couldn't remove the temporary company list %s.", tmp.name)
+
+
+def require_company_rows_saved(cfg, rows):
+    """Use for direct actions that must either commit or report a failure."""
+    try:
+        if save_company_rows(cfg, rows):
+            return
+    except OSError as exc:
+        log.warning("Couldn't replace the company list: %s", exc)
+    raise CompanySaveError(f"Couldn't save {companies_path(cfg).name}. Close it if open and try again.")
 
 
 def reads_website(row):

@@ -24,7 +24,8 @@ from jobwatcher.server import create_app  # noqa: E402
 HOME = jw.BASE
 TOKEN = "test-token"
 FILES = ("companies.csv", "job_watcher_state.json", "postings.db", "postings.db-wal", "postings.db-shm",
-         "job_tracker.xlsx", "all_postings.csv", "job_watcher_state.before-database.json", "companies_removed.csv")
+         "job_tracker.xlsx", "all_postings.csv", "job_watcher_state.before-database.json", "companies_removed.csv",
+         "companies_without_a_board.csv")
 FRESH = jw.dt.datetime.now(jw.dt.timezone.utc) - jw.dt.timedelta(hours=2)
 SLOW = threading.Event()
 STUCK = threading.Event()
@@ -133,6 +134,8 @@ def test_saved_posting_views_work_before_a_scan(tmp_path, monkeypatch, existing)
 
     cfg = {**jw.load_config(), "postings_db": str(tmp_path / "postings.db")}
     monkeypatch.setattr(server, "load_config", lambda: cfg)
+    job = {"key": "job", "notes": "Keep this", "found": FRESH.isoformat(), "company": "Fixture",
+           "title": "Developer", "locations": ["Toronto"], "open": False, "status": "Applied", "region": "Ontario"}
     if existing != "none":
         with closing(jw.sqlite3.connect(jw.db_path(cfg))) as db, db:
             db.execute("CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT)")
@@ -141,6 +144,10 @@ def test_saved_posting_views_work_before_a_scan(tmp_path, monkeypatch, existing)
         with closing(jw.PostingStore(jw.db_path(cfg)).db) as db, db:
             db.execute("INSERT INTO postings (key, title, first_seen, open) VALUES (?, ?, ?, 1)",
                        ("saved", "Existing posting", FRESH.isoformat()))
+    if existing != "none":
+        with closing(jw.sqlite3.connect(jw.db_path(cfg))) as db, db:
+            db.execute("CREATE TABLE jobs (key TEXT PRIMARY KEY, data TEXT NOT NULL, edited TEXT)")
+            db.execute("INSERT INTO jobs (key, data) VALUES (?, ?)", ("job", json.dumps(job)))
 
     with TestClient(create_app(TOKEN), base_url="http://localhost", headers={"X-Token": TOKEN}) as c:
         postings = c.get("/api/postings")
@@ -149,6 +156,7 @@ def test_saved_posting_views_work_before_a_scan(tmp_path, monkeypatch, existing)
         assert c.get("/api/found-on-google").json()["jobs"] == []
         assert c.get("/api/analytics").status_code == 200
     assert jw.edits_in(cfg) == "app"
+    assert jw.load_jobs(cfg) == ({} if existing == "none" else {"job": job})
 
 
 def test_full_run_and_reads(client):
@@ -299,7 +307,8 @@ def test_edits_made_during_a_run_survive_it(client):
         deadline = time.monotonic() + 10
         while client.get("/api/runs/current").json()["done"] < 1 and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert client.patch("/api/jobs", params={"key": key}, json={"status": "Interviewing"}).status_code == 200
+        assert client.patch("/api/jobs", params={"key": key},
+                            json={"status": "Interviewing", "notes": "Keep job notes"}).status_code == 200
         # companies.csv is held by the run, so a company edit is queued
         r = client.patch("/api/companies", params={"name": "Filler 05"}, json={"enabled": False, "notes": "Not hiring"})
         assert r.json()["queued"] is True
@@ -309,7 +318,8 @@ def test_edits_made_during_a_run_survive_it(client):
     finally:
         SLOW.clear()
     wait_for_run(client)
-    assert client.get("/api/jobs").json()[0]["status"] == "Interviewing"
+    job = client.get("/api/jobs").json()[0]
+    assert (job["status"], job["notes"]) == ("Interviewing", "Keep job notes")
     with open(HOME / "companies.csv", encoding="utf-8-sig") as f:
         row = {r["company"]: r for r in csv.DictReader(f)}["Filler 05"]
     assert (row["enabled"], row["notes"]) == ("no", "Not hiring")
@@ -360,6 +370,24 @@ def test_edit_add_and_import_companies(client):
     assert client.post(f"/api/companies/import/{body['id']}").json() == {"added": 1, "updated": 0}
     assert "Pine Labs" in [c["company"] for c in client.get("/api/companies").json()]
     assert client.post("/api/companies/import", params={"filename": "list.pdf"}, content=b"x").status_code == 400
+
+
+def test_add_and_import_do_not_report_success_when_the_company_list_is_locked(client, monkeypatch):
+    preview = client.post("/api/companies/import", params={"filename": "list.csv"},
+                          content=b"Company\nCypress Clinic\n").json()["id"]
+    before = (HOME / "companies.csv").read_bytes()
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jw.companies, "replace_file", blocked)
+        add = client.post("/api/companies/add", json={"link": "https://jobs.lever.co/fernclinic/abc", "name": "Fern Clinic"})
+        confirm = client.post(f"/api/companies/import/{preview}")
+    assert add.status_code == confirm.status_code == 409
+    assert "Couldn't save" in add.json()["detail"] and "Couldn't save" in confirm.json()["detail"]
+    assert (HOME / "companies.csv").read_bytes() == before
+    assert client.post(f"/api/companies/import/{preview}").json() == {"added": 1, "updated": 0}
 
 
 def test_settings_round_trip(client):
@@ -936,10 +964,47 @@ def test_companies_without_a_board_can_be_saved_and_each_has_a_home_page(client)
     assert set(sheet[0]) == {"Company", "Region", "Priority", "Why", "Job system", "Looked up", "Careers page", "Home page"}
 
 
-def test_companies_with_nothing_to_read_can_be_removed_and_are_kept_to_add_back(client):
+def test_company_reports_keep_external_text_literal_without_changing_the_company_list(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from jobwatcher import server
+
+    cfg = {**jw.load_config(), "companies_file": str(tmp_path / "companies.csv"),
+           "postings_db": str(tmp_path / "postings.db")}
+    monkeypatch.setattr(server, "load_config", lambda: cfg)
+    monkeypatch.setattr(server, "BASE", tmp_path)
+    monkeypatch.setattr(server, "STATE_PATH", tmp_path / "state.json")
+    rows = jw.load_company_rows(cfg)
+    title = "=Example Company"
+    rows.append({"company": title, "board": "auto", "status": "not_found", "notes": "@Example note"})
+    assert jw.save_company_rows(cfg, rows)
+
+    with TestClient(create_app(TOKEN), base_url="http://localhost", headers={"X-Token": TOKEN}) as client:
+        exported = client.post("/api/companies/missing/save").json()
+        with open(tmp_path / exported["file"], encoding="utf-8-sig") as file:
+            assert any(row["Company"] == "'" + title for row in csv.DictReader(file))
+        assert any(row["company"] == title for row in jw.load_company_rows(cfg))
+
+        response = client.post("/api/companies/missing/remove")
+        assert response.status_code == 200 and title in response.json()["companies"]
+        with open(tmp_path / response.json()["file"], encoding="utf-8-sig") as file:
+            archived = next(row for row in csv.DictReader(file) if row["company"] == "'" + title)
+        assert archived["notes"] == "'@Example note"
+
+
+def test_companies_with_nothing_to_read_can_be_removed_and_are_kept_to_add_back(client, monkeypatch):
     missing = [m["company"] for m in client.get("/api/companies/missing").json()]
     before = {c["company"] for c in client.get("/api/companies").json()}
     assert missing and "Maple Co" not in missing
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jw.companies, "replace_file", blocked)
+        missed = client.post("/api/companies/missing/remove")
+        assert missed.status_code == 409
+        assert {c["company"] for c in client.get("/api/companies").json()} == before
+
     r = client.post("/api/companies/missing/remove").json()
     assert sorted(r["companies"]) == sorted(missing) and r["count"] == len(missing)
     after = {c["company"] for c in client.get("/api/companies").json()}

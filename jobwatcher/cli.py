@@ -7,7 +7,7 @@ import sys
 import time
 
 from .base import LOG_PATH, SETTINGS, Busy, RunLock, guard_logs, log
-from .companies import companies_path
+from .companies import CompanySaveError, companies_path
 from .config import ConfigError, describe_config, load_config, load_env
 from .discovery import add_company, import_companies
 from .runner import refresh_scores, run_once
@@ -89,7 +89,7 @@ def main():
                         print(message)
                         if not message.startswith("Already"):
                             print(f"Saved to {companies_path(cfg).name}. Run the watcher to read it now.")
-            except (ConfigError, Busy) as exc:
+            except (ConfigError, Busy, CompanySaveError) as exc:
                 log.error("%s", exc)
                 sys.exit(1)
         return

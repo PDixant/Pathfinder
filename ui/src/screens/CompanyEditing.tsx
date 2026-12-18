@@ -34,7 +34,7 @@ export function CompanyForm({ c, locked }: { c: Company; locked: boolean }) {
       const body = Object.fromEntries(changed.map((k) => [k, form[k]]));
       const r = await send<{ queued: boolean; detail?: string }>(
         `companies?name=${encodeURIComponent(c.company)}`, "PATCH", body);
-      toast(r.queued ? r.detail ?? "Saved. It takes effect when the run finishes." : `Saved ${c.company}.`, "good");
+      toast(r.queued ? r.detail ?? "Queued. Pathfinder will retry the save." : `Saved ${c.company}.`, r.queued ? "info" : "good");
       await client.invalidateQueries({ queryKey: ["companies"] });
       client.invalidateQueries({ queryKey: ["companies-missing"] });
     } catch (e) {
@@ -93,7 +93,8 @@ export function CompanyForm({ c, locked }: { c: Company; locked: boolean }) {
         <button className="button" type="submit" disabled={!changed.length || saving}>Save changes</button>
         {changed.length > 0 && <button className="text-button" type="button" onClick={() => setForm(initial())}>Undo</button>}
       </div>
-      {locked && changed.length > 0 && <p className="hint">A run is going, so this takes effect when it finishes.</p>}
+      {c.pending && <p className="hint" role="status">Queued changes aren't in the company file yet. Pathfinder will retry the save.</p>}
+      {locked && changed.length > 0 && <p className="hint">A run is going, so saving will queue this change.</p>}
       {(changed.includes("board") || changed.includes("slug") || changed.includes("careers_url")) && (
         <p className="hint">A new board or careers page is checked fresh on the next run.</p>
       )}

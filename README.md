@@ -59,7 +59,7 @@ git clone https://github.com/PDixant/findJobApplications.git
 > | Key | Turns on | Cost |
 > |---|---|---|
 > | [Serper](https://serper.dev) | Finding new companies with web search | 2,500 free searches |
-> | [Anthropic](https://console.anthropic.com) | Fit scores, tailored resumes, email drafts | Pay per use, with a monthly cap you set |
+> | [Anthropic](https://console.anthropic.com) | Fit scores, tailored resumes, email drafts | Pay per use; Pathfinder can limit monthly requests, not dollars |
 > | [Hunter](https://hunter.io) | Finding recruiters' emails | 50 free a month |
 
 ## Everyday use

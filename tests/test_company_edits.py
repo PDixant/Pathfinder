@@ -64,3 +64,29 @@ def test_an_edit_queued_while_replacing_the_csv_remains_pending(cfg, monkeypatch
         assert tracked.save_company_rows_with_edits(cfg, companies.load_company_rows(cfg)) == [first]
     assert tracked.pending_company_edits(cfg) == [(later[0], "Maple", {"notes": "Newer"})]
     assert companies.load_company_rows(cfg)[0]["notes"] == "First"
+
+
+@pytest.mark.parametrize("operation", ["add", "import"])
+def test_cli_exits_unsuccessfully_if_company_csv_cannot_be_saved(cfg, monkeypatch, capsys, operation):
+    import sys
+
+    from jobwatcher import cli
+
+    sheet = companies.companies_path(cfg).with_name("import.csv")
+    sheet.write_text("Company\nPine Labs\n", encoding="utf-8")
+    options = ["--add", "https://jobs.lever.co/pine", "--name", "Pine Labs"] if operation == "add" else [
+        "--import", str(sheet)]
+    monkeypatch.setattr(sys, "argv", ["pathfinder", *options])
+    monkeypatch.setattr(cli, "load_config", lambda: {**cfg, "career_sites": {"enabled": False}})
+    monkeypatch.setattr(cli, "load_env", lambda: None)
+    monkeypatch.setattr(cli, "guard_logs", lambda: None)
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    monkeypatch.setattr(companies, "replace_file", blocked)
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    assert "Saved to" not in capsys.readouterr().out
+    assert [r["company"] for r in companies.load_company_rows(cfg)] == ["Maple"]

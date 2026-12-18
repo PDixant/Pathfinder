@@ -4,6 +4,7 @@ import datetime as dt
 import pytest
 
 from jobwatcher.store import PostingStore
+from jobwatcher.spreadsheet import csv_text, web_link
 from jobwatcher.tracker import read_excel_edits, write_excel
 from openpyxl import load_workbook
 
@@ -30,6 +31,10 @@ def test_tracker_keeps_text_dates_scores_and_legacy_edits(tmp_path, title):
         assert jobs["E2"].hyperlink.target == "https://example.com/job"
         assert jobs["E3"].hyperlink is None and companies["L2"].hyperlink is None
         assert jobs["A2"].data_type == "d" and jobs["D2"].value == 70
+        assert jobs["A2"].number_format == "yyyy-mm-dd hh:mm"
+        assert jobs.freeze_panes == "A2" and len(jobs.data_validations.dataValidation) == 2
+        assert len(jobs.conditional_formatting) > 0
+        assert not any(c.data_type == "f" for sheet in book for row in sheet for c in row)
     finally:
         book.close()
     assert read_excel_edits(path)["job"]["notes"] == "=Notes"
@@ -51,3 +56,16 @@ def test_postings_csv_guards_text_without_rewriting_postings(tmp_path):
         assert store.open_postings()[0]["title"] == "  =Developer"
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("value", ["\ufeff \ufeff =Developer", " \tDeveloper", "\nDeveloper"])
+def test_csv_keeps_leading_markers_as_literal_text(value):
+    assert csv_text(value) == "'" + value
+    assert csv_text("Regular title, with punctuation") == "Regular title, with punctuation"
+
+
+@pytest.mark.parametrize("value", ["https://example.com:bad/jobs", "https://example.com:65536/jobs",
+                                  "https://example.com:0/jobs"])
+def test_workbook_links_require_valid_web_ports(value):
+    assert not web_link(value)
+    assert web_link("https://example.com:443/jobs")

@@ -694,6 +694,7 @@ def export_drafts(cfg, folder):
     """A drafts folder with, per email, a .md file to read or copy from and an .eml file that
     opens as an unsent, ready-to-edit draft in Outlook or Thunderbird."""
     folder, emails = load_emails(folder)
+    emails = [{**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))} for e in emails]
     out = folder / "drafts"
     out.mkdir(exist_ok=True)
     for i, e in enumerate(emails, start=1):
@@ -709,8 +710,7 @@ def export_drafts(cfg, folder):
         if e.get("linkedin_note"):
             md += ["---", "", "**LinkedIn connection note:**", "", e["linkedin_note"].strip(), ""]
         (out / f"{stem}.md").write_text("\n".join(md), encoding="utf-8")
-        safe = {**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))}
-        msg = build_message(safe, "", unsent=True)  # opens as a draft from your own mail account
+        msg = build_message(e, "", unsent=True)  # opens as a draft from your own mail account
         (out / f"{stem}.eml").write_bytes(msg.as_bytes())
         print(f"  WROTE  {stem}.md and .eml")
     print(f"\n{len(emails)} draft{'s' if len(emails) != 1 else ''} written to {out}. Nothing was sent.\n"
@@ -735,6 +735,8 @@ def drafts_mailbox(imap, fallback):
 
 def make_drafts(cfg, folder):
     folder, emails = load_emails(folder)
+    # Validate the entire packet before creating any drafts or using Gmail credentials.
+    emails = [{**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))} for e in emails]
     address = os.environ.get("GMAIL_ADDRESS", "").strip()
     password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
     if not address or not password:
@@ -753,8 +755,7 @@ def make_drafts(cfg, folder):
     try:
         mailbox = drafts_mailbox(imap, o["drafts_folder"])
         for e in emails:
-            safe = {**e, "attach": approved_resume(cfg, e.get("company", ""), e.get("attach"))}
-            msg = build_message(safe, address)
+            msg = build_message(e, address)
             status, _ = imap.append(f'"{mailbox}"', "\\Draft",
                                     imaplib.Time2Internaldate(time.time()), msg.as_bytes())
             if status != "OK":

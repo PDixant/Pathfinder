@@ -176,6 +176,52 @@ def test_claude_writes_about_that_match_only(home, monkeypatch):
     assert jobs["greenhouse:cedar:2"]["outreach"] == "Prepared" and jobs["greenhouse:cedar:9"]["outreach"] == "Email"
 
 
+def test_fit_tailor_after_scan_drafts_and_followups_share_the_same_allowance(home, tmp_path, monkeypatch):
+    cfg, _ = home
+    ai = outreach_app.ai
+    cfg["ai"].update(monthly_limit=5, score_new_matches=True, resume_tex="resume.tex", resume_rules="rules.md")
+    cfg["outreach"].update(resume="not-present.pdf", tailored_resumes_folder="resumes", verify_emails=False)
+    (tmp_path / "resume.tex").write_text(r"\begin{document}Fixture\end{document}", encoding="utf-8")
+    monkeypatch.setattr(ai, "BASE", tmp_path)
+    monkeypatch.setattr(outreach, "BASE", tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
+    monkeypatch.setattr(ai, "compiler", lambda: (None, None))
+    monkeypatch.setattr(ai, "_about", lambda cfg: "Name: Sam Lee")
+    monkeypatch.setattr(ai, "_posting", lambda cfg, key: (tracked.load_jobs(cfg)[key], "Role description"))
+    monkeypatch.setattr(outreach, "load_about_me", lambda cfg: "Name: Sam Lee")
+    monkeypatch.setattr(outreach_app, "_text_of", lambda cfg, key: "Role description")
+    address, first, second = "rita@maple.example", "greenhouse:cedar:2", "greenhouse:alder:0"
+    called = []
+
+    def vendor(payload, *, timeout):
+        tool = payload["tool_choice"]["name"]
+        called.append((tool, payload["messages"][0]["content"][-1]["text"]))
+        return {
+            "record_fit": {"verdict": "APPLY", "score": 90},
+            "save_resume": {"tex": r"\begin{document}Fixture\end{document}"},
+            "save_drafts": {"emails": [{"to": address, "subject": "Original", "body": "Original text"}]},
+        }[tool]
+
+    monkeypatch.setattr(ai, "tool_call", vendor)
+    ai.give_consent(cfg)
+    assert ai.score_new(cfg, [second], automatic=True) == 0 and not called
+    assert ai.fit(cfg, first)["score"] == 90
+    assert ai.tailor(cfg, first)["pdf"] is None
+    ai.set_automatic_consent(cfg, True)
+    assert ai.score_new(cfg, [second], automatic=True) == 1
+    draft, = outreach_app.write_drafts(cfg, "Cedar", [address], key=first)
+    outreach_app.mark_sent(cfg, draft["id"])
+    follow_up, = outreach_app.write_drafts(cfg, "Cedar", [address], follow_up=True)
+    assert follow_up["subject"] == "Re: Original" and "Original text" in called[-1][1]
+    assert [tool for tool, _ in called] == ["record_fit", "save_resume", "record_fit", "save_drafts", "save_drafts"]
+    assert ai.used_this_month(cfg) == 5
+    with pytest.raises(ai.AIProblem, match="limit of 5"):
+        ai.fit(cfg, first)
+    with pytest.raises(outreach_app.OutreachProblem, match="limit of 5"):
+        outreach_app.write_drafts(cfg, "Cedar", [address], follow_up=True)
+    assert len(called) == 5
+
+
 def test_picked_companies_are_looked_up_in_order_until_hunter_refuses(home, monkeypatch):
     cfg, asked = home
     each = []
