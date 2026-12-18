@@ -92,7 +92,7 @@ cd findJobApplications
 | **Check for jobs now** | Press **Run now** in the top bar. The arrow beside it is **Other ways to run**. If a newer Pathfinder is out, it first shows what changed and offers to update, then runs. Progress stays in that same control on every screen, and **Today** still lists each step: reading the job boards, then saving the postings, finding your matches and saving your tracker. While the window is open, it also checks by itself a few times a day. |
 | **See what's new since last time** | **Today** splits new matches into **From your last run** and **Earlier in the last day**, so a morning run shows exactly what was posted overnight. In **Jobs**, the **Found** filter does the same, and a dot marks each job your last run found. |
 | **Change what it looks for** | Open **Settings**. The **In plain words** card sums up what your settings do and marks what your unsaved changes affect. |
-| **Use a new resume** | **Settings → Which jobs → Replace resume**. Your skills are read again, and the old file is kept. |
+| **Use a new resume** | **Settings → Which jobs**: **Replace PDF** and/or **Replace .tex**. Skills re-read from the PDF; Convert needs the `.tex`. The file you replace is kept in `resume/previous`. |
 | **See why a job is missing** | **Jobs → Found on Google** says what happened to each job the web search returned, like "Not in your regions" or "Posted Dec 1, past your 24 hour limit". |
 | **Write your own search** | **Settings → Finding companies → Search builder**: pick job boards, titles and places, and it writes searches Google reads in full. |
 | **Change how it looks** | **Settings → Appearance**: light, dark, or match your computer, and a theme: Kanso and its colours, Sandhyā or Utthāna. |

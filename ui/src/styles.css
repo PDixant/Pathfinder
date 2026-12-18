@@ -1761,14 +1761,15 @@ table.data[aria-label="Found on Google"] { min-width: 780px; } /* on a phone it 
 .builder-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s4); margin-top: var(--s3); font: 400 13px/18px var(--font-sans); }
 .builder-meta .is-over { color: var(--negative); font-weight: 500; }
 
-/* Settings, Which jobs: your resume */
-.resume-upload { margin: var(--s5) 0 var(--s5); }
+/* Settings, Which jobs: PDF resume + LaTeX resume, as two uploads */
+.resume-upload { display: grid; gap: var(--s4); margin: var(--s5) 0 var(--s5); }
 .resume-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s5); padding: var(--s5); border: 1px solid var(--line-hair); border-radius: var(--r-s); background: var(--surface-sunken); }
 .resume-drop.is-over { border: 1px dashed var(--paint-text, var(--light)); }
 .resume-drop p { margin: 0; }
 .resume-drop > div { flex: 1 1 240px; min-width: 0; }
+.resume-slot-label { margin: 0 0 var(--s2); font: 500 13px/16px var(--font-sans); color: var(--text-secondary); }
 .resume-now { display: flex; align-items: center; gap: var(--s2); font: 500 14px/20px var(--font-sans); color: var(--text); overflow-wrap: anywhere; }
-.resume-upload > .hint { margin: var(--s3) 0 0; }
+.resume-upload > .hint { margin: 0; }
 .resume-problem { display: flex; gap: var(--s2); margin: var(--s3) 0 0; font: 400 14px/20px var(--font-sans); color: var(--negative); }
 .resume-problem .icon { flex: none; margin-top: 2px; }
 

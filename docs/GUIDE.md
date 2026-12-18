@@ -55,7 +55,7 @@ Settings has seven tabs:
 
 ## Your resume
 
-**Settings → Which jobs → Your resume → Upload resume.** Choose a PDF, and Pathfinder saves it as `resume/resume.pdf`, where fit scores and recruiter emails look for it. Add a `.tex` as well for tailored resumes. Replacing one keeps the old file in `resume/previous`.
+**Settings → Which jobs → Your resume** has two uploads. **Upload PDF** saves `resume/resume.pdf` for skills, Match ranking, fit scores, and recruiter emails. **Upload .tex** saves `resume/resume.tex` for Convert / Tailor. Replacing one keeps the old copy in `resume/previous` and leaves the other file alone.
 
 Pathfinder then reads your skills from it, on your computer and without AI:
 

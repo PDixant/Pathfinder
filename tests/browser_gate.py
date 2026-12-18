@@ -322,15 +322,17 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     page = pages(app)
     app.open(page)
     _nav(page, "Settings").click()
-    upload = page.get_by_label("Resume file", exact=True)
-    expect(page.get_by_text("No resume yet")).to_be_visible()
+    upload = page.get_by_label("LaTeX resume file", exact=True)
+    expect(page.get_by_text("No PDF yet")).to_be_visible()
+    expect(page.get_by_text("No .tex yet")).to_be_visible()
     with page.expect_response(_response("resume", "POST")) as imported:
         upload.set_input_files({
             "name": "fixture.tex", "mimeType": "application/x-tex",
             "buffer": b"\\documentclass{article}\\begin{document}Fixture resume\\end{document}",
         })
     assert imported.value.ok
-    expect(page.get_by_text(re.compile(r"resume\.tex for tailored resumes"))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
+    expect(page.get_by_role("button", name="Replace .tex")).to_be_visible()
     titles = page.get_by_role("textbox", name="Add to Job titles", exact=True)
     with page.expect_response(_response("settings/preview", "POST")) as preview:
         titles.fill("Fixture developer")
@@ -343,7 +345,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     expect(page.get_by_text("Saved. Your matches update on the next run", exact=False)).to_be_visible()
     page.reload()
     expect(page.get_by_role("button", name="Remove Fixture developer", exact=True)).to_be_visible()
-    expect(page.get_by_text(re.compile(r"resume\.tex for tailored resumes"))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
 
 
 def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
@@ -527,13 +529,14 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     writer.add_blank_page(72, 72)
     writer.write(pdf)
     with page.expect_response(_response("resume", "POST")) as uploaded:
-        page.get_by_label("Resume file", exact=True).set_input_files({
+        page.get_by_label("PDF resume file", exact=True).set_input_files({
             "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": pdf.getvalue(),
         })
     assert uploaded.value.ok
-    replace = page.get_by_role("button", name="Replace resume")
+    replace = page.get_by_role("button", name="Replace PDF")
     expect(replace).to_be_visible()
     assert "primary" not in (replace.get_attribute("class") or "")
+    expect(page.get_by_role("button", name="Upload .tex")).to_be_visible()
 
     with page.expect_response(_response("settings/preview", "POST")) as copied:
         page.get_by_role("button", name="Copy TOML").click()
