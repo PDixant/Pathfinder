@@ -308,7 +308,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert preview.value.ok
     expect(page.get_by_role("heading", name="In plain words")).to_be_visible()
     with page.expect_response(_response("settings", "PUT")) as save:
-        page.get_by_role("button", name="Save changes").click()
+        page.get_by_role("button", name=re.compile(r"^Save changes")).click()
     assert save.value.ok
     expect(page.get_by_text("Saved. Your matches update on the next run", exact=False)).to_be_visible()
     page.reload()
@@ -423,3 +423,81 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     page.get_by_role("button", name="Clear all").click()
     expect(saved).to_have_value("")
     expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
+
+
+def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
+    """Which jobs shows the core skill dozen, one Copy TOML, and the save bar blocks leaving."""
+    import io
+
+    from pypdf import PdfWriter
+
+    from jobwatcher.skills import SKILLS
+
+    app = apps()
+    app.api("settings", "PUT", json={"changes": {"resume": {"skills": list(SKILLS)}}})
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Settings").click()
+    expect(page.locator(".skill-pill")).to_have_count(12)
+    expect(page.get_by_role("button", name="Java", exact=True)).to_have_count(0)
+    page.get_by_role("button", name=re.compile(r"^Languages")).click()
+    expect(page.get_by_role("button", name="Java", exact=True)).to_be_visible()
+    assert page.locator(".skill-pill").count() < 40
+    expect(page.get_by_role("button", name=re.compile(r"Copy"))).to_have_count(1)
+    expect(page.get_by_role("button", name="Copy TOML")).to_be_visible()
+    for switch in page.locator(".settings-forms .switch").all():
+        assert switch.inner_text().strip() == ""
+
+    typescript = page.get_by_role("button", name="TypeScript", exact=True)
+    expect(typescript).to_have_attribute("aria-pressed", "true")
+    typescript.click()
+    expect(page.get_by_role("status").filter(has_text="Removed TypeScript.")).to_be_visible()
+    page.get_by_role("button", name="Undo").click()
+    expect(typescript).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
+
+    folder = app.api("meta").json()["folder"]
+    opener = page.get_by_role("button", name="Open folder")
+    expect(opener).to_have_attribute("title", folder)
+    expect(page.get_by_text(folder, exact=False)).to_have_count(0)
+
+    pdf = io.BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(72, 72)
+    writer.write(pdf)
+    with page.expect_response(_response("resume", "POST")) as uploaded:
+        page.get_by_label("Resume file", exact=True).set_input_files({
+            "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": pdf.getvalue(),
+        })
+    assert uploaded.value.ok
+    replace = page.get_by_role("button", name="Replace resume")
+    expect(replace).to_be_visible()
+    assert "primary" not in (replace.get_attribute("class") or "")
+
+    with page.expect_response(_response("settings/preview", "POST")) as copied:
+        page.get_by_role("button", name="Copy TOML").click()
+    assert copied.value.ok and "skills" in copied.value.json()["toml"]
+    expect(page.get_by_text("Copied settings as TOML.")).to_be_visible()
+
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    sites = page.locator(".site-grid-wrap").first
+    expect(sites.get_by_role("checkbox", name="Ashby")).to_be_checked()
+    expect(sites.get_by_role("checkbox", name="Workday")).not_to_be_checked()
+    sites.get_by_role("button", name="Select all").click()
+    expect(sites.get_by_role("checkbox", name="Workday")).to_be_checked()
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Appearance").click()
+    expect(page.get_by_role("heading", name="Appearance")).to_be_visible()
+    expect(page.locator(".skill-pill")).to_have_count(0)
+
+    blocked = []
+    page.once("dialog", lambda dialog: blocked.append(dialog.message) or dialog.dismiss())
+    _nav(page, "Jobs").click()
+    assert blocked and "unsaved" in blocked[0].lower()
+    expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
+    with page.expect_response(_response("settings", "PUT")) as save:
+        page.keyboard.press("Control+s")
+    assert save.value.ok
+    expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
+    _nav(page, "Jobs").click()
+    expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()

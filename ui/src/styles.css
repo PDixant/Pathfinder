@@ -1463,12 +1463,40 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 .popover .news-title { font-size: 14px; line-height: 20px; }
 .update-step { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s4); }
 
-/* Settings: every field's whole value can be copied, as one CSV line for lists */
+/* Settings: one Copy TOML in the header, not a Copy on every field */
 .field-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
-.copy-field { display: inline-flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--text-tertiary); }
-.copy-field:hover:not(:disabled) { color: var(--text); }
-.copy-field:disabled { color: var(--text-disabled); cursor: default; }
-.copy-field .icon { flex: none; }
+.settings-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4); flex: 1 1 100%; }
+.file-pill { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--s4); border-radius: var(--r-pill); background: var(--surface-sunken); font: 400 13px/20px var(--font-mono); color: var(--text); }
+.head-actions .text-button { display: inline-flex; align-items: center; gap: var(--s2); }
+.save-kbd { margin-left: var(--s2); font: 500 11px/16px var(--font-sans); letter-spacing: 0.04em; opacity: 0.8; }
+.site-grid-wrap { width: 100%; display: flex; flex-direction: column; gap: var(--s3); }
+.site-grid-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
+.site-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s3) var(--s4); width: 100%; }
+.skill-field { width: 100%; display: flex; flex-direction: column; gap: var(--s3); }
+.skill-search { position: relative; width: 100%; }
+.skill-search input { width: 100%; }
+.skill-suggest {
+  position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: var(--s2); list-style: none;
+  background: var(--surface-raised); border-radius: var(--r-s); box-shadow: var(--e2), 0 0 0 1px var(--line-hair); max-height: 240px; overflow: auto;
+}
+.skill-suggest button {
+  display: flex; width: 100%; justify-content: space-between; gap: var(--s3); text-align: left;
+  border: 0; background: transparent; padding: var(--s2) var(--s3); border-radius: var(--r-xs); cursor: pointer; font: 400 14px/20px var(--font-sans); color: var(--text);
+}
+.skill-suggest button[aria-selected="true"], .skill-suggest button:hover { background: var(--surface-sunken); }
+.skill-group-label, .skill-group {
+  display: flex; align-items: center; gap: var(--s2); margin: 0; padding: var(--s2) 0;
+  font: 500 14px/20px var(--font-sans); color: var(--text-secondary);
+}
+.skill-group { border: 0; background: none; cursor: pointer; }
+.skill-group:hover { color: var(--text); }
+.skill-pills { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.skill-pill {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 var(--s3); border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong); background: transparent; color: var(--text-secondary); cursor: pointer; font: 400 14px/20px var(--font-sans);
+}
+.skill-pill.is-on { background: var(--surface-sunken); color: var(--text); border-color: transparent; }
+.skill-pill:hover { color: var(--text); border-color: var(--text-secondary); }
 
 .search-pager { margin-top: var(--s4); }
 
@@ -1495,10 +1523,6 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 .key-note { display: block; max-width: 60ch; font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 
 /* Settings: which folder this Pathfinder uses */
-.your-folder { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); margin-top: var(--s3); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
-.your-folder code { font: 400 13px/20px var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
-.your-folder .text-button { display: inline-flex; align-items: center; gap: var(--s2); }
-
 /* Companies: finding new companies (new companies a day, and what each search found) */
 .finding { margin-bottom: var(--s8); }
 .finding-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s5); margin-bottom: var(--s5); }
@@ -1655,8 +1679,8 @@ table.data[aria-label="Found on Google"] { min-width: 780px; } /* on a phone it 
 
 /* Settings, Which jobs: your resume */
 .resume-upload { margin: var(--s5) 0 var(--s5); }
-.resume-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s5); padding: var(--s5); border: 1px dashed var(--line-strong); border-radius: var(--r-s); }
-.resume-drop.is-over { border-style: solid; background: var(--surface-sunken); }
+.resume-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s5); padding: var(--s5); border: 1px solid var(--line-hair); border-radius: var(--r-s); background: var(--surface-sunken); }
+.resume-drop.is-over { border: 1px dashed var(--paint-text, var(--light)); }
 .resume-drop p { margin: 0; }
 .resume-drop > div { flex: 1 1 240px; min-width: 0; }
 .resume-now { display: flex; align-items: center; gap: var(--s2); font: 500 14px/20px var(--font-sans); color: var(--text); overflow-wrap: anywhere; }

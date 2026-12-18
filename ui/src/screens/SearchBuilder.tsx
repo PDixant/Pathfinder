@@ -4,7 +4,7 @@ import { send } from "../api";
 import { External, Icon } from "../components/bits";
 import { n } from "../format";
 import { toast } from "../live";
-import { Chips } from "./Settings";
+import { Chips, SITE_IDS, SiteGrid } from "./Settings";
 
 // The search builder: pick job boards, titles and places, and get searches that fit Google's limit,
 // with what they cost and what would waste them. The server writes them, so they match the built ones.
@@ -15,10 +15,6 @@ type Built = {
   queries_per_run: number; queries_per_month: number; limit: number;
 };
 
-const BOARDS: [string, string][] = [
-  ["ashby", "Ashby"], ["greenhouse", "Greenhouse"], ["lever", "Lever"], ["workday", "Workday"], ["workable", "Workable"],
-  ["smartrecruiters", "SmartRecruiters"], ["gem", "Gem"], ["rippling", "Rippling"], ["breezy", "Breezy HR"], ["bamboohr", "BambooHR"],
-];
 const EMPTY: Want = { sites: ["ashby", "greenhouse"], titles: [], places: [], mention: [], skip_titles: [], skip_words: [] };
 const plural = (count: number, one: string, many: string) => `${n(count)} ${count === 1 ? one : many}`;
 
@@ -57,14 +53,7 @@ export function SearchBuilder({ start, own, onAdd }: {
 
       <fieldset className="builder-field">
         <legend>Job boards</legend>
-        <div className="choice-group">
-          {BOARDS.map(([id, name]) => (
-            <label key={id} className="check">
-              <input type="checkbox" checked={want.sites.includes(id)}
-                onChange={(e) => change({ sites: e.target.checked ? [...want.sites, id] : want.sites.filter((x) => x !== id) })} />{name}
-            </label>
-          ))}
-        </div>
+        <SiteGrid options={SITE_IDS} value={want.sites} onChange={(sites) => change({ sites })} label="Job boards" />
       </fieldset>
       <Part title="Job titles" note="Any of these, in the title. Whole titles work best: Software Engineer, UX Engineer.">
         <Chips value={want.titles} onChange={(titles) => change({ titles })} label="job titles" /></Part>

@@ -133,6 +133,21 @@ def test_analytics_chart_fills_stay_off_paper_white():
     assert "--an-count" in block and "is-yield" in block and "is-strong" in block
 
 
+def test_settings_sources_keep_one_copy_and_a_quiet_switch():
+    """Settings load: one Copy TOML, no per-field Copy, Replace resume is the outline button, toasts can wait."""
+    root = Path(__file__).resolve().parents[1]
+    settings = (root / "ui" / "src" / "screens" / "Settings.tsx").read_text(encoding="utf-8")
+    resume = (root / "ui" / "src" / "screens" / "ResumeUpload.tsx").read_text(encoding="utf-8")
+    live = (root / "ui" / "src" / "live.ts").read_text(encoding="utf-8")
+    assert "Copy TOML" in settings and "CopyField" not in settings
+    assert 'value ? "On" : "Off"' not in settings
+    assert "setLeaveGuard" in settings and "Control+S" in settings
+    assert 'r?.pdf ? "button small" : "button primary"' in resume
+    assert "Replace resume" in resume
+    assert "export function toastDurationMs" in live
+    assert "persist" in live
+
+
 def test_keyboard_focus_stays_in_the_open_note(tmp_path):
     """A refresh of the job list must not move focus from the note being typed."""
     pytest.importorskip("playwright.sync_api")

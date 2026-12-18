@@ -417,6 +417,8 @@ def test_settings_round_trip(client):
         assert next(f for f in jobs["fields"] if f["key"] == "max_age_hours")["value"] == 24
         preview = client.post("/api/settings/preview", json={"changes": {"jobs": {"max_age_hours": 48}}})
         assert "48" in preview.json()["explain"]
+        assert "max_age_hours = 48" in preview.json()["toml"]
+        assert client.post("/api/settings/preview", json={"changes": {}}).json()["toml"] == original
         summary = preview.json()["summary"]
         assert next(c for c in summary["checks"] if c["id"] == "age")["text"] == "Within the last 2 days"
         assert next(c for c in got["summary"]["checks"] if c["id"] == "age")["text"] == "Within the last 24 hours"

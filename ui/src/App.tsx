@@ -9,7 +9,7 @@ import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
 import { HelpButton } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
-import { connect, dismissToast, onLiveRefresh, setRun, useLive, type RefreshKind } from "./live";
+import { connect, dismissToast, holdToast, onLiveRefresh, releaseToast, setRun, useLive, type RefreshKind } from "./live";
 import { useCompanies, useMeta, useSummary } from "./queries";
 import { go, useRoute, type Screen } from "./router";
 import { Companies } from "./screens/Companies";
@@ -177,7 +177,10 @@ export function App() {
       {setup.data && !setup.data.needed && <WhatsNew />}
       <div className="toasts" aria-live="polite">
         {live.toasts.map((t) => (
-          <div key={t.id} className={`toast tone-${t.tone}`} role={t.tone === "bad" ? "alert" : "status"}>
+          <div key={t.id} className={`toast tone-${t.tone}`} role={t.tone === "bad" ? "alert" : "status"}
+            onMouseEnter={() => holdToast(t.id)} onMouseLeave={() => releaseToast(t.id)}
+            onFocus={() => holdToast(t.id)}
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) releaseToast(t.id); }}>
             {t.tone === "bad" && <span className="toast-mark"><Icon name="alert" /></span>}
             <span>{t.text}</span>
             {t.action && (
