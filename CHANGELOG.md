@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.8 (2026-12-18): Convert uses XeLaTeX for fontspec
+
+**Fixed**
+
+- **Converted resumes that use fontspec / Mona Sans build with XeLaTeX or LuaLaTeX**, not pdflatex. Pathfinder also writes a `% !TEX program = xelatex` hint for Overleaf, and says clearly when only the wrong engine is installed.
+
 ## 1.9.7 (2026-12-18): Resume Open opens the folder
 
 **Changed**

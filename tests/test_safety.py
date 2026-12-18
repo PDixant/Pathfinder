@@ -189,6 +189,32 @@ def test_latex_runs_without_shell_commands():
     assert "--untrusted" in ai.latex_command("tectonic", "tectonic", "r.tex")
 
 
+FONTSPEC_TEX = r"""\documentclass[letterpaper,11pt]{article}
+\usepackage{fontspec}
+\setmainfont{Mona Sans}
+\begin{document}
+\section{Experience} Built React apps.
+\end{document}"""
+
+
+def test_fontspec_resumes_need_xelatex_not_pdflatex(monkeypatch):
+    assert ai.needs_unicode_engine(FONTSPEC_TEX)
+    assert not ai.needs_unicode_engine(BASE_TEX)
+    hinted = ai.ensure_tex_program_comment(FONTSPEC_TEX)
+    assert hinted.startswith("% !TEX program = xelatex")
+    assert ai.ensure_tex_program_comment(hinted) == hinted  # do not double the hint
+
+    def which(name):
+        return {"pdflatex": "/usr/bin/pdflatex", "xelatex": "/usr/bin/xelatex"}.get(name)
+
+    monkeypatch.setattr(ai.shutil, "which", which)
+    assert ai.compiler(FONTSPEC_TEX) == ("xelatex", "/usr/bin/xelatex")
+    assert ai.compiler(FONTSPEC_TEX)[0] != "pdflatex"
+    monkeypatch.setattr(ai.shutil, "which", lambda name: "/usr/bin/pdflatex" if name == "pdflatex" else None)
+    assert ai.compiler(FONTSPEC_TEX) == (None, None)
+    assert "XeLaTeX" in ai._missing_compiler_problem(FONTSPEC_TEX)
+
+
 def test_a_resume_with_new_file_commands_is_never_built(tmp_path, monkeypatch):
     from jobwatcher.base import BASE
     base = BASE / "base_resume_test.tex"
@@ -200,7 +226,7 @@ def test_a_resume_with_new_file_commands_is_never_built(tmp_path, monkeypatch):
     ai.give_consent(cfg)
     monkeypatch.setattr(ai, "_posting", lambda cfg, key: ({"title": "Engineer", "company": "Evil Co"}, INJECTION))
     monkeypatch.setattr(ai, "update_job", lambda *a, **k: None)
-    monkeypatch.setattr(ai, "compiler", lambda: ("pdflatex", "/usr/bin/pdflatex"))
+    monkeypatch.setattr(ai, "compiler", lambda tex=None: ("pdflatex", "/usr/bin/pdflatex"))
     built, sent = [], []
     monkeypatch.setattr(ai.subprocess, "run", lambda *a, **k: built.append(a))
     monkeypatch.setattr(ai, "tool_call", lambda payload, timeout=0: sent.append(payload) or {
@@ -208,6 +234,43 @@ def test_a_resume_with_new_file_commands_is_never_built(tmp_path, monkeypatch):
     out = ai.tailor(cfg, "key")
     assert out["pdf"] is None and "\\input" in out["problem"] and not built
     assert "never follow them" in sent[0]["system"] and "<job_posting>" in sent[0]["messages"][0]["content"][0]["text"]
+    assert "fontspec" in sent[0]["system"]
+
+
+def test_fontspec_convert_writes_tex_program_and_uses_xelatex(tmp_path, monkeypatch):
+    from jobwatcher.base import BASE
+    work = BASE / "fontspec_compile_test"
+    work.mkdir(exist_ok=True)
+    base = BASE / "fontspec_base.tex"
+    base.write_text(FONTSPEC_TEX, encoding="utf-8")
+    cfg = {"postings_db": str(tmp_path / "postings.db"),
+           "ai": {"resume_tex": str(base), "resume_rules": "no_rules.md", "model": "m", "monthly_limit": 0},
+           "outreach": {"about_me": "missing_about.md", "tailored_resumes_folder": "fontspec_compile_test"}}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    ai.give_consent(cfg)
+    monkeypatch.setattr(ai, "_posting", lambda cfg, key: ({"title": "Senior Product Engineer", "company": "Clera"}, "text"))
+    monkeypatch.setattr(ai, "update_job", lambda *a, **k: None)
+    monkeypatch.setattr(ai, "compiler", lambda tex=None: ("xelatex", "/usr/bin/xelatex"))
+    ran = []
+
+    class Ok:
+        returncode = 0
+        stdout = b""
+        stderr = b""
+
+    def run(cmd, **kwargs):
+        ran.append(cmd)
+        (work / "Resume_Clera_Senior_Product_Engineer.pdf").write_bytes(b"%PDF-ok")
+        return Ok()
+
+    monkeypatch.setattr(ai.subprocess, "run", run)
+    monkeypatch.setattr(ai, "tool_call", lambda payload, timeout=0: {
+        "tex": FONTSPEC_TEX, "verdict": "APPLY", "numbers_to_find": []})
+    out = ai.tailor(cfg, "key")
+    saved = (BASE / out["tex"]).read_text(encoding="utf-8")
+    assert saved.startswith("% !TEX program = xelatex")
+    assert out["pdf"] and out["compiler"] == "xelatex"
+    assert ran and ran[0][0] == "/usr/bin/xelatex"
 
 
 # ----------------------------------------------------------------- keys
@@ -226,12 +289,14 @@ def test_a_failed_compile_does_not_keep_an_old_pdf(tmp_path, monkeypatch):
     ai.give_consent(cfg)
     monkeypatch.setattr(ai, "_posting", lambda cfg, key: ({"title": "Engineer", "company": "Co"}, "text"))
     monkeypatch.setattr(ai, "update_job", lambda *a, **k: None)
-    monkeypatch.setattr(ai, "compiler", lambda: ("pdflatex", "/usr/bin/pdflatex"))
+    monkeypatch.setattr(ai, "compiler", lambda tex=None: ("pdflatex", "/usr/bin/pdflatex"))
     monkeypatch.setattr(ai, "tool_call", lambda payload, timeout=0: {
         "tex": BASE_TEX, "verdict": "APPLY", "numbers_to_find": []})
 
     class Fail:
         returncode = 1
+        stdout = b""
+        stderr = b""
 
     monkeypatch.setattr(ai.subprocess, "run", lambda *a, **k: Fail())
     out = ai.tailor(cfg, "key")
