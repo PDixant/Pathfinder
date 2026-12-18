@@ -37,7 +37,7 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 - 📈 **Shows how it's going.** Analytics for your matches, your applications and which searches pay off.
 - 🔒 **Keeps your data on your machine.** The app talks only to `127.0.0.1`, with a random token each launch. Keys go in your password store when your computer has one. Problem reports are prepared for you to read first, with keys and your user name removed. See [SECURITY](SECURITY.md).
 
-**Recent in [1.8.2](CHANGELOG.md#182-2026-12-18-safer-saves-and-reliability):** an **Applied** tab on Jobs, a five-day default view (your application history stays), queued company saves when the spreadsheet is busy, safer Gmail and resume handling, and updates that install exactly the revision you reviewed.
+**Recent in [1.9.0](CHANGELOG.md#190-2026-12-18-screens-that-use-the-window):** Today, Settings, and Activity fill the window, **Run now** and **?** sit in the top bar, and **Applied** and **Skip** are toggles. On states use the theme's green.
 
 ## Get started
 
@@ -58,7 +58,7 @@ $root = Join-Path $env:USERPROFILE "pathfinder-src"); New-Item -ItemType Directo
 python3 -c "import io,os,subprocess,urllib.request,zipfile; root=os.path.expanduser('~/pathfinder-src'); os.makedirs(root,exist_ok=True); data=urllib.request.urlopen('https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip').read(); zipfile.ZipFile(io.BytesIO(data)).extractall(root); os.chdir(os.path.join(root,'findJobApplications-main')); subprocess.check_call(['sh','install.sh'])"
 ```
 
-To install a [released version](https://github.com/PDixant/findJobApplications/releases) instead, replace `refs/heads/main` in the URL with `refs/tags/v1.8.2` (or the tag you want).
+To install a [released version](https://github.com/PDixant/findJobApplications/releases) instead, replace `refs/heads/main` in the URL with `refs/tags/v1.9.0` (or the tag you want).
 
 ### Or step by step
 

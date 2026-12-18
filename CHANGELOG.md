@@ -5,6 +5,20 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.0 (2026-12-18): Screens that use the window
+
+**Changed**
+
+- **Today, Settings, and Activity fill the window**, the same way Jobs does. Margins shrink with the window, and the columns stack when it gets narrow.
+- **Run now and Help sit in the top bar.** **Run now** is a compact control, with other ways to run beside it, and it still starts, shows progress, and stops a run. **?** opens Report a problem, Suggest a feature, and Support Pathfinder. The forms are the same.
+- **Pipeline opens on the board.** Empty lanes stay narrow, so the stages that have applications keep the room.
+- **Analytics shows Good or Strong yield**, how many of a company's matches are actually strong, not only how many it has.
+- **Settings keeps the core skills in front**, with one **Copy TOML**. The save bar holds the page until you save or choose to leave. Leaving with unsaved changes asks in Pathfinder's own dialog. Removing a skill waits until that save, then one note lists what was dropped, with Undo.
+- **Outreach hides skipped roles**, and picking a contact stays quiet.
+- **Applied and Skip are toggles.** They still appear when you hover or focus a job. **Applied** marks it applied, and a second click, or A, puts it back to New. **Skip** works the same way. Interviewing, Offer, and Rejected still change through **Move**.
+- **On is green.** Checked boxes, switches that are on, selected skills, and filters you have set use the theme's green.
+- **The Jobs note about opened jobs is one line**, with **Show them**, and the close button at the end of the bar.
+
 ## 1.8.2 (2026-12-18): Safer saves and reliability
 
 **Added**
@@ -13,7 +27,6 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 **Changed**
 
-- **Run now and Help sit in the top bar.** **Run now** is a compact control, with other ways to run beside it, and it still starts, shows progress, and stops a run. **?** opens Report a problem, Suggest a feature, and Support Pathfinder. The forms are the same.
 - **Jobs defaults to the last five days.** Choose **Any time** to look further back. The default disk cleanup trims untracked posting data after five days without removing your application history.
 - **Automatic Claude scoring needs its own permission** in Settings, Claude and email. Manual Claude actions ask again to explain what follow-up drafts share. The monthly request limit now includes drafts.
 
