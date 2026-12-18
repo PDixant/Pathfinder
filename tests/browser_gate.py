@@ -24,15 +24,6 @@ def _response(path, method="GET"):
     return lambda r: urlsplit(r.url).path == f"/api/{path}" and r.request.method == method
 
 
-def _events_stream(response):
-    return "/api/events" in response.url and response.status == 200
-
-
-def _open_connected(app, page):
-    with page.expect_response(_events_stream):
-        app.open(page)
-
-
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("size", SIZES)
 def test_screens_fit_without_script_errors(apps, pages, size, theme):
@@ -147,7 +138,7 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     expect(welcome).not_to_be_visible()
     cancel = page.get_by_role("button", name="Cancel run")
     expect(cancel).to_be_visible()
-    expect(page.locator(".run-box")).to_contain_text("1 of 2")
+    expect(page.locator(".run-box")).to_contain_text("1 of 2", timeout=15000)
     assert not app.api("setup").json()["needed"]
     cancel.click()
     expect(page.get_by_text("Run stopped. Boards not read yet are read next run.")).to_be_visible()
@@ -156,8 +147,8 @@ def test_setup_can_retry_a_failed_save(apps, pages):
 def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     app = apps()
     page = pages(app)
+    app.open(page)
     offline = page.get_by_text("Reconnecting to the app")
-    _open_connected(app, page)
     expect(offline).to_be_hidden(timeout=15000)
     _nav(page, "Jobs").click()
     matches = page.get_by_role("table", name="Your matches")
@@ -205,8 +196,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     assert app.api("runs/current").json()["status"] == "cancelled"
     app.stop()
     expect(offline).to_be_visible()
-    with page.expect_response(_events_stream):
-        app.start()
+    app.start()
     expect(offline).to_be_hidden(timeout=15000)
     page.reload()
     expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()

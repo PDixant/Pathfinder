@@ -92,7 +92,7 @@ class FixtureApp:
         self.http.close()
 
     def open(self, page):
-        page.goto(f"{self.origin}/#token={TOKEN}")
+        page.goto(f"{self.origin}/#token={TOKEN}&events={TOKEN}")
 
 
 @pytest.fixture
@@ -282,7 +282,7 @@ def _serve(args):
     server.run_once = offline_run
     server.updates.check = lambda *_args, **_kwargs: {"available": False}
     _seed(Path(os.environ["JOBWATCHER_HOME"]), args.size, args.fresh, args.invalid)
-    app = server.create_app(TOKEN)
+    app = server.create_app(TOKEN, events_token=TOKEN)
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", args.port))
