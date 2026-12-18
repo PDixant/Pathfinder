@@ -340,10 +340,11 @@ function Matches({ applied }: { applied: boolean }) {
         toast("No converted resume for this job yet.", "info");
         return;
       }
-      openSavedResume(details.tailored);
+      // Resume column Open shows the tailored-resumes folder, not the .tex itself.
+      openSavedResume(details.tailored, true);
       setSelected(job.key);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "That resume didn't open.", "bad");
+      toast(e instanceof Error ? e.message : "That folder didn't open.", "bad");
     }
   }, [openSavedResume]);
   const columns = useMemo(
@@ -632,22 +633,25 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => <OutreachSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
-      id: "convert", header: "Resume", size: 148, enableSorting: false,
+      id: "convert", header: "Resume", size: 168, enableSorting: false,
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;
         return (
           <span className="resume-cell">
             {job.tailored && !busy && (
-              <button
-                type="button"
-                className="text-button convert-resume"
-                title="Open the converted resume"
-                aria-label={`Open converted resume for ${job.title}`}
-                onClick={(e) => { e.stopPropagation(); convert.onOpen(job); }}
-              >
-                Open
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="text-button convert-resume"
+                  title="Open the folder with the converted resume"
+                  aria-label={`Open folder with converted resume for ${job.title}`}
+                  onClick={(e) => { e.stopPropagation(); convert.onOpen(job); }}
+                >
+                  Open
+                </button>
+                <span className="resume-cell-sep" aria-hidden="true" />
+              </>
             )}
             <button
               type="button"
@@ -665,7 +669,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
             >
               {busy ? "Converting…" : convert.missingTex ? (
                 <><Icon name="alert" size={13} /> Convert</>
-              ) : job.tailored ? "Again" : "Convert"}
+              ) : job.tailored ? "Convert again" : "Convert"}
             </button>
           </span>
         );

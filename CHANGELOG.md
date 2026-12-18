@@ -5,6 +5,13 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.7 (2026-12-18): Resume Open opens the folder
+
+**Changed**
+
+- **Resume column Open** opens the folder that holds the converted resume, not the `.tex` file.
+- **Open and Convert again** are separated in the Resume column so they read as two actions.
+
 ## 1.9.6 (2026-12-18): Convert resume progress
 
 **Added**
