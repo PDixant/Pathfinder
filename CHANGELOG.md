@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.2 (2026-12-18): Check on Google
+
+**Added**
+
+- **Check on Google.** Jobs, Found on Google lists the searches saved in your settings. Open one, or several, in your browser. A `manual_checks` list in my_settings.toml replaces the searches Pathfinder builds. Those checks are not sent to the search service.
+
 ## 1.9.1 (2026-12-18): Help is in the side menu again
 
 **Fixed**

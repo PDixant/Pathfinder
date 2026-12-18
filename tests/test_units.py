@@ -1654,6 +1654,33 @@ def test_found_on_google_says_why(tmp_path):
     store.close()
 
 
+def test_saved_google_checks_are_not_run_and_bad_urls_are_refused():
+    cfg = jw.load_config()
+    url = "https://www.google.com/search?q=site%3Ajobs.lever.co+intitle%3AFrontend&tbs=qdr%3Ad"
+    saved = {**cfg, "search": {**cfg["search"], "built_queries": False, "my_queries": [], "manual_checks": [
+        {"title": "Frontend", "url": url, "group": "Lever"}]}}
+    assert jw.search_queries(saved) == []
+    got = jw.google_checks(saved)
+    assert got["source"] == "saved" and got["checks"] == [{
+        "id": jw.hashlib.sha256(url.encode()).hexdigest()[:16], "title": "Frontend", "url": url, "group": "Lever"}]
+    fallback = jw.google_checks({**cfg, "search": {**cfg["search"], "built_queries": False, "manual_checks": [],
+                                                   "my_queries": ['site:jobs.lever.co "React"']}})
+    assert fallback["source"] == "searches" and len(fallback["checks"]) == 1
+    assert fallback["checks"][0]["title"] == 'site:jobs.lever.co "React"'
+    assert fallback["checks"][0]["url"] == jw.google_search_url('site:jobs.lever.co "React"', cfg["search"]["look_back"])
+    assert jw.google_checks({**cfg, "search": {**cfg["search"], "manual_checks": []}})["source"] == "searches"
+    for bad in ("http://www.google.com/search?q=a", "https://evil.google.com/search?q=a",
+                "https://www.google.com/search", "https://www.google.com@evil.com/search?q=a",
+                "https://google.com.evil.io/search?q=a", "javascript:alert(1)", ""):
+        with pytest.raises(jw.ConfigError):
+            jw.manual_check_list([{"title": "X", "url": bad}])
+    with pytest.raises(jw.ConfigError):
+        jw.manual_check_list([{"title": "", "url": url}])
+    assert jw.is_google_search_url(url)
+    checked = jw._checked({**cfg, "search": {**cfg["search"], "manual_checks": [{"title": "  Frontend  ", "url": "  " + url}]}})
+    assert checked["search"]["manual_checks"] == [{"title": "Frontend", "url": url, "group": ""}]
+
+
 def test_search_builder_writes_efficient_searches():
     from jobwatcher.searchbuilder import build
     cfg = jw.load_config()

@@ -203,6 +203,15 @@ skipped_queries = []
 #   ]
 my_queries = []
 
+# Searches you open yourself from Jobs, Found on Google. Pathfinder does not
+# send these to the search service. Each item needs a title and a Google
+# search address. group is optional and only used as a heading:
+#   manual_checks = [
+#     { title = "Frontend in Vancouver", url = "https://www.google.com/search?q=site%3Ajobs.lever.co+intitle%3AFrontend+Vancouver" },
+#   ]
+# Leave this out, or leave the list empty, and Found on Google offers the
+# searches built above instead. This list is yours, in my_settings.toml.
+
 # Result pages to read per search (10 results a page). 3 to 5 is plenty: most
 # searches run out of fresh results before page 5.
 pages_per_query = 3

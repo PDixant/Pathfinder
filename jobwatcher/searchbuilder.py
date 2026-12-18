@@ -2,11 +2,9 @@
 advice on what would waste them. Nothing here sends a search."""
 from __future__ import annotations
 
-from urllib.parse import urlencode
-
 from .base import *  # noqa: F401,F403
-from .config import (LOOK_BACK, MAX_QUERY_WORDS, SEARCH_SITES, built_searches, distinct_terms, most_queries,
-                     query_fits, query_words)
+from .config import (MAX_QUERY_WORDS, SEARCH_SITES, built_searches, distinct_terms, google_search_url,
+                     most_queries, query_fits, query_words)
 from .filters import Rules
 
 # Words that, alone in a title, mostly find jobs outside software.
@@ -46,9 +44,8 @@ def build(want, cfg):
     extra += [f"-intitle:{_term(t)}" for t in skip_titles]
     queries = built_searches([SEARCH_SITES[x] for x in sites], titles, places, [_term(w).strip('"') for w in skip_words],
                              int(s.get("sites_per_search", 2) or 0), " ".join(extra), s.get("provider", "serper"))
-    period = LOOK_BACK[s["look_back"]][0]
     searches = [{"query": q, "words": query_words(q), "fits": query_fits(q, s.get("provider", "serper")),
-                 "url": "https://www.google.com/search?" + urlencode({"q": q, **({"tbs": period} if period else {})})}
+                 "url": google_search_url(q, s["look_back"])}
                 for q in queries]
 
     too_long = sum(1 for x in searches if not x["fits"])

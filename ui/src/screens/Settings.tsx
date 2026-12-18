@@ -633,6 +633,7 @@ function SearchList({ data, unsaved, onEdit, onRemove, onRestore, onBringBack }:
   return (
     <div className="search-list" id="search-list">
       <h3>{unsaved ? "Searches with your unsaved changes" : "Searches each run sends"}</h3>
+      {count > 0 && <p className="hint"><button type="button" className="text-button" onClick={() => go("google")}>Check them on Google</button></p>}
       <p className="hint">
         {count
           ? `${count} ${count === 1 ? "search" : "searches"}, each reading ${data.all_results ? "pages until nothing new turns up" : `up to ${data.pages_per_query} result ${data.pages_per_query === 1 ? "page" : "pages"}`}: up to ${data.queries} queries a run.`
