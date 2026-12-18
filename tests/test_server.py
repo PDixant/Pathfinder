@@ -316,6 +316,29 @@ def test_edits_made_during_a_run_survive_it(client):
     assert not jw.pending_company_edits(jw.load_config())
 
 
+def test_company_edit_remains_pending_if_csv_cannot_be_replaced(client, monkeypatch):
+    cfg = jw.load_config()
+    name = "Filler 07"
+    initial = next(row for row in jw.load_company_rows(cfg) if row["company"] == name)
+
+    def blocked(*args):
+        raise PermissionError("test: spreadsheet in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jw.companies, "replace_file", blocked)
+        failed_write = client.patch("/api/companies", params={"name": name}, json={"notes": "First edit"})
+    assert failed_write.status_code == 200 and failed_write.json()["queued"]
+    assert "isn't in the company file yet" in failed_write.json()["detail"]
+    assert next(row for row in jw.load_company_rows(cfg) if row["company"] == name) == initial
+    pending = next(r for r in client.get("/api/companies").json() if r["company"] == name)
+    assert (pending["notes"], pending["pending"]) == ("First edit", True)
+
+    newer = client.patch("/api/companies", params={"name": name}, json={"notes": "Second edit"})
+    assert newer.json() == {"saved": True, "queued": False}
+    assert next(r for r in jw.load_company_rows(cfg) if r["company"] == name)["notes"] == "Second edit"
+    assert not jw.pending_company_edits(cfg)
+
+
 def test_edit_add_and_import_companies(client):
     r = client.patch("/api/companies", params={"name": "Filler 06"},
                      json={"board": "website", "careers_url": "careers.filler.example/jobs", "slug": ""})

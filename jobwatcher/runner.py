@@ -649,9 +649,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
             changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, track_new,
                                        everyone=only is not None)
             csv_dirty = changed or csv_dirty
-        csv_dirty = take_pending_company_edits(cfg, all_rows) or csv_dirty  # edits made in the app meanwhile
-        if csv_dirty:
-            save_company_rows(cfg, all_rows)
+        save_company_rows_with_edits(cfg, all_rows, dirty=csv_dirty)
 
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")

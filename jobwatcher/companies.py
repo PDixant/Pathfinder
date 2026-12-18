@@ -35,7 +35,7 @@ def load_company_rows(cfg):
 
 
 def save_company_rows(cfg, rows):
-    """Write detected boards, metrics and scores back so the list maintains itself."""
+    """Write the company list; return True only once the new CSV is in place."""
     path = companies_path(cfg)
     file_rows = sorted((r for r in rows if r.get("region") != "From config file"),
                        key=lambda r: (priority_of(r), r["company"].lower()))
@@ -47,9 +47,15 @@ def save_company_rows(cfg, rows):
             writer.writeheader()
             writer.writerows(file_rows)
         replace_file(tmp, path)
+        return True
     except PermissionError:
         log.warning("%s is open in another program; updates will be saved next run.", path.name)
-        tmp.unlink(missing_ok=True)
+        return False
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            log.warning("Couldn't remove the temporary company list %s.", tmp.name)
 
 
 def reads_website(row):

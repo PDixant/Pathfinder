@@ -13,6 +13,7 @@ from __future__ import annotations
 import shutil
 
 from .base import *  # noqa: F401,F403
+from .companies import save_company_rows
 from .config import *  # noqa: F401,F403
 from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
@@ -357,8 +358,8 @@ def queue_company_edit(cfg, company, fields):
     db = connect(cfg)
     try:
         with db:
-            db.execute("INSERT INTO company_edits (company, fields, at) VALUES (?, ?, ?)",
-                       (company, json.dumps(fields), dt.datetime.now(dt.timezone.utc).isoformat()))
+            return db.execute("INSERT INTO company_edits (company, fields, at) VALUES (?, ?, ?)",
+                              (company, json.dumps(fields), dt.datetime.now(dt.timezone.utc).isoformat())).lastrowid
     finally:
         db.close()
 
@@ -384,24 +385,29 @@ def apply_company_edit(row, fields):
         row.update(status="", verified="")
 
 
-def take_pending_company_edits(cfg, rows):
-    """Apply edits the app queued while a run held companies.csv. Call with the run lock held,
-    before saving the rows. Returns True when something changed."""
-    edits = pending_company_edits(cfg)
-    if not edits:
-        return False
-    by_name = {r["company"]: r for r in rows}
-    for _, company, fields in edits:
-        if company in by_name:
-            apply_company_edit(by_name[company], fields)
+def save_company_rows_with_edits(cfg, rows, *, dirty=False):
+    """With the run lock held, acknowledge only edits included in a successful CSV replacement.
+
+    An edit queued during the write or whose company was removed stays pending. Replaying a
+    snapshot after a crash between replace and acknowledgement is safe: edits assign fields.
+    """
+    by_name = {r["company"]: r for r in rows if r.get("region") != "From config file"}
+    applied = []
+    for edit_id, company, fields in pending_company_edits(cfg):
+        if company not in by_name:
+            continue
+        apply_company_edit(by_name[company], fields)
+        applied.append(edit_id)
+    if not (dirty or applied) or not save_company_rows(cfg, rows) or not applied:
+        return []
     db = connect(cfg)
     try:
         with db:
-            db.execute("DELETE FROM company_edits WHERE id <= ?", (edits[-1][0],))
+            db.executemany("DELETE FROM company_edits WHERE id = ?", ((edit_id,) for edit_id in applied))
     finally:
         db.close()
-    log.info("Applied %d company edit%s made in the app during the run.", len(edits), "" if len(edits) == 1 else "s")
-    return True
+    log.info("Saved %d pending company edit%s.", len(applied), "" if len(applied) == 1 else "s")
+    return applied
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

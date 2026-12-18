@@ -1240,21 +1240,31 @@ def create_app(token, dev=False, schedule=False):
             raise HTTPException(400, "Priority must be a whole number (1 is checked first).")
         if "careers_url" in fields and fields["careers_url"] and not str(fields["careers_url"]).startswith("http"):
             fields["careers_url"] = "https://" + str(fields["careers_url"]).strip()
-        rows = files.company_rows(cfg)
+        rows = load_company_rows(cfg)
         if not any(r["company"] == name and r.get("region") != "From config file" for r in rows):
             raise HTTPException(404, "That company is not in your company list.")
 
+        # Queue even when no run is active: this save must follow any older pending changes.
+        edit_id = queue_company_edit(cfg, name, fields)
+        saved = []
+
         def change():
-            fresh = load_company_rows(cfg)
-            row = next(r for r in fresh if r["company"] == name)
-            apply_company_edit(row, fields)
-            save_company_rows(cfg, fresh)
-        if companies_file.try_change(change):
+            saved.extend(save_company_rows_with_edits(cfg, load_company_rows(cfg)))
+
+        try:
+            acquired = companies_file.try_change(change)
+        except OSError:
+            log.exception("Couldn't write the company list. Its pending edits were kept.")
+            acquired = True
+        if acquired:
             files.forget("companies")
+        if edit_id in saved:
             return {"saved": True, "queued": False}
-        queue_company_edit(cfg, name, fields)
+        detail = ("Your change is queued because the company list is in use. Pathfinder will retry the save."
+                  if not acquired else
+                  "Your change is queued but isn't in the company file yet. Pathfinder will retry the save.")
         return {"saved": True, "queued": True,
-                "detail": "A run is using your company list, so this change is applied when the run saves."}
+                "detail": detail}
 
     @app.post("/api/companies/add")
     def add(body: dict = Body(...)):

@@ -473,10 +473,7 @@ def load_everything(cfg, now):
 
 
 def save_everything(cfg, state, rows, excel, csv_changed, since):
-    if jw.take_pending_company_edits(cfg, rows):
-        csv_changed = True
-    if csv_changed:
-        jw.save_company_rows(cfg, rows)
+    jw.save_company_rows_with_edits(cfg, rows, dirty=csv_changed)
     jw.save_state(cfg, state, since)
     scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in rows}
     if not jw.write_excel(excel, state, cfg, scores):
