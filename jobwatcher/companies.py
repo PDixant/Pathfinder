@@ -53,7 +53,7 @@ def save_company_rows(cfg, rows):
         replace_file(tmp, path)
         return True
     except PermissionError:
-        log.warning("%s is open in another program; updates will be saved next run.", path.name)
+        log.warning("Couldn't replace %s; it may be open in another program.", path.name)
         return False
     finally:
         try:

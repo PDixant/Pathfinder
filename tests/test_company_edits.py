@@ -90,3 +90,13 @@ def test_cli_exits_unsuccessfully_if_company_csv_cannot_be_saved(cfg, monkeypatc
     assert exc.value.code == 1
     assert "Saved to" not in capsys.readouterr().out
     assert [r["company"] for r in companies.load_company_rows(cfg)] == ["Maple"]
+
+
+def test_import_without_changes_does_not_claim_to_have_written_the_csv(cfg, monkeypatch, capsys):
+    from jobwatcher.discovery import import_companies
+
+    sheet = companies.companies_path(cfg).with_name("import.csv")
+    sheet.write_text("Company\nMaple\n", encoding="utf-8")
+    monkeypatch.setattr(companies, "replace_file", lambda *args: pytest.fail("No write expected"))
+    assert import_companies(cfg, [sheet]) == ([], [], 1)
+    assert "No changes were needed" in capsys.readouterr().out

@@ -971,8 +971,10 @@ def import_companies(cfg, paths, save=True):
                         by_site.setdefault(site_domain(url), row)
     if not save:
         return added, updated, seen
-    if added or updated:
-        require_company_rows_saved(cfg, rows)
+    if not (added or updated):
+        print(f"Read {seen} company rows. No changes were needed.")
+        return added, updated, seen
+    require_company_rows_saved(cfg, rows)
     print(f"Read {seen} company rows. Added {len(added)} new companies and filled in missing details "
           f"for {len(updated)} you already had. Saved to {companies_path(cfg).name}.")
     regions = Counter(r["region"] for r in added)
