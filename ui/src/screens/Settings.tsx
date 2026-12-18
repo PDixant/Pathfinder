@@ -76,7 +76,7 @@ const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[] = [
   { id: "connections", tab: "claude",
     hay: "people you know linkedin connections csv import" },
   { id: "keys", tab: "keys",
-    hay: "keys and accounts password store serper brave serpapi hunter anthropic gmail ntfy api key" },
+    hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai google claude gmail ntfy api key" },
   { id: "appearance", tab: "appearance",
     hay: "appearance light dark theme density comfortable compact kanso structural tiger eye infrared nori sumi sandhya utthana match my computer" },
   { id: "privacy", tab: "privacy",
@@ -1390,16 +1390,21 @@ const KEY_NOTES: Record<string, string> = {
   SERPAPI_API_KEY: "Finds new companies with Google results. 250 free searches a month.",
   HUNTER_API_KEY: "Finds recruiters' email addresses for Outreach. 50 free credits a month at hunter.io.",
   ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; your monthly limit is in Claude and email.",
+  GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it here so you are not limited to Anthropic; Convert still uses Claude until another provider is chosen.",
+  OPENAI_API_KEY: "OpenAI from platform.openai.com, or another OpenAI-compatible key (OpenRouter, Groq, …). Save it here so you are not limited to Anthropic; Convert still uses Claude until another provider is chosen.",
   GMAIL_ADDRESS: "Only for saving email drafts straight into Gmail. Nothing is ever sent for you.",
   GMAIL_APP_PASSWORD: "A Gmail app password (not your normal one), for saving drafts into Gmail.",
   NTFY_TOPIC: "Phone alerts through the free ntfy app. Anyone who knows the topic name can read the alerts, so make it long and random.",
 };
 
+const AI_KEYS = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"];
+
 function Keys() {
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => api<KeysData>("keys") });
   const data = keys.data;
   const searchKey = { serper: "SERPER_API_KEY", brave: "BRAVE_API_KEY", serpapi: "SERPAPI_API_KEY" }[data?.search_provider ?? "serper"];
-  const shown = data?.keys.filter((k) => !k.name.endsWith("_API_KEY") || ["HUNTER_API_KEY", "ANTHROPIC_API_KEY", searchKey].includes(k.name) || k.set);
+  const shown = data?.keys.filter((k) => !k.name.endsWith("_API_KEY")
+    || ["HUNTER_API_KEY", searchKey, ...AI_KEYS].includes(k.name) || k.set);
   return (
     <section className="card settings-section" aria-labelledby="sec-keys">
       <h2 id="sec-keys">Keys and accounts</h2>
@@ -1407,7 +1412,7 @@ function Keys() {
         {data?.store
           ? `Keys are saved in ${data.store_name ?? "your computer's password store"}, not in a file, and taken out of .env.`
           : "This computer has no password store Pathfinder can use. A key can still go in .env, a plain text file only your account can read; you'll be asked first."}{" "}
-        The command line reads them from the same place.
+        Save Anthropic, Gemini, or OpenAI (and compatible) keys here so AI features are not limited to one vendor. Convert still uses Claude until you can pick another provider. The command line reads keys from the same place.
       </p>
       <ErrorNote error={keys.error} />
       {shown?.map((k) => <KeyRow key={k.name} k={k} />)}

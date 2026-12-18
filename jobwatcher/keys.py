@@ -22,6 +22,8 @@ KEYS = {
     "SERPAPI_API_KEY": "SerpApi",
     "HUNTER_API_KEY": "Hunter (finds recruiters)",
     "ANTHROPIC_API_KEY": "Anthropic (Claude: fit scores, resumes, email drafts)",
+    "GEMINI_API_KEY": "Google Gemini",
+    "OPENAI_API_KEY": "OpenAI (or OpenAI-compatible APIs)",
     "GMAIL_ADDRESS": "Gmail address",
     "GMAIL_APP_PASSWORD": "Gmail app password",
     "NTFY_TOPIC": "ntfy topic (phone alerts)",
@@ -228,6 +230,18 @@ def test_key(name, cfg=None):
                              headers={"x-api-key": value, "anthropic-version": "2023-06-01"})
             if r.status_code != 200:
                 return False, f"Anthropic refused the key ({r.status_code})."
+            return True, "Works. The check is free."
+        if name == "GEMINI_API_KEY":
+            r = requests.get("https://generativelanguage.googleapis.com/v1beta/models", timeout=15,
+                             headers={"x-goog-api-key": value})
+            if r.status_code != 200:
+                return False, f"Google refused the Gemini key ({r.status_code})."
+            return True, "Works. The check is free."
+        if name == "OPENAI_API_KEY":
+            r = requests.get("https://api.openai.com/v1/models", timeout=15,
+                             headers={"Authorization": f"Bearer {value}"})
+            if r.status_code != 200:
+                return False, f"OpenAI refused the key ({r.status_code})."
             return True, "Works. The check is free."
         if name == "SERPAPI_API_KEY":
             r = requests.get("https://serpapi.com/account", params={"api_key": value}, timeout=15)

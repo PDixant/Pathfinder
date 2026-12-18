@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.9 (2026-12-18): More AI keys under Keys
+
+**Added**
+
+- **Gemini and OpenAI API keys** under Settings → Keys, alongside Anthropic. Save and Test them so you are not limited to one AI vendor. Convert still uses Claude until another provider is wired.
+
 ## 1.9.8 (2026-12-18): Convert uses XeLaTeX for fontspec
 
 **Fixed**
