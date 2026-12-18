@@ -361,7 +361,7 @@ iscc packaging\pathfinder.iss                       # optional installer, with I
 
 These builds aren't code-signed, so Windows SmartScreen warns about them. GitHub releases contain the source and its notes. `.github/workflows/windows-candidates.yml` can build an installer and portable ZIP as a CI candidate; that workflow cannot publish a release, and Pathfinder does not install either file automatically.
 
-**Smart App Control** (Windows 11) can also block unsigned helper `.exe` files under `.venv\\Scripts`. The Start menu and Desktop shortcuts therefore open `pythonw.exe` with `app.py` instead of `jobwatcher-app.exe`. If an older shortcut still points at `jobwatcher-app.exe`, run **Install Pathfinder** again to refresh it.
+**Smart App Control** (Windows 11) can also block unsigned helper `.exe` files under `.venv\\Scripts`. The Start menu and Desktop shortcuts therefore open `pythonw.exe` with `app.py` instead of `jobwatcher-app.exe`. A `git pull` alone does **not** rewrite those shortcuts — double-click **Install Pathfinder** again after updating so the Start menu, Desktop, and folder shortcuts are replaced and checked.
 
 ## For developers
 

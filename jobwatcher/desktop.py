@@ -285,16 +285,20 @@ def open_app(argv):
 
 def relaunch():
     """Open Pathfinder again after an update, the way the Desktop shortcut does, so the new
-    version is what runs."""
+    version is what runs. Prefer python.exe + app.py over the unsigned jobwatcher.exe shim so
+    Smart App Control does not block the restart."""
     from .base import BASE, log
     scripts = Path(sys.executable).parent
     app_py = Path(__file__).resolve().parent.parent / "app.py"
     env = {**os.environ, "JOBWATCHER_AFTER_UPDATE": "1"}
     try:
         if sys.platform == "win32":
-            console = scripts / "jobwatcher.exe"
             python = scripts / "python.exe"
-            cmd = [str(console)] if console.exists() else [str(python if python.exists() else sys.executable), str(app_py)]
+            if python.exists() and app_py.exists():
+                cmd = [str(python), str(app_py)]
+            else:
+                console = scripts / "jobwatcher.exe"
+                cmd = [str(console)] if console.exists() else [str(sys.executable), str(app_py)]
             subprocess.Popen(cmd, cwd=str(BASE), env={**env, "JOBWATCHER_RELAUNCHED": "1"},
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors_file(redirect=False),
                              creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
@@ -411,12 +415,69 @@ def use_own_taskbar_icon(platform: str = sys.platform):
         return False
 
 
+def blocked_windows_shortcut(target, arguments=""):
+    """True when a .lnk still opens the unsigned pip shim Smart App Control blocks."""
+    text = f"{target or ''} {arguments or ''}".lower().replace("\\", "/")
+    return "jobwatcher-app.exe" in text or text.rstrip().endswith("/jobwatcher-app")
+
+
+def _install_helpers(root):
+    """Load install/install.py by path (that folder is not an import package)."""
+    import importlib.util
+    path = Path(root) / "install" / "install.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("jobwatcher_install_helpers", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def repair_windows_shortcuts(root, shortcuts):
+    """Rewrite recorded .lnk files that still open jobwatcher-app.exe so they use pythonw + app.py.
+    A git pull alone does not touch those links; Install Pathfinder does. This also repairs them when
+    the app manages to start another way (for example from a terminal)."""
+    if sys.platform != "win32":
+        return []
+    root = Path(root)
+    scripts = root / ".venv" / "Scripts"
+    pythonw = scripts / "pythonw.exe"
+    if not pythonw.exists():
+        pythonw = scripts / "python.exe"
+    app_py = root / "app.py"
+    icon = root / "jobwatcher" / "assets" / "icon.ico"
+    if not pythonw.exists() or not app_py.exists() or not icon.is_file():
+        return []
+    inst = _install_helpers(root)
+    if inst is None:
+        return []
+    done = []
+    for item in shortcuts:
+        path = Path(item)
+        if path.suffix.lower() != ".lnk" or not path.is_file():
+            continue
+        target, arguments = inst.windows_shortcut_target(path)
+        if not blocked_windows_shortcut(target, arguments):
+            continue
+        try:
+            inst.write_windows_shortcut(path, pythonw, inst.win_shortcut_arg(app_py), root, icon)
+            done.append(str(path))
+        except Exception:
+            from .base import log
+            log.warning("Couldn't repair the shortcut %s; run Install Pathfinder again.", path)
+    return done
+
+
 def migrate_install(root=None):
     """Job Watcher is called Pathfinder now. The shortcuts the installer made under the old name take
-    the new one (they open the same program), and a `pathfinder` command joins `jobwatcher`. Only
-    touches what the installer recorded in .venv; runs once, then there's nothing left to do."""
+    the new one (they open the same program), and a `pathfinder` command joins `jobwatcher`. Also
+    rewrites Windows shortcuts that still open the blocked jobwatcher-app.exe shim. Only touches what
+    the installer recorded in .venv."""
     from .base import APP_NAME, OLD_APP_NAMES, SOURCE_DIR, log
-    manifest = Path(root or SOURCE_DIR) / ".venv" / "jobwatcher-install.json"
+    root = Path(root or SOURCE_DIR)
+    manifest = root / ".venv" / "jobwatcher-install.json"
     try:
         made = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -471,6 +532,9 @@ def migrate_install(root=None):
             done.append(f"added the {alias.stem} command")
     except OSError as exc:
         log.warning("Couldn't add the pathfinder command (%s).", exc.__class__.__name__)
+    repaired = repair_windows_shortcuts(root, shortcuts)
+    if repaired:
+        done.append("repaired Start menu and Desktop shortcuts blocked by Smart App Control")
     if shortcuts != made.get("shortcuts", []) or commands != made.get("commands"):
         made.update(shortcuts=shortcuts, commands=commands)
         try:
@@ -478,7 +542,7 @@ def migrate_install(root=None):
         except OSError:
             pass
     if done:
-        log.info("Job Watcher is Pathfinder now: %s.", "; ".join(done))
+        log.info("Pathfinder install catch-up: %s.", "; ".join(done))
     return done
 
 
