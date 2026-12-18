@@ -1,6 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { api, logOpen, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Meta, type PostingPage,
   type Tailored } from "../api";
 import { ActiveFilterStrip, type FilterChip } from "../components/ActiveFilterStrip";
@@ -9,7 +8,7 @@ import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
 import { FitBadge, Flags, GapList, MatchCell, MatchReasons, payText, WORKPLACES, type GapBrief } from "../components/Fit";
 import { toast, useLatestRun } from "../live";
-import { Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
+import { AppColumnDef, Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
 import { ago, day, formatCompactPay, foundAt, fromRun, n, plural, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
 import { go, useRoute } from "../router";
@@ -404,7 +403,7 @@ function OutreachSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; o
 }
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
-  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void): ColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
@@ -818,7 +817,7 @@ function Postings() {
   });
   const clearPostings = () => { setQ(""); setWhere(""); setStatus("open"); setSpan("recent"); setPage(1); };
 
-  const columns = useMemo<ColumnDef<PostingPage["rows"][number], any>[]>(() => [ // eslint-disable-line @typescript-eslint/no-explicit-any
+  const columns = useMemo<AppColumnDef<PostingPage["rows"][number], any>[]>(() => [ // eslint-disable-line @typescript-eslint/no-explicit-any
     { id: "seen", header: "First seen", size: 104,
       cell: (c) => <span className="quiet num" title={when(c.row.original.first_seen)}>{day(c.row.original.first_seen)}</span> },
     { id: "posted", header: "Posted", size: 96, cell: (c) => <span className="quiet num">{day(c.row.original.posted)}</span> },

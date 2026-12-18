@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
 import { RESULT_ORDER, resultInfo, shownResult, type Company } from "../api";
 import { Drawer, Empty, ErrorNote, External, Icon, SearchInput } from "../components/bits";
-import { Table, TableSkeleton } from "../components/Table";
+import { AppColumnDef, Table, TableSkeleton } from "../components/Table";
 import { ago, n, when } from "../format";
 import { useCompanies, useJobs, useSummary } from "../queries";
 import { useLive } from "../live";
@@ -37,7 +36,7 @@ function SiteLink({ c }: { c: Company }) {
   );
 }
 
-const columns: ColumnDef<Company, any>[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
+const columns: AppColumnDef<Company, any>[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
   { id: "company", header: "Company", accessorFn: (c) => c.company.toLowerCase(), size: 240,
     cell: (c) => (
       <span className={`cell-stack ${c.row.original.enabled ? "" : "is-off"}`}>
