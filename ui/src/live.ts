@@ -4,7 +4,8 @@ import { api, eventsUrl, type Run } from "./api";
 
 export type BoardOutcome = "read" | "missing" | "paused" | "error";
 
-type Toast = { id: number; text: string; tone: "good" | "bad" | "info"; action?: { label: string; run: () => void } };
+type ToastAction = { label: string; run: () => void; persist?: boolean };
+type Toast = { id: number; text: string; tone: "good" | "bad" | "info"; action?: ToastAction };
 
 type LiveState = {
   connected: boolean;
@@ -25,6 +26,8 @@ let state: LiveState = {
 };
 const listeners = new Set<() => void>();
 let toastId = 0;
+const toastTimers = new Map<number, number>();
+const toastHolds = new Map<number, number>();
 
 function set(patch: Partial<LiveState>) {
   state = { ...state, ...patch };
@@ -47,12 +50,61 @@ export function useLatestRun(lastRun: string | null): string | null {
   return run?.status === "running" && run.new.length ? run.started : lastRun;
 }
 
-/** A one-line note at the bottom of the window. It leaves after 4 s (6 s when it offers an action),
- *  except a problem, which stays until you close it. */
-export function toast(text: string, tone: Toast["tone"] = "info", action?: Toast["action"]) {
+/** How long a note stays up, in milliseconds. A problem, or an Undo that has to wait, stays until
+ *  you dismiss it (null). Anything else scales with the sentence, from 4 seconds to 10. An action
+ *  gets at least 6 seconds so it can be clicked. */
+export function toastDurationMs(text: string, tone: Toast["tone"], opts: { persist?: boolean; hasAction?: boolean } = {}): number | null {
+  if (opts.persist || tone === "bad") return null;
+  const scaled = Math.min(10_000, Math.max(4_000, 3_000 + 50 * text.length));
+  return opts.hasAction ? Math.max(6_000, scaled) : scaled;
+}
+
+function clearToastTimer(id: number) {
+  const timer = toastTimers.get(id);
+  if (timer !== undefined) window.clearTimeout(timer);
+  toastTimers.delete(id);
+  toastHolds.delete(id);
+}
+
+function armToast(item: Toast) {
+  const persist = item.tone === "bad" || Boolean(item.action?.persist);
+  const ms = toastDurationMs(item.text, item.tone, { persist, hasAction: Boolean(item.action) });
+  if (ms == null) return;
+  clearToastTimer(item.id);
+  toastTimers.set(item.id, window.setTimeout(() => dismissToast(item.id), ms));
+}
+
+/** A one-line note at the bottom of the window. Pass persist on an Undo so it stays until dismissed. */
+export function toast(text: string, tone: Toast["tone"] = "info", action?: ToastAction) {
   const id = ++toastId;
-  set({ toasts: [...state.toasts, { id, text, tone, action }].slice(-3) });
-  if (tone !== "bad") window.setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), action ? 6000 : 4000);
+  const item: Toast = { id, text, tone, action };
+  const next = [...state.toasts, item].slice(-3);
+  for (const old of state.toasts) if (!next.some((t) => t.id === old.id)) clearToastTimer(old.id);
+  set({ toasts: next });
+  armToast(item);
+}
+
+/** Pause a note's timer while the pointer or keyboard is on it. */
+export function holdToast(id: number) {
+  const item = state.toasts.find((t) => t.id === id);
+  if (!item || toastDurationMs(item.text, item.tone, { persist: Boolean(item.action?.persist), hasAction: Boolean(item.action) }) == null) return;
+  toastHolds.set(id, (toastHolds.get(id) ?? 0) + 1);
+  const timer = toastTimers.get(id);
+  if (timer !== undefined) window.clearTimeout(timer);
+  toastTimers.delete(id);
+}
+
+/** Start the timer again once the pointer and keyboard have both left. */
+export function releaseToast(id: number) {
+  const holds = toastHolds.get(id) ?? 0;
+  if (holds > 1) {
+    toastHolds.set(id, holds - 1);
+    return;
+  }
+  if (!holds) return;
+  toastHolds.delete(id);
+  const item = state.toasts.find((t) => t.id === id);
+  if (item) armToast(item);
 }
 
 export function clearUpdateStep() {
@@ -60,6 +112,7 @@ export function clearUpdateStep() {
 }
 
 export function dismissToast(id: number) {
+  clearToastTimer(id);
   set({ toasts: state.toasts.filter((t) => t.id !== id) });
 }
 

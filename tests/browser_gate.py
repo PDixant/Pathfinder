@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 pytest.register_assert_rewrite("browser_fixture")
 from browser_fixture import CLOSED, KEY, OLDER, TITLE
+from ui_gates import contrast_ratio, filter_contract, status_contract
 pytest_plugins = ("browser_fixture",)
 SIZES = {"phone": (390, 844), "desktop": (1366, 800)}
 SCREENS = ("Today", "Jobs", "Companies", "Pipeline", "Outreach", "Analytics", "Activity", "Settings")
@@ -24,6 +25,24 @@ def _response(path, method="GET"):
     return lambda r: urlsplit(r.url).path == f"/api/{path}" and r.request.method == method
 
 
+def test_today_settings_and_activity_fill_the_window(apps, pages):
+    """Those screens use the window like Jobs, and a narrower window does not overflow."""
+    app = apps()
+    page = pages(app, (1800, 1000))
+    app.open(page)
+    for name in ("Today", "Activity", "Settings"):
+        _nav(page, name).click()
+        box = page.locator(".page").bounding_box()
+        assert box and box["width"] > 1400, (name, box)
+        overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 1, (name, overflow)
+    page.set_viewport_size({"width": 900, "height": 800})
+    for name in ("Today", "Activity", "Settings"):
+        _nav(page, name).click()
+        overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 1, (name, overflow)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("size", SIZES)
 def test_screens_fit_without_script_errors(apps, pages, size, theme):
@@ -32,6 +51,15 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     page = pages(app, SIZES[size])
     app.open(page)
     expect(page.get_by_text("No runs yet. Press Run now to check every company.", exact=True)).to_be_visible()
+    help = page.get_by_role("button", name="Help")
+    expect(help).to_be_visible()
+    expect(page.get_by_role("navigation", name="Screens").get_by_text("Report a problem")).to_have_count(0)
+    help.click()
+    menu = page.get_by_role("menu", name="Help")
+    expect(menu.get_by_role("menuitem", name="Report a problem")).to_be_visible()
+    expect(menu.get_by_role("menuitem", name="Suggest a feature")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).not_to_be_visible()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
@@ -138,7 +166,7 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     expect(welcome).not_to_be_visible()
     cancel = page.get_by_role("button", name="Cancel run")
     expect(cancel).to_be_visible()
-    expect(page.locator(".run-box")).to_contain_text("1 of 2", timeout=15000)
+    expect(page.locator(".run-control")).to_contain_text("1 of 2", timeout=15000)
     assert not app.api("setup").json()["needed"]
     cancel.click()
     expect(page.get_by_text("Run stopped. Boards not read yet are read next run.")).to_be_visible()
@@ -154,11 +182,14 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     matches = page.get_by_role("table", name="Your matches")
     expect(matches.get_by_text(TITLE, exact=True)).to_be_visible()
     expect(matches.get_by_text(OLDER, exact=True)).to_have_count(0)
-    page.locator(".run-box").get_by_role("button", name="Run now").click()
+    page.locator(".run-control").get_by_role("button", name="Run now").click()
     cancel = page.get_by_role("button", name="Cancel run")
     expect(cancel).to_be_visible()
-    expect(page.locator(".run-box")).to_contain_text("1 of 2", timeout=15000)
+    expect(page.locator(".run-control")).to_contain_text("1 of 2", timeout=15000)
     match_row = matches.get_by_role("row").filter(has_text=TITLE)
+    expect(match_row.get_by_text("New", exact=True)).to_be_visible()
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).not_to_be_visible()
+    expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
     match_row.press("Enter")
     drawer = page.get_by_role("complementary", name="Details").filter(has_text=TITLE)
     notes = drawer.get_by_role("textbox", name="Your notes")
@@ -169,15 +200,21 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     page.keyboard.press("Escape")
     expect(drawer).not_to_be_visible()
 
+    match_row.hover()
     with page.expect_response(_response("jobs", "PATCH")) as apply:
-        matches.get_by_role("button", name=f"Mark {TITLE} as applied").click()
+        match_row.get_by_role("button", name=f"Applied, {TITLE}").click()
     assert apply.value.ok
     expect(matches.get_by_text(TITLE, exact=True)).to_have_count(1)
-    expect(matches.get_by_role("button", name=f"Mark {TITLE} as not applied", pressed=True)).to_be_visible()
-    expect(matches.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
+    expect(match_row.locator(".status-badge", has_text="Applied")).to_be_visible()
+    match_row.hover()
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_count(1)
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
+    expect(match_row.get_by_role("button", name=f"Skip {TITLE}")).not_to_be_visible()
+    expect(match_row.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
     _tab(page, "Applied").click()
     applied = page.get_by_role("table", name="Applied jobs")
     expect(applied.get_by_text(CLOSED, exact=True)).to_be_visible()
+    applied.get_by_role("row").filter(has_text=TITLE).hover()
     trigger = applied.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")
     trigger.press("Enter")
     choices = page.get_by_role("group", name=f"Status choices for {TITLE}")
@@ -201,11 +238,74 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     app.start()
     expect(offline).to_be_hidden(timeout=15000)
     page.reload()
+    applied.get_by_role("row").filter(has_text=TITLE).hover()
     expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
     applied.get_by_role("row").filter(has_text=TITLE).press("Enter")
     expect(notes).to_have_value("Edited while the fixture scan was running")
     job = next(item for item in app.api("jobs").json() if item["key"] == KEY)
     assert job["applied"] and job["status"] == "Interviewing"
+
+
+def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Pipeline").click()
+    board = page.get_by_role("list", name="Applications by status")
+    expect(board).to_be_visible()
+    expect(board.get_by_role("heading", name="New", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile(r"open matches still New"))).to_be_visible()
+    expect(page.get_by_text("Rated apply", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Shortlisted", exact=True)).to_be_visible()
+    expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
+    expect(page.locator(".stats .week").last).to_have_class(re.compile(r"\bis-current\b"))
+    offer = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Offer", exact=True))
+    interviewing = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Interviewing", exact=True))
+    applied = board.locator(".board-col", has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(offer).to_be_visible()
+    expect(interviewing).to_be_visible()
+    expect(applied).not_to_have_class(re.compile(r"\bis-empty\b"))
+    offer_box = offer.bounding_box()
+    applied_box = applied.bounding_box()
+    assert offer_box and applied_box
+    assert offer_box["width"] <= 56, offer_box
+    assert applied_box["width"] > offer_box["width"] * 2, (applied_box, offer_box)
+    # The board is the default view, so the follow-up list is not sitting on top of it.
+    expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
+
+
+def _rgb(color):
+    nums = [int(n) for n in re.findall(r"\d+", color)[:3]]
+    return nums
+
+
+def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
+    """Unlabelled is last, Good/Strong length is not the company total, and dark fills are not paper-white."""
+    app = apps()
+    app.api("appearance", "PUT", json={"theme": "dark"})
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Analytics").click()
+    expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
+    expect(page.get_by_text("of open")).to_be_visible()
+    levels = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by level", exact=True))
+    expect(levels.locator(".hbar-label").last).to_have_text("Unlabelled")
+    companies = page.locator(".an-card").filter(
+        has=page.get_by_role("heading", name="Companies with the most Good or Strong matches", exact=True))
+    expect(companies.locator(".hbar-fill.is-total")).to_have_count(0)
+    good_bar = companies.locator(".hbar-fill.is-yield").first
+    expect(good_bar).to_be_attached()
+    assert good_bar.evaluate("el => el.getBoundingClientRect().width") < 3
+    places = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by place", exact=True))
+    assert places.locator(".hbar-fill.is-total").first.evaluate("el => el.getBoundingClientRect().width") > 8
+    colors = page.locator(".an-card .hbar-fill, .an-columns .week-bar").evaluate_all(
+        "els => els.map(el => getComputedStyle(el).backgroundColor)")
+    assert colors, "analytics rendered no bars"
+    for color in colors:
+        assert not color.endswith(", 0)"), color
+        nums = _rgb(color)
+        assert nums and min(nums) < 245, color
+        assert tuple(nums) not in ((252, 250, 240), (255, 255, 255)), color
 
 
 def test_settings_import_preview_save_and_reload(apps, pages):
@@ -229,9 +329,513 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert preview.value.ok
     expect(page.get_by_role("heading", name="In plain words")).to_be_visible()
     with page.expect_response(_response("settings", "PUT")) as save:
-        page.get_by_role("button", name="Save changes").click()
+        page.get_by_role("button", name=re.compile(r"^Save changes")).click()
     assert save.value.ok
     expect(page.get_by_text("Saved. Your matches update on the next run", exact=False)).to_be_visible()
     page.reload()
     expect(page.get_by_role("button", name="Remove Fixture developer", exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"resume\.tex for tailored resumes"))).to_be_visible()
+
+
+def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
+    """Status is a stage at rest, filters stay visible as chips, and the inspector sits beside the list."""
+    app = apps()
+    page = pages(app, (1440, 900))
+    app.open(page)
+    _nav(page, "Jobs").click()
+    matches = page.get_by_role("table", name="Your matches")
+    row = matches.get_by_role("row").filter(has_text=TITLE)
+    expect(row).to_be_visible()
+    expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
+    expect(row.get_by_text("New", exact=True)).to_be_visible()
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).not_to_be_visible()
+    row.focus()
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_be_visible()
+    expect(row.get_by_role("button", name=f"Skip {TITLE}")).to_be_visible()
+
+    pay = row.locator(".pay-range")
+    expect(pay).to_have_text("$200k–$300k")
+    expect(row.locator(".pay-unit")).to_have_text("CAD / yr")
+    assert not pay.evaluate("el => el.scrollWidth > el.clientWidth + 1")
+    tag = row.locator(".match-tag").inner_text().strip()
+    assert 0 < len(tag.split()) <= 2, tag
+
+    page.get_by_role("combobox", name="Found").select_option(label="Any time")
+    expect(page.get_by_role("button", name="Remove Found: Any time")).to_be_visible()
+    expect(page.get_by_text(re.compile(r"More:\s*\d"))).to_have_count(0)
+    older = matches.get_by_role("row").filter(has_text=OLDER)
+    expect(older).to_be_visible()
+    page.get_by_role("button", name="More filters").click()
+    page.get_by_role("group", name="More filters").locator("select").first.select_option("Mid")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Remove Level: Mid")).to_be_visible()
+    expect(page.get_by_role("group", name="More filters")).not_to_be_visible()
+
+    page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("j")
+    expect(row).to_be_focused()
+    page.keyboard.press("j")
+    expect(older).to_be_focused()
+    page.keyboard.press("k")
+    expect(row).to_be_focused()
+    page.keyboard.press("/")
+    search = page.get_by_role("searchbox", name="Search your matches")
+    expect(search).to_be_focused()
+    page.keyboard.press("a")
+    expect(search).to_have_value("a")
+    expect(row.get_by_text("New", exact=True)).to_be_visible()
+    search.fill("")
+    page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("j")
+    expect(row).to_be_focused()
+    page.evaluate("() => { window.__opened = ''; window.open = (url) => { window.__opened = String(url); return null; }; }")
+    with page.expect_response(_response("opened", "POST")) as opened:
+        page.keyboard.press("o")
+    assert opened.value.ok
+    assert page.evaluate("() => window.__opened").startswith("https://careers.example.invalid/")
+
+    scroller = page.locator(".content")
+    before = scroller.evaluate("el => el.scrollTop")
+    page.keyboard.press("Space")
+    inspector = page.locator(".quick-view")
+    expect(inspector).to_be_visible()
+    expect(page.locator(".sheet")).to_have_count(0)
+    expect(matches).to_be_visible()
+    assert scroller.evaluate("el => el.scrollTop") == before
+    boxes = page.evaluate("""() => {
+        const tableEl = document.querySelector('table[aria-label="Your matches"]');
+        const viewEl = document.querySelector('.quick-view');
+        const table = tableEl.getBoundingClientRect();
+        const view = viewEl.getBoundingClientRect();
+        return { tableRight: table.right, tableWidth: table.width, viewLeft: view.left, viewWidth: view.width,
+                 position: getComputedStyle(viewEl).position };
+    }""")
+    assert boxes["position"] == "sticky"
+    assert boxes["tableWidth"] > 240
+    assert boxes["viewLeft"] >= boxes["tableRight"] - 2
+    assert abs(boxes["viewWidth"] - 440) < 4
+    expect(inspector.locator(".match-reasons")).to_contain_text(tag)
+    reason = inspector.locator(".match-reasons li").first.inner_text()
+    assert len(reason.split()) > len(tag.split())
+    page.keyboard.press("Escape")
+    expect(inspector).not_to_be_visible()
+
+    with page.expect_response(_response("jobs", "PATCH")) as apply:
+        page.keyboard.press("a")
+    assert apply.value.ok
+    expect(row.locator(".status-badge", has_text="Applied")).to_be_visible()
+    row.hover()
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_count(1)
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
+    expect(row.get_by_role("button", name=f"Skip {TITLE}")).not_to_be_visible()
+
+    older.focus()
+    with page.expect_response(_response("jobs", "PATCH")) as skip:
+        page.keyboard.press("s")
+    assert skip.value.ok
+    expect(older.locator(".status-badge", has_text="Skipped")).to_be_visible()
+    older.hover()
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).to_have_count(1)
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).to_have_attribute("aria-pressed", "true")
+    expect(older.get_by_role("button", name=f"Applied, {OLDER}")).not_to_be_visible()
+    with page.expect_response(_response("jobs", "PATCH")) as unskip:
+        older.get_by_role("button", name=f"Skip {OLDER}").click()
+    assert unskip.value.ok
+    _leave_row(page)
+    expect(older.get_by_text("New", exact=True)).to_be_visible()
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).not_to_be_visible()
+
+    page.get_by_role("button", name="Clear all").click()
+    expect(page.get_by_role("button", name="Remove Found: Any time")).to_have_count(0)
+    expect(page.get_by_role("button", name="Remove Level: Mid")).to_have_count(0)
+    expect(older).to_have_count(0)
+
+    _tab(page, "Applied").click()
+    expect(page.get_by_role("searchbox", name="Search applications")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Found")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Fit")).to_be_visible()
+    expect(page.get_by_role("button", name="More filters")).to_be_visible()
+    _tab(page, "All saved postings").click()
+    saved = page.get_by_role("searchbox", name="Search all saved postings")
+    saved.fill("Fixture")
+    expect(page.get_by_role("button", name="Remove Title: Fixture")).to_be_visible()
+    page.get_by_role("button", name="Clear all").click()
+    expect(saved).to_have_value("")
+    expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
+
+
+def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
+    """Which jobs shows the core skill dozen, one Copy TOML, and the save bar blocks leaving."""
+    import io
+
+    from pypdf import PdfWriter
+
+    from jobwatcher.skills import SKILLS
+
+    app = apps()
+    app.api("settings", "PUT", json={"changes": {"resume": {"skills": list(SKILLS)}}})
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Settings").click()
+    expect(page.locator(".skill-pill")).to_have_count(12)
+    expect(page.get_by_role("button", name="Java", exact=True)).to_have_count(0)
+    page.get_by_role("button", name=re.compile(r"^Languages")).click()
+    expect(page.get_by_role("button", name="Java", exact=True)).to_be_visible()
+    assert page.locator(".skill-pill").count() < 40
+    expect(page.get_by_role("button", name=re.compile(r"Copy"))).to_have_count(1)
+    expect(page.get_by_role("button", name="Copy TOML")).to_be_visible()
+    for switch in page.locator(".settings-forms .switch").all():
+        assert switch.inner_text().strip() == ""
+
+    typescript = page.get_by_role("button", name="TypeScript", exact=True)
+    expect(typescript).to_have_attribute("aria-pressed", "true")
+    typescript.click()
+    expect(page.get_by_role("status").filter(has_text="Removed TypeScript.")).to_have_count(0)
+    expect(typescript).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    with page.expect_response(_response("settings", "PUT")) as saved_skills:
+        page.keyboard.press("Control+s")
+    assert saved_skills.value.ok
+    expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
+    note = page.get_by_role("status").filter(has_text="Removed TypeScript.")
+    expect(note).to_be_visible()
+    note.get_by_role("button", name="Undo").click()
+    expect(typescript).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("button", name="Discard").click()
+    expect(typescript).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
+
+    folder = app.api("meta").json()["folder"]
+    opener = page.get_by_role("button", name="Open folder")
+    expect(opener).to_have_attribute("title", folder)
+    expect(page.get_by_text(folder, exact=False)).to_have_count(0)
+
+    pdf = io.BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(72, 72)
+    writer.write(pdf)
+    with page.expect_response(_response("resume", "POST")) as uploaded:
+        page.get_by_label("Resume file", exact=True).set_input_files({
+            "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": pdf.getvalue(),
+        })
+    assert uploaded.value.ok
+    replace = page.get_by_role("button", name="Replace resume")
+    expect(replace).to_be_visible()
+    assert "primary" not in (replace.get_attribute("class") or "")
+
+    with page.expect_response(_response("settings/preview", "POST")) as copied:
+        page.get_by_role("button", name="Copy TOML").click()
+    assert copied.value.ok and "skills" in copied.value.json()["toml"]
+    expect(page.get_by_text("Copied settings as TOML.")).to_be_visible()
+
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    sites = page.locator(".site-grid-wrap").first
+    expect(sites.get_by_role("checkbox", name="Ashby")).to_be_checked()
+    expect(sites.get_by_role("checkbox", name="Workday")).not_to_be_checked()
+    sites.get_by_role("button", name="Select all").click()
+    expect(sites.get_by_role("checkbox", name="Workday")).to_be_checked()
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Appearance").click()
+    expect(page.get_by_role("heading", name="Appearance")).to_be_visible()
+    expect(page.locator(".skill-pill")).to_have_count(0)
+
+    _nav(page, "Jobs").click()
+    leave = page.get_by_role("alertdialog", name="Leave without saving?")
+    expect(leave).to_be_visible()
+    leave.get_by_role("button", name="Keep editing").click()
+    expect(leave).to_be_hidden()
+    expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
+    with page.expect_response(_response("settings", "PUT")) as save:
+        page.keyboard.press("Control+s")
+    assert save.value.ok
+    expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
+    _nav(page, "Jobs").click()
+    expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
+
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday").click()
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    _nav(page, "Today").click()
+    leave = page.get_by_role("alertdialog", name="Leave without saving?")
+    expect(leave).to_be_visible()
+    leave.get_by_role("button", name="Leave without saving").click()
+    expect(page.get_by_role("region", name="Your matches")).to_be_visible()
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    expect(page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday")).to_be_checked()
+
+
+def test_status_rest_affordance(apps, pages):
+    """A New row does not rest on an Applied control. Mark applied is not the stage.
+
+    Shipped rows may still show one unpressed Mark applied button. Once that cell
+    changes, rest state is the stage itself. A New row offers Applied and Skip
+    after hover or focus. An Applied row keeps that pill, and the pill is the
+    only Applied control. Skip stays off that row.
+    """
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    generation = status_contract()["generation"]
+    matches = page.get_by_role("table", name="Your matches")
+    new_row = matches.get_by_role("row").filter(has_text=TITLE)
+    expect(new_row).to_be_visible()
+    _leave_row(page)
+    if generation == "legacy":
+        mark = new_row.get_by_role("button", name=f"Mark {TITLE} as applied")
+        expect(mark).to_be_visible()
+        expect(mark).to_have_attribute("aria-pressed", "false")
+        expect(new_row.locator(".application-status").get_by_role("button")).to_have_count(1)
+        expect(new_row.get_by_text("Applied", exact=True)).to_have_count(0)
+    else:
+        _assert_stage_rest(new_row, "New")
+        _reveal_triage(new_row)
+
+    _tab(page, "Applied").click()
+    applied = page.get_by_role("table", name="Applied jobs").get_by_role("row").filter(has_text=CLOSED)
+    expect(applied).to_be_visible()
+    _leave_row(page)
+    if generation == "legacy":
+        expect(applied.get_by_role("button", name=f"Mark {CLOSED} as not applied")).to_have_attribute("aria-pressed", "true")
+        expect(applied.get_by_role("button", name=f"Change status for {CLOSED} (currently Applied)")).to_be_visible()
+        expect(applied.get_by_role("button", name=re.compile(r"^Apply$"))).to_have_count(0)
+    else:
+        _assert_stage_rest(applied, "Applied")
+        pill = applied.get_by_role("button", name=re.compile(rf"^Applied, {re.escape(CLOSED)}$"))
+        expect(pill).to_be_visible()
+        expect(pill).to_have_attribute("aria-pressed", "true")
+        expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).to_have_count(1)
+        applied.hover()
+        expect(applied.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()
+        expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).to_have_count(1)
+
+    _nav(page, "Pipeline").click()
+    card = page.locator(".pcard", has_text=TITLE)
+    if card.count():
+        _leave_row(page)
+        if generation == "legacy":
+            expect(card.get_by_role("button", name=f"Mark {TITLE} as applied")).to_be_visible()
+            expect(card.get_by_text("Applied", exact=True)).to_have_count(0)
+        else:
+            _assert_stage_rest(card, "New")
+
+
+def test_active_filters_stay_visible(apps, pages):
+    """A non-default facet stays on the Jobs toolbar, on every jobs view's search bar."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    generation = filter_contract()["generation"]
+    _assert_jobs_toolbars(page, generation)
+    _tab(page, "Your matches").click()
+    expect(page.get_by_text("Last 5 days", exact=True).first).to_be_visible()
+    _choose_level(page, "Mid")
+    if generation == "legacy":
+        more = page.locator(".pill-select", has=page.get_by_role("button", name="More filters"))
+        expect(more).to_have_text(re.compile(r"More:\s*1"))
+        expect(page.get_by_role("button", name="Clear filters")).to_be_visible()
+    else:
+        _assert_level_chip(page)
+    page.wait_for_function(
+        """() => [...Object.values(localStorage)].some((value) => value.includes('"level":"Mid"') || value.includes('"Mid"'))"""
+    )
+    page.reload()
+    expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
+    if generation == "legacy":
+        more = page.locator(".pill-select", has=page.get_by_role("button", name="More filters"))
+        expect(more).to_have_text(re.compile(r"More:\s*1"))
+    else:
+        _assert_level_chip(page)
+        page.get_by_role("button", name=re.compile(r"Remove Level:\s*Mid")).click()
+        expect(page.locator(".active-filter-strip, [aria-label='Active filters']")).to_have_count(0)
+        _choose_level(page, "Mid")
+        _assert_level_chip(page)
+    _clear_filters(page)
+    if generation == "legacy":
+        more = page.locator(".pill-select", has=page.get_by_role("button", name="More filters"))
+        expect(more).to_have_text(re.compile(r"^More$"))
+    else:
+        expect(page.locator(".active-filter-strip, [aria-label='Active filters']")).to_have_count(0)
+    page.reload()
+    expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
+    expect(page.get_by_text("Mid", exact=True)).to_have_count(0)
+
+
+def test_jobs_text_contrast_and_density(apps, pages):
+    """Rendered ink stays readable in light, dark, and Sandhyā, and density tokens still apply."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    expect(page.get_by_role("table", name="Your matches")).to_be_visible()
+    # Theme swaps animate color. Sample the settled ink, not a frame in the middle.
+    page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
+    samples = (
+        ("light", "screen", 7, 4.5),
+        ("dark", "screen", 7, 4.5),
+        ("dark", "sandhya", 7, 4.5),
+    )
+    for theme, paint, primary, secondary in samples:
+        page.evaluate("""([theme, paint]) => {
+          const root = document.documentElement;
+          root.setAttribute("data-theme", theme);
+          root.setAttribute("data-theme-choice", theme);
+          root.setAttribute("data-paint-choice", paint);
+        }""", [theme, paint])
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        reading = page.evaluate(CONTRAST_SAMPLE)
+        _require_contrast(reading["heading"], primary, f"{paint} {theme} heading")
+        _require_contrast(reading["header"], secondary, f"{paint} {theme} column header")
+        _require_contrast(reading["sub"], secondary, f"{paint} {theme} secondary cell")
+        _require_contrast(reading["nav"], secondary, f"{paint} {theme} navigation")
+
+    row = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--row-h').trim()")
+    bonnet = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--bonnet').trim()")
+    assert (row, bonnet) == ("52px", "32px")
+    page.evaluate("() => document.documentElement.setAttribute('data-density', 'compact')")
+    compact = page.evaluate("""() => {
+      const style = getComputedStyle(document.documentElement);
+      return [style.getPropertyValue('--row-h').trim(), style.getPropertyValue('--bonnet').trim()];
+    }""")
+    assert compact == ["40px", "16px"]
+    page.get_by_role("button", name="Run now").evaluate(
+        "el => el.focus({focusVisible: true})"
+    )
+    ring = page.evaluate("""() => {
+      const style = getComputedStyle(document.activeElement);
+      return { style: style.outlineStyle, width: style.outlineWidth };
+    }""")
+    assert ring["style"] == "solid" and float(ring["width"].rstrip("px")) >= 2, ring
+
+
+def _leave_row(page):
+    page.mouse.move(0, 0)
+    page.evaluate("() => { const el = document.activeElement; if (el instanceof HTMLElement) el.blur(); }")
+
+
+def _assert_stage_rest(scope, stage):
+    expect(scope.get_by_text(stage, exact=True).first).to_be_visible()
+    expect(scope.get_by_text("Mark applied", exact=True)).to_have_count(0)
+    expect(scope.get_by_role("button", name=re.compile(r"Mark .+ as applied"))).to_have_count(0)
+    if stage == "Applied":
+        # The sticky pill is the toggle, so it is visible at rest. Skip is not.
+        expect(scope.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()
+        return
+    expect(scope.get_by_role("button", name=re.compile(r"^Applied\b|^Skip\b"))).not_to_be_visible()
+
+
+def _reveal_triage(row):
+    apply = row.get_by_role("button", name=re.compile(r"^Applied\b"))
+    skip = row.get_by_role("button", name=re.compile(r"^Skip\b"))
+    row.hover()
+    if not apply.count() or not apply.first.is_visible():
+        row.focus()
+    expect(apply).to_be_visible()
+    expect(skip).to_be_visible()
+
+
+def _assert_jobs_toolbars(page, generation):
+    labels = (
+        ("Your matches", "Search your matches"),
+        ("Applied", "Search applications"),
+        ("All saved postings", "Search all saved postings"),
+    )
+    for tab, label in labels:
+        _tab(page, tab).click()
+        bar = page.get_by_role("search")
+        expect(bar).to_be_visible()
+        if generation == "legacy":
+            expect(bar.get_by_role("searchbox", name=label)).to_be_visible()
+        else:
+            expect(bar.get_by_role("searchbox").first).to_be_visible()
+
+
+def _choose_level(page, value):
+    # The shipped More control is an opacity-0 hit target over the visible "More" pill.
+    pills = page.locator(".pill-select")
+    labels = [text.strip() for text in pills.all_inner_texts()]
+    more_at = next((i for i, label in enumerate(labels) if label == "More" or label.startswith("More:")), None)
+    if more_at is not None:
+        pills.nth(more_at).click(force=True)
+        group = page.get_by_role("group", name="More filters")
+        expect(group).to_be_visible()
+        group.get_by_label("Level").select_option(value)
+        page.keyboard.press("Escape")
+        expect(group).to_be_hidden()
+        return
+    toolbar = page.get_by_role("search")
+    named = toolbar.get_by_label("Level")
+    if named.count():
+        named.first.select_option(value)
+        return
+    opener = page.get_by_role("button", name=re.compile(r"^(Add filter|\+ Filter|Filter)$"))
+    if opener.count() and opener.first.is_visible():
+        opener.first.click()
+        page.get_by_role("option", name="Level").click()
+        page.get_by_role("option", name=value).click()
+        return
+    raise AssertionError("Jobs has no Level control to set an active facet")
+
+
+def _assert_level_chip(page):
+    strip = page.locator(".active-filter-strip, [aria-label='Active filters']")
+    expect(strip.first).to_be_visible()
+    expect(strip.first).to_contain_text("Level")
+    expect(strip.first).to_contain_text("Mid")
+    expect(page.get_by_role("button", name=re.compile(r"Remove Level:\s*Mid"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile(r"^Clear all$|^Clear filters$"))).to_be_visible()
+
+
+def _clear_filters(page):
+    page.get_by_role("button", name=re.compile(r"^Clear all$|^Clear filters$")).click()
+
+
+def _require_contrast(sample, floor, label):
+    assert sample and sample["fg"] and sample["bg"], f"missing {label}"
+    ratio = contrast_ratio(
+        (sample["fg"]["r"], sample["fg"]["g"], sample["fg"]["b"]),
+        (sample["bg"]["r"], sample["bg"]["g"], sample["bg"]["b"]),
+    )
+    assert ratio >= floor, f"{label} contrast {ratio:.2f} is below {floor} ({sample})"
+
+
+CONTRAST_SAMPLE = """() => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
+  function rgba(color) {
+    if (!color || color === "transparent") return null;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "#000";
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    if (a === 0) return null;
+    return { r, g, b, a: a / 255 };
+  }
+  function paint(el) {
+    const raw = getComputedStyle(el).color;
+    const fg = rgba(raw);
+    let node = el;
+    while (node) {
+      const bg = rgba(getComputedStyle(node).backgroundColor);
+      if (bg && bg.a >= 0.99) return { fg, bg, raw };
+      node = node.parentElement;
+    }
+    return { fg, bg: rgba(getComputedStyle(document.body).backgroundColor), raw };
+  }
+  function pick(selector) {
+    const el = document.querySelector(selector);
+    return el ? paint(el) : null;
+  }
+  return {
+    heading: pick("h1"),
+    header: pick(".data th"),
+    sub: pick(".cell-sub"),
+    nav: pick("button.nav-item:not(.is-active)"),
+  };
+}"""

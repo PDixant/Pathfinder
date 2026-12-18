@@ -4,12 +4,12 @@ import { api, send, TOKEN } from "./api";
 import { External, Icon, Logo } from "./components/bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "./brand";
 import { Welcome } from "./components/Welcome";
-import { RunControls, RunPill } from "./components/RunControls";
+import { RunControls } from "./components/RunControls";
 import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
-import { FeedbackNav } from "./components/Feedback";
+import { HelpButton } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
-import { connect, dismissToast, onLiveRefresh, setRun, useLive, type RefreshKind } from "./live";
+import { connect, dismissToast, holdToast, onLiveRefresh, releaseToast, setRun, useLive, type RefreshKind } from "./live";
 import { useCompanies, useMeta, useSummary } from "./queries";
 import { go, useRoute, type Screen } from "./router";
 import { Companies } from "./screens/Companies";
@@ -24,8 +24,8 @@ import { Analytics } from "./screens/Analytics";
 // One paint per screen. Structural is the default; the application journey wears Nori; Settings is ink.
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
 const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", outreach: "nori", settings: "sumi" };
-// Screens built around wide tables and boards get more room; the rest keep Kanso's 1200 px measure.
-const WIDE = new Set<Screen>(["jobs", "applied", "postings", "google", "pipeline", "companies", "analytics"]);
+// Every working screen uses the window. Margins shrink with it; the grids stack when it gets narrow.
+const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "pipeline", "companies", "analytics", "activity", "settings"]);
 const TITLES: Record<Screen, string> = {
   dashboard: "Today", jobs: "Jobs", applied: "Jobs", postings: "Jobs", google: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
   companies: "Companies", analytics: "Analytics", activity: "Activity", settings: "Settings",
@@ -136,14 +136,18 @@ export function App() {
           </span>
         </div>
         <SideNav groups={groups} screen={route.screen} />
-        <RunControls lastRun={summary.data?.last_run ?? null} busyElsewhere={busyElsewhere} />
-        {!live.connected && <p className="offline-note" style={{ marginTop: 12 }}><Icon name="alert" />Reconnecting to the app</p>}
+        {!live.connected && <p className="offline-note"><Icon name="alert" />Reconnecting to the app</p>}
       </aside>
 
       <main className={`content ${WIDE.has(route.screen) ? "is-wide" : ""}`} ref={content} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 48)}>
         <header className={`topbar ${scrolled ? "is-scrolled" : ""}`}>
           <span className="topbar-title" aria-hidden={!scrolled}>{TITLES[route.screen]}</span>
-          <div className="topbar-end"><RunPill hidden={route.screen === "dashboard"} /><UpdateNotice /></div>
+          <div className="topbar-end">
+            <RunControls lastRun={summary.data?.last_run ?? null} busyElsewhere={busyElsewhere} />
+            <HelpButton />
+            <UpdateNotice />
+          </div>
+          <span className="topbar-sweep" aria-hidden="true" />
         </header>
         <div className="page">
           {meta.data?.settings_problem && (
@@ -173,7 +177,10 @@ export function App() {
       {setup.data && !setup.data.needed && <WhatsNew />}
       <div className="toasts" aria-live="polite">
         {live.toasts.map((t) => (
-          <div key={t.id} className={`toast tone-${t.tone}`} role={t.tone === "bad" ? "alert" : "status"}>
+          <div key={t.id} className={`toast tone-${t.tone}`} role={t.tone === "bad" ? "alert" : "status"}
+            onMouseEnter={() => holdToast(t.id)} onMouseLeave={() => releaseToast(t.id)}
+            onFocus={() => holdToast(t.id)}
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) releaseToast(t.id); }}>
             {t.tone === "bad" && <span className="toast-mark"><Icon name="alert" /></span>}
             <span>{t.text}</span>
             {t.action && (
@@ -214,7 +221,6 @@ function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[]
           })}
         </Fragment>
       ))}
-      <FeedbackNav />
       {y != null && <span className="nav-light" style={{ transform: `translateY(${y}px)` }} aria-hidden="true" />}
     </nav>
   );

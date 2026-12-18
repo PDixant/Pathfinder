@@ -64,7 +64,7 @@ export function ResumeUpload() {
             : "Drop a PDF here, or choose one. Add a .tex too if you want tailored resumes."}</p>
         </div>
         <input ref={input} type="file" accept=".pdf,.tex" hidden aria-label="Resume file" onChange={(e) => choose(e.target.files?.[0])} />
-        <button type="button" className="button primary" disabled={busy} onClick={() => input.current?.click()}>
+        <button type="button" className={r?.pdf ? "button small" : "button primary"} disabled={busy} onClick={() => input.current?.click()}>
           {busy ? "Reading" : r?.pdf ? "Replace resume" : "Upload resume"}
         </button>
       </div>

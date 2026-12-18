@@ -173,7 +173,7 @@ def _seed(home, size, fresh, invalid):
         text = (
             f"<h2>{title}</h2><p>{company} is hiring in Vancouver for its product team. "
             "Build Python and SQL services, write TypeScript interfaces, and monitor production. "
-            f"{3 + i % 6}+ years of experience. Salary CAD $125,000–$160,000. Hybrid schedule.</p>"
+            f"{3 + i % 6}+ years of experience. Salary CAD $200,000–$300,000. Hybrid schedule.</p>"
             "<p>Partner with a cross-functional team on design, accessibility and performance.</p>" * 8
         )
         batches[company].append(dict(key=key, title=title, url=url, locations=locations, posted=found, text=text))

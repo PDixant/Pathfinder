@@ -1,5 +1,5 @@
 import { logOpen } from "../api";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 
 // ------------------------------------------------------------------ icons
 // Kanso icons: 24 px grid, 1.5 px stroke, butt caps, mitred joins. They support labels, never replace them
@@ -158,13 +158,13 @@ export function usePopSide(ref: RefObject<HTMLElement | null>, open: boolean, wi
 }
 
 /** Search box with its magnifier. */
-export function SearchInput({ value, onChange, placeholder, label }: {
-  value: string; onChange: (v: string) => void; placeholder: string; label: string;
+export function SearchInput({ value, onChange, placeholder, label, inputRef }: {
+  value: string; onChange: (v: string) => void; placeholder: string; label: string; inputRef?: Ref<HTMLInputElement>;
 }) {
   return (
     <span className="search-input">
       <Icon name="search" />
-      <input type="search" value={value} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      <input ref={inputRef} type="search" value={value} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} />
     </span>
   );
 }
@@ -201,6 +201,42 @@ export function Meter({ used, limit, label, note }: { used: number; limit: numbe
       {(note || high) && <p className="meter-note">{note ?? (used >= limit ? "This month's limit is used up. It resets on the 1st, or raise it in Settings."
         : `Close to this month's limit: ${(limit - used).toLocaleString()} left until the 1st.`)}</p>}
     </div>
+  );
+}
+
+/**
+ * Job details beside the table. Fixed width, not a covering sheet.
+ * Does not take focus, so the list keeps its scroll position and a note keeps its caret.
+ * Escape closes it unless a menu inside is open (that menu takes the first Escape).
+ */
+export function QuickView({ open, onClose, title, sub, foot, children }: {
+  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
+}) {
+  const close = useRef(onClose);
+  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector(".application-status-popover, .popover")) return;
+      close.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  if (!open) return null;
+  return (
+    <aside className="quick-view" aria-label="Details">
+      <header className="sheet-head">
+        <div>
+          <h2>{title}</h2>
+          {sub && <p className="sheet-sub">{sub}</p>}
+        </div>
+        <button className="icon-button" onClick={onClose} aria-label="Close details"><Icon name="close" size={20} /></button>
+      </header>
+      <div className="sheet-body">{children}</div>
+      {foot && <footer className="sheet-foot">{foot}</footer>}
+    </aside>
   );
 }
 

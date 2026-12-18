@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type KeysData, type KeyStatus, type PlainCheck, type PlainSummary, type RegionValue,
@@ -8,7 +9,7 @@ import { useRunActions } from "../components/RunControls";
 import { Confirm, ErrorNote, Icon, Skeleton, Tabs } from "../components/bits";
 import { toast } from "../live";
 import { hex, n } from "../format";
-import { go, useRoute } from "../router";
+import { go, setLeaveGuard, useRoute, type Route } from "../router";
 import { useMeta } from "../queries";
 import { applyDensity, applyPaint, applyTheme, currentChoice, currentDensity, currentPaint, type DensityChoice, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
@@ -57,6 +58,51 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
 type SettingsPreview = { summary: PlainSummary } & SearchPreview;
 const tidy = (q: string) => q.split(/\s+/).filter(Boolean).join(" ");
+const skillNames = (value: unknown): string[] => Array.isArray(value)
+  ? value.filter((s): s is string => typeof s === "string" && s.trim() !== "") : [];
+
+/** Skills that were in the saved list and are absent from the list being saved. */
+function droppedSkills(before: unknown, after: unknown): string[] {
+  const kept = new Set(skillNames(after).map((s) => s.toLowerCase()));
+  return skillNames(before).filter((s) => !kept.has(s.toLowerCase()));
+}
+
+function removedSkillNote(names: string[]): string {
+  const list = names.length === 1 ? names[0]
+    : names.length === 2 ? `${names[0]} and ${names[1]}`
+    : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  return `Removed ${list}.`;
+}
+
+/** Replaces the browser confirm. Stay is the safe choice; leaving drops the draft. */
+function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null);
+  const onStayRef = useRef(onStay);
+  onStayRef.current = onStay;
+  useEffect(() => {
+    stay.current?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onStayRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return createPortal(
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text">
+        <h2 id="leave-title">Leave without saving?</h2>
+        <p id="leave-text">Changes to my_settings.toml are still on this page. Save them, or leave and drop them.</p>
+        <div className="card-foot" style={{ marginTop: 28 }}>
+          <button ref={stay} type="button" className="button primary" onClick={onStay}>Keep editing</button>
+          <button type="button" className="text-button danger" onClick={onLeave}>Leave without saving</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 export function Settings() {
   const client = useQueryClient();
@@ -97,7 +143,12 @@ export function Settings() {
     }
     return out;
   }, [draft, original]);
-  const dirty = Object.keys(changes).length > 0;
+  const originalRef = useRef(original);
+  originalRef.current = original;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const changeCount = Object.values(changes).reduce((total, section) => total + Object.keys(section).length, 0);
+  const dirty = changeCount > 0;
   const changesKey = JSON.stringify(changes);
   const preview = previewResult?.key === changesKey ? previewResult.data : undefined;
   const previewError = previewResult?.key === changesKey ? previewResult.error : undefined;
@@ -135,6 +186,8 @@ export function Settings() {
 
   async function save() {
     if (savingRef.current || !dirty || previewError) return;
+    const dropped = changes.resume && "skills" in changes.resume
+      ? droppedSkills(original["resume.skills"], changes.resume.skills) : [];
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -146,6 +199,22 @@ export function Settings() {
       // Only clear edits represented by this request, not anything typed while it was saving.
       setDraft((latest) => Object.fromEntries(Object.entries(latest).filter(([k, entry]) => entry !== draft[k])));
       setJustSaved(true);
+      if (dropped.length) {
+        toast(removedSkillNote(dropped), "info", {
+          label: "Undo",
+          persist: true,
+          run: () => {
+            const key = "resume.skills";
+            const base = skillNames(draftRef.current[key]?.value ?? originalRef.current[key]);
+            const have = new Set(base.map((s) => s.toLowerCase()));
+            const restored = [...base];
+            for (const name of dropped) if (!have.has(name.toLowerCase())) restored.push(name);
+            setDraft((d) => ({ ...d, [key]: { value: restored } }));
+            setJustSaved(false);
+            setSaveError(null);
+          },
+        });
+      }
       client.invalidateQueries({ queryKey: ["meta"] });
       client.invalidateQueries({ queryKey: ["summary"] });
       client.invalidateQueries({ queryKey: ["search-queries"] });
@@ -155,6 +224,63 @@ export function Settings() {
     } finally {
       savingRef.current = false;
       setSaving(false);
+    }
+  }
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      void saveRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const [leaving, setLeaving] = useState<Route | null>(null);
+  useEffect(() => {
+    if (!dirty) {
+      setLeaveGuard(null);
+      setLeaving(null);
+      return;
+    }
+    setLeaveGuard((next) => {
+      if (next.screen === "settings") return true;
+      setLeaving(next);
+      return false;
+    });
+    const onBefore = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBefore);
+    return () => {
+      setLeaveGuard(null);
+      window.removeEventListener("beforeunload", onBefore);
+    };
+  }, [dirty]);
+  function discardAndLeave() {
+    const next = leaving;
+    setLeaving(null);
+    if (!next) return;
+    setLeaveGuard(null);
+    go(next.screen, Object.fromEntries(next.params.entries()));
+  }
+
+  const [copying, setCopying] = useState(false);
+  async function copyToml() {
+    if (copying) return;
+    setCopying(true);
+    try {
+      const data = await send<SettingsPreview & { toml?: string }>("settings/preview", "POST", { changes });
+      if (!data.toml) throw new Error("Couldn't copy settings.");
+      await copyText(data.toml);
+      toast("Copied settings as TOML.", "good");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't copy settings.", "bad");
+    } finally {
+      setCopying(false);
     }
   }
 
@@ -168,9 +294,11 @@ export function Settings() {
   return (
     <>
       <header className="page-head with-tabs">
-        <h1>Settings</h1>
+        <div className="settings-title">
+          <h1>Settings</h1>
+          <SettingsTools onCopy={copyToml} copying={copying} />
+        </div>
         <p className="lede">Saved in my_settings.toml, which is yours alone: updates to Pathfinder never change it. Runs use your changes from their next start.</p>
-        <YourFolder />
         <Tabs label="Settings" active={tab} onPick={(t) => go("settings", { tab: t })}
           items={TABS.map((t) => ({ id: t.id, label: t.label, count: changedIn(t) ? `${changedIn(t)} changed` : undefined }))} />
       </header>
@@ -185,6 +313,7 @@ export function Settings() {
           </div>
         </div>
       )}
+      {leaving && <LeaveDialog onStay={() => setLeaving(null)} onLeave={discardAndLeave} />}
       <div className="settings-layout">
         <div className="settings-forms">
           {!settings.data && current.sections.length > 0 && <Skeleton height={400} style={{ borderRadius: 12 }} />}
@@ -247,9 +376,12 @@ export function Settings() {
       </div>
       {dirty && (
         <div className="save-bar" role="region" aria-label="Unsaved changes">
-          <span>{n(Object.values(changes).reduce((t, s) => t + Object.keys(s).length, 0))} unsaved {Object.values(changes).reduce((t, s) => t + Object.keys(s).length, 0) === 1 ? "change" : "changes"}</span>
-          <button className="text-button" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</button>
-          <button className="button primary" onClick={save} disabled={saving || Boolean(previewError)}>Save changes</button>
+          <span>Unsaved changes to <code>my_settings.toml</code> ({n(changeCount)} {changeCount === 1 ? "field" : "fields"})</span>
+          <button type="button" className="text-button" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</button>
+          <button type="button" className="button primary" onClick={save} disabled={saving || Boolean(previewError)} aria-keyshortcuts="Control+S Meta+S">
+            {saving ? "Saving" : "Save changes"}
+            <kbd className="save-kbd">{saveShortcut()}</kbd>
+          </button>
         </div>
       )}
     </>
@@ -381,18 +513,21 @@ function Field({ field, value, changed, onChange }: {
   const label = LABELS[field.key] ?? field.key;
   const [kind, options] = field.kind.split(":");
   const inputId = `f-${field.key}`;
+  const wide = kind === "regions" || kind === "lines" || field.key === "skills" || field.key === "sites";
   let control;
-  if (kind === "list") control = <Chips value={(value as string[]) ?? []} onChange={onChange} label={label} />;
+  if (field.key === "skills") control = <SkillField value={(value as string[]) ?? []} onChange={onChange} />;
+  else if (kind === "list") control = <Chips value={(value as string[]) ?? []} onChange={onChange} label={label} />;
   else if (kind === "lines") control = <Lines id={inputId} value={(value as string[]) ?? []} onChange={onChange} label={label} />;
   else if (kind === "number")
     control = <input id={inputId} type="number" min={0} value={String(value ?? "")}
       onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />;
   else if (kind === "bool")
-    control = <label className="switch"><input id={inputId} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />
-      {value ? "On" : "Off"}</label>;
+    control = <label className="switch"><input id={inputId} type="checkbox" role="switch" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /></label>;
   else if (kind === "choice")
     control = <select id={inputId} value={String(value)} onChange={(e) => onChange(e.target.value)}>
       {options.split(",").map((o) => <option key={o} value={o}>{o}</option>)}</select>;
+  else if (field.key === "sites")
+    control = <SiteGrid options={options.split(",")} value={(value as string[]) ?? []} onChange={onChange} label={label} />;
   else if (kind === "choices") {
     const chosen = (value as string[]) ?? [];
     control = <div className="choice-group" role="group" aria-label={label}>{options.split(",").map((o) => (
@@ -401,32 +536,16 @@ function Field({ field, value, changed, onChange }: {
   } else if (kind === "regions") control = <Regions value={(value as RegionValue[]) ?? []} onChange={onChange} />;
   else control = <input id={inputId} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
   return (
-    <div className={`field ${changed ? "is-changed" : ""} ${kind === "regions" || kind === "lines" ? "wide" : ""}`}>
+    <div className={`field ${changed ? "is-changed" : ""} ${wide ? "wide" : ""}`}>
       <div className="field-label">
         <span className="field-name">
           <label htmlFor={inputId}>{label}</label>
-          {kind !== "bool" && <CopyField kind={kind} value={value} label={label} />}
         </span>
         <small>{field.help}</small>
       </div>
       <div className="field-control">{control}</div>
     </div>
   );
-}
-
-/** A setting's whole value as one CSV line: items split by commas, and an item with a comma, quote or
- *  line break in it wrapped in quotes (its quotes doubled), so it pastes cleanly into a spreadsheet. */
-export function asCsv(items: unknown[]) {
-  return items.map((item) => {
-    const text = String(item ?? "");
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  }).join(", ");
-}
-
-function fieldText(kind: string, value: unknown): string {
-  if (kind === "regions") return asCsv(((value as RegionValue[]) ?? []).map((r) => r.name));
-  if (Array.isArray(value)) return asCsv(value);
-  return value === null || value === undefined ? "" : String(value);
 }
 
 async function copyText(text: string) {
@@ -443,28 +562,13 @@ async function copyText(text: string) {
     box.select();
     const ok = document.execCommand("copy");
     box.remove();
-    if (!ok) throw new Error("copy failed");
+    if (!ok) throw new Error("Couldn't reach the clipboard. Select the text and press Ctrl+C instead.");
   }
 }
 
-/** Copy: the field's whole value to the clipboard, as CSV. */
-function CopyField({ kind, value, label }: { kind: string; value: unknown; label: string }) {
-  const text = fieldText(kind, value);
-  const count = Array.isArray(value) ? value.length : 0;
-  async function copy() {
-    try {
-      await copyText(text);
-      toast(Array.isArray(value) ? `Copied ${label} (${count}) as CSV.` : `Copied ${label}.`, "good");
-    } catch {
-      toast("Couldn't reach the clipboard. Select the text and press Ctrl+C instead.", "bad");
-    }
-  }
-  return (
-    <button type="button" className="text-button copy-field" onClick={copy} disabled={!text}
-      aria-label={`Copy ${label}`} title={Array.isArray(value) ? "Copy all of it as one comma-separated (CSV) line" : "Copy"}>
-      <Icon name="copy" size={14} /> Copy
-    </button>
-  );
+function saveShortcut() {
+  const platform = typeof navigator === "undefined" ? "" : navigator.platform || "";
+  return /Mac|iPhone|iPad/.test(platform) ? "⌘S" : "Ctrl+S";
 }
 
 /** One item per line, for long values such as search queries. Keeps your typing as is and saves the
@@ -637,6 +741,180 @@ function QueryHelp() {
   );
 }
 
+const SITES: [string, string][] = [
+  ["ashby", "Ashby"], ["greenhouse", "Greenhouse"], ["lever", "Lever"], ["workable", "Workable"],
+  ["smartrecruiters", "SmartRecruiters"], ["workday", "Workday"], ["gem", "Gem"], ["rippling", "Rippling"],
+  ["breezy", "Breezy HR"], ["bamboohr", "BambooHR"],
+];
+const SITE_NAME: Record<string, string> = Object.fromEntries(SITES);
+export const SITE_IDS = SITES.map(([id]) => id);
+
+/** Job sites as a compact grid, with one control to select or clear every site. */
+export function SiteGrid({ options, value, onChange, label }: {
+  options: string[]; value: string[]; onChange: (v: string[]) => void; label: string;
+}) {
+  const selected = options.filter((o) => value.includes(o)).length;
+  const all = options.length > 0 && selected === options.length;
+  return (
+    <div className="site-grid-wrap">
+      <div className="site-grid-head">
+        <span className="hint">{n(selected)} of {n(options.length)} selected</span>
+        <button type="button" className="text-button" onClick={() => onChange(all ? [] : [...options])}>
+          {all ? "Clear" : "Select all"}
+        </button>
+      </div>
+      <div className="site-grid" role="group" aria-label={label}>
+        {options.map((o) => (
+          <label key={o} className="check">
+            <input type="checkbox" checked={value.includes(o)}
+              onChange={(e) => onChange(e.target.checked ? [...value, o] : value.filter((x) => x !== o))} />
+            {SITE_NAME[o] ?? o}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Known skills, grouped the same way the resume reader lists them. Core stays open; the rest are
+// one click away, so a long resume never paints a wall of pills.
+const SKILL_GROUPS: { id: string; label: string; skills: string[] }[] = [
+  { id: "core", label: "Core stack", skills: ["TypeScript", "JavaScript", "React", "Node.js", "Python", "SQL", "PostgreSQL", "AWS", "Docker", "Git", "HTML", "CSS"] },
+  { id: "languages", label: "Languages", skills: ["Java", "C#", "C++", "Go", "Rust", "Ruby", "Ruby on Rails", "PHP", "Laravel", "Kotlin", "Swift", "Scala", "Elixir", "Dart", "Flutter", "Perl", "Bash", "Solidity"] },
+  { id: "frontend", label: "Frontend", skills: ["React Native", "Next.js", "Redux", "Vue", "Nuxt", "Angular", "Svelte", "Lit", "Web Components", "Sass", "Tailwind", "Three.js", "WebGL", "D3", "Storybook", "Webpack", "Vite", "jQuery", "Expo", "MobX", "Accessibility", "Design Systems", "Responsive Design"] },
+  { id: "backend", label: "Backend and APIs", skills: ["Express", "NestJS", ".NET", "ASP.NET", "Django", "Flask", "FastAPI", "Spring Boot", "GraphQL", "REST APIs", "gRPC", "WebSockets", "Microservices", "Kafka", "RabbitMQ", "Stripe", "OAuth", "SSO", "RBAC", "Headless CMS"] },
+  { id: "cloud", label: "Cloud and data", skills: ["DynamoDB", "AWS Lambda", "S3", "Azure", "Google Cloud", "Firebase", "MySQL", "SQL Server", "Oracle", "SQLite", "MongoDB", "Redis", "Elasticsearch", "Snowflake", "Kubernetes", "Terraform", "Linux"] },
+  { id: "testing", label: "Testing and delivery", skills: ["Playwright", "Cypress", "Selenium", "Jest", "Vitest", "pytest", "Testing Library", "End-to-End Testing", "Unit Testing", "CI/CD", "GitHub Actions", "Jenkins"] },
+  { id: "design", label: "Design and AI", skills: ["Figma", "Adobe XD", "Usability Testing", "UX Research", "A/B Testing", "LLMs", "Claude", "OpenAI", "RAG", "Machine Learning", "PyTorch", "TensorFlow", "Data Visualization"] },
+];
+const KNOWN_SKILLS = new Set(SKILL_GROUPS.flatMap((g) => g.skills));
+
+/** Your skills: the core dozen as pills, everything else behind search or a closed group.
+ *  A removal is only a draft until Save. The Undo note waits until that save finishes. */
+function SkillField({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const latest = useRef(value);
+  latest.current = value;
+  const [query, setQuery] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [hi, setHi] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const chosen = new Set(value);
+  const q = query.trim().toLowerCase();
+  const suggestions = useMemo(() => {
+    if (!q) return [];
+    const pool = [...SKILL_GROUPS.flatMap((g) => g.skills), ...value.filter((s) => !KNOWN_SKILLS.has(s))];
+    const seen = new Set<string>();
+    const hits: string[] = [];
+    for (const skill of pool) {
+      const key = skill.toLowerCase();
+      if (seen.has(key) || !key.includes(q)) continue;
+      seen.add(key);
+      hits.push(skill);
+      if (hits.length === 8) break;
+    }
+    return hits;
+  }, [q, value]);
+  useEffect(() => setHi(0), [q]);
+  useEffect(() => {
+    if (!q) return;
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setQuery("");
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [q]);
+
+  function add(skill: string) {
+    const name = skill.trim().replace(/,+$/, "");
+    if (!name || latest.current.some((s) => s.toLowerCase() === name.toLowerCase())) {
+      setQuery("");
+      return;
+    }
+    onChange([...latest.current, name]);
+    setQuery("");
+  }
+  function remove(skill: string) {
+    const at = latest.current.findIndex((s) => s.toLowerCase() === skill.toLowerCase());
+    if (at < 0) return;
+    onChange(latest.current.filter((_, i) => i !== at));
+  }
+  function toggle(skill: string) {
+    if (latest.current.some((s) => s.toLowerCase() === skill.toLowerCase())) remove(skill);
+    else add(skill);
+  }
+  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown" && suggestions.length) {
+      e.preventDefault();
+      setHi((i) => (i + 1) % suggestions.length);
+    } else if (e.key === "ArrowUp" && suggestions.length) {
+      e.preventDefault();
+      setHi((i) => (i + suggestions.length - 1) % suggestions.length);
+    } else if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault();
+      if (!q) return;
+      if (suggestions.length) toggle(suggestions[Math.min(hi, suggestions.length - 1)]);
+      else add(query);
+      setQuery("");
+    } else if (e.key === "Escape") setQuery("");
+  }
+
+  const yours = value.filter((s) => !KNOWN_SKILLS.has(s));
+  const groups = yours.length ? [...SKILL_GROUPS, { id: "yours", label: "Also yours", skills: yours }] : SKILL_GROUPS;
+  return (
+    <div className="skill-field" ref={box}>
+      <p className="hint">{n(value.length)} {value.length === 1 ? "skill" : "skills"}. Core stack stays open. Search finds the rest, or open a group.</p>
+      <div className="skill-search">
+        <input role="combobox" aria-expanded={suggestions.length > 0} aria-controls="skill-suggestions" aria-autocomplete="list"
+          aria-label="Find or add a skill" placeholder="Filter or type a skill, then press Enter" value={query}
+          onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} />
+        {suggestions.length > 0 && (
+          <ul id="skill-suggestions" className="skill-suggest" role="listbox">
+            {suggestions.map((skill, i) => (
+              <li key={skill} role="presentation">
+                <button type="button" role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => toggle(skill)}>
+                  <span>{skill}</span>
+                  {chosen.has(skill) && <span className="quiet">Added</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {groups.map((g) => {
+        const count = g.skills.filter((s) => chosen.has(s)).length;
+        const isCore = g.id === "core";
+        const opened = isCore || Boolean(openGroups[g.id]);
+        return (
+          <div key={g.id} className="skill-block">
+            {isCore ? (
+              <p className="skill-group-label">Core stack <span className="num">{n(count)}</span></p>
+            ) : (
+              <button type="button" className="skill-group" aria-expanded={opened}
+                onClick={() => setOpenGroups((s) => ({ ...s, [g.id]: !s[g.id] }))}>
+                <Icon name={opened ? "down" : "right"} size={14} />
+                {g.label}
+                <span className="num">{n(count)}</span>
+              </button>
+            )}
+            {opened && (
+              <div className="skill-pills">
+                {g.skills.map((skill) => {
+                  const on = chosen.has(skill);
+                  return (
+                    <button key={skill} type="button" className={`skill-pill ${on ? "is-on" : ""}`} aria-pressed={on} onClick={() => toggle(skill)}>
+                      {skill}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** A list of words: type and press Enter (or a comma) to add; a word's x removes it. */
 export function Chips({ value, onChange, label }: { value: string[]; onChange: (v: string[]) => void; label: string }) {
   const [text, setText] = useState("");
@@ -793,7 +1071,6 @@ const SOURCE_TEXT: Record<string, string> = {
   environment: "From a system environment variable",
 };
 
-/** Which folder this Pathfinder reads and saves in, one click from opening it. */
 function DensityChoices() {
   const [density, setDensity] = useState<DensityChoice>(currentDensity);
   const choices: { id: DensityChoice; label: string; note: string }[] = [
@@ -815,9 +1092,10 @@ function DensityChoices() {
   );
 }
 
-function YourFolder() {
+/** The settings file, by name. The folder path stays on the tooltip of Open folder. */
+function SettingsTools({ onCopy, copying }: { onCopy: () => void; copying: boolean }) {
   const meta = useMeta();
-  if (!meta.data?.folder) return null;
+  const folder = meta.data?.folder;
   async function open() {
     try {
       await send("folder/open", "POST");
@@ -826,10 +1104,17 @@ function YourFolder() {
     }
   }
   return (
-    <p className="your-folder">
-      <span>Your files are in <code title={meta.data.folder}>{meta.data.folder}</code></span>
-      <button type="button" className="text-button" onClick={open}><Icon name="folder" size={14} /> Open folder</button>
-    </p>
+    <div className="head-actions">
+      <span className="file-pill" title={folder}>my_settings.toml</span>
+      {folder && (
+        <button type="button" className="text-button" title={folder} onClick={open}>
+          <Icon name="folder" size={14} /> Open folder
+        </button>
+      )}
+      <button type="button" className="button small" onClick={onCopy} disabled={copying}>
+        <Icon name="copy" size={14} /> {copying ? "Copying" : "Copy TOML"}
+      </button>
+    </div>
   );
 }
 
@@ -976,18 +1261,16 @@ function Background() {
           <div className="field-label"><span>Start when you sign in</span>
             <small>Opens a window at sign-in, or starts in the Windows tray when enabled and available.</small></div>
           <div className="field-control">
-            <label className="switch"><input type="checkbox" checked={s.startup}
-              onChange={(e) => act(() => send("startup", "POST", { on: e.target.checked }), e.target.checked ? "Pathfinder starts when you sign in." : "Pathfinder no longer starts on its own.")} />
-              {s.startup ? "On" : "Off"}</label>
+            <label className="switch"><input type="checkbox" role="switch" aria-label="Start when you sign in" checked={s.startup}
+              onChange={(e) => act(() => send("startup", "POST", { on: e.target.checked }), e.target.checked ? "Pathfinder starts when you sign in." : "Pathfinder no longer starts on its own.")} /></label>
           </div>
         </div>
       )}
       <div className="field">
         <div className="field-label"><span>Pause automatic runs</span><small>Until you turn this off again</small></div>
         <div className="field-control">
-          <label className="switch"><input type="checkbox" checked={s.paused}
-            onChange={(e) => act(() => send("schedule/pause", "POST", { paused: e.target.checked }), e.target.checked ? "Automatic runs paused." : "Automatic runs are back on.")} />
-            {s.paused ? "Paused" : "Off"}</label>
+          <label className="switch"><input type="checkbox" role="switch" aria-label="Pause automatic runs" checked={s.paused}
+            onChange={(e) => act(() => send("schedule/pause", "POST", { paused: e.target.checked }), e.target.checked ? "Automatic runs paused." : "Automatic runs are back on.")} /></label>
         </div>
       </div>
       {live.length > 0 && (

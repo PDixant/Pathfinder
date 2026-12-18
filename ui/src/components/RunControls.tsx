@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type Run, type RunMode } from "../api";
 import { setRun, toast, useLive } from "../live";
 import { n, plural, when } from "../format";
-import { Icon, Jewels, LineProgress, useDismiss } from "./bits";
+import { Icon, Jewels, useDismiss } from "./bits";
 import { checkBeforeRun } from "./Update";
 import { go } from "../router";
 
@@ -126,7 +126,23 @@ const OTHER_RUNS: { mode: RunMode; label: string; what: string }[] = [
   { mode: "since", label: "Run and list what's new", what: "Reads every board, then lists what appeared since your last check." },
 ];
 
-/** The run, low in the side nav on every screen: start one, or see how far it has got and stop it. */
+/** Paint a 2px sweep or fill along the top bar while a run is going. Not window chrome. */
+function useTopbarSweep(ref: RefObject<HTMLElement | null>, active: boolean, share: number | null) {
+  useLayoutEffect(() => {
+    const bar = ref.current?.closest(".topbar");
+    if (!(bar instanceof HTMLElement)) return;
+    bar.classList.toggle("is-live", active);
+    bar.classList.toggle("is-sweep", active && share == null);
+    if (active && share != null) bar.style.setProperty("--run-share", String(Math.max(0, Math.min(1, share))));
+    else bar.style.removeProperty("--run-share");
+    return () => {
+      bar.classList.remove("is-live", "is-sweep");
+      bar.style.removeProperty("--run-share");
+    };
+  }, [ref, active, share]);
+}
+
+/** Compact run control in the top bar: start one, pick another way, or stop the one that's going. */
 export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null; busyElsewhere: boolean }) {
   const { run, boardsStartedAt, phases, step } = useLive();
   const { start, cancel, busy, checking } = useRunActions();
@@ -134,32 +150,53 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, menu, () => setMenu(false));
   const running = run?.status === "running";
+  const boards = running && run?.phase === "boards" && run.total ? run.total : 0;
+  const share = !running || !run ? null
+    : boards ? run.done / boards
+    : step && step.name === run.phase && step.total ? step.done / step.total : null;
+  useTopbarSweep(box, running || busyElsewhere, running ? share : null);
 
-  if (running) {
-    const boards = run.phase === "boards" && run.total ? run.total : 0;
+  useEffect(() => {
+    const base = "Pathfinder";
+    const pct = !running || !run || share == null ? null : Math.round(Math.min(1, share) * 100);
+    document.title = running && run ? `${pct != null ? `${pct}% ` : ""}${phaseText(run)} | ${base}` : base;
+    return () => { document.title = base; };
+  }, [running, share, run]);
+
+  if (running && run) {
     const finishing = FINISHING.includes(run.phase);
     const steps = runSteps(run, phases, step);
     const at = steps.findIndex((s) => s.state === "doing");
-    const note = boards
-      ? [`${n(run.done)} of ${n(boards)}`, timeLeft(run.done, boards, boardsStartedAt)].filter(Boolean).join(", ")
-      : at >= 0 ? `Step ${at + 1} of ${steps.length}` : run.source === "schedule" ? "Your scheduled run" : run.label;
+    const counts = boards
+      ? `${n(run.done)} of ${n(boards)}`
+      : at >= 0 ? `${at + 1} of ${steps.length}`
+      : step && step.name === run.phase && step.total ? `${n(step.done)} of ${n(step.total)}` : null;
+    const left = boards ? timeLeft(run.done, boards, boardsStartedAt) : "";
+    const fresh = run.new.length;
     return (
-      <div className="run-box" role="status" aria-live="polite">
-        <div className="run-box-status">
-          <span className="run-box-phase">{phaseText(run)}</span>
-          <span className="run-box-note num">{note}</span>
-          {run.new.length > 0 && (
-            <button className="text-button" style={{ justifySelf: "start", alignSelf: "flex-start" }} onClick={() => go("jobs", { found: "run" })}>
-              {plural(run.new.length, "new match", "new matches")} so far
-            </button>
-          )}
-        </div>
-        <LineProgress share={boards && !run.cancelled ? run.done / boards : null} label="Run progress" />
+      <div className="run-control is-running" ref={box} role="status" aria-live="polite">
+        <button type="button" className="run-chip" onClick={() => go("dashboard")}
+          title={["See this run on Today", left].filter(Boolean).join(". ")}>
+          <span className="run-dot" aria-hidden="true" />
+          <span className="run-chip-text">
+            {phaseText(run)}
+            {counts && <span className="num quiet"> {counts}</span>}
+            {fresh > 0 && (
+              <span className="num quiet"> · +{n(fresh)}</span>
+            )}
+          </span>
+        </button>
+        {fresh > 0 && (
+          <button type="button" className="text-button run-fresh" onClick={() => go("jobs", { found: "run" })}>
+            {plural(fresh, "new match", "new matches")}
+          </button>
+        )}
         {finishing ? (
-          <span className="run-box-note">{run.cancelled ? "Stopped. Saving what was found so far."
-            : "The boards are read. Finishing up, which can't be stopped now."}</span>
+          <span className="run-chip-note" title={run.cancelled
+            ? "Stopped. Saving what was found so far."
+            : "The boards are read. Finishing up, which can't be stopped now."}>Finishing up</span>
         ) : (
-          <button className="button small wide" onClick={cancel} disabled={busy || run.cancelled}>
+          <button type="button" className="button small run-stop" onClick={cancel} disabled={busy || run.cancelled}>
             {run.cancelled ? "Stopping" : "Cancel run"}
           </button>
         )}
@@ -169,62 +206,34 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
 
   if (busyElsewhere) {
     return (
-      <div className="run-box" role="status">
-        <div className="run-box-status">
-          <span className="run-box-phase">A run is going elsewhere</span>
-          <span className="run-box-note">In a terminal or the scheduled task. This window refreshes when it ends.</span>
-        </div>
-        <LineProgress share={null} label="A run elsewhere" />
+      <div className="run-control" ref={box} role="status" title="In a terminal or the scheduled task. This window refreshes when it ends.">
+        <span className="run-chip is-quiet"><span className="run-dot" aria-hidden="true" />A run is going elsewhere</span>
       </div>
     );
   }
 
   return (
-    <div className="run-box" ref={box}>
-      <span className="run-box-note">{lastRun ? `Last run ${when(lastRun)}` : "No runs yet"}</span>
-      <button className="button paint wide" onClick={() => start("full")} disabled={busy}>
-        {checking ? "Checking for updates" : "Run now"}
-      </button>
-      <div className="run-more">
-        <button className="text-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>Other ways to run</button>
-        {menu && (
-          <div className="popover" role="menu">
-            {OTHER_RUNS.map((r) => (
-              <button key={r.mode} className="menu-item" role="menuitem" disabled={busy}
-                onClick={() => { setMenu(false); start(r.mode); }}>
-                {r.label}<small>{r.what}</small>
-              </button>
-            ))}
-          </div>
-        )}
+    <div className="run-control" ref={box}>
+      <div className="run-split">
+        <button type="button" className="button small run-go" onClick={() => start("full")} disabled={busy}
+          title={lastRun ? `Last run ${when(lastRun)}` : "No runs yet"}>
+          {checking ? "Checking for updates" : "Run now"}
+        </button>
+        <button type="button" className="button small run-more-btn" aria-label="Other ways to run" aria-haspopup="menu"
+          aria-expanded={menu} onClick={() => setMenu((m) => !m)} disabled={busy}>
+          <Icon name="down" size={16} />
+        </button>
       </div>
+      {menu && (
+        <div className="popover" role="menu" aria-label="Other ways to run">
+          {OTHER_RUNS.map((r) => (
+            <button key={r.mode} className="menu-item" role="menuitem" disabled={busy}
+              onClick={() => { setMenu(false); start(r.mode); }}>
+              {r.label}<small>{r.what}</small>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
-  );
-}
-
-
-/** The run in a corner: what it's doing and how far it has got, on every screen but Today (where the
- *  full panel is). Clicking it goes to Today. The window title says it too. */
-export function RunPill({ hidden }: { hidden: boolean }) {
-  const { run, boards, step } = useLive();
-  const running = run?.status === "running";
-  const done = Object.keys(boards).length;
-  const share = !running ? null
-    : run.phase === "boards" && run.total ? done / run.total
-    : step && step.name === run.phase && step.total ? step.done / step.total : null;
-  const pct = share == null ? null : Math.round(Math.min(1, share) * 100);
-  useEffect(() => {
-    const base = "Pathfinder";
-    document.title = running ? `${pct != null ? `${pct}% ` : ""}${phaseText(run)} | ${base}` : base;
-    return () => { document.title = base; };
-  }, [running, pct, run]);
-  if (!running || hidden) return null;
-  const counts = run.phase === "boards" && run.total ? `${n(done)} of ${n(run.total)}`
-    : step && step.name === run.phase && step.total ? `${n(step.done)} of ${n(step.total)}` : null;
-  return (
-    <button className="run-pill" onClick={() => go("dashboard")} title="See this run on Today">
-      <span className="run-pill-text"><Jewels lit /> {phaseText(run)}{counts && <span className="num quiet"> {counts}</span>}</span>
-      <LineProgress share={share} label={phaseText(run)} />
-    </button>
   );
 }

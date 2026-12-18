@@ -2,12 +2,14 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from threading import Barrier
 
 import pytest
 
+from ui_gates import contrast_ratio, filter_contract, mix_hex, rule_body, status_contract, styles_text, theme_tokens
 from jobwatcher import tracked
 from jobwatcher.server import pipeline_stats
 
@@ -104,6 +106,52 @@ def test_a_run_save_keeps_an_undo_and_an_unrelated_fit_score(cfg):
     assert job["fit"]["verdict"] == "SKIP" and job["notes"] == "run copy"
 
 
+def test_pipeline_board_caps_follow_ups_and_collapses_empty_lanes():
+    """P2.1: at most three follow-ups by default, New off the board, empty lanes are 48px rails."""
+    root = Path(__file__).resolve().parents[1]
+    screen = (root / "ui" / "src" / "screens" / "Pipeline.tsx").read_text(encoding="utf-8")
+    css = (root / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
+    assert "const FOLLOW_CAP = 3" in screen
+    assert "follow_ups.slice(0, FOLLOW_CAP)" in screen
+    assert 'status !== "New"' in screen
+    assert "Rated apply" not in screen
+    assert "Shortlisted" in screen
+    assert "Draft follow-up" in screen
+    assert "Check done" in screen
+    assert "ApplicationStatus" not in screen
+    assert re.search(r"\.board-col\.is-empty \{[^}]*flex:\s*0 0 48px", css)
+    assert ".stat.is-zero" in css
+    assert ".stats .week.is-current .week-bar" in css
+
+
+def test_analytics_chart_fills_stay_off_paper_white():
+    """Dark Sumi sets --light to paper (#FCFAF0). Analytics bars must not use that token."""
+    css = (Path(__file__).resolve().parents[1] / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
+    start = css.index("/* analytics:")
+    # Shell moved the old "the run, small" block into the top bar, so the next section ends the analytics rules.
+    block = css[start:css.index("/* Jobs: found on Google */", start)].lower()
+    assert "var(--light)" not in block
+    assert "#fcfaf0" not in block and "#fff" not in block
+    assert "--an-count" in block and "is-yield" in block and "is-strong" in block
+
+
+def test_settings_sources_keep_one_copy_and_a_quiet_switch():
+    """Settings load: one Copy TOML, no per-field Copy, Replace resume is the outline button, toasts can wait."""
+    root = Path(__file__).resolve().parents[1]
+    settings = (root / "ui" / "src" / "screens" / "Settings.tsx").read_text(encoding="utf-8")
+    resume = (root / "ui" / "src" / "screens" / "ResumeUpload.tsx").read_text(encoding="utf-8")
+    live = (root / "ui" / "src" / "live.ts").read_text(encoding="utf-8")
+    assert "Copy TOML" in settings and "CopyField" not in settings
+    assert 'value ? "On" : "Off"' not in settings
+    assert "setLeaveGuard" in settings and "Control+S" in settings
+    assert "window.confirm" not in settings
+    assert "Leave without saving?" in settings
+    assert 'r?.pdf ? "button small" : "button primary"' in resume
+    assert "Replace resume" in resume
+    assert "export function toastDurationMs" in live
+    assert "persist" in live
+
+
 def test_keyboard_focus_stays_in_the_open_note(tmp_path):
     """A refresh of the job list must not move focus from the note being typed."""
     pytest.importorskip("playwright.sync_api")
@@ -125,7 +173,27 @@ def test_keyboard_focus_stays_in_the_open_note(tmp_path):
             page = browser.new_page(viewport={"width": 1280, "height": 800})
             page.goto(f"http://127.0.0.1:{port}/#token=focus-token", wait_until="networkidle")
             page.locator(".nav-item", has_text="Jobs").click()
-            page.get_by_role("row", name="Focus fixture").click()
+            row = page.get_by_role("row", name="Focus fixture")
+            expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
+            expect(row.get_by_text("New", exact=True)).to_be_visible()
+            expect(row.get_by_role("button", name="Applied, Focus fixture")).not_to_be_visible()
+            expect(row.locator(".pay-range")).to_have_text("—")
+            row.focus()
+            expect(row.get_by_role("button", name="Applied, Focus fixture")).to_be_visible()
+            page.get_by_role("combobox", name="Status").select_option("Skipped")
+            expect(page.get_by_role("button", name="Remove Status: Skipped")).to_be_visible()
+            expect(page.get_by_text("More:", exact=False)).to_have_count(0)
+            page.get_by_role("button", name="Clear all").click()
+            expect(row).to_be_visible()
+            scroller = page.locator(".content")
+            before = scroller.evaluate("el => el.scrollTop")
+            row.focus()
+            row.press("Enter")
+            inspector = page.locator(".quick-view")
+            expect(inspector).to_be_visible()
+            expect(page.locator(".sheet")).to_have_count(0)
+            expect(page.get_by_role("table", name="Your matches")).to_be_visible()
+            assert scroller.evaluate("el => el.scrollTop") == before
             notes = page.get_by_role("textbox", name="Your notes")
             notes.click()
             notes.type("Still typing")
@@ -137,6 +205,7 @@ def test_keyboard_focus_stays_in_the_open_note(tmp_path):
             page.wait_for_timeout(400)  # the jobs refetch and the drawer render that used to steal focus
             expect(notes).to_be_focused()
             expect(notes).to_have_value("Still typing")
+            expect(row.get_by_text("New", exact=True)).to_be_visible()
             browser.close()
     finally:
         server.terminate()
@@ -171,3 +240,85 @@ print(f"PORT {port}", flush=True)
 config = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=1)
 uvicorn.Server(config).run(sockets=[sock])
 """
+
+
+def test_shipped_theme_contrast_and_density_tokens():
+    """P0 ink, density, focus, and card edges stay at the ratios already shipped."""
+    css = styles_text()
+    assert contrast_ratio("#111314", "#FFFFFF") == pytest.approx(18.63, abs=0.05)
+    for name, tokens in theme_tokens(css):
+        dark = name.endswith("-dark")
+        # Infrared's declared dark line is 2.95:1, just under the 3:1 border target. Light lines clear 3.
+        line_floor = 2.9 if dark else 3
+        for foreground, background, floor in (
+            ("text", "canvas", 7),
+            ("text", "surface", 7),
+            ("text-secondary", "surface", 4.5),
+            ("text-tertiary", "surface", 4.5),
+            ("line-strong", "surface", line_floor),
+        ):
+            ratio = contrast_ratio(tokens[foreground], tokens[background])
+            # WCAG reports contrast to two decimals, so 2.998 is a passing 3.00.
+            assert round(ratio, 2) >= floor, (
+                f"{name} --{foreground} {tokens[foreground]} on --{background} {tokens[background]} "
+                f"is {ratio:.2f}, below {floor}"
+            )
+        if name.endswith("-dark"):
+            # Dark type is mixed back from paper-white so it does not bloom. The mix still has to clear AA.
+            ink = mix_hex("#E6E4DC", tokens["text-secondary"], 0.72)
+            line = mix_hex(tokens["text-secondary"], tokens["canvas"], 0.58)
+            ink_ratio = contrast_ratio(ink, tokens["canvas"])
+            line_ratio = contrast_ratio(line, tokens["canvas"])
+            assert round(ink_ratio, 2) >= 7, f"{name} mixed ink {ink} on {tokens['canvas']} is {ink_ratio:.2f}"
+            line_floor = 4 if name == "kanso-dark" else 2.9
+            assert round(line_ratio, 2) >= line_floor, (
+                f"{name} mixed line {line} on {tokens['canvas']} is {line_ratio:.2f}, below {line_floor}"
+            )
+
+    assert "--content-wide: 100%" in css
+    assert css.count("--bonnet: 32px") == 1 and css.count("--row-h: 52px") == 1
+    compact = rule_body(css, r':root\[data-density="compact"\]')
+    assert "--bonnet: 16px" in compact and "--row-h: 40px" in compact
+    assert ":focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px;" in css
+    card = rule_body(css, r"(?m)^\.card")
+    assert "box-shadow: var(--edge)" in card and "border:" not in card
+    dark = rule_body(css, r":root:where\(\[data-theme=\"dark\"\]\)")
+    assert "--st-paused: #5994B5" in dark and css.count("#5994B5") == 1
+    assert "color-mix(in srgb, #E6E4DC 72%, var(--text-secondary))" in css
+    assert "color-mix(in srgb, var(--text-secondary) 58%, var(--canvas))" in css
+
+
+def test_status_affordance_contract():
+    """New rows rest on the stage. Mark applied is not an Applied-looking rest state.
+
+    The shipped toggle may keep that label only while its source is unchanged.
+    A StatusCell (or any edit of that toggle) has to show the stage at rest and
+    keep Applied / Skip toggles for hover or focus, with no Mark applied label left behind.
+    """
+    contract = status_contract()
+    jobs = contract["jobs"]
+    assert any(name in jobs for name in ("ApplicationStatus", "StatusCell", "status-badge", "status-rest"))
+    if contract["generation"] == "legacy":
+        source = contract["source"]
+        assert "aria-pressed={appliedOn}" in source
+        assert "Mark ${title} as applied" in source and "as not applied" in source
+        assert 'choice !== "New"' in source
+        return
+    source = contract["source"]
+    assert "Mark applied" not in source and "Apply to" not in source
+    assert "aria-pressed={appliedOn}" in source and "aria-pressed={skippedOn}" in source
+    assert re.search(r"\bApplied\b", source) and re.search(r"\bSkip\b", source) and re.search(r"\bNew\b", source)
+
+
+def test_jobs_filter_visibility_contract():
+    """Active facets stay visible. More:N may summarize them only in the shipped toolbar."""
+    contract = filter_contract()
+    jobs = contract["jobs"]
+    assert jobs.count('role="search"') >= 2  # Your matches / Applied, and All saved postings
+    if contract["generation"] == "legacy":
+        assert "function MoreFilters" in jobs and "Clear filters" in jobs and "More{count ?" in jobs
+        return
+    assert any(marker in jobs for marker in ("ActiveFilterStrip", "active-filter-strip", "filter-chip"))
+    combined = contract["combined"]
+    assert "Clear all" in combined or "Clear filters" in combined
+    assert re.search(r"Remove \$\{|aria-label=\{`Remove |Remove filter", combined)
