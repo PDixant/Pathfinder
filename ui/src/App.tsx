@@ -6,7 +6,7 @@ import { APP_NAME, AUTHOR, REPO_URL } from "./brand";
 import { Welcome } from "./components/Welcome";
 import { RunControls } from "./components/RunControls";
 import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
-import { HelpButton } from "./components/Feedback";
+import { FeedbackNav, HelpButton } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
 import { connect, dismissToast, holdToast, onLiveRefresh, releaseToast, setRun, useLive, type RefreshKind } from "./live";
@@ -221,6 +221,7 @@ function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[]
           })}
         </Fragment>
       ))}
+      <FeedbackNav />
       {y != null && <span className="nav-light" style={{ transform: `translateY(${y}px)` }} aria-hidden="true" />}
     </nav>
   );
