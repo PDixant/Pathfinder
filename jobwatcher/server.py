@@ -35,6 +35,7 @@ from . import skills as skills_module
 from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
+from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
 from . import __version__
@@ -1184,7 +1185,7 @@ def create_app(token, dev=False, schedule=False):
             w = csv.writer(f)
             w.writerow([label for _, label in MISSING_COLUMNS])
             for m in found:
-                w.writerow([m.get(k, "") for k, _ in MISSING_COLUMNS])
+                w.writerow([csv_text(m.get(k, "")) for k, _ in MISSING_COLUMNS])
         try:
             replace_file(tmp, path)
         except PermissionError:
@@ -1215,7 +1216,7 @@ def create_app(token, dev=False, schedule=False):
                         w.writeheader()
                     today = dt.date.today().isoformat()
                     for r in removed:
-                        w.writerow({"removed": today, **r})
+                        w.writerow({"removed": today, **{k: csv_text(v) for k, v in r.items()}})
                 save_company_rows(cfg, [r for r in fresh if r not in removed])
             out["removed"] = [r["company"] for r in removed]
         if not companies_file.try_change(change):

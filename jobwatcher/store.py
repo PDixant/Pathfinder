@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
+from .spreadsheet import csv_text
 
 
 POSTINGS_SCHEMA = """
@@ -160,9 +161,9 @@ class PostingStore:
                 for r in rows:
                     first, posted = to_local_naive(r["first_seen"]), to_local_naive(r["posted"])
                     w.writerow([f"{first:%Y-%m-%d %H:%M}" if first else "",
-                                f"{posted:%Y-%m-%d}" if posted else "", r["company"], r["title"],
-                                "; ".join(json.loads(r["locations"] or "[]")), r["provider"],
-                                "yes" if r["key"] in tracked else "", r["url"]])
+                                f"{posted:%Y-%m-%d}" if posted else "", csv_text(r["company"]),
+                                csv_text(r["title"]), csv_text("; ".join(json.loads(r["locations"] or "[]"))),
+                                csv_text(r["provider"]), "yes" if r["key"] in tracked else "", csv_text(r["url"])])
             replace_file(tmp, path)
         except PermissionError:
             log.warning("%s is open in another program; it will be updated next run.", path.name)
