@@ -1,5 +1,9 @@
 name: tests
 on: [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -19,6 +23,92 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m pyflakes outreach.py app.py tests
       - run: python -m pytest -q tests
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.24.0"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Typecheck and rebuild from the lockfile
+        working-directory: ui
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build -- --outDir "$RUNNER_TEMP/pathfinder-ui"
+      - name: Verify the entire shipped asset tree
+        run: git diff --no-index --exit-code -- jobwatcher/ui_dist "$RUNNER_TEMP/pathfinder-ui"
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Required offline user-flow tests against the shipped UI
+        run: python -m pytest -q tests/browser_gate.py
+
+  source-install:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install source package and native shortcuts
+        run: python install/install.py --minimal
+      - name: Verify both CLI entrypoints and preserved settings
+        run: |
+          temp="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            temp=$(cygpath -u "$RUNNER_TEMP")
+            export JOBWATCHER_HOME="$(cygpath -w "$temp/pathfinder-data")"
+            commands=.venv/Scripts
+            suffix=.exe
+          else
+            export JOBWATCHER_HOME="$temp/pathfinder-data"
+            commands=.venv/bin
+            suffix=
+          fi
+          mkdir -p "$temp/pathfinder-data"
+          "$commands/pathfinder$suffix" run --show-config
+          "$commands/jobwatcher$suffix" run --show-config
+          test -s "$temp/pathfinder-data/my_settings.toml"
+          cp "$temp/pathfinder-data/my_settings.toml" "$temp/settings-before-uninstall.toml"
+          python -c "import json; from pathlib import Path; m = json.loads(Path('.venv/jobwatcher-install.json').read_text(encoding='utf-8')); assert len(m['commands']) == 2 and m['shortcuts']; assert all(Path(p).exists() for p in m['commands'] + m['shortcuts'])"
+          cp .venv/jobwatcher-install.json "$temp/pathfinder-install.json"
+      - name: Uninstall and verify personal settings survive
+        run: |
+          temp="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then temp=$(cygpath -u "$RUNNER_TEMP"); fi
+          python install/install.py --uninstall
+          test ! -e .venv
+          cmp "$temp/settings-before-uninstall.toml" "$temp/pathfinder-data/my_settings.toml"
+          python -c "import json, os; from pathlib import Path; m = json.loads((Path(os.environ['RUNNER_TEMP']) / 'pathfinder-install.json').read_text(encoding='utf-8')); assert not any(Path(p).exists() or Path(p).is_symlink() for p in m['commands'] + m['shortcuts'])"
+
   secrets:
     runs-on: ubuntu-latest
     steps:

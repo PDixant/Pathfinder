@@ -5,7 +5,7 @@ problem** or **Suggest a feature**. This page is for changing the code.
 
 ## Run it from source
 
-You need Python 3.10 or newer, and Node 20 or newer only if you change the interface.
+You need Python 3.10 or newer. For interface changes use Node 22.24.0, the version used by CI.
 
 ```
 git clone https://github.com/PDixant/findJobApplications.git
@@ -28,7 +28,7 @@ nobody else needs Node.
 
 ```
 cd ui
-npm install
+npm ci
 npm run dev        live reload, while "pathfinder --dev" runs the server on port 8765
 npm run build      writes jobwatcher/ui_dist; commit it with your change
 ```
@@ -43,11 +43,31 @@ python -m pytest -q tests
 python -m pyflakes outreach.py app.py tests
 ```
 
-`tests/test_interface.py` opens every screen in a real browser at phone and desktop width, in light and
-dark. It needs Playwright (`pip install playwright` then `python -m playwright install chromium`) and is
-skipped without it.
+CI also runs the Linux browser gate against the shipped interface. It checks every screen at phone
+and desktop widths in light and dark, plus onboarding, tracking during a scan, cancel and reconnect,
+and settings. Run it explicitly from the repository root; missing Playwright or Chromium fails the gate:
 
-Every test runs against a throwaway folder, never yours, and no test reaches a real website.
+```sh
+python -m pip install -r requirements-dev.txt playwright==1.66.0
+python -m playwright install chromium  # add --with-deps on Linux if system libraries are missing
+python -m pytest -q tests/browser_gate.py
+```
+
+The browser uses temporary data and loopback only. To compare Jobs performance without a wall-clock
+threshold in CI, run `python -m pytest -q -s tests/jobs_profile.py` with the same dependencies. It
+reports JSON for 1,000 and 10,000 synthetic tracked jobs. Build the interface before profiling source
+changes, and compare on the same host and browser version.
+
+To check the shipped UI without rewriting it, run from the repository root:
+
+```sh
+out=$(mktemp -d)
+(cd ui && npm ci && npm run typecheck && npm run build -- --outDir "$out")
+git diff --no-index --exit-code -- jobwatcher/ui_dist "$out"
+```
+
+CI checks the source installer, both CLI aliases, and uninstall on Linux, macOS and Windows. It verifies
+that uninstall removes the program and shortcuts but leaves personal settings unchanged.
 
 ## Pull requests
 
