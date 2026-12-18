@@ -1059,6 +1059,7 @@ function PrivacyUsage() {
     await send("telemetry/clear", "POST");
     setPreview(null);
     await client.invalidateQueries({ queryKey: ["telemetry"] });
+    await client.invalidateQueries({ queryKey: ["telemetry-usage"] });
   }, "Local usage history cleared.");
 
   const resetId = () => act(async () => {

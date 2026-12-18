@@ -106,6 +106,61 @@ def test_clear_history(cfg):
     assert telemetry.preview(cfg)["screen_views"] == {}
 
 
+def test_usage_for_analytics_charts(cfg):
+    """Analytics charts come from allowlisted events only — no job keys or URLs."""
+    import datetime as dt
+
+    now = dt.datetime(2026, 12, 16, 15, tzinfo=dt.timezone.utc)  # Tuesday of 2026-W51
+    assert telemetry.record(cfg, "app_session_started", {"trigger": "launch"}, now=now) is True
+    assert telemetry.record(cfg, "app_session_ended", {"duration_bucket": "1m_to_5m"}, now=now) is True
+    assert telemetry.record(cfg, "screen_viewed", {"screen": "jobs"}, now=now) is True
+    assert telemetry.record(cfg, "screen_viewed", {"screen": "analytics"}, now=now) is True
+    assert telemetry.record(
+        cfg, "job_opened_from_pathfinder", {"screen": "jobs_matches"},
+        job_key="greenhouse:acme:secret-role", now=now) is True
+    assert telemetry.record(
+        cfg, "job_status_changed",
+        {"from_status": "new", "to_status": "applied", "had_prior_open": True, "source": "table"},
+        now=now) is True
+    assert telemetry.record(
+        cfg, "scan_run_completed",
+        {"outcome": "ok", "new_matches_bucket": "1_to_10"}, now=now) is True
+
+    usage = telemetry.usage_for_analytics(cfg, now=now)
+    assert usage["local_logging"] is True
+    assert usage["has_events"] is True
+    assert usage["iso_week"] == "2026-W51"
+    assert len(usage["days"]) == 7
+    assert usage["totals"]["sessions"] == 1
+    assert usage["totals"]["opens"] == 1
+    assert usage["totals"]["screen_views"] == 2
+    assert usage["totals"]["status_changes"] == 1
+    assert usage["totals"]["scans"] == 1
+    assert usage["totals"]["active_days"] == 1
+    assert any(b["label"] == "Jobs" and b["value"] == 1 for b in usage["screens"])
+    assert any(b["label"] == "Jobs · matches" and b["value"] == 1 for b in usage["opens_by_screen"])
+    assert any(b["label"] == "Status changes" and b["value"] == 1 for b in usage["actions"])
+    assert any(b["label"] == "Scans" and b["value"] == 1 for b in usage["actions"])
+    assert any(b["label"] == "1–5 min" and b["value"] == 1 for b in usage["session_durations"])
+    opens_tue = next(x for x in usage["opens_by_day"] if x["day"] == "2026-12-16")
+    assert opens_tue["value"] == 1
+    blob = json.dumps(usage)
+    assert "greenhouse" not in blob
+    assert "acme" not in blob
+    assert "secret-role" not in blob
+    assert "https://" not in blob
+
+
+def test_usage_respects_local_logging_off(cfg):
+    telemetry.record(cfg, "screen_viewed", {"screen": "today"})
+    telemetry.set_options(cfg, local_logging=False)
+    usage = telemetry.usage_for_analytics(cfg)
+    assert usage["local_logging"] is False
+    assert usage["has_events"] is False
+    assert usage["totals"]["events"] == 0
+    assert usage["screens"] == []
+
+
 def test_telemetry_api_routes():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
@@ -119,6 +174,11 @@ def test_telemetry_api_routes():
         assert "should_prompt" in st
         assert client.put("/api/telemetry", json={"share_weekly": True}).json()["share_weekly"] is True
         assert client.get("/api/telemetry/preview").status_code == 200
+        usage = client.get("/api/telemetry/usage")
+        assert usage.status_code == 200
+        body = usage.json()
+        assert "local_logging" in body and "totals" in body and "screens" in body
+        assert "local_job_key" not in json.dumps(body)
         assert client.get("/api/telemetry/export").status_code == 200
         assert client.post("/api/telemetry/screen", json={"screen": "dashboard"}).json() == {"ok": True}
         assert client.post("/api/telemetry/clear").json() == {"ok": True}

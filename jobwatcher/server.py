@@ -2091,6 +2091,11 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     def telemetry_preview():
         return telemetry.preview(config_or_fail())
 
+    @app.get("/api/telemetry/usage")
+    def telemetry_usage():
+        """This week's allowlisted usage charts for the Analytics screen (local only)."""
+        return telemetry.usage_for_analytics(config_or_fail())
+
     @app.get("/api/telemetry/export")
     def telemetry_export():
         return telemetry.export_json(config_or_fail())

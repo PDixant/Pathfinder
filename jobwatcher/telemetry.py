@@ -456,6 +456,151 @@ def export_json(cfg):
     return data
 
 
+# Friendly labels for Analytics charts (enums only — never free text from events).
+_SCREEN_LABELS = {
+    "today": "Today", "jobs": "Jobs", "companies": "Companies", "pipeline": "Pipeline",
+    "outreach": "Outreach", "analytics": "Analytics", "activity": "Activity", "settings": "Settings",
+}
+_OPEN_SCREEN_LABELS = {
+    "today": "Today", "jobs_matches": "Jobs · matches", "jobs_applied": "Jobs · applied",
+    "jobs_all_saved": "Jobs · all saved", "pipeline": "Pipeline", "outreach": "Outreach",
+}
+_DURATION_LABELS = {
+    "under_1m": "Under 1 min", "1m_to_5m": "1–5 min", "5m_to_20m": "5–20 min", "over_20m": "Over 20 min",
+}
+_DURATION_ORDER = ("under_1m", "1m_to_5m", "5m_to_20m", "over_20m")
+# Feature buckets for the hot/cold actions chart (event name → display label).
+_ACTION_GROUPS = (
+    ("Status changes", frozenset({"job_status_changed", "job_bulk_action_used"})),
+    ("Scans", frozenset({"scan_run_started", "scan_run_completed"})),
+    ("Fit scores", frozenset({"claude_fit_scored"})),
+    ("Resume tailor", frozenset({"resume_tailor_started", "resume_tailor_completed", "resume_tailor_exported"})),
+    ("Pipeline", frozenset({"pipeline_card_moved", "pipeline_followup_acted"})),
+    ("Outreach", frozenset({"outreach_contacts_fetched", "outreach_draft_generated", "outreach_marked_sent"})),
+    ("Filters & tabs", frozenset({"jobs_filter_applied", "jobs_tab_switched"})),
+    ("Settings", frozenset({"settings_saved", "beta_flag_toggled"})),
+)
+
+
+def _week_days(iso_week: str):
+    """Seven local calendar dates (Mon–Sun) for an ISO week string like 2026-W51."""
+    year_s, week_s = iso_week.split("-W")
+    year, week = int(year_s), int(week_s)
+    monday = dt.date.fromisocalendar(year, week, 1)
+    return [(monday + dt.timedelta(days=i)).isoformat() for i in range(7)]
+
+
+def _bars_from(counter, order=None, labels=None):
+    labels = labels or {}
+    keys = order if order is not None else [k for k, _ in counter.most_common() if counter[k]]
+    return [{"label": labels.get(k, k), "value": counter.get(k, 0)} for k in keys
+            if order is not None or counter.get(k)]
+
+
+def usage_for_analytics(cfg, *, now=None, iso_week=None):
+    """Chart-ready aggregates from telemetry_events for Analytics.
+
+    Powers the in-app "This week's usage" section. Never includes local_job_key,
+    résumé text, company names, URLs, or keys — only allowlisted event names and
+    enum/bucket props already stored. When local logging is off, returns empty
+    charts and local_logging=False so the UI can explain why.
+    """
+    now = now or dt.datetime.now(dt.timezone.utc)
+    week = iso_week or _iso_week(now)
+    empty = {
+        "local_logging": True,
+        "iso_week": week,
+        "has_events": False,
+        "days": _week_days(week),
+        "totals": {"sessions": 0, "active_days": 0, "opens": 0, "screen_views": 0,
+                   "status_changes": 0, "scans": 0, "events": 0},
+        "events_by_day": [],
+        "opens_by_day": [],
+        "screens": [],
+        "opens_by_screen": [],
+        "actions": [{"label": label, "value": 0} for label, _ in _ACTION_GROUPS],
+        "session_durations": [{"label": _DURATION_LABELS[k], "value": 0} for k in _DURATION_ORDER],
+    }
+    db = connect(cfg)
+    try:
+        ensure_schema(db)
+        logging_on = _state(db, STATE_LOCAL, "1") != "0"
+        empty["local_logging"] = logging_on
+        days = _week_days(week)
+        empty["days"] = days
+        empty["events_by_day"] = [{"day": d, "value": 0} for d in days]
+        empty["opens_by_day"] = [{"day": d, "value": 0} for d in days]
+        if not logging_on:
+            return empty
+
+        rows = list(db.execute(
+            "SELECT ts_utc, event_name, props_json FROM telemetry_events WHERE iso_week=?",
+            (week,)))
+        if not rows:
+            return empty
+
+        events_day, opens_day = Counter(), Counter()
+        screens, open_screens, durations = Counter(), Counter(), Counter()
+        action_counts = Counter()
+        sessions = opens = screen_views = status_changes = scans = 0
+        active = set()
+
+        for r in rows:
+            name = r["event_name"]
+            props = json.loads(r["props_json"] or "{}")
+            day = (r["ts_utc"] or "")[:10]
+            if day:
+                events_day[day] += 1
+                active.add(day)
+            if name == "app_session_started":
+                sessions += 1
+            elif name == "app_session_ended":
+                durations[props.get("duration_bucket") or "under_1m"] += 1
+            elif name == "screen_viewed":
+                screen_views += 1
+                screens[props.get("screen") or "jobs"] += 1
+            elif name == "job_opened_from_pathfinder":
+                opens += 1
+                if day:
+                    opens_day[day] += 1
+                open_screens[props.get("screen") or "jobs_matches"] += 1
+            elif name == "job_status_changed":
+                status_changes += 1
+            elif name in ("scan_run_started", "scan_run_completed"):
+                scans += 1
+            for label, names in _ACTION_GROUPS:
+                if name in names:
+                    action_counts[label] += 1
+                    break
+
+        screen_order = [k for k, _ in screens.most_common()]
+        open_order = [k for k, _ in open_screens.most_common()]
+        return {
+            "local_logging": True,
+            "iso_week": week,
+            "has_events": True,
+            "days": days,
+            "totals": {
+                "sessions": sessions,
+                "active_days": len(active),
+                "opens": opens,
+                "screen_views": screen_views,
+                "status_changes": status_changes,
+                "scans": scans,
+                "events": len(rows),
+            },
+            "events_by_day": [{"day": d, "value": events_day[d]} for d in days],
+            "opens_by_day": [{"day": d, "value": opens_day[d]} for d in days],
+            "screens": _bars_from(screens, screen_order, _SCREEN_LABELS),
+            "opens_by_screen": _bars_from(open_screens, open_order, _OPEN_SCREEN_LABELS),
+            "actions": [{"label": label, "value": action_counts[label]} for label, _ in _ACTION_GROUPS],
+            "session_durations": [
+                {"label": _DURATION_LABELS[k], "value": durations[k]} for k in _DURATION_ORDER],
+        }
+    finally:
+        db.close()
+
+
 def _active_days(db):
     rows = db.execute("SELECT DISTINCT substr(ts_utc, 1, 10) AS d FROM telemetry_events WHERE ts_utc != ''")
     return sum(1 for r in rows if r["d"])
@@ -494,5 +639,5 @@ def jobs_tab_for_route(screen: str) -> str | None:
 __all__ = [
     "EVENT_NAMES", "build_weekly_rollup", "clear_history", "export_json", "jobs_tab_for_route",
     "local_logging_on", "preview", "record", "record_job_open", "record_status", "reset_install_id",
-    "screen_for_route", "set_options", "should_prompt", "share_on", "status",
+    "screen_for_route", "set_options", "should_prompt", "share_on", "status", "usage_for_analytics",
 ]
