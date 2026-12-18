@@ -16,26 +16,49 @@ const STAGES: { id: OutreachCompany["stage"]; title: string }[] = [
   { id: "replied", title: "Replied" },
 ];
 
-export const useOutreach = () => useQuery({ queryKey: ["outreach"], queryFn: ({ signal }) => api<OutreachData>("outreach", { signal }) });
+export const useOutreach = (includeSkipped = false) => useQuery({
+  queryKey: ["outreach", includeSkipped ? "skipped" : "open"],
+  queryFn: ({ signal }) => api<OutreachData>(includeSkipped ? "outreach?include_skipped=true" : "outreach", { signal }),
+});
+
+function outreachHash(includeSkipped: boolean, company?: string) {
+  const params = new URLSearchParams();
+  if (includeSkipped) params.set("skipped", "1");
+  if (company) params.set("c", company);
+  const query = params.toString();
+  return `#/outreach${query ? `?${query}` : ""}`;
+}
 
 export function Outreach() {
-  const data = useOutreach();
   const route = useRoute();
+  const includeSkipped = route.params.get("skipped") === "1";
+  const data = useOutreach(includeSkipped);
   const picked = route.params.get("c");
   const companies = data.data?.companies ?? [];
+  const skipped = data.data?.skipped ?? 0;
   const selected = companies.find((c) => c.company === picked) ?? companies.find((c) => c.stage !== "replied") ?? null;
   useEffect(() => {
     // Keep the company you're working on selected when the list re-sorts after writing or sending.
     if (selected && selected.company !== picked) {
-      history.replaceState(null, "", `#/outreach?${new URLSearchParams({ c: selected.company })}`);
+      history.replaceState(null, "", outreachHash(includeSkipped, selected.company));
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     }
-  }, [selected?.company, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.company, picked, includeSkipped]); // eslint-disable-line react-hooks/exhaustive-deps
+  const showSkipped = () => go("outreach", { ...(includeSkipped ? {} : { skipped: "1" }), ...(picked ? { c: picked } : {}) });
+  const hideSkipped = () => go("outreach", picked ? { c: picked } : {});
 
   return (
     <>
       <header className="page-head">
         <h1>Outreach</h1>
+        {skipped > 0 && (
+          <div className="head-actions">
+            <button type="button" className="button small" aria-pressed={includeSkipped}
+              onClick={includeSkipped ? hideSkipped : showSkipped}>
+              {includeSkipped ? `Hide skipped (${n(skipped)})` : `Show skipped (${n(skipped)})`}
+            </button>
+          </div>
+        )}
         <p className="lede">
           Write to a recruiter and an engineering lead at companies you applied to. Claude drafts each email from your
           about-me file, your resume and the job. You review it, send it from your own mail app, and mark it sent.
@@ -46,10 +69,17 @@ export function Outreach() {
       <ErrorNote error={data.error} />
       {data.data && <Accounts data={data.data} />}
       {!data.data ? <Skeleton height={320} style={{ borderRadius: 12 }} /> : !companies.length ? (
-        <Empty title="Nothing to write yet"
-          action={<button className="button primary" onClick={() => go("jobs")}>Open Jobs</button>}>
-          In Jobs, press the envelope on a match to write to someone there, or set its Outreach to Email. They show up here.
-        </Empty>
+        skipped > 0 && !includeSkipped ? (
+          <Empty title="Skipped roles are hidden"
+            action={<button className="button" onClick={showSkipped}>Show skipped ({n(skipped)})</button>}>
+            Roles you marked Skipped stay out of this queue until you show them.
+          </Empty>
+        ) : (
+          <Empty title="Nothing to write yet"
+            action={<button className="button primary" onClick={() => go("jobs")}>Open Jobs</button>}>
+            In Jobs, press the envelope on a match to write to someone there, or set its Outreach to Email. They show up here.
+          </Empty>
+        )
       ) : (
         <div className="outreach-layout">
           <nav className="outreach-list" aria-label="Companies">
@@ -62,7 +92,7 @@ export function Outreach() {
                   {items.map((c) => (
                     <button key={c.company} className={`outreach-item ${selected?.company === c.company ? "is-on" : ""}`}
                       aria-current={selected?.company === c.company ? "true" : undefined}
-                      onClick={() => go("outreach", { c: c.company })}>
+                      onClick={() => go("outreach", includeSkipped ? { c: c.company, skipped: "1" } : { c: c.company })}>
                       {c.company}
                       <small>{summaryOf(c)}</small>
                     </button>
@@ -119,6 +149,74 @@ export async function attempt<T>(fn: () => Promise<T>, done?: string): Promise<T
   }
 }
 
+/** Quiet role note. Executives stay readable without a caution badge. */
+export function ExecutiveNote() {
+  return <span title="Executives at large companies rarely answer job emails">Executive</span>;
+}
+
+function Choice({ person, on, onToggle, compact = false }: {
+  person: Person; on: boolean; onToggle: (on: boolean) => void; compact?: boolean;
+}) {
+  return (
+    <li>
+      <label className={`person-choice ${on ? "is-on bracketed" : ""}`}>
+        <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} />
+        <span className="person">
+          <strong>{person.name || person.email}</strong>
+          {(person.position || !compact) && <span className="secondary">{person.position || "Role unknown"}</span>}
+          {!compact && (
+            <span className="person-tags">
+              {person.kind && <span>{person.kind}</span>}
+              {person.executive && <ExecutiveNote />}
+              <span>{[person.email, person.verification].filter(Boolean).join(", ")}</span>
+            </span>
+          )}
+        </span>
+      </label>
+    </li>
+  );
+}
+
+/** Recommended (the picks: a recruiter, then an engineering lead) stays open. Everyone else is collapsed. */
+function PeoplePicker({ people, suggested, chosen, onToggle }: {
+  people: Person[]; suggested: string[]; chosen: string[]; onToggle: (email: string, on: boolean) => void;
+}) {
+  const picks = new Set(suggested.map((email) => email.toLowerCase()));
+  let recommended = people.filter((p) => picks.has(p.email.toLowerCase()));
+  let other = people.filter((p) => !picks.has(p.email.toLowerCase()));
+  if (!recommended.length) {
+    recommended = people.filter((p) => !p.executive && (p.kind === "recruiter" || p.kind === "engineering leader"));
+    const keep = new Set(recommended.map((p) => p.email));
+    other = people.filter((p) => !keep.has(p.email));
+  }
+  if (!recommended.length) {
+    return (
+      <ul className="person-list">
+        {people.map((p) => <Choice key={p.email} person={p} on={chosen.includes(p.email)} onToggle={(on) => onToggle(p.email, on)} />)}
+      </ul>
+    );
+  }
+  return (
+    <>
+      <div className="contact-group">
+        <h4 className="eyebrow">Recommended <span className="num">{recommended.length}</span></h4>
+        <ul className="person-list">
+          {recommended.map((p) => <Choice key={p.email} person={p} on={chosen.includes(p.email)} onToggle={(on) => onToggle(p.email, on)} />)}
+        </ul>
+      </div>
+      {other.length > 0 && (
+        <details className="other-contacts">
+          <summary>Other contacts <span className="num">({other.length})</span></summary>
+          <ul className="person-list">
+            {other.map((p) => <Choice key={p.email} person={p} on={chosen.includes(p.email)} onToggle={(on) => onToggle(p.email, on)} />)}
+          </ul>
+        </details>
+      )}
+      <p className="hint">Picked for you: a recruiter first, then an engineering leader. Executives are left out unless nobody else was found.</p>
+    </>
+  );
+}
+
 function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
   const jobs = useJobs();
   const refresh = useRefresh();
@@ -158,9 +256,11 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
   const canWrite = followUp || c.stage === "to_write" || (c.stage === "drafts" && !open.length);
   const known = Math.max(0, ...(jobs.data ?? []).filter((j) => j.company === c.company).map((j) => j.connections));
   const toggle = (email: string, on: boolean) => setChosen(on ? [...chosen, email] : chosen.filter((x) => x !== email));
+  const showPin = canWrite && recipients.length > 0 && data.writer.key_set;
   return (
     <section className="card workspace" aria-labelledby="ws-title">
       {consent.dialog}
+      <div className="workspace-main">
       <header className="card-head" style={{ alignItems: "flex-end" }}>
         <h2 id="ws-title">{c.company}</h2>
         {c.stage !== "replied" && sent.length > 0 && (
@@ -177,6 +277,9 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
           </li>
         ))}
       </ul>
+      {(c.skipped ?? 0) > 0 && c.jobs.every((j) => j.status.toLowerCase() !== "skipped") && (
+        <p className="hint">{plural(c.skipped ?? 0, "skipped role is", "skipped roles are")} hidden. Show skipped to include {c.skipped === 1 ? "it" : "them"}.</p>
+      )}
       {known > 0 && (
         <p className="known-note">
           You know {plural(known, "person", "people")} at {c.company} on LinkedIn. A referral usually beats a cold email;
@@ -185,69 +288,39 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
       )}
 
       {canWrite && !followUp && (
-        <div className="workspace-section">
+        <div className="workspace-section contact-pane">
           <h3>Who to write to</h3>
-          {!c.contacts ? (
-            <div className="write-row" style={{ marginTop: 0 }}>
-              <button className="button" onClick={findPeople} disabled={busy !== "" || !data.hunter.key_set}>
-                {busy === "find" ? "Finding people" : `Find people at ${c.company}`}
-              </button>
-              <span className="hint">Uses one Hunter credit. The result is kept for 60 days.</span>
-            </div>
-          ) : recipients.length ? (
-            <>
-              <ul className="person-list">
-                {recipients.map((p) => (
-                  <li key={p.email}>
-                    <label className={`person-choice ${chosen.includes(p.email) ? "is-on bracketed" : ""}`}>
-                      <input type="checkbox" checked={chosen.includes(p.email)} onChange={(e) => toggle(p.email, e.target.checked)} />
-                      <span className="person">
-                        <strong>{p.name}</strong>
-                        <span className="secondary">{p.position || "Role unknown"}</span>
-                        <span className="person-tags">
-                          <span>{p.kind}</span>
-                          {p.executive && <span className="badge warn" title="Executives at large companies rarely answer job emails">Executive</span>}
-                          <span>{p.email}, {p.verification}</span>
-                        </span>
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-              <p className="hint" style={{ marginTop: 12 }}>Picked for you: a recruiter first, then an engineering leader. Executives are left out unless nobody else was found.</p>
-            </>
-          ) : (
-            <p className="hint">Hunter found nobody at {c.contacts.domain || c.company}{c.contacts.error ? ` (${c.contacts.error})` : ""}. Try LinkedIn:</p>
-          )}
-          <p className="linkedin-links">
-            {c.linkedin.map((url, i) => <External key={url} href={url}>{i ? "Engineering managers on LinkedIn" : "Recruiters on LinkedIn"}</External>)}
-          </p>
+          <div className="contact-scroll">
+            {!c.contacts ? (
+              <div className="write-row" style={{ marginTop: 0 }}>
+                <button className="button" onClick={findPeople} disabled={busy !== "" || !data.hunter.key_set}>
+                  {busy === "find" ? "Finding people" : `Find people at ${c.company}`}
+                </button>
+                <span className="hint">Uses one Hunter credit. The result is kept for 60 days.</span>
+              </div>
+            ) : recipients.length ? (
+              <PeoplePicker people={recipients} suggested={c.contacts.suggested} chosen={chosen} onToggle={toggle} />
+            ) : (
+              <p className="hint">Hunter found nobody at {c.contacts.domain || c.company}{c.contacts.error ? ` (${c.contacts.error})` : ""}. Try LinkedIn:</p>
+            )}
+            <p className="linkedin-links">
+              {c.linkedin.map((url, i) => <External key={url} href={url}>{i ? "Engineering managers on LinkedIn" : "Recruiters on LinkedIn"}</External>)}
+            </p>
+          </div>
+          {recipients.length > 0 && !data.writer.key_set && <div className="write-row"><NoWriter data={data} /></div>}
         </div>
       )}
       {followUp && (
-        <div className="workspace-section">
+        <div className="workspace-section contact-pane">
           <h3>Follow up with</h3>
-          <ul className="person-list">
-            {recipients.map((p) => (
-              <li key={p.email}>
-                <label className={`person-choice ${chosen.includes(p.email) ? "is-on bracketed" : ""}`}>
-                  <input type="checkbox" checked={chosen.includes(p.email)} onChange={(e) => toggle(p.email, e.target.checked)} />
-                  <span className="person"><strong>{p.name || p.email}</strong> <span className="secondary">{p.position}</span></span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {canWrite && recipients.length > 0 && (
-        <div className="write-row">
-          {data.writer.key_set ? (
-            <button className="button primary" onClick={write} disabled={!chosen.length || busy !== ""}>
-              {busy === "write" ? "Claude is writing, about 20 seconds" : `Write ${plural(chosen.length, followUp ? "follow-up" : "draft")} with Claude`}
-            </button>
-          ) : (
-            <NoWriter data={data} />
-          )}
+          <div className="contact-scroll">
+            <ul className="person-list">
+              {recipients.map((p) => (
+                <Choice key={p.email} person={p} on={chosen.includes(p.email)} onToggle={(on) => toggle(p.email, on)} compact />
+              ))}
+            </ul>
+          </div>
+          {recipients.length > 0 && !data.writer.key_set && <div className="write-row"><NoWriter data={data} /></div>}
         </div>
       )}
 
@@ -266,6 +339,14 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
             ))}
           </ul>
         </details>
+      )}
+      </div>
+      {showPin && (
+        <div className="outreach-pin">
+          <button className="button primary" onClick={write} disabled={!chosen.length || busy !== ""}>
+            {busy === "write" ? "Claude is writing, about 20 seconds" : `Write ${plural(chosen.length, followUp ? "follow-up" : "draft")} with Claude`}
+          </button>
+        </div>
       )}
     </section>
   );
@@ -315,9 +396,9 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
     const done = (previous?.done.catch(() => undefined) ?? Promise.resolve()).then(async () => {
       if (!sameText(input, saved.current)) {
         const fresh = await send<Draft>(`outreach/drafts/${d.id}`, "PATCH", input);
-        await client.cancelQueries({ queryKey: ["outreach"], exact: true });
+        await client.cancelQueries({ queryKey: ["outreach"] });
         saved.current = { subject: fresh.subject, body: fresh.body };
-        client.setQueryData<OutreachData>(["outreach"], (data) => data && ({
+        client.setQueriesData<OutreachData>({ queryKey: ["outreach"] }, (data) => data && ({
           ...data, companies: data.companies.map((c) => ({
             ...c, drafts: c.drafts.map((draft) => draft.id === d.id ? fresh : draft),
           })),
@@ -358,6 +439,7 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
   const copy = (text: string, what: string) => navigator.clipboard?.writeText(text).then(() => toast(`${what} copied.`, "good"));
   return (
     <article className="draft" aria-label={`Draft to ${d.to_name || d.to_email}`}>
+      <div className="draft-body">
       <p className="draft-to">
         To <strong>{d.to_name || d.to_email}</strong> <span className="quiet">&lt;{d.to_email}&gt;{d.position ? `, ${d.position}` : ""}</span>
         {d.follow_up ? <span className="badge">Follow-up</span> : d.status === "opened" ? <span className="badge info">Opened in mail</span> : null}
@@ -376,6 +458,7 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
         <p className="linkedin-note"><span className="quiet">LinkedIn note:</span> {d.linkedin_note}{" "}
           <button className="text-button" onClick={() => copy(d.linkedin_note, "LinkedIn note")}>Copy</button></p>
       )}
+      </div>
       <div className="form-actions">
         <button className={first ? "button primary" : "button"} disabled={busy} data-draft-handoff={d.id}
           onClick={() => act("open", "Opened in your mail app as a draft.")}>Open in mail app <Icon name="external" /></button>
