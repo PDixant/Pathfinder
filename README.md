@@ -37,7 +37,7 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 - 📈 **Shows how it's going.** Analytics for your matches, your applications and which searches pay off.
 - 🔒 **Keeps your data on your machine.** The app talks only to `127.0.0.1`, with a random token each launch. Keys go in your password store when your computer has one. Problem reports are prepared for you to read first, with keys and your user name removed. See [SECURITY](SECURITY.md).
 
-**Recent in [1.9.1](CHANGELOG.md#191-2026-12-18-help-is-in-the-side-menu-again):** **Report a problem**, **Suggest a feature**, and **Support Pathfinder** are under **Help** in the side menu again. **?** in the top bar still opens the same three.
+**Recent in [1.9.2](CHANGELOG.md#192-2026-12-18-check-on-google):** **Check on Google** on Jobs, Found on Google opens the searches saved in your settings in your browser, one at a time or several together.
 
 ## Get started
 
