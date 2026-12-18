@@ -18,6 +18,19 @@ def _table(db):
     db.execute("CREATE INDEX IF NOT EXISTS connections_company ON connections(company_key)")
 
 
+LINKEDIN_PROFILE = re.compile(
+    r"^https?://([a-z]{2,3}\.)?linkedin\.com/in/[A-Za-z0-9_-]+/?(?:\?.*)?$", re.I)
+
+
+def _linkedin_url(raw):
+    url = (raw or "").strip()
+    if not url:
+        return ""
+    if not LINKEDIN_PROFILE.match(url):
+        raise ValueError(f"Skipped a connection with an unexpected LinkedIn link: {url[:80]}")
+    return url.split("?", 1)[0].rstrip("/")
+
+
 def company_key(name):
     """Company names compared loosely: 'Shopify Inc.' and 'Shopify' match."""
     n = re.sub(r"\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|gmbh|plc|technologies|"
@@ -33,6 +46,20 @@ def import_csv(cfg, data):
     if start is None:
         raise ValueError("That isn't LinkedIn's Connections.csv (no First Name column).")
     rows = list(csv.DictReader(io.StringIO("\n".join(lines[start:]))))
+    saved, skipped = [], 0
+    for r in rows:
+        if not (r.get("Company") or "").strip():
+            continue
+        try:
+            url = _linkedin_url(r.get("URL", ""))
+        except ValueError:
+            skipped += 1
+            continue
+        saved.append((r.get("First Name", ""), r.get("Last Name", ""), url, r.get("Company", ""),
+                      company_key(r.get("Company", "")), r.get("Position", ""), r.get("Connected On", "")))
+    if not saved:
+        raise ValueError("No connections were saved. Check that the file is LinkedIn's Connections.csv "
+                         "with company names and profile links.")
     db = connect(cfg)
     try:
         with db:
@@ -40,12 +67,14 @@ def import_csv(cfg, data):
             db.execute("DELETE FROM connections")
             db.executemany(
                 "INSERT INTO connections (first, last, url, company, company_key, position, connected) VALUES (?,?,?,?,?,?,?)",
-                [(r.get("First Name", ""), r.get("Last Name", ""), r.get("URL", ""), r.get("Company", ""),
-                  company_key(r.get("Company", "")), r.get("Position", ""), r.get("Connected On", ""))
-                 for r in rows if (r.get("Company") or "").strip()])
-            return db.execute("SELECT COUNT(*) FROM connections").fetchone()[0]
+                saved)
+            count = db.execute("SELECT COUNT(*) FROM connections").fetchone()[0]
     finally:
         db.close()
+    if skipped:
+        log.info("Skipped %d LinkedIn connection row%s with an unexpected profile link.", skipped,
+                 "" if skipped == 1 else "s")
+    return count
 
 
 def counts(cfg, companies):

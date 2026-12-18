@@ -285,12 +285,32 @@ def merge_people(mine, posted, hit):
     return sorted(out.values(), key=place)
 
 
+def _trusted_default(p):
+    if p["verification"] == "invalid":
+        return False
+    if p["source"] == "you" or p["verification"] == "valid":
+        return True
+    if p["source"] == "posting":
+        return False  # named in a posting: pick the address yourself before a draft goes out
+    if p["source"] == "hunter" and p["kind"] in ("other", "team inbox"):
+        return False
+    return p["source"] == "hunter"
+
+
 def best_person(everyone):
     """The one the Jobs table offers, or None. Hunter's also-rans aren't offered without you choosing."""
-    p = everyone[0] if everyone else None
-    if not p or p["verification"] == "invalid" or (p["source"] == "hunter" and p["kind"] in ("other", "team inbox")):
-        return None
-    return p
+    for p in everyone:
+        if _trusted_default(p):
+            return p
+    return None
+
+
+def _resume_attach_allowed(person, resume):
+    if not resume.exists():
+        return False
+    if person.get("source") == "you" or person.get("verification") == "valid":
+        return True
+    return False
 
 
 def card(everyone, hit):
@@ -579,8 +599,9 @@ def start_draft(cfg, key, address):
     lines.append("Could you tell me whether my background looks like a fit, or point me to the right person to ask?"
                  + (" My resume is attached." if resume.exists() else ""))
     lines.append("Thank you," + (f"\n{name}" if name else ""))
-    attach = "" if not resume.exists() else (
-        resume.relative_to(BASE).as_posix() if BASE in resume.parents else str(resume))
+    attach = ""
+    if _resume_attach_allowed(person, resume):
+        attach = resume.relative_to(BASE).as_posix() if BASE in resume.parents else str(resume)
     stamp = dt.datetime.now(dt.timezone.utc).isoformat()
     db = connect(cfg)
     try:

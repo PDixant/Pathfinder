@@ -232,10 +232,15 @@ def open_app(argv):
         server.should_exit = True
         return fail(f"The app's local server did not start on port {port}.")
 
+    from .keys import private_file
+
+    events_token = app.state.events_token
     marker = instance_file()
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"port": port, "token": token, "pid": os.getpid()}), encoding="utf-8")
-    url = f"http://127.0.0.1:{port}/#token={token}"
+    marker.write_text(json.dumps({"port": port, "token": token, "events": events_token, "pid": os.getpid()}),
+                      encoding="utf-8")
+    private_file(marker)
+    url = f"http://127.0.0.1:{port}/#token={token}&events={events_token}"
     runs = app.state.runs
     log.info("Pathfinder app opened (data folder: %s).", BASE)
 

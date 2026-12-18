@@ -1,8 +1,9 @@
 """The local API behind the desktop app (app.py).
 
-It listens on 127.0.0.1 only. Every /api call must carry the token that app.py hands to its own
-window, and requests addressed to any other host name are refused, so other programs and web
-pages cannot drive it. Runs started here use the same run_once as the command line, under the
+It listens on 127.0.0.1 only. Every /api call must carry the app token in the X-Token header;
+only the live-events stream may also use a separate short token in the query string. Requests
+addressed to any other host name are refused, so other programs and web pages cannot drive it.
+Runs started here use the same run_once as the command line, under the
 same lock, so the app, a terminal and the scheduled task never run at the same time.
 
 Opening the app makes it the place you edit Status, Notes and Outreach (they live in
@@ -14,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import hmac
+import secrets
 import sqlite3
 import uuid
 from contextlib import asynccontextmanager
@@ -677,7 +679,9 @@ def code_stamp():
     return count, newest
 
 
-def create_app(token, dev=False, schedule=False):
+def create_app(token, dev=False, schedule=False, events_token=None):
+    if events_token is None:
+        events_token = secrets.token_urlsafe(16)
     hub, files, companies_file = EventHub(), Files(), CompaniesFile()
     runs, job_signals = Runs(hub), Signals()
     reviewed_update = updates.ReviewedUpdate()
@@ -712,6 +716,7 @@ def create_app(token, dev=False, schedule=False):
                   openapi_url="/api/openapi.json" if dev else None, lifespan=lifespan)
     app.state.runs, app.state.hub, app.state.files, app.state.detach = runs, hub, files, detach
     app.state.scheduler = scheduler
+    app.state.events_token = events_token
     if schedule:
         def run_after_update():
             """You pressed Update, then run: the new version starts the run you asked for."""
@@ -726,8 +731,14 @@ def create_app(token, dev=False, schedule=False):
         if host not in ALLOWED_HOSTS:
             return JSONResponse({"detail": "This server only answers the Pathfinder window."}, 403)
         if request.url.path.startswith("/api/"):
-            given = request.headers.get("x-token") or request.query_params.get("token") or ""
-            if not hmac.compare_digest(given.encode(), token.encode()):
+            header = request.headers.get("x-token") or ""
+            if hmac.compare_digest(header.encode(), token.encode()):
+                pass
+            elif request.url.path == "/api/events":
+                query = request.query_params.get("token") or ""
+                if not hmac.compare_digest(query.encode(), events_token.encode()):
+                    return JSONResponse({"detail": "Missing or wrong app token. Reopen the app."}, 401)
+            else:
                 return JSONResponse({"detail": "Missing or wrong app token. Reopen the app."}, 401)
         response = await call_next(request)
         response.headers["Cache-Control"] = response.headers.get("Cache-Control", "no-store")
@@ -1477,6 +1488,10 @@ def create_app(token, dev=False, schedule=False):
         """Save a resume where everything that uses it looks, and read your skills from it. It stays
         on this computer: Claude only gets it with a request you've agreed to."""
         cfg = config_or_fail()
+        chosen = Path(filename).name
+        if chosen != filename or not chosen or chosen in (".", ".."):
+            raise HTTPException(400, "Choose the resume file again from your computer.")
+        filename = chosen
         if int(request.headers.get("content-length") or 0) > 20_000_000:
             raise HTTPException(400, "That file is larger than 4.5 MB. Save a smaller copy and choose that.")
         data = await request.body()

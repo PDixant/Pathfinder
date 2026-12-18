@@ -327,6 +327,15 @@ def latex_command(name, exe, tex_name):
     return [exe, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_name]
 
 
+def _compiler_env():
+    """Only what a TeX run needs, without API keys or other secrets from Pathfinder."""
+    allowed = {"HOME", "PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME"}
+    env = {k: v for k, v in os.environ.items()
+           if k in allowed or k.startswith(("TEX", "LANG", "LC_")) or k.endswith(("_ROOT", "_TREE"))}
+    env.update(openin_any="p", openout_any="p", shell_escape="f")
+    return env
+
+
 def tailor(cfg, key):
     _key()
     _require_consent(cfg)
@@ -377,16 +386,22 @@ def tailor(cfg, key):
         log.warning("Tailored resume for %s not built: new risky commands %s", job["company"], risky)
     elif exe:
         try:
-            env = {**os.environ, "openin_any": "p", "openout_any": "p", "shell_escape": "f"}  # TeX Live: own folder only
-            subprocess.run(latex_command(name, exe, tex_path.name), cwd=folder, capture_output=True, timeout=180,
-                           check=False, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if (folder / f"{stem}.pdf").exists():
-                pdf_path, made_with = folder / f"{stem}.pdf", name
+            pdf_out = folder / f"{stem}.pdf"
+            pdf_out.unlink(missing_ok=True)  # don't treat an old PDF as this compile's output
+            kwargs = dict(cwd=folder, capture_output=True, timeout=180, check=False, env=_compiler_env(),
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if os.name == "posix":
+                kwargs["start_new_session"] = True
+            completed = subprocess.run(latex_command(name, exe, tex_path.name), **kwargs)
+            if completed.returncode == 0 and pdf_out.exists():
+                pdf_path, made_with = pdf_out, name
                 for leftover in (".aux", ".log", ".out"):
                     (folder / f"{stem}{leftover}").unlink(missing_ok=True)
             else:
+                pdf_out.unlink(missing_ok=True)
                 problem = f"{name} could not build the PDF; open the .tex to see why."
         except (OSError, subprocess.TimeoutExpired) as exc:
+            (folder / f"{stem}.pdf").unlink(missing_ok=True)
             problem = f"{name} could not build the PDF ({exc.__class__.__name__})."
     result = {"tex": tex_path.relative_to(BASE).as_posix(),
               "pdf": pdf_path.relative_to(BASE).as_posix() if pdf_path else None, "compiler": made_with,

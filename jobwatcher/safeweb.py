@@ -159,8 +159,14 @@ class PublicOnlyAdapter(HTTPAdapter):
         self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
 
     def send(self, request, **kwargs):
-        proxied = bool(select_proxy(request.url, kwargs.get("proxies") or {}))
-        problem = address_problem(request.url, resolve=not proxied)
+        proxies = kwargs.get("proxies") or {}
+        proxied = bool(select_proxy(request.url, proxies))
+        if proxied and os.environ.get("PATHFINDER_ALLOW_HTTP_PROXY") != "1":
+            raise BlockedAddress("Pathfinder won't read job sites through an HTTP proxy. Turn the proxy off for "
+                                 "Pathfinder or set PATHFINDER_ALLOW_HTTP_PROXY=1 only if you trust it to reach "
+                                 "public sites.")
+        # Always resolve names, even when a proxy would connect for us: a proxy must not skip the public-only check.
+        problem = address_problem(request.url, resolve=True)
         if problem:
             raise BlockedAddress(problem)
         return super().send(request, **kwargs)

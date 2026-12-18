@@ -259,9 +259,9 @@ def test_the_person_offered_first(home):
     me = {"name": "Kim Yu", "position": "", "email": "kim@x.example", "kind": "added by you", "executive": False,
           "verification": "not checked", "source": "you"}
     assert first(asked=False) is None and first() == {"state": "none"}
-    assert first(posted=["careers@x.example"], asked=False)["source"] == "posting"
+    assert first(posted=["careers@x.example"], asked=False) is None  # posting inboxes are not auto-offered
     assert first(posted=["careers@x.example"], emails=[RITA])["email"] == "rita@maple.example"  # a recruiter beats an inbox
-    assert first(posted=["jane.doe@x.example"], emails=[RITA])["name"] == "Jane Doe"  # named for this very job
+    assert first(posted=["jane.doe@x.example"], emails=[RITA])["email"] == "rita@maple.example"  # pick posting addresses yourself
     assert first(mine=[me], posted=["jane.doe@x.example"], emails=[RITA])["email"] == "kim@x.example"
     assert first(mine=[{**me, "verification": "invalid"}]) == {"state": "none"}
 
@@ -299,7 +299,7 @@ def test_a_posting_address_works_without_hunter(home, monkeypatch):
     monkeypatch.delenv("HUNTER_API_KEY")
     monkeypatch.setattr(outreach_app, "_text_of", lambda cfg, k: "Questions? careers [at] elm [dot] example" if ":elm:" in k else "")
     made = outreach_app.start_drafts(cfg, ["greenhouse:elm:4", "greenhouse:cedar:2"])
-    assert [d["to_email"] for d in made] == ["careers@elm.example"] and made[0]["body"].startswith("Hi there,") and asked == []
+    assert made == [] and asked == []  # posting-only contacts need you to pick the address first
 
 
 def test_no_second_credit_when_nobody_is_left_to_find(home, monkeypatch):

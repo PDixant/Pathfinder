@@ -121,7 +121,10 @@ def wait_for_run(c, status=("finished", "cancelled", "failed", "skipped"), timeo
 def test_guard(client):
     assert client.get("/api/summary", headers={"X-Token": "wrong"}).status_code == 401
     assert httpx.get(f"{client.base_url}/api/summary").status_code == 401
-    assert client.get(f"/api/summary?token={TOKEN}", headers={"X-Token": ""}).status_code == 200
+    assert client.get(f"/api/summary?token={TOKEN}", headers={"X-Token": ""}).status_code == 401
+    events = client.app.state.events_token
+    assert client.get("/api/events", params={"token": "wrong"}).status_code == 401
+    assert client.get("/api/events", params={"token": events}).status_code == 200
     # A web page that points a made-up host name at 127.0.0.1 (DNS rebinding) is refused.
     assert client.get("/api/summary", headers={"Host": "attacker.example"}).status_code == 403
     assert client.get("/api/nothing-here").status_code == 404
@@ -205,7 +208,8 @@ def test_events_stream_a_refilter(client):
     seen, started, finished = [], [], []
 
     def listen():
-        with httpx.stream("GET", f"{client.base_url}/api/events", params={"token": TOKEN}, timeout=20) as r:
+        with httpx.stream("GET", f"{client.base_url}/api/events",
+                          params={"token": client.app.state.events_token}, timeout=20) as r:
             for line in r.iter_lines():
                 if line.startswith("data: "):
                     message = json.loads(line[6:])

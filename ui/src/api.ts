@@ -3,15 +3,23 @@
 
 const TOKEN_KEY = "jw.token";
 
+const EVENTS_KEY = "jw.events";
+
+function storeToken(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable; the token stays in memory */
+  }
+}
+
 function readToken(): string {
   const match = window.location.hash.match(/token=([^&]+)/);
   if (match) {
     const token = decodeURIComponent(match[1]);
-    try {
-      sessionStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      /* storage unavailable; the token stays in memory */
-    }
+    storeToken(TOKEN_KEY, token);
+    const events = window.location.hash.match(/events=([^&]+)/);
+    if (events) storeToken(EVENTS_KEY, decodeURIComponent(events[1]));
     history.replaceState(null, "", window.location.pathname + "#/dashboard");
     return token;
   }
@@ -22,7 +30,16 @@ function readToken(): string {
   }
 }
 
+function readEventsToken(): string {
+  try {
+    return sessionStorage.getItem(EVENTS_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export const TOKEN = readToken();
+const EVENTS_TOKEN = readEventsToken();
 
 /** You clicked a posting's link: tell the app which one, and from which screen. Never blocks the link. */
 export function logOpen(key: string, place: string) {
@@ -60,7 +77,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export function eventsUrl(): string {
-  return `/api/events?token=${encodeURIComponent(TOKEN)}`;
+  return `/api/events?token=${encodeURIComponent(EVENTS_TOKEN)}`;
 }
 
 // ------------------------------------------------------------------ shapes

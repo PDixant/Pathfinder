@@ -1,6 +1,7 @@
 """Pathfinder reads only public websites: the address checks, redirects, DNS rebinding and size limits."""
 import gzip
 import http.server
+import os
 import socket
 import threading
 
@@ -102,6 +103,14 @@ def test_a_private_careers_page_is_reported_not_read():
         website.fetch_website("http://192.168.1.20/careers")
 
 
+def test_http_proxy_is_refused_by_default(monkeypatch):
+    monkeypatch.delenv("PATHFINDER_ALLOW_HTTP_PROXY", raising=False)
+    session = guard(requests.Session())
+    session.trust_env = False
+    with pytest.raises(BlockedAddress, match="proxy"):
+        session.get("https://example.com/", timeout=2, proxies={"https": "http://127.0.0.1:9"})
+
+
 class _Response:
     url = "https://big.example/feed"
 
@@ -190,6 +199,48 @@ def test_a_resume_with_new_file_commands_is_never_built(tmp_path, monkeypatch):
 
 
 # ----------------------------------------------------------------- keys
+def test_a_failed_compile_does_not_keep_an_old_pdf(tmp_path, monkeypatch):
+    from jobwatcher.base import BASE
+    work = BASE / "stale_compile_test"
+    work.mkdir(exist_ok=True)
+    stale = work / "Resume_Co_Engineer.pdf"
+    stale.write_bytes(b"%PDF-stale")
+    base = BASE / "stale_pdf_base.tex"
+    base.write_text(BASE_TEX, encoding="utf-8")
+    cfg = {"postings_db": str(tmp_path / "postings.db"),
+           "ai": {"resume_tex": str(base), "resume_rules": "no_rules.md", "model": "m", "monthly_limit": 0},
+           "outreach": {"about_me": "missing_about.md", "tailored_resumes_folder": "stale_compile_test"}}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    ai.give_consent(cfg)
+    monkeypatch.setattr(ai, "_posting", lambda cfg, key: ({"title": "Engineer", "company": "Co"}, "text"))
+    monkeypatch.setattr(ai, "update_job", lambda *a, **k: None)
+    monkeypatch.setattr(ai, "compiler", lambda: ("pdflatex", "/usr/bin/pdflatex"))
+    monkeypatch.setattr(ai, "tool_call", lambda payload, timeout=0: {
+        "tex": BASE_TEX, "verdict": "APPLY", "numbers_to_find": []})
+
+    class Fail:
+        returncode = 1
+
+    monkeypatch.setattr(ai.subprocess, "run", lambda *a, **k: Fail())
+    out = ai.tailor(cfg, "key")
+    assert out["pdf"] is None and not list(work.glob("*.pdf"))
+
+
+def test_env_txt_is_cleared_when_a_key_is_deleted(tmp_path, monkeypatch):
+    from jobwatcher import keys
+    from jobwatcher.config import load_env
+    root = tmp_path
+    monkeypatch.setattr(keys, "ENV_PATH", root / ".env")
+    monkeypatch.setattr(keys, "_keyring", lambda: None)
+    txt = root / ".env.txt"
+    txt.write_text("HUNTER_API_KEY=from-txt\n", encoding="utf-8")
+    load_env(keys.ENV_PATH)
+    assert os.environ.get("HUNTER_API_KEY") == "from-txt"
+    keys.delete_key("HUNTER_API_KEY")
+    assert "HUNTER_API_KEY" not in os.environ
+    assert not txt.exists()
+
+
 def test_only_a_real_password_store_counts(monkeypatch):
     from jobwatcher import keys
 

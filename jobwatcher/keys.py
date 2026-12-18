@@ -151,6 +151,16 @@ def delete_key(name, env_path=None):
         SOURCES.pop(name, None)
 
 
+def _env_candidates(path=None):
+    """The .env file Pathfinder writes and the .env.txt name Notepad may leave behind."""
+    path = path or ENV_PATH
+    out = []
+    for candidate in (path, path.with_name(path.name + ".txt")):
+        if candidate not in out:
+            out.append(candidate)
+    return out
+
+
 def _env_lines(path):
     try:
         raw = path.read_bytes()
@@ -166,10 +176,15 @@ def _is_line_for(line, name):
 
 
 def _remove_from_env(path, name):
-    lines = _env_lines(path)
-    kept = [l for l in lines if not _is_line_for(l, name)]
-    if len(kept) != len(lines):
-        path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    for candidate in _env_candidates(path):
+        lines = _env_lines(candidate)
+        kept = [l for l in lines if not _is_line_for(l, name)]
+        if len(kept) != len(lines):
+            if kept:
+                candidate.write_text("\n".join(kept) + "\n", encoding="utf-8")
+                private_file(candidate)
+            else:
+                candidate.unlink(missing_ok=True)
 
 
 def _write_env(path, name, value):
