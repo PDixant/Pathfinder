@@ -128,7 +128,7 @@ def write_excel(path, state, cfg, scores):
         ws.conditional_formatting.add(f"{S}2:{S}{last + 500}", FormulaRule(
             formula=[f'${S}2="{status}"'], fill=fill(bg), font=Font(bold=True, color=fg)))
     ws.conditional_formatting.add(f"A2:{P}{last}", FormulaRule(
-        formula=[f'OR(${S}2="Rejected",${S}2="Skipped",${P}2="Closed")'],
+        formula=[f'OR(${S}2="Rejected",${S}2="Skipped",${S}2="Old",${P}2="Closed")'],
         font=Font(color="999999", italic=True)))
 
     # Since Last Check
@@ -183,7 +183,7 @@ def write_excel(path, state, cfg, scores):
                (OUTREACH_COLORS["Sent"], "Outreach: Sent = you sent it (set this yourself)"),
                (OUTREACH_COLORS["Follow-up"], "Outreach: Follow-up = a follow-up has been prepared"),
                (OUTREACH_COLORS["Replied"], "Outreach: Replied = they answered (set this yourself)")]
-    legend += [("FFFFFF", "Grey italic row: Rejected, Skipped, or posting no longer on the board")]
+    legend += [("FFFFFF", "Grey italic row: Rejected, Skipped, Old, or posting no longer on the board")]
     for color, text in legend:
         lg.append(["", text])
         lg.cell(lg.max_row, 1).fill = fill(color)

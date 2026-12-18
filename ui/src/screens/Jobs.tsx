@@ -109,7 +109,7 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
         return;
       }
       if (e.key === "a" || e.key === "A") {
-        if (job.status !== "New" && job.status !== "Applied" && job.status !== "Skipped") return;
+        if (job.status !== "New" && job.status !== "Old" && job.status !== "Applied" && job.status !== "Skipped") return;
         e.preventDefault();
         now.onEdit(job.key, { status: job.status === "Applied" ? "New" : "Applied" });
         return;
@@ -171,7 +171,6 @@ function Matches({ applied }: { applied: boolean }) {
     return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : saved;
   });
   const [selected, setSelected] = useState<string | null>(picked);
-  const [hideNudge, setHideNudge] = useState(false);
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
   // A link to the latest run's matches works from this screen too.
   useEffect(() => { if (foundParam && foundParam in FOUND_CHOICES) setFilters((f) => ({ ...f, found: foundParam })); }, [foundParam]);
@@ -217,8 +216,6 @@ function Matches({ applied }: { applied: boolean }) {
     window.addEventListener("pf:opened", refresh);
     return () => window.removeEventListener("pf:opened", refresh);
   }, [client]);
-  // Opened but never marked: a nudge to mark the ones you applied to, which also teaches the ranking.
-  const unmarked = useMemo(() => (jobs.data ?? []).filter((j) => j.open && j.opened && j.status === "New").length, [jobs.data]);
 
   const editJob = useEditJob();
   const onEdit = editJob.mutate;
@@ -255,14 +252,6 @@ function Matches({ applied }: { applied: boolean }) {
   return (
     <>
       {!applied && <ScoreUnscored />}
-      {!applied && !hideNudge && unmarked >= 3 && filters.only !== "Opened, still marked New" && (
-        <div className="notice info" role="status">
-          <Icon name="info" />
-          <span>{plural(unmarked, "opened job is", "opened jobs are")} still New.{" "}
-            <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, only: "Opened, still marked New" })}>Show them</button></span>
-          <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setHideNudge(true)}><Icon name="close" /></button>
-        </div>
-      )}
       <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
       <div className="jobs-main">
       <div className="toolbar" role="search">

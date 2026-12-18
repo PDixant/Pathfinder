@@ -263,7 +263,7 @@ def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
     board = page.get_by_role("list", name="Applications by status")
     expect(board).to_be_visible()
     expect(board.get_by_role("heading", name="New", exact=True)).to_have_count(0)
-    expect(page.get_by_role("button", name=re.compile(r"open matches still New"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile(r"open match(?:es)? still New"))).to_be_visible()
     expect(page.get_by_text("Rated apply", exact=True)).to_have_count(0)
     expect(page.get_by_text("Shortlisted", exact=True)).to_be_visible()
     expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
