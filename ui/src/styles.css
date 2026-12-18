@@ -875,9 +875,16 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .quick-view .sheet-foot { padding: var(--s4) var(--s5); }
 .jobs-workspace.has-inspector .col-found,
 .jobs-workspace.has-inspector .col-recruiter { display: none; }
+.resume-cell { display: inline-flex; align-items: center; gap: var(--s3); white-space: nowrap; }
 .convert-resume { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--s2); }
 .convert-resume.needs-tex { color: var(--text-secondary); }
 .convert-resume.needs-tex:hover:not(:disabled) { color: var(--text); }
+.convert-progress { margin-bottom: var(--s5); }
+.convert-progress-body { display: flex; flex-direction: column; gap: var(--s3); flex: 1; min-width: 0; }
+.convert-actions { flex-direction: column; align-items: stretch; gap: var(--s3); }
+.convert-actions .line-progress { width: 100%; }
+.saved-path { margin-top: var(--s3); overflow-wrap: anywhere; }
+.saved-path code { font: 400 12px/18px var(--font-mono); color: var(--text); }
 @media (max-width: 1500px) {
   .jobs-workspace.has-inspector .col-company { display: none; }
 }
