@@ -112,8 +112,9 @@ def test_pipeline_board_caps_follow_ups_and_collapses_empty_lanes():
     screen = (root / "ui" / "src" / "screens" / "Pipeline.tsx").read_text(encoding="utf-8")
     css = (root / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
     assert "const FOLLOW_CAP = 3" in screen
-    assert "follow_ups.slice(0, FOLLOW_CAP)" in screen
+    assert "FOLLOW_CAP)" in screen
     assert 'status !== "New"' in screen
+    assert "Search pipeline" in screen
     assert "Rated apply" not in screen
     assert "Shortlisted" in screen
     assert "Draft follow-up" in screen

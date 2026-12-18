@@ -110,7 +110,6 @@ export function Companies() {
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       {adding && <AddCompanies disabled={locked} onClose={() => setAdding(false)} />}
-      <FindingCompanies />
       <div className="toolbar" role="search">
         <SearchInput value={text} onChange={setText} label="Search companies" placeholder="Name, region, notes or board" />
         <div className="segmented" role="group" aria-label="Last run result">
@@ -126,6 +125,7 @@ export function Companies() {
         </div>
       </div>
       {result !== null && <p className="hint" style={{ marginBottom: 16 }}>{resultInfo(result).explain}</p>}
+      <FindingCompanies />
       <ErrorNote error={companies.error} />
       {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
         <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
