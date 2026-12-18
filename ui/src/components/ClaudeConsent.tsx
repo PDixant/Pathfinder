@@ -50,14 +50,15 @@ function ConsentDialog({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="consent-title">
         <h2 id="consent-title">Before anything goes to Claude</h2>
         <p>
-          Pathfinder sends these to Anthropic, the company that makes Claude, with your own API key, and only when
-          you ask (or after a run, if you turned on scoring new matches):
+          When you ask for Claude help, Pathfinder sends the relevant items below to Anthropic using your own API key.
+          This does not turn on automatic scoring.
         </p>
         <ul className="consent-list">
           <li>The job posting: its title, company and description</li>
           <li>Your <code>about_me.md</code></li>
           <li>For fit scores and email drafts, <code>resume.pdf</code>. For tailored resumes, <code>resume.tex</code> and your resume rules</li>
           <li>For email drafts, each person's name, email and role</li>
+          <li>For follow-up drafts, the original email's subject and body</li>
         </ul>
         <p>
           Nothing else on your computer is sent. Anthropic handles it under{" "}

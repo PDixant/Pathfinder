@@ -164,11 +164,11 @@ def test_claude_writes_about_that_match_only(home, monkeypatch):
                                                 "status": "New", "open": True, "found": NOW.isoformat(), "outreach": "Email"})
     outreach_app.find_contacts(cfg, "Cedar")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
-    monkeypatch.setattr(outreach_app.ai, "consented", lambda cfg: True)
+    outreach_app.ai.give_consent(cfg)
     monkeypatch.setattr(outreach, "load_about_me", lambda cfg: "Name: Sam Lee")
     sent = []
-    monkeypatch.setattr(outreach_app, "_call_claude", lambda k, p: (sent.append(p), [
-        {"to": "rita@maple.example", "subject": "s", "body": "b", "linkedin_note": "n"}])[1])
+    monkeypatch.setattr(outreach_app.ai, "tool_call", lambda p, timeout: (sent.append(p), {"emails": [
+        {"to": "rita@maple.example", "subject": "s", "body": "b", "linkedin_note": "n"}]})[1])
     made = outreach_app.write_drafts(cfg, "Cedar", ["rita@maple.example"], key="greenhouse:cedar:2")
     assert made[0]["job_keys"] == ["greenhouse:cedar:2"]
     assert "Data Engineer" not in sent[0]["messages"][0]["content"][-1]["text"]

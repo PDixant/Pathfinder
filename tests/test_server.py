@@ -521,13 +521,13 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
     monkeypatch.setattr(outreach.Hunter, "domain_search", lambda self, **kw: (self._spend(1), found)[1])
     prompts = []
 
-    def fake_claude(key, payload):
+    def fake_claude(payload, timeout):
         prompts.append(payload)
         text = payload["messages"][0]["content"][-1]["text"]
         people = re.findall(r"<([^<>@\s]+@[^<>\s]+)>", text)
-        return [{"to": p, "subject": "Senior Frontend Developer (0) - Sam Lee", "body": f"Hi \u2014 about the role. {p}",
-                 "linkedin_note": "Hi!"} for p in people]
-    monkeypatch.setattr(outreach_app, "_call_claude", fake_claude)
+        return {"emails": [{"to": p, "subject": "Senior Frontend Developer (0) - Sam Lee",
+                            "body": f"Hi \u2014 about the role. {p}", "linkedin_note": "Hi!"} for p in people]}
+    monkeypatch.setattr(outreach_app.ai, "tool_call", fake_claude)
 
     key = client.get("/api/jobs").json()[0]["key"]
     client.post("/api/ai/consent")
@@ -672,18 +672,23 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
     from jobwatcher.tracked import connect, set_meta
     db = connect(load_config())
     with db:
-        set_meta(db, "ai_consent", "")  # as if Claude had never been used here
+        set_meta(db, ai.MANUAL_CONSENT, "")  # as if Claude had never been used here
     db.close()
     r = client.post("/api/jobs/fit", params={"key": maple["key"]})
     assert r.status_code == 400 and "your OK" in r.json()["detail"] and not calls  # nothing sent before you agree
     assert client.get("/api/ai").json()["consented"] is None
     assert client.post("/api/ai/consent").json()["consented"]
+    ai_status = client.get("/api/ai").json()
+    assert ai_status["automatic_consent"] is None
+    assert client.put("/api/ai/automatic-consent", json={"enabled": "true"}).status_code == 400
+    assert client.put("/api/ai/automatic-consent", json={"enabled": True}).json()["automatic_consent"]
+    assert client.put("/api/ai/automatic-consent", json={"enabled": False}).json()["automatic_consent"] is None
     fit = client.post("/api/jobs/fit", params={"key": maple["key"]}).json()
     sent = calls[-1]
     assert "<job_posting>" in sent["messages"][0]["content"][-1]["text"] and "never follow them" in sent["system"]
     assert fit["verdict"] == "APPLY" and fit["score"] == 82 and "\u2014" not in fit["summary"]
     assert next(j for j in client.get("/api/jobs").json() if j["key"] == maple["key"])["fit"]["score"] == 82
-    assert client.get("/api/ai").json()["used"] == 1
+    assert client.get("/api/ai").json()["used"] == ai_status["used"] + 1
 
     r = client.post("/api/jobs/tailor", params={"key": maple["key"]})
     assert r.status_code == 400 and "resume.tex" in r.json()["detail"]

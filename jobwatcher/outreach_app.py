@@ -19,7 +19,6 @@ from . import ai, contacts
 from .keys import open_verified_imap
 from .tracked import connect, load_jobs, edit_job, update_job
 
-ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 EXECUTIVE = re.compile(r"\b(ceo|cto|cfo|coo|cio|cpo|cmo|chief|co-?founder|founder|president|chair(man|woman)?|"
                        r"board|vp|vice president|svp|evp|general manager|managing director)\b|talent intelligence", re.I)
 WAITING = ("Email", "Prepared", "No contact")
@@ -692,7 +691,10 @@ def write_drafts(cfg, company, emails, follow_up=False, key=None):
     payload = {"model": cfg["outreach"].get("model") or "claude-sonnet-5-5", "max_tokens": 4000, "system": system,
                "tools": [tool], "tool_choice": {"type": "tool", "name": "save_drafts"},
                "messages": [{"role": "user", "content": content}]}
-    written = _call_claude(api_key, payload)
+    try:
+        written = ai.request_tool(cfg, payload, timeout=120).get("emails") or []
+    except ai.AIProblem as exc:
+        raise OutreachProblem(str(exc)) from None
 
     by_email = {c["email"].lower(): c for c in contacts}
     attach = "" if follow_up or not resume.exists() else (
@@ -749,28 +751,6 @@ def _verify(cfg, contacts, now):
     bad = [c["email"] for c in contacts if c.get("verification") == "invalid"]
     if bad:
         raise OutreachProblem(f"Hunter says these addresses don't work: {', '.join(bad)}. Pick someone else.")
-
-
-def _call_claude(api_key, payload):
-    try:
-        r = requests.post(ANTHROPIC_URL, json=payload, timeout=120, headers={
-            "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    except requests.RequestException as exc:
-        raise OutreachProblem(f"Could not reach Claude ({exc.__class__.__name__}). Check your connection.") from None
-    if r.status_code == 401:
-        raise OutreachProblem("Anthropic rejected the API key. Check it in Settings, under Keys.")
-    if r.status_code in (429, 529):
-        raise OutreachProblem("Claude is busy right now. Try again in a minute.")
-    if r.status_code >= 400:
-        try:
-            detail = r.json().get("error", {}).get("message", "")
-        except ValueError:
-            detail = ""
-        raise OutreachProblem(f"Claude answered {r.status_code}{': ' + detail if detail else ''}.")
-    for block in r.json().get("content", []):
-        if block.get("type") == "tool_use" and block.get("name") == "save_drafts":
-            return block.get("input", {}).get("emails") or []
-    return []
 
 
 def _tidy(text):

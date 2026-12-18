@@ -334,7 +334,7 @@ class Runs:
             if found and mode != "refilter":
                 started = self.current["started"] if self.current else ""
                 keys = [k for k, j in load_jobs(cfg).items() if j.get("open") and (j.get("found") or "") >= started]
-                self.score(cfg, keys)
+                self.score(cfg, keys, automatic=True)
             if mode != "refilter" and not CANCEL.is_set():
                 self.find_recruiters(cfg)
         except Busy:
@@ -342,17 +342,21 @@ class Runs:
         except Exception:
             log.exception("Run failed")
 
-    def score(self, cfg, keys):
+    def score(self, cfg, keys, *, automatic=False):
         """Claude fit scores for these matches on a side thread (a new run can start meanwhile)."""
-        if not keys or not cfg["ai"]["score_new_matches"] or not os.environ.get("ANTHROPIC_API_KEY"):
-            return
+        if not keys or not os.environ.get("ANTHROPIC_API_KEY"):
+            return False
+        if automatic and (not cfg["ai"]["score_new_matches"] or not ai.consented(cfg, automatic=True)):
+            return False
         with self.lock:
             if self.scoring and self.scoring.is_alive():
-                return
+                return False
             def work():
-                ai.score_new(cfg, keys, on_each=lambda key: self.hub.publish("job_changed", {"key": key}))
+                ai.score_new(cfg, keys, on_each=lambda key: self.hub.publish("job_changed", {"key": key}),
+                             automatic=automatic)
             self.scoring = threading.Thread(target=work, name="jobwatcher-fit", daemon=True)
             self.scoring.start()
+        return True
 
     def find_recruiters(self, cfg):
         """People to write to at your newest matches, on a side thread, when you've turned it on."""
@@ -983,8 +987,10 @@ def create_app(token, dev=False, schedule=False):
         keys = [j["key"] for j in unscored][: limit or None]
         left = max(0, int(cfg["ai"]["monthly_limit"]) - ai.used_this_month(cfg)) if int(cfg["ai"]["monthly_limit"]) else len(keys)
         keys = keys[:left]
-        if keys:
-            runs.score({**cfg, "ai": {**cfg["ai"], "score_new_matches": True}}, keys)
+        if unscored and not left:
+            raise HTTPException(400, "This month's Claude request limit is used up (Settings, AI help).")
+        if keys and not runs.score(cfg, keys):
+            raise HTTPException(409, "Claude is already scoring matches. Try again when it finishes.")
         return {"queued": len(keys)}
 
     @app.post("/api/jobs/followed-up")
@@ -1028,7 +1034,8 @@ def create_app(token, dev=False, schedule=False):
                 "resume_tex": tex.name, "resume_tex_found": tex.exists(), "latex": name,
                 "rules_found": (BASE / a["resume_rules"]).exists(),
                 "unscored": sum(1 for j in jobs_.values() if j.get("open") and not j.get("fit")),
-                "scoring": bool(runs.scoring and runs.scoring.is_alive()), "consented": ai.consented(cfg)}
+                "scoring": bool(runs.scoring and runs.scoring.is_alive()), "consented": ai.consented(cfg),
+                "automatic_consent": ai.consented(cfg, automatic=True)}
 
     @app.post("/api/ai/consent")
     def ai_consent():
@@ -1036,6 +1043,15 @@ def create_app(token, dev=False, schedule=False):
         cfg = config_or_fail()
         ai.give_consent(cfg)
         return {"consented": ai.consented(cfg)}
+
+    @app.put("/api/ai/automatic-consent")
+    def ai_automatic_consent(body: dict = Body(...)):
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            raise HTTPException(400, "Choose whether to allow automatic scoring.")
+        cfg = config_or_fail()
+        ai.set_automatic_consent(cfg, enabled)
+        return {"automatic_consent": ai.consented(cfg, automatic=True)}
 
     @app.get("/api/connections")
     def connections():

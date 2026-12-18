@@ -24,8 +24,16 @@ export function ClaudeHelp() {
   const client = useQueryClient();
   const ai = useQuery({ queryKey: ["ai"], queryFn: () => api<AiStatus>("ai"), refetchInterval: (q) => (q.state.data?.scoring ? 5000 : false) });
   const consent = useClaudeConsent();
+  const [savingAutomatic, setSavingAutomatic] = useState(false);
   const a = ai.data;
   if (!a) return null;
+  const setAutomatic = (enabled: boolean) => {
+    setSavingAutomatic(true);
+    void act(async () => {
+      await send("ai/automatic-consent", "PUT", { enabled });
+      await client.invalidateQueries({ queryKey: ["ai"] });
+    }).finally(() => setSavingAutomatic(false));
+  };
   const score = () => act(async () => {
     if (!(await consent.ensure())) return;
     const r = await send<{ queued: number }>("jobs/fit/unscored", "POST");
@@ -50,17 +58,24 @@ export function ClaudeHelp() {
         </Item>
       </ul>
       <p className="hint">
-        Each request sends one posting, your resume and about_me.md to Anthropic. Nothing else leaves your computer.{" "}
-        {a.consented ? `You agreed to this on ${new Date(a.consented).toLocaleDateString()}.`
+        Fit, tailoring and drafts share one monthly request limit. Requests that fail after an attempt count too.{" "}
+        {a.consented ? `You approved manual Claude actions on ${new Date(a.consented).toLocaleDateString()}.`
           : a.key_set ? "Pathfinder asks for your OK before the first request." : ""}
       </p>
       {consent.dialog}
-      {a.key_set && !a.consented && a.score_new_matches && (
-        <div className="card-foot">
-          <button className="button" onClick={() => consent.ensure()}>Review what's sent and agree</button>
-          <span className="hint">New matches aren't scored until you do.</span>
-        </div>
-      )}
+      <div className="card-foot">
+        <p className="hint">
+          Automatic scoring sends each new match's title, company, location and description, plus your resume PDF
+          and About Me if available, to Anthropic after a scan. It's off until you allow it here.
+          {!a.score_new_matches && " Your settings file also has automatic scoring disabled."}
+        </p>
+        {(a.key_set || a.automatic_consent) && (
+          <button className="button" disabled={savingAutomatic || (!a.score_new_matches && !a.automatic_consent)}
+            onClick={() => setAutomatic(!a.automatic_consent)}>
+            {a.automatic_consent ? "Withdraw automatic scoring permission" : "Allow automatic scoring"}
+          </button>
+        )}
+      </div>
       {a.key_set && a.unscored > 0 && (
         <div className="card-foot">
           <button className="button" onClick={score} disabled={a.scoring}>

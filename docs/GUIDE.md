@@ -268,7 +268,7 @@ Pathfinder has no server or account of its own: your settings, jobs, tracker, re
 | **Yahoo Finance** (through `yfinance`) | **Refresh signals**, about once a week | The stock tickers in your company list | Optional extra |
 | **GitHub** | A few times a day, when you update, and once a week for the open company list | A request for the newest version or the list. Nothing about you. | Built in |
 
-Each provider keeps and handles what it receives under its own terms; read them before you add its key. Pathfinder shows a short notice the first time it would send anything to Claude.
+Each provider keeps and handles what it receives under its own terms; read them before you add its key. Pathfinder asks before the first manual Claude action. Automatic scoring needs separate permission in **Settings, Claude and email**. Follow-up drafts include the previous email's subject and body. Fit, tailoring and drafting share the monthly request limit; attempted requests count even when the response is lost or fails.
 
 ## Where your keys are kept
 

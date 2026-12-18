@@ -172,12 +172,12 @@ def test_a_resume_with_new_file_commands_is_never_built(tmp_path, monkeypatch):
     from jobwatcher.base import BASE
     base = BASE / "base_resume_test.tex"
     base.write_text(BASE_TEX, encoding="utf-8")
-    cfg = {"ai": {"resume_tex": str(base), "resume_rules": "no_rules.md", "model": "m", "monthly_limit": 0},
+    cfg = {"postings_db": str(tmp_path / "postings.db"),
+           "ai": {"resume_tex": str(base), "resume_rules": "no_rules.md", "model": "m", "monthly_limit": 0},
            "outreach": {"about_me": "missing_about.md", "tailored_resumes_folder": "resumes_test"}}
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    monkeypatch.setattr(ai, "consented", lambda cfg: "2026-11-25")
+    ai.give_consent(cfg)
     monkeypatch.setattr(ai, "_posting", lambda cfg, key: ({"title": "Engineer", "company": "Evil Co"}, INJECTION))
-    monkeypatch.setattr(ai, "_count", lambda cfg: None)
     monkeypatch.setattr(ai, "update_job", lambda *a, **k: None)
     monkeypatch.setattr(ai, "compiler", lambda: ("pdflatex", "/usr/bin/pdflatex"))
     built, sent = [], []

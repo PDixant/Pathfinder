@@ -355,13 +355,13 @@ keep_in_tray = false
 # 8. AI help (Claude): fit scores and tailored resumes
 # ---------------------------------------------------------------------
 # Uses your own Anthropic API key (set it in the app under Settings, Keys).
-# Each request sends one posting, your resume and about_me.md to Anthropic.
+# Use Settings, Claude and email to see what each feature sends.
 [ai]
 
-# Ask Claude for an APPLY / STRETCH / SKIP fit score on each new match.
+# Allow automatic fit scores, once you separately approve them in Settings, Claude and email.
 score_new_matches = true
 
-# Never use more Claude requests than this in a month (fit scores plus tailored resumes).
+# Monthly cap on fit, tailoring and drafting attempts, including failed requests. 0 = unlimited.
 monthly_limit = 300
 
 # The Claude model to use.
