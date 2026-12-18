@@ -109,15 +109,14 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
         return;
       }
       if (e.key === "a" || e.key === "A") {
-        if (job.status === "Applied") return;
+        if (job.status !== "New" && job.status !== "Applied" && job.status !== "Skipped") return;
         e.preventDefault();
-        now.onEdit(job.key, { status: "Applied" });
+        now.onEdit(job.key, { status: job.status === "Applied" ? "New" : "Applied" });
         return;
       }
       if (e.key === "s" || e.key === "S") {
-        if (job.status === "Skipped") return;
         e.preventDefault();
-        now.onEdit(job.key, { status: "Skipped" });
+        now.onEdit(job.key, { status: job.status === "Skipped" ? "New" : "Skipped" });
         return;
       }
       if (e.key === "o" || e.key === "O") {

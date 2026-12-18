@@ -176,10 +176,10 @@ def test_keyboard_focus_stays_in_the_open_note(tmp_path):
             row = page.get_by_role("row", name="Focus fixture")
             expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
             expect(row.get_by_text("New", exact=True)).to_be_visible()
-            expect(row.get_by_role("button", name="Apply to Focus fixture")).not_to_be_visible()
+            expect(row.get_by_role("button", name="Applied, Focus fixture")).not_to_be_visible()
             expect(row.locator(".pay-range")).to_have_text("—")
             row.focus()
-            expect(row.get_by_role("button", name="Apply to Focus fixture")).to_be_visible()
+            expect(row.get_by_role("button", name="Applied, Focus fixture")).to_be_visible()
             page.get_by_role("combobox", name="Status").select_option("Skipped")
             expect(page.get_by_role("button", name="Remove Status: Skipped")).to_be_visible()
             expect(page.get_by_text("More:", exact=False)).to_have_count(0)
@@ -293,7 +293,7 @@ def test_status_affordance_contract():
 
     The shipped toggle may keep that label only while its source is unchanged.
     A StatusCell (or any edit of that toggle) has to show the stage at rest and
-    keep Apply / Skip for hover or focus, with no Mark applied label left behind.
+    keep Applied / Skip toggles for hover or focus, with no Mark applied label left behind.
     """
     contract = status_contract()
     jobs = contract["jobs"]
@@ -305,8 +305,9 @@ def test_status_affordance_contract():
         assert 'choice !== "New"' in source
         return
     source = contract["source"]
-    assert "Mark applied" not in source
-    assert re.search(r"\bApply\b", source) and re.search(r"\bSkip\b", source) and re.search(r"\bNew\b", source)
+    assert "Mark applied" not in source and "Apply to" not in source
+    assert "aria-pressed={appliedOn}" in source and "aria-pressed={skippedOn}" in source
+    assert re.search(r"\bApplied\b", source) and re.search(r"\bSkip\b", source) and re.search(r"\bNew\b", source)
 
 
 def test_jobs_filter_visibility_contract():

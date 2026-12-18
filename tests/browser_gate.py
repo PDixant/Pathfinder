@@ -188,7 +188,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     expect(page.locator(".run-control")).to_contain_text("1 of 2", timeout=15000)
     match_row = matches.get_by_role("row").filter(has_text=TITLE)
     expect(match_row.get_by_text("New", exact=True)).to_be_visible()
-    expect(match_row.get_by_role("button", name=f"Apply to {TITLE}")).not_to_be_visible()
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).not_to_be_visible()
     expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
     match_row.press("Enter")
     drawer = page.get_by_role("complementary", name="Details").filter(has_text=TITLE)
@@ -202,12 +202,12 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
 
     match_row.hover()
     with page.expect_response(_response("jobs", "PATCH")) as apply:
-        match_row.get_by_role("button", name=f"Apply to {TITLE}").click()
+        match_row.get_by_role("button", name=f"Applied, {TITLE}").click()
     assert apply.value.ok
     expect(matches.get_by_text(TITLE, exact=True)).to_have_count(1)
-    expect(match_row.get_by_text("Applied", exact=True)).to_be_visible()
+    expect(match_row.locator(".status-badge", has_text="Applied")).to_be_visible()
     match_row.hover()
-    expect(match_row.get_by_role("button", name=f"Apply to {TITLE}")).to_have_count(0)
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
     expect(match_row.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
     _tab(page, "Applied").click()
     applied = page.get_by_role("table", name="Applied jobs")
@@ -346,9 +346,9 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     expect(row).to_be_visible()
     expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
     expect(row.get_by_text("New", exact=True)).to_be_visible()
-    expect(row.get_by_role("button", name=f"Apply to {TITLE}")).not_to_be_visible()
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).not_to_be_visible()
     row.focus()
-    expect(row.get_by_role("button", name=f"Apply to {TITLE}")).to_be_visible()
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_be_visible()
     expect(row.get_by_role("button", name=f"Skip {TITLE}")).to_be_visible()
 
     pay = row.locator(".pay-range")
@@ -421,9 +421,9 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     with page.expect_response(_response("jobs", "PATCH")) as apply:
         page.keyboard.press("a")
     assert apply.value.ok
-    expect(row.get_by_text("Applied", exact=True)).to_be_visible()
+    expect(row.locator(".status-badge", has_text="Applied")).to_be_visible()
     row.hover()
-    expect(row.get_by_role("button", name=f"Apply to {TITLE}")).to_have_count(0)
+    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
 
     page.get_by_role("button", name="Clear all").click()
     expect(page.get_by_role("button", name="Remove Found: Any time")).to_have_count(0)
@@ -583,7 +583,7 @@ def test_status_rest_affordance(apps, pages):
         expect(applied.get_by_role("button", name=re.compile(r"^Apply$"))).to_have_count(0)
     else:
         _assert_stage_rest(applied, "Applied")
-        expect(applied.get_by_role("button", name=re.compile(r"^Apply\b"))).not_to_be_visible()
+        expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).not_to_be_visible()
         expect(applied.get_by_text("Mark applied", exact=True)).to_have_count(0)
 
     _nav(page, "Pipeline").click()
@@ -695,11 +695,11 @@ def _assert_stage_rest(scope, stage):
     expect(scope.get_by_text(stage, exact=True).first).to_be_visible()
     expect(scope.get_by_text("Mark applied", exact=True)).to_have_count(0)
     expect(scope.get_by_role("button", name=re.compile(r"Mark .+ as applied"))).to_have_count(0)
-    expect(scope.get_by_role("button", name=re.compile(r"^Apply\b|^Skip\b"))).not_to_be_visible()
+    expect(scope.get_by_role("button", name=re.compile(r"^Applied\b|^Skip\b"))).not_to_be_visible()
 
 
 def _reveal_triage(row):
-    apply = row.get_by_role("button", name=re.compile(r"^Apply\b"))
+    apply = row.get_by_role("button", name=re.compile(r"^Applied\b"))
     skip = row.get_by_role("button", name=re.compile(r"^Skip\b"))
     row.hover()
     if not apply.count() or not apply.first.is_visible():

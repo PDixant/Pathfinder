@@ -38,7 +38,10 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   const current = status || "New";
   const options = stageOptions(choices, current);
   const stage = STAGE[current] ?? "";
-  const showApply = !APPLICATION_HISTORY.has(current);
+  const appliedOn = current === "Applied";
+  const skippedOn = current === "Skipped";
+  // Later stages use Move. Applied and Skip stay toggles: on marks the stage, off returns to New.
+  const showApplied = current === "New" || appliedOn || skippedOn;
 
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
@@ -118,14 +121,12 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     <span className={`application-status status-triage ${current === "New" ? "is-new" : ""} ${open ? "is-open" : ""} ${reveal ? "is-revealed" : ""}`}>
       <span className={`status-badge ${stage}`}>{current}</span>
       <span className="status-actions">
-        {showApply && (
-          <button type="button" className="status-action" title="Apply (A)"
-            aria-label={`Apply to ${title}`} onClick={() => onChange("Applied")}>Apply</button>
+        {showApplied && (
+          <button type="button" className="status-action" title="Applied (A)" aria-pressed={appliedOn}
+            aria-label={`Applied, ${title}`} onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
         )}
-        {current !== "Skipped" && (
-          <button type="button" className="status-action" title="Skip (S)"
-            aria-label={`Skip ${title}`} onClick={() => onChange("Skipped")}>Skip</button>
-        )}
+        <button type="button" className="status-action is-skip" title="Skip (S)" aria-pressed={skippedOn}
+          aria-label={`Skip ${title}`} onClick={() => onChange(skippedOn ? "New" : "Skipped")}>Skip</button>
         {move}
         {menu}
       </span>
