@@ -49,10 +49,17 @@ class _Resp:
 
 def test_model_for_picks_provider_defaults(cfg):
     assert ai.model_for(cfg) == "claude-sonnet-5-5"
+    cfg["ai"]["model"] = "claude-sonnet-4-5"  # retired → current Sonnet
+    assert ai.model_for(cfg) == "claude-sonnet-5-5"
+    cfg["ai"]["model"] = "claude-haiku-5-5"
+    assert ai.model_for(cfg) == "claude-haiku-5-5"
     cfg["ai"]["active_ai"] = "gemini"
-    assert ai.model_for(cfg) == "gemini-2.0-flash"
-    cfg["ai"]["model"] = "gemini-2.5-flash"
-    assert ai.model_for(cfg) == "gemini-2.5-flash"
+    cfg["ai"]["model"] = "claude-sonnet-5-5"
+    assert ai.model_for(cfg) == "gemini-3.6-flash"
+    cfg["ai"]["model"] = "gemini-2.0-flash"  # retired → current default
+    assert ai.model_for(cfg) == "gemini-3.6-flash"
+    cfg["ai"]["model"] = "gemini-3.5-flash-lite"
+    assert ai.model_for(cfg) == "gemini-3.5-flash-lite"
     cfg["ai"]["active_ai"] = "openai"
     cfg["ai"]["model"] = "claude-sonnet-5-5"  # wrong family → OpenAI default
     assert ai.model_for(cfg) == "gpt-4o-mini"
@@ -86,7 +93,7 @@ def test_gemini_tool_call_reads_function_args(cfg, monkeypatch):
 
     monkeypatch.setattr(ai.requests, "post", post)
     out = ai.request_tool(cfg, _payload())
-    assert "gemini-2.0-flash:generateContent" in captured["url"]
+    assert "gemini-3.6-flash:generateContent" in captured["url"]
     assert captured["headers"]["x-goog-api-key"] == "gemini-key"
     assert captured["json"]["toolConfig"]["functionCallingConfig"]["mode"] == "ANY"
     assert out["tex"].startswith("\\begin{document}")

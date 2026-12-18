@@ -259,7 +259,7 @@ def test_key(name, cfg=None):
             return (True, "Sent a test alert. Check your phone.") if ok else (False, "ntfy didn't accept the alert.")
         if name == "ANTHROPIC_API_KEY":
             r = requests.get("https://api.anthropic.com/v1/models", timeout=15,
-                             headers={"x-api-key": value, "anthropic-version": "2023-06-01"})
+                             headers={"x-api-key": value, "anthropic-version": "2026-10-21"})
             if r.status_code != 200:
                 return False, f"Anthropic refused the key ({r.status_code})."
             return True, "Works. The check is free."
