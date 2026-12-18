@@ -63,14 +63,23 @@ type Props<T> = {
   flexColumn?: string; // takes the width left over; every other column keeps its size
   label: string;
   paged?: boolean; // show the rows a page at a time, with a pager below
+  /** row: J/K/Enter while a row is focused. page: the screen owns J/K and the shortcuts, so a click is not required first. */
+  keys?: "row" | "page";
 };
 
 /** Numbers right-aligned in tabular figures: set meta: { num: true } on the column. */
 const isNum = (meta: unknown) => Boolean((meta as { num?: boolean } | undefined)?.num);
 
 /** A crisp, sortable table on the paper. A row opens its details (click, or Enter on a focused row). */
+const moveRow = (row: HTMLElement, delta: number) => {
+  const rows = [...row.parentElement!.querySelectorAll<HTMLElement>("tr[tabindex]")];
+  const index = rows.indexOf(row);
+  rows[index + delta]?.focus();
+};
+
 export function Table<T>({
   data, columns, rowKey, selected, onOpen, initialSort = [], rowClass, sortable = true, flexColumn = "title", label, paged = false,
+  keys = "row",
 }: Props<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [size, setSize] = usePageSize();
@@ -135,7 +144,7 @@ export function Table<T>({
         </thead>
         <tbody>
           {table.getRowModel().rows.map((row) => (
-            <tr key={row.id} className={`${row.id === selected ? "is-selected" : ""} ${rowClass ? rowClass(row.original) : ""}`}
+            <tr key={row.id} data-key={row.id} className={`${row.id === selected ? "is-selected" : ""} ${rowClass ? rowClass(row.original) : ""}`}
               tabIndex={onOpen ? 0 : undefined}
               aria-selected={onOpen ? row.id === selected : undefined}
               onClick={(e) => {
@@ -145,13 +154,17 @@ export function Table<T>({
               }}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
+                if (keys === "page") {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    moveRow(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
+                  }
+                  return;
+                }
                 if (e.key === "Enter" && onOpen) onOpen(row.original);
                 if (e.key === "j" || e.key === "ArrowDown" || e.key === "k" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  const rows = [...e.currentTarget.parentElement!.querySelectorAll<HTMLElement>("tr[tabindex]")];
-                  const index = rows.indexOf(e.currentTarget);
-                  const next = rows[index + (e.key === "j" || e.key === "ArrowDown" ? 1 : -1)];
-                  next?.focus();
+                  moveRow(e.currentTarget, e.key === "j" || e.key === "ArrowDown" ? 1 : -1);
                 }
               }}>
               {row.getVisibleCells().map((cell) => (

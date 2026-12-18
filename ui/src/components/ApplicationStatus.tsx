@@ -8,17 +8,37 @@ const APPLICATION_HISTORY = new Set(["Applied", "Interviewing", "Offer", "Reject
 export const isApplication = (status: string, applied?: string | null, recorded?: boolean) =>
   APPLICATION_HISTORY.has(status) || (status !== "New" && Boolean(applied || recorded));
 
-export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSES, onChange }: {
+const STAGE: Record<string, string> = {
+  New: "is-new",
+  Applied: "is-applied",
+  Interviewing: "is-applied",
+  Offer: "is-applied",
+  Rejected: "is-rejected",
+  Skipped: "is-skipped",
+};
+
+/** Other stages, then New last, so a move menu opens on the next stage rather than on clearing. */
+function stageOptions(choices: string[], current: string) {
+  const next = choices.filter((choice) => choice !== current && choice !== "New");
+  if (current !== "New" && choices.includes("New")) next.push("New");
+  return next;
+}
+
+export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSES, onChange, variant = "menu", reveal = false }: {
   title: string; status: string; choices?: string[]; onChange: (status: string) => void;
+  /** menu: Pipeline cards, one stage control that opens Move. triage: Jobs rows, quiet stage until hover or focus. */
+  variant?: "menu" | "triage";
+  /** triage actions stay visible (the side inspector). Rows reveal them on hover or focus. */
+  reveal?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const label = useId();
   const current = status || "New";
-  const appliedOn = current !== "New";
-  const atApplied = current === "Applied";
-  const options = choices.filter((choice) => choice !== current && choice !== "New");
+  const options = stageOptions(choices, current);
+  const stage = STAGE[current] ?? "";
+  const showApply = !APPLICATION_HISTORY.has(current);
 
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
@@ -49,46 +69,66 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   };
+  const menu = open && createPortal(
+    <div ref={panel} id={label} className="application-status-popover" role="group" aria-label={`Status choices for ${title}`}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          e.preventDefault();
+          close();
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const items = [...e.currentTarget.querySelectorAll("button")];
+          const index = items.indexOf(e.target as HTMLButtonElement);
+          items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+        }
+      }}
+      onBlur={(e) => { if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      {options.map((choice) => <button key={choice} type="button" className="menu-item" onClick={() => {
+        close();
+        onChange(choice);
+      }}>{choice}</button>)}
+    </div>, document.body);
+
+  const move = (
+    <button ref={trigger} type="button" className="status-action"
+      aria-label={`Change status for ${title} (currently ${current})`}
+      aria-expanded={open} aria-controls={open ? label : undefined} title="Move"
+      onClick={() => setOpen(!open)}>
+      Move <Icon name="down" />
+    </button>
+  );
+
+  if (variant === "menu") {
+    return (
+      <span className="application-status">
+        <button ref={trigger} type="button" className={`status-menu ${stage}`}
+          aria-label={`Change status for ${title} (currently ${current})`}
+          aria-expanded={open} aria-controls={open ? label : undefined}
+          onClick={() => setOpen(!open)}>
+          <span>{current}</span>
+          <Icon name="down" />
+        </button>
+        {menu}
+      </span>
+    );
+  }
+
   return (
-    <span className="application-status">
-      <button type="button" className="status-pill status-applied-toggle" aria-pressed={appliedOn}
-        aria-label={appliedOn ? `Mark ${title} as not applied` : `Mark ${title} as applied`}
-        title={appliedOn ? "Clear application tracking and return to New" : "Record an application you've already submitted"}
-        onClick={() => onChange(appliedOn ? "New" : "Applied")}>
-        {appliedOn && <Icon name="check" />}
-        {appliedOn ? "Applied" : "Mark applied"}
-      </button>
-      {appliedOn ? (
-        <>
-          <button ref={trigger} type="button"
-            className={`status-pill status-stage${atApplied ? " more" : ""}`}
-            aria-label={`Change status for ${title} (currently ${current})`}
-            aria-expanded={open} aria-controls={open ? label : undefined}
-            onClick={() => setOpen(!open)}>
-            {atApplied ? null : <span>{current}</span>}
-            <Icon name="down" />
-          </button>
-          {open && createPortal(
-            <div ref={panel} id={label} className="application-status-popover" role="group" aria-label={`Status choices for ${title}`}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  close();
-                } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const items = [...e.currentTarget.querySelectorAll("button")];
-                  const index = items.indexOf(e.target as HTMLButtonElement);
-                  items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-                }
-              }}
-              onBlur={(e) => { if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-              {options.map((choice) => <button key={choice} type="button" className="menu-item" onClick={() => {
-                close();
-                onChange(choice);
-              }}>{choice}</button>)}
-            </div>, document.body)}
-        </>
-      ) : null}
+    <span className={`application-status status-triage ${current === "New" ? "is-new" : ""} ${open ? "is-open" : ""} ${reveal ? "is-revealed" : ""}`}>
+      <span className={`status-badge ${stage}`}>{current}</span>
+      <span className="status-actions">
+        {showApply && (
+          <button type="button" className="status-action" title="Apply (A)"
+            aria-label={`Apply to ${title}`} onClick={() => onChange("Applied")}>Apply</button>
+        )}
+        {current !== "Skipped" && (
+          <button type="button" className="status-action" title="Skip (S)"
+            aria-label={`Skip ${title}`} onClick={() => onChange("Skipped")}>Skip</button>
+        )}
+        {move}
+        {menu}
+      </span>
     </span>
   );
 }

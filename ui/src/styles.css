@@ -518,51 +518,48 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .menu-item:disabled { color: var(--text-disabled); cursor: default; }
 
 .application-status { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
-.status-pill {
-  display: inline-flex; gap: 4px; align-items: center; justify-content: center;
-  min-height: 32px; border: 1px solid var(--line-hair); border-radius: 999px;
-  padding: 3px 10px; background: var(--surface); color: var(--text); cursor: pointer;
-  font: 500 13px/18px var(--font-sans);
-  transition: background var(--quick) var(--glide), border-color var(--quick) var(--glide), color var(--quick) var(--glide);
+.status-badge, .status-menu {
+  display: inline-flex; gap: 4px; align-items: center; min-height: 28px; padding: 2px 10px;
+  border: 0; border-radius: 999px; background: transparent; color: var(--text-tertiary);
+  font: 500 13px/18px var(--font-sans); white-space: nowrap;
 }
-.status-pill:hover { border-color: var(--line-strong); }
-.status-pill .ico { width: 14px; height: 14px; }
-.status-pill.more { min-width: 32px; padding: 0 6px; }
-/* Applied toggle: paint when on; quiet ink when off. Stage pill uses a softer positive mix. */
-.status-applied-toggle[aria-pressed="false"] {
-  color: var(--text-tertiary);
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--stroke-control, var(--line-strong));
-}
-.status-applied-toggle[aria-pressed="false"]:hover {
-  color: var(--text);
-  background: var(--fill-sunken, var(--surface-sunken));
-  border-style: solid;
-}
-.status-applied-toggle[aria-pressed="true"] {
-  color: var(--on-paint);
-  background: var(--paint);
-  border-color: var(--paint);
-}
-.status-applied-toggle[aria-pressed="true"]:hover {
-  background: color-mix(in srgb, var(--paint) 86%, var(--text));
-  border-color: color-mix(in srgb, var(--paint) 86%, var(--text));
-}
-.status-pill.more {
-  background: transparent;
-  border-color: transparent;
-  color: var(--text-secondary);
-}
-.status-pill.status-stage {
+.status-menu { cursor: pointer; padding-right: 8px; }
+.status-menu:hover { color: var(--text); }
+.status-badge.is-new { padding-left: 0; }
+.status-badge.is-applied, .status-menu.is-applied {
   color: var(--semantic-positive, var(--positive));
   background: color-mix(in srgb, var(--positive) 12%, var(--fill-chip, var(--surface)));
-  border-color: color-mix(in srgb, var(--positive) 28%, var(--stroke-soft, var(--line-hair)));
 }
-.status-pill.status-stage:hover {
-  background: color-mix(in srgb, var(--positive) 17%, var(--fill-chip, var(--surface)));
-  border-color: color-mix(in srgb, var(--positive) 36%, var(--stroke-soft, var(--line-hair)));
+.status-badge.is-rejected, .status-menu.is-rejected {
+  color: var(--semantic-negative, var(--negative));
+  background: color-mix(in srgb, var(--negative) 10%, var(--fill-chip, var(--surface)));
 }
+.status-badge.is-skipped, .status-menu.is-skipped {
+  color: var(--text-secondary);
+  background: var(--fill-sunken, var(--surface-sunken));
+}
+.status-triage { position: relative; }
+.status-actions { display: none; align-items: center; gap: 4px; }
+.status-triage.is-revealed .status-actions,
+.status-triage.is-open .status-actions,
+tr:hover .status-triage .status-actions,
+tr:focus .status-triage .status-actions,
+tr:focus-within .status-triage .status-actions { display: inline-flex; }
+tr:hover .status-triage.is-new .status-badge,
+tr:focus .status-triage.is-new .status-badge,
+tr:focus-within .status-triage.is-new .status-badge,
+.status-triage.is-new.is-open .status-badge {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.status-action {
+  display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--stroke-control, var(--line-strong)); border-radius: 999px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+  font: 500 12px/16px var(--font-sans);
+}
+.status-action:hover { border-color: var(--text); }
+.status-action .ico { width: 14px; height: 14px; }
 .application-status-popover {
   position: fixed; z-index: 45; width: min(176px, calc(100vw - 16px));
   max-height: calc(100vh - 16px); overflow-y: auto;
@@ -802,6 +799,30 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .sheet-head .sheet-sub { margin-top: var(--s3); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
 .sheet-body { flex: 1; overflow: auto; padding: 0 var(--s7) var(--s7); }
 .sheet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: var(--s5) var(--s7); box-shadow: 0 -1px 0 var(--line-hair); }
+/* Jobs inspector sits beside the list. It does not cover it, and it does not take focus. */
+.jobs-workspace { display: flex; align-items: flex-start; gap: var(--s5); width: 100%; min-width: 0; max-width: 100%; }
+.jobs-main { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.quick-view {
+  position: sticky; top: var(--bar); flex: 0 0 440px; width: 440px; max-height: calc(100dvh - var(--bar) - var(--s5));
+  display: flex; flex-direction: column; overflow: hidden; z-index: 3;
+  background: var(--surface); border-radius: var(--r-l); box-shadow: var(--e2), 0 0 0 1px var(--line-hair);
+}
+/* dark */ :where([data-theme="dark"]) .quick-view { background: var(--surface-raised); }
+.quick-view .sheet-head { padding: var(--s5) var(--s5) var(--s4); }
+.quick-view .sheet-head h2 { font: 400 24px/30px var(--font-display); }
+.quick-view .sheet-body { padding: 0 var(--s5) var(--s5); }
+.quick-view .sheet-foot { padding: var(--s4) var(--s5); }
+.jobs-workspace.has-inspector .col-found,
+.jobs-workspace.has-inspector .col-recruiter { display: none; }
+@media (max-width: 1500px) {
+  .jobs-workspace.has-inspector .col-company { display: none; }
+}
+@media (max-width: 960px) {
+  .jobs-workspace { flex-direction: column; align-items: stretch; }
+  .jobs-main { width: 100%; }
+  .quick-view { position: relative; top: auto; flex-basis: auto; width: 100%; max-height: none; }
+  .jobs-workspace.has-inspector .col-company { display: table-cell; }
+}
 .sheet-section { padding: var(--s6) 0; border-top: 1px solid var(--line-hair); }
 .sheet-section:first-child { border-top: 0; padding-top: var(--s3); }
 .sheet-section > h3 { font: 500 17px/24px var(--font-sans); margin-bottom: var(--s4); }
@@ -937,6 +958,19 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .filter-pop .popover { top: calc(100% + 8px); left: 0; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s5); width: 300px; }
 .filter-pop label.field-stack { display: flex; flex-direction: column; gap: var(--s3); font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); }
 .filter-pop .checks { display: flex; flex-direction: column; gap: var(--s3); }
+.filter-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin: 0 0 var(--s5); }
+.filter-strip ul { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.filter-chip {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; padding: 0 2px 0 10px;
+  border-radius: 999px; background: var(--fill-chip, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--stroke-soft, var(--line-hair));
+  font: 500 13px/18px var(--font-sans); color: var(--text);
+}
+.filter-chip button {
+  display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--text-tertiary); cursor: pointer;
+}
+.filter-chip button:hover { color: var(--text); background: var(--fill-sunken, var(--surface-sunken)); }
 
 /* ================================================================ jobs */
 .found-cell { display: inline-flex; align-items: center; gap: var(--s3); color: var(--text-tertiary); }
@@ -947,7 +981,13 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .flags-line { display: flex; gap: var(--s3); align-items: center; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flags-line .warn { color: var(--caution-text); display: inline-flex; gap: 3px; align-items: center; }
 .flags-line .good { color: var(--semantic-positive, var(--positive)); }
-.pay-cell { text-align: right; }
+.data th.col-pay, .data td.col-pay { width: 148px; overflow: visible; white-space: nowrap; text-align: right; }
+.data td.col-pay .cell-stack { align-items: flex-end; }
+.data td.col-pay .cell-stack > * { overflow: visible; text-overflow: clip; white-space: nowrap; max-width: none; }
+.pay-range, .pay-unit { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay-range.is-missing { color: var(--text-tertiary); font-weight: 400; }
+.data th.col-match, .data td.col-match { width: 128px; }
+.data td.col-match .cell-stack > * { overflow: visible; text-overflow: clip; white-space: nowrap; }
 
 .fit-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s5); margin-bottom: var(--s4); }
 .fit-score { display: flex; align-items: baseline; gap: var(--s4); }
@@ -1457,13 +1497,13 @@ table.nominations .sub { display: block; margin-top: var(--s1); font-size: 13px;
 table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); justify-content: flex-end; }
 @media (max-width: 760px) { table.nominations { min-width: 640px; } }
 
-/* best match first: the word, its score, and the biggest reason under it */
-.match-word { font: 500 14px/20px var(--font-sans); color: var(--text-secondary); }
-.match-word .num { margin-left: var(--s1); font-weight: 400; color: var(--text-tertiary); }
+/* best match first: the score, the tier, and a two-word tag. The full reasons live in the inspector. */
+.match-word { font: 500 14px/20px var(--font-sans); color: var(--text-secondary); white-space: nowrap; }
+.match-word .num { margin-right: var(--s1); font: 500 14px/20px var(--font-mono); font-variant-numeric: tabular-nums; color: inherit; }
 .match-word.positive { color: var(--positive); }
 .match-word.info { color: var(--info); }
 .match-word.quiet { color: var(--text-tertiary); }
-.match-cell .cell-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-tag { white-space: nowrap; }
 .match-reasons { display: grid; gap: var(--s2); margin: 0 0 var(--s6); }
 .match-reasons ul { display: grid; gap: var(--s1); margin: 0; padding: 0; list-style: none; font: 400 14px/22px var(--font-sans); color: var(--text-secondary); }
 .match-reasons .num { display: inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; }

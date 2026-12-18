@@ -66,6 +66,18 @@ export function fromRun(found: string | null | undefined, lastRun: string | null
 /** Within the last day. */
 export const withinDay = (iso: string | null | undefined) => Date.now() - ms(iso) <= 24 * 3600 * 1000;
 
+export const PAY_MISSING = "—";
+
+const payShort = (value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(Math.round(value)));
+
+/** "$200k–$300k" plus "USD / yr". Missing pay is an em dash and no unit line. */
+export function formatCompactPay(pay: { min: number; max: number; currency?: string; period?: string } | null | undefined): { range: string; unit: string } {
+  if (!pay || pay.min == null || pay.max == null) return { range: PAY_MISSING, unit: "" };
+  const range = pay.min === pay.max ? `$${payShort(pay.min)}` : `$${payShort(pay.min)}–$${payShort(pay.max)}`;
+  const period = pay.period === "hour" ? "hr" : "yr";
+  return { range, unit: `${pay.currency || "USD"} / ${period}` };
+}
+
 /** When a match was found, as short as a table cell allows: a time today, "Yesterday", or a date. */
 export function foundAt(iso: string | null | undefined): string {
   if (!iso) return "";

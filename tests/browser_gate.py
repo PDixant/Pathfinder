@@ -159,6 +159,9 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     expect(cancel).to_be_visible()
     expect(page.locator(".run-box")).to_contain_text("1 of 2", timeout=15000)
     match_row = matches.get_by_role("row").filter(has_text=TITLE)
+    expect(match_row.get_by_text("New", exact=True)).to_be_visible()
+    expect(match_row.get_by_role("button", name=f"Apply to {TITLE}")).not_to_be_visible()
+    expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
     match_row.press("Enter")
     drawer = page.get_by_role("complementary", name="Details").filter(has_text=TITLE)
     notes = drawer.get_by_role("textbox", name="Your notes")
@@ -169,15 +172,19 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     page.keyboard.press("Escape")
     expect(drawer).not_to_be_visible()
 
+    match_row.hover()
     with page.expect_response(_response("jobs", "PATCH")) as apply:
-        matches.get_by_role("button", name=f"Mark {TITLE} as applied").click()
+        match_row.get_by_role("button", name=f"Apply to {TITLE}").click()
     assert apply.value.ok
     expect(matches.get_by_text(TITLE, exact=True)).to_have_count(1)
-    expect(matches.get_by_role("button", name=f"Mark {TITLE} as not applied", pressed=True)).to_be_visible()
-    expect(matches.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
+    expect(match_row.get_by_text("Applied", exact=True)).to_be_visible()
+    match_row.hover()
+    expect(match_row.get_by_role("button", name=f"Apply to {TITLE}")).to_have_count(0)
+    expect(match_row.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
     _tab(page, "Applied").click()
     applied = page.get_by_role("table", name="Applied jobs")
     expect(applied.get_by_text(CLOSED, exact=True)).to_be_visible()
+    applied.get_by_role("row").filter(has_text=TITLE).hover()
     trigger = applied.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")
     trigger.press("Enter")
     choices = page.get_by_role("group", name=f"Status choices for {TITLE}")
@@ -201,6 +208,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     app.start()
     expect(offline).to_be_hidden(timeout=15000)
     page.reload()
+    applied.get_by_role("row").filter(has_text=TITLE).hover()
     expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
     applied.get_by_role("row").filter(has_text=TITLE).press("Enter")
     expect(notes).to_have_value("Edited while the fixture scan was running")
@@ -235,3 +243,112 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     page.reload()
     expect(page.get_by_role("button", name="Remove Fixture developer", exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"resume\.tex for tailored resumes"))).to_be_visible()
+
+
+def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
+    """Status is a stage at rest, filters stay visible as chips, and the inspector sits beside the list."""
+    app = apps()
+    page = pages(app, (1440, 900))
+    app.open(page)
+    _nav(page, "Jobs").click()
+    matches = page.get_by_role("table", name="Your matches")
+    row = matches.get_by_role("row").filter(has_text=TITLE)
+    expect(row).to_be_visible()
+    expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
+    expect(row.get_by_text("New", exact=True)).to_be_visible()
+    expect(row.get_by_role("button", name=f"Apply to {TITLE}")).not_to_be_visible()
+    row.focus()
+    expect(row.get_by_role("button", name=f"Apply to {TITLE}")).to_be_visible()
+    expect(row.get_by_role("button", name=f"Skip {TITLE}")).to_be_visible()
+
+    pay = row.locator(".pay-range")
+    expect(pay).to_have_text("$200k–$300k")
+    expect(row.locator(".pay-unit")).to_have_text("CAD / yr")
+    assert not pay.evaluate("el => el.scrollWidth > el.clientWidth + 1")
+    tag = row.locator(".match-tag").inner_text().strip()
+    assert 0 < len(tag.split()) <= 2, tag
+
+    page.get_by_role("combobox", name="Found").select_option(label="Any time")
+    expect(page.get_by_role("button", name="Remove Found: Any time")).to_be_visible()
+    expect(page.get_by_text(re.compile(r"More:\s*\d"))).to_have_count(0)
+    older = matches.get_by_role("row").filter(has_text=OLDER)
+    expect(older).to_be_visible()
+    page.get_by_role("button", name="More filters").click()
+    page.get_by_role("group", name="More filters").locator("select").first.select_option("Mid")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Remove Level: Mid")).to_be_visible()
+    expect(page.get_by_role("group", name="More filters")).not_to_be_visible()
+
+    page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("j")
+    expect(row).to_be_focused()
+    page.keyboard.press("j")
+    expect(older).to_be_focused()
+    page.keyboard.press("k")
+    expect(row).to_be_focused()
+    page.keyboard.press("/")
+    search = page.get_by_role("searchbox", name="Search your matches")
+    expect(search).to_be_focused()
+    page.keyboard.press("a")
+    expect(search).to_have_value("a")
+    expect(row.get_by_text("New", exact=True)).to_be_visible()
+    search.fill("")
+    page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("j")
+    expect(row).to_be_focused()
+    page.evaluate("() => { window.__opened = ''; window.open = (url) => { window.__opened = String(url); return null; }; }")
+    with page.expect_response(_response("opened", "POST")) as opened:
+        page.keyboard.press("o")
+    assert opened.value.ok
+    assert page.evaluate("() => window.__opened").startswith("https://careers.example.invalid/")
+
+    scroller = page.locator(".content")
+    before = scroller.evaluate("el => el.scrollTop")
+    page.keyboard.press("Space")
+    inspector = page.locator(".quick-view")
+    expect(inspector).to_be_visible()
+    expect(page.locator(".sheet")).to_have_count(0)
+    expect(matches).to_be_visible()
+    assert scroller.evaluate("el => el.scrollTop") == before
+    boxes = page.evaluate("""() => {
+        const tableEl = document.querySelector('table[aria-label="Your matches"]');
+        const viewEl = document.querySelector('.quick-view');
+        const table = tableEl.getBoundingClientRect();
+        const view = viewEl.getBoundingClientRect();
+        return { tableRight: table.right, tableWidth: table.width, viewLeft: view.left, viewWidth: view.width,
+                 position: getComputedStyle(viewEl).position };
+    }""")
+    assert boxes["position"] == "sticky"
+    assert boxes["tableWidth"] > 240
+    assert boxes["viewLeft"] >= boxes["tableRight"] - 2
+    assert abs(boxes["viewWidth"] - 440) < 4
+    expect(inspector.locator(".match-reasons")).to_contain_text(tag)
+    reason = inspector.locator(".match-reasons li").first.inner_text()
+    assert len(reason.split()) > len(tag.split())
+    page.keyboard.press("Escape")
+    expect(inspector).not_to_be_visible()
+
+    with page.expect_response(_response("jobs", "PATCH")) as apply:
+        page.keyboard.press("a")
+    assert apply.value.ok
+    expect(row.get_by_text("Applied", exact=True)).to_be_visible()
+    row.hover()
+    expect(row.get_by_role("button", name=f"Apply to {TITLE}")).to_have_count(0)
+
+    page.get_by_role("button", name="Clear all").click()
+    expect(page.get_by_role("button", name="Remove Found: Any time")).to_have_count(0)
+    expect(page.get_by_role("button", name="Remove Level: Mid")).to_have_count(0)
+    expect(older).to_have_count(0)
+
+    _tab(page, "Applied").click()
+    expect(page.get_by_role("searchbox", name="Search applications")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Found")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Fit")).to_be_visible()
+    expect(page.get_by_role("button", name="More filters")).to_be_visible()
+    _tab(page, "All saved postings").click()
+    saved = page.get_by_role("searchbox", name="Search all saved postings")
+    saved.fill("Fixture")
+    expect(page.get_by_role("button", name="Remove Title: Fixture")).to_be_visible()
+    page.get_by_role("button", name="Clear all").click()
+    expect(saved).to_have_value("")
+    expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)

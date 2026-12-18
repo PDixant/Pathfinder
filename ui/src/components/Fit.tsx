@@ -1,4 +1,5 @@
 import type { Job, Pay, Verdict } from "../api";
+import { formatCompactPay } from "../format";
 import { Icon } from "./bits";
 
 const VERDICT: Record<Verdict, { label: string; tone: string }> = {
@@ -21,14 +22,11 @@ export function FitBadge({ fit, score = true }: { fit: Job["fit"]; score?: boole
 
 export const verdictWord = (v: Verdict | undefined) => (v ? VERDICT[v]?.label : "");
 
-const short = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}k` : String(x));
-
-/** "$135k–$165k". The currency and "a year" or "an hour" go on the line below. */
+/** "$135k–$165k". The currency and period ("USD / yr") go on the line below. Empty when pay is missing. */
 export function payRange(pay: Pay | null | undefined): string {
-  if (!pay) return "";
-  return pay.min === pay.max ? `$${short(pay.min)}` : `$${short(pay.min)}–$${short(pay.max)}`;
+  return pay ? formatCompactPay(pay).range : "";
 }
-export const payUnit = (pay: Pay) => `${pay.currency} ${pay.period === "hour" ? "an hour" : "a year"}`;
+export const payUnit = (pay: Pay) => formatCompactPay(pay).unit;
 export function payText(pay: Pay | null | undefined): string {
   return pay ? `${payRange(pay)} ${payUnit(pay)}` : "";
 }
@@ -88,15 +86,21 @@ export function matchWord(score: number): { label: string; tone: string } {
   return { label: "Weak", tone: "quiet" };
 }
 
-/** The match column: the word, and the biggest reason under it. */
+/** At most two words of the strongest reason. The full line stays in the inspector. */
+export function matchTag(reason: string): string {
+  return reason.trim().split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
+}
+
+/** The match column: score, tier, and a two-word tag. Longer reasons stay in the inspector. */
 export function MatchCell({ job }: { job: Job }) {
   if (!job.rank) return null;
   const { label, tone } = matchWord(job.rank.score);
-  const top = job.rank.reasons[0];
+  const score = outOf100(job.rank.score);
+  const tag = job.rank.reasons[0] ? matchTag(job.rank.reasons[0][0]) : "";
   return (
-    <span className="cell-stack match-cell" title={`${outOf100(job.rank.score)} out of 100, from these points:\n` + job.rank.reasons.map(([t, p]) => `${p > 0 ? "+" : ""}${p}  ${t}`).join("\n")}>
-      <span className={`match-word ${tone}`}>{label} <span className="num">{outOf100(job.rank.score)}</span></span>
-      {top && <span className="cell-sub">{top[0].split(/\s+/).slice(0, 3).join(" ")}</span>}
+    <span className="cell-stack match-cell" title={`${score} ${label}`}>
+      <span className={`match-word ${tone}`}><span className="num">{score}</span> {label}</span>
+      {tag && <span className="cell-sub match-tag">{tag}</span>}
     </span>
   );
 }
