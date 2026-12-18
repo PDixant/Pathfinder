@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 pytest.register_assert_rewrite("browser_fixture")
 from browser_fixture import CLOSED, KEY, OLDER, TITLE
+from ui_gates import contrast_ratio, filter_contract, status_contract
 pytest_plugins = ("browser_fixture",)
 SIZES = {"phone": (390, 844), "desktop": (1366, 800)}
 SCREENS = ("Today", "Jobs", "Companies", "Pipeline", "Outreach", "Analytics", "Activity", "Settings")
@@ -235,3 +236,267 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     page.reload()
     expect(page.get_by_role("button", name="Remove Fixture developer", exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"resume\.tex for tailored resumes"))).to_be_visible()
+
+
+def test_status_rest_affordance(apps, pages):
+    """A New row does not rest on an Applied control. Mark applied is not the stage.
+
+    Shipped rows may still show one unpressed Mark applied button. Once that cell
+    changes, rest state is the stage itself: New or Applied, with Apply and Skip
+    only after hover or focus, and no second Apply on a row that is already Applied.
+    """
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    generation = status_contract()["generation"]
+    matches = page.get_by_role("table", name="Your matches")
+    new_row = matches.get_by_role("row").filter(has_text=TITLE)
+    expect(new_row).to_be_visible()
+    _leave_row(page)
+    if generation == "legacy":
+        mark = new_row.get_by_role("button", name=f"Mark {TITLE} as applied")
+        expect(mark).to_be_visible()
+        expect(mark).to_have_attribute("aria-pressed", "false")
+        expect(new_row.locator(".application-status").get_by_role("button")).to_have_count(1)
+        expect(new_row.get_by_text("Applied", exact=True)).to_have_count(0)
+    else:
+        _assert_stage_rest(new_row, "New")
+        _reveal_triage(new_row)
+
+    _tab(page, "Applied").click()
+    applied = page.get_by_role("table", name="Applied jobs").get_by_role("row").filter(has_text=CLOSED)
+    expect(applied).to_be_visible()
+    _leave_row(page)
+    if generation == "legacy":
+        expect(applied.get_by_role("button", name=f"Mark {CLOSED} as not applied")).to_have_attribute("aria-pressed", "true")
+        expect(applied.get_by_role("button", name=f"Change status for {CLOSED} (currently Applied)")).to_be_visible()
+        expect(applied.get_by_role("button", name=re.compile(r"^Apply$"))).to_have_count(0)
+    else:
+        _assert_stage_rest(applied, "Applied")
+        expect(applied.get_by_role("button", name=re.compile(r"^Apply$"))).not_to_be_visible()
+        expect(applied.get_by_text("Mark applied", exact=True)).to_have_count(0)
+
+    _nav(page, "Pipeline").click()
+    card = page.locator(".pcard", has_text=TITLE)
+    if card.count():
+        _leave_row(page)
+        if generation == "legacy":
+            expect(card.get_by_role("button", name=f"Mark {TITLE} as applied")).to_be_visible()
+            expect(card.get_by_text("Applied", exact=True)).to_have_count(0)
+        else:
+            _assert_stage_rest(card, "New")
+
+
+def test_active_filters_stay_visible(apps, pages):
+    """A non-default facet stays on the Jobs toolbar, on every jobs view's search bar."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    generation = filter_contract()["generation"]
+    _assert_jobs_toolbars(page, generation)
+    _tab(page, "Your matches").click()
+    expect(page.get_by_text("Last 5 days", exact=True).first).to_be_visible()
+    _choose_level(page, "Mid")
+    if generation == "legacy":
+        more = page.locator(".pill-select", has=page.get_by_role("button", name="More filters"))
+        expect(more).to_have_text(re.compile(r"More:\s*1"))
+        expect(page.get_by_role("button", name="Clear filters")).to_be_visible()
+    else:
+        _assert_level_chip(page)
+    page.wait_for_function(
+        """() => [...Object.values(localStorage)].some((value) => value.includes('"level":"Mid"') || value.includes('"Mid"'))"""
+    )
+    page.reload()
+    expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
+    if generation == "legacy":
+        more = page.locator(".pill-select", has=page.get_by_role("button", name="More filters"))
+        expect(more).to_have_text(re.compile(r"More:\s*1"))
+    else:
+        _assert_level_chip(page)
+        page.get_by_role("button", name=re.compile(r"Remove Level:\s*Mid")).click()
+        expect(page.locator(".active-filter-strip, [aria-label='Active filters']")).to_have_count(0)
+        _choose_level(page, "Mid")
+        _assert_level_chip(page)
+    _clear_filters(page)
+    if generation == "legacy":
+        more = page.locator(".pill-select", has=page.get_by_role("button", name="More filters"))
+        expect(more).to_have_text(re.compile(r"^More$"))
+    else:
+        expect(page.locator(".active-filter-strip, [aria-label='Active filters']")).to_have_count(0)
+    page.reload()
+    expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
+    expect(page.get_by_text("Mid", exact=True)).to_have_count(0)
+
+
+def test_jobs_text_contrast_and_density(apps, pages):
+    """Rendered ink stays readable in light, dark, and Sandhyā, and density tokens still apply."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    expect(page.get_by_role("table", name="Your matches")).to_be_visible()
+    # Theme swaps animate color. Sample the settled ink, not a frame in the middle.
+    page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
+    samples = (
+        ("light", "screen", 7, 4.5),
+        ("dark", "screen", 7, 4.5),
+        ("dark", "sandhya", 7, 4.5),
+    )
+    for theme, paint, primary, secondary in samples:
+        page.evaluate("""([theme, paint]) => {
+          const root = document.documentElement;
+          root.setAttribute("data-theme", theme);
+          root.setAttribute("data-theme-choice", theme);
+          root.setAttribute("data-paint-choice", paint);
+        }""", [theme, paint])
+        expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        reading = page.evaluate(CONTRAST_SAMPLE)
+        _require_contrast(reading["heading"], primary, f"{paint} {theme} heading")
+        _require_contrast(reading["header"], secondary, f"{paint} {theme} column header")
+        _require_contrast(reading["sub"], secondary, f"{paint} {theme} secondary cell")
+        _require_contrast(reading["nav"], secondary, f"{paint} {theme} navigation")
+
+    row = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--row-h').trim()")
+    bonnet = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--bonnet').trim()")
+    assert (row, bonnet) == ("52px", "32px")
+    page.evaluate("() => document.documentElement.setAttribute('data-density', 'compact')")
+    compact = page.evaluate("""() => {
+      const style = getComputedStyle(document.documentElement);
+      return [style.getPropertyValue('--row-h').trim(), style.getPropertyValue('--bonnet').trim()];
+    }""")
+    assert compact == ["40px", "16px"]
+    page.locator(".run-box").get_by_role("button", name="Run now").evaluate(
+        "el => el.focus({focusVisible: true})"
+    )
+    ring = page.evaluate("""() => {
+      const style = getComputedStyle(document.activeElement);
+      return { style: style.outlineStyle, width: style.outlineWidth };
+    }""")
+    assert ring["style"] == "solid" and float(ring["width"].rstrip("px")) >= 2, ring
+
+
+def _leave_row(page):
+    page.mouse.move(0, 0)
+    page.evaluate("() => { const el = document.activeElement; if (el instanceof HTMLElement) el.blur(); }")
+
+
+def _assert_stage_rest(scope, stage):
+    expect(scope.get_by_text(stage, exact=True).first).to_be_visible()
+    expect(scope.get_by_text("Mark applied", exact=True)).to_have_count(0)
+    expect(scope.get_by_role("button", name=re.compile(r"Mark .+ as applied"))).to_have_count(0)
+    expect(scope.get_by_role("button", name=re.compile(r"^Apply$|^Skip$"))).not_to_be_visible()
+
+
+def _reveal_triage(row):
+    apply = row.get_by_role("button", name=re.compile(r"^Apply$"))
+    skip = row.get_by_role("button", name=re.compile(r"^Skip$"))
+    row.hover()
+    if not apply.count() or not apply.first.is_visible():
+        row.focus()
+    expect(apply).to_be_visible()
+    expect(skip).to_be_visible()
+
+
+def _assert_jobs_toolbars(page, generation):
+    labels = (
+        ("Your matches", "Search your matches"),
+        ("Applied", "Search applications"),
+        ("All saved postings", "Search all saved postings"),
+    )
+    for tab, label in labels:
+        _tab(page, tab).click()
+        bar = page.get_by_role("search")
+        expect(bar).to_be_visible()
+        if generation == "legacy":
+            expect(bar.get_by_role("searchbox", name=label)).to_be_visible()
+        else:
+            expect(bar.get_by_role("searchbox").first).to_be_visible()
+
+
+def _choose_level(page, value):
+    # The shipped More control is an opacity-0 hit target over the visible "More" pill.
+    pills = page.locator(".pill-select")
+    labels = [text.strip() for text in pills.all_inner_texts()]
+    more_at = next((i for i, label in enumerate(labels) if label == "More" or label.startswith("More:")), None)
+    if more_at is not None:
+        pills.nth(more_at).click(force=True)
+        group = page.get_by_role("group", name="More filters")
+        expect(group).to_be_visible()
+        group.get_by_label("Level").select_option(value)
+        page.keyboard.press("Escape")
+        expect(group).to_be_hidden()
+        return
+    toolbar = page.get_by_role("search")
+    named = toolbar.get_by_label("Level")
+    if named.count():
+        named.first.select_option(value)
+        return
+    opener = page.get_by_role("button", name=re.compile(r"^(Add filter|\+ Filter|Filter)$"))
+    if opener.count() and opener.first.is_visible():
+        opener.first.click()
+        page.get_by_role("option", name="Level").click()
+        page.get_by_role("option", name=value).click()
+        return
+    raise AssertionError("Jobs has no Level control to set an active facet")
+
+
+def _assert_level_chip(page):
+    strip = page.locator(".active-filter-strip, [aria-label='Active filters']")
+    expect(strip.first).to_be_visible()
+    expect(strip.first).to_contain_text("Level")
+    expect(strip.first).to_contain_text("Mid")
+    expect(page.get_by_role("button", name=re.compile(r"Remove Level:\s*Mid"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile(r"^Clear all$|^Clear filters$"))).to_be_visible()
+
+
+def _clear_filters(page):
+    page.get_by_role("button", name=re.compile(r"^Clear all$|^Clear filters$")).click()
+
+
+def _require_contrast(sample, floor, label):
+    assert sample and sample["fg"] and sample["bg"], f"missing {label}"
+    ratio = contrast_ratio(
+        (sample["fg"]["r"], sample["fg"]["g"], sample["fg"]["b"]),
+        (sample["bg"]["r"], sample["bg"]["g"], sample["bg"]["b"]),
+    )
+    assert ratio >= floor, f"{label} contrast {ratio:.2f} is below {floor} ({sample})"
+
+
+CONTRAST_SAMPLE = """() => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
+  function rgba(color) {
+    if (!color || color === "transparent") return null;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "#000";
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    if (a === 0) return null;
+    return { r, g, b, a: a / 255 };
+  }
+  function paint(el) {
+    const raw = getComputedStyle(el).color;
+    const fg = rgba(raw);
+    let node = el;
+    while (node) {
+      const bg = rgba(getComputedStyle(node).backgroundColor);
+      if (bg && bg.a >= 0.99) return { fg, bg, raw };
+      node = node.parentElement;
+    }
+    return { fg, bg: rgba(getComputedStyle(document.body).backgroundColor), raw };
+  }
+  function pick(selector) {
+    const el = document.querySelector(selector);
+    return el ? paint(el) : null;
+  }
+  return {
+    heading: pick("h1"),
+    header: pick(".data th"),
+    sub: pick(".cell-sub"),
+    nav: pick("button.nav-item:not(.is-active)"),
+  };
+}"""
