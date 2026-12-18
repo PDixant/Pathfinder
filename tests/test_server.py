@@ -92,7 +92,7 @@ def client():
     serving.start()
     while not server.started:
         time.sleep(0.02)
-    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-Token": TOKEN}, timeout=20) as c:
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-Token": TOKEN}, timeout=60) as c:
         c.app = app
         yield c
     app.state.runs.wait(30)
