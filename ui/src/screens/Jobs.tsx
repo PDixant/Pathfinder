@@ -234,14 +234,14 @@ function Matches({ applied }: { applied: boolean }) {
   const [converting, setConverting] = useState<string | null>(null); // key of the resume convert in flight
   const ai = useAi();
   const consent = useClaudeConsent();
-  const convertResume = useCallback(async (job: Job) => {
+  const warnConvertSetup = useCallback(() => {
     if (ai.data && !ai.data.resume_tex_found) {
       toast("Upload a LaTeX resume (.tex) under Settings → Which jobs before converting.", "bad", {
         label: "Open Settings",
         run: () => go("settings", { tab: "jobs" }),
         persist: true,
       });
-      return;
+      return true;
     }
     if (ai.data && !ai.data.key_set) {
       toast("Add your Anthropic key under Settings → Keys to convert a resume.", "bad", {
@@ -249,8 +249,12 @@ function Matches({ applied }: { applied: boolean }) {
         run: () => go("settings", { tab: "keys" }),
         persist: true,
       });
-      return;
+      return true;
     }
+    return false;
+  }, [ai.data]);
+  const convertResume = useCallback(async (job: Job) => {
+    if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
     setConverting(job.key);
     try {
@@ -265,7 +269,35 @@ function Matches({ applied }: { applied: boolean }) {
     } finally {
       setConverting(null);
     }
-  }, [ai.data, consent, client]);
+  }, [warnConvertSetup, consent, client]);
+  const convertPicked = useCallback(async (jobs: Job[]) => {
+    if (!jobs.length) return;
+    if (warnConvertSetup()) return;
+    if (!(await consent.ensure())) return;
+    const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? jobs.length : ai.data.limit - ai.data.used) : jobs.length;
+    if (ai.data?.limit && left < jobs.length) {
+      toast(`Only ${left} Claude request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI help.`, "bad");
+      return;
+    }
+    let ok = 0;
+    let fail = 0;
+    for (const job of jobs) {
+      setConverting(job.key);
+      try {
+        await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
+        ok += 1;
+      } catch {
+        fail += 1;
+      }
+    }
+    setConverting(null);
+    await client.invalidateQueries({ queryKey: ["jobs"] });
+    client.invalidateQueries({ queryKey: ["ai"] });
+    setPicks([]);
+    if (ok && !fail) toast(`Converted ${ok === 1 ? "1 resume" : `${ok} resumes`}.`, "good");
+    else if (ok) toast(`Converted ${ok}, ${fail} failed.`, "bad");
+    else toast("None of those resumes converted. Try one at a time.", "bad");
+  }, [warnConvertSetup, consent, ai.data, client]);
   // The Fit column is for Claude's fit check; it shows only once some job has one.
   const withFit = Boolean(jobs.data?.some((j) => j.fit));
   const columns = useMemo(
@@ -318,7 +350,8 @@ function Matches({ applied }: { applied: boolean }) {
       </div>
       <ActiveFilterStrip chips={chips} onClear={() => setFilters(defaults)} />
       {jobs.data && <LookingUp jobs={jobs.data} />}
-      {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks} />}
+      {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
+        onConvertPicked={convertPicked} converting={Boolean(converting)} />}
       <ErrorNote error={jobs.error} />
       {!jobs.data ? !jobs.error && <TableSkeleton label="Loading your matches" slow="The first time after an update takes longer, because every saved job description is read again." /> : shown.length === 0 ? (
         cohort.length ? (

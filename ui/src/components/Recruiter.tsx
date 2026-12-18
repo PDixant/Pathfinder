@@ -60,15 +60,22 @@ const companiesOf = (jobs: Job[]) => [...new Set(jobs.map((j) => j.company))];
 
 /** Choosing who to look up: what's ticked, what it costs, and what to do next. With nothing ticked,
  *  it offers to tick the best recent matches, as many as fits today's share of the month's credits. */
-export function PickBar({ shown, picked, setPicked }: { shown: Job[]; picked: Job[]; setPicked: (keys: string[]) => void }) {
+export function PickBar({ shown, picked, setPicked, onConvertPicked, converting }: {
+  shown: Job[]; picked: Job[]; setPicked: (keys: string[]) => void;
+  /** Convert a LaTeX resume for each ticked job (Claude). Optional so other screens can omit it. */
+  onConvertPicked?: (jobs: Job[]) => Promise<void>;
+  converting?: boolean;
+}) {
   const credits = useQuery({ queryKey: ["hunter-credits"], queryFn: () => api<HunterCredits>("outreach/credits") });
   const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
   const c = credits.data;
   const byMatch = (a: Job, b: Job) => (b.rank?.score ?? 0) - (a.rank?.score ?? 0);
-  if (!c) return null;
+  const working = busy || Boolean(converting);
+  if (!c && !picked.length) return null;
 
   if (!picked.length) {
+    if (!c) return null;
     const recent = shown.filter((j) => j.open && !j.recruiter && !j.outreach && j.status === "New" && j.found
       && Date.now() - new Date(j.found).getTime() < SUGGEST_DAYS * 86_400_000).sort(byMatch);
     const companies = companiesOf(recent);
@@ -108,15 +115,22 @@ export function PickBar({ shown, picked, setPicked }: { shown: Job[]; picked: Jo
   return (
     <div className="pick-bar" role="region" aria-label="Picked jobs">
       <span><strong>{plural(picked.length, "job")}</strong> at {plural(companiesOf(picked).length, "company", "companies")}</span>
-      {toFind.length > 0 && (c.key_set ? (
+      {onConvertPicked && (
+        <button className="button small primary" type="button" disabled={working}
+          onClick={() => void onConvertPicked(best)}
+          title="Rewrite your LaTeX resume for each ticked posting (uses one Claude request each)">
+          {converting ? "Converting…" : `Convert ${plural(picked.length, "resume")}`}
+        </button>
+      )}
+      {c && toFind.length > 0 && (c.key_set ? (
         <>
-          <button className="button small primary" onClick={find} disabled={busy || toFind.length > c.left}>Find {plural(toFind.length, "recruiter")}</button>
+          <button className={`button small ${onConvertPicked ? "" : "primary"}`} onClick={find} disabled={working || toFind.length > c.left}>Find {plural(toFind.length, "recruiter")}</button>
           <span className="hint">{toFind.length > c.left ? `You have ${n(c.left)} Hunter credits left this month. Pick fewer.`
             : `Up to ${n(toFind.length)} of your ${n(c.left)} credits left this month, one for each company.`}</span>
         </>
       ) : <button className="text-button" onClick={() => go("settings", { tab: "keys" })}>Add a Hunter key to find recruiters</button>)}
-      {ready.length > 0 && <button className={`button small ${toFind.length ? "" : "primary"}`} onClick={draft} disabled={busy}>Draft {plural(ready.length, "email")}</button>}
-      <button className="text-button pick-clear" onClick={() => setPicked([])}>Clear</button>
+      {c && ready.length > 0 && <button className={`button small ${toFind.length || onConvertPicked ? "" : "primary"}`} onClick={draft} disabled={working}>Draft {plural(ready.length, "email")}</button>}
+      <button className="text-button pick-clear" onClick={() => setPicked([])} disabled={working}>Clear</button>
     </div>
   );
 }
