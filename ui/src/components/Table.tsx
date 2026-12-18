@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
   flexRender,
-  getCoreRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  stockFeatures,
+  useTable,
   type ColumnDef,
+  type PaginationState,
+  type RowData,
   type SortingState,
 } from "@tanstack/react-table";
 import { Icon, Loading } from "./bits";
 import { n } from "../format";
 import { loadPrefs, savePrefs } from "../queries";
+
+/** Column defs for the app's stock table features (TanStack Table v9). */
+export type AppColumnDef<T extends RowData, V = any> = ColumnDef<typeof stockFeatures, T, V>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** How many rows a page holds: 20 is the least. */
 export const PAGE_SIZES = [20, 50, 100] as const;
@@ -51,9 +54,9 @@ export function Pager({ page, pages, total, size, onPage, onSize }: {
   );
 }
 
-type Props<T> = {
+type Props<T extends RowData> = {
   data: T[];
-  columns: ColumnDef<T, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+  columns: AppColumnDef<T>[];
   rowKey: (row: T) => string;
   selected?: string | null;
   onOpen?: (row: T) => void;
@@ -77,7 +80,7 @@ const moveRow = (row: HTMLElement, delta: number) => {
   rows[index + delta]?.focus();
 };
 
-export function Table<T>({
+export function Table<T extends RowData>({
   data, columns, rowKey, selected, onOpen, initialSort = [], rowClass, sortable = true, flexColumn = "title", label, paged = false,
   keys = "row",
 }: Props<T>) {
@@ -85,14 +88,19 @@ export function Table<T>({
   const [size, setSize] = usePageSize();
   const [pageIndex, setPageIndex] = useState(0);
   const top = useRef<HTMLDivElement>(null);
-  const table = useReactTable({
+  const pageSize = paged ? size : Math.max(1, data.length);
+  const pagination: PaginationState = { pageIndex, pageSize };
+  const table = useTable({
+    features: stockFeatures,
     data,
     columns,
-    state: { sorting, pagination: { pageIndex, pageSize: paged ? size : Math.max(1, data.length) } },
+    state: { sorting, pagination },
     onSortingChange: (s) => { setSorting(s); setPageIndex(0); },
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: sortable ? getSortedRowModel() : undefined,
-    getPaginationRowModel: paged ? getPaginationRowModel() : undefined,
+    onPaginationChange: (updater) => {
+      const next = typeof updater === "function" ? updater(pagination) : updater;
+      setPageIndex(next.pageIndex);
+      if (paged && next.pageSize !== size) setSize(next.pageSize);
+    },
     manualPagination: !paged,
     autoResetPageIndex: false,
     manualSorting: !sortable,

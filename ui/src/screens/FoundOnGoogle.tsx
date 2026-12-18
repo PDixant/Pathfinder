@@ -1,9 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { api, send } from "../api";
 import { Empty, ErrorNote, External, SearchInput } from "../components/bits";
-import { Table, TableSkeleton } from "../components/Table";
+import { AppColumnDef, Table, TableSkeleton } from "../components/Table";
 import { ago, n, plural, when } from "../format";
 import { toast } from "../live";
 import { go } from "../router";
@@ -119,7 +118,7 @@ export function FoundOnGoogle() {
     return all.filter((j) => (!kind || j.kind === kind)
       && words.every((w) => `${j.title} ${j.company} ${j.why}`.toLowerCase().includes(w)));
   }, [all, text, kind]);
-  const columns = useMemo<ColumnDef<GoogleJob>[]>(() => [
+  const columns = useMemo<AppColumnDef<GoogleJob>[]>(() => [
     { id: "title", header: "Job", accessorKey: "title",
       cell: (c) => {
         const j = c.row.original;
