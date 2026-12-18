@@ -837,7 +837,9 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
 
     def fake(payload, timeout=180):
         calls.append(payload)
-        if payload["tool_choice"]["name"] == "record_fit":
+        tool = (payload.get("tool_choice") or {}).get("name") or payload["tools"][0]["name"]
+        assert payload["tool_choice"] == {"type": "auto"} and payload["tools"][0].get("strict") is True
+        if tool == "record_fit":
             return {"verdict": "APPLY", "score": 82, "summary": "Strong React match \u2014 apply.",
                     "strengths": ["React"], "gaps": [], "requirements": [{"text": "React", "status": "MET"}]}
         return {"tex": "\\documentclass{article}\\begin{document}Sam \u2014 Lee\\end{document}",

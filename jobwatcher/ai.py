@@ -177,8 +177,34 @@ def _key():
     return key
 
 
+def _strict_schema(node):
+    """JSON Schema for strict tool use: every object sets additionalProperties false."""
+    if isinstance(node, list):
+        return [_strict_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {key: _strict_schema(value) for key, value in node.items()}
+    if out.get("type") == "object" or "properties" in out:
+        out.setdefault("additionalProperties", False)
+    return out
+
+
+def tool_def(name, description, schema):
+    """One tool Claude must fill in. Strict + auto tool_choice (Sonnet 5.5 rejects forced choice)."""
+    return {"name": name, "description": description, "strict": True,
+            "input_schema": _strict_schema(schema)}
+
+
+def _expected_tool(payload):
+    choice = payload.get("tool_choice") or {}
+    if choice.get("type") == "tool" and choice.get("name"):
+        return choice["name"]
+    tools = payload.get("tools") or []
+    return tools[0]["name"] if tools else None
+
+
 def tool_call(payload, timeout=180):
-    """Send one request and return the forced tool's input."""
+    """Send one request and return the expected tool's input."""
     try:
         r = requests.post(API, json=payload, timeout=timeout, headers={
             "x-api-key": _key(), "anthropic-version": "2023-06-01", "content-type": "application/json"})
@@ -194,9 +220,9 @@ def tool_call(payload, timeout=180):
         except ValueError:
             detail = ""
         raise AIProblem(f"Claude answered {r.status_code}{': ' + detail if detail else ''}.")
-    tool = payload["tool_choice"]["name"]
+    tool = _expected_tool(payload)
     for block in r.json().get("content", []):
-        if block.get("type") == "tool_use" and block.get("name") == tool:
+        if block.get("type") == "tool_use" and (tool is None or block.get("name") == tool):
             return block.get("input") or {}
     raise AIProblem("Claude didn't return an answer. Try again.")
 
@@ -290,7 +316,7 @@ def fit(cfg, key, *, automatic=False):
     content.append({"type": "text", "text": (
         posting_block(job, text) + "\n\n"
         + (f"About the person:\n{about}\n\n" if about else "") + "Judge the fit with the record_fit tool.")})
-    tool = {"name": "record_fit", "description": "Record the fit judgement.", "input_schema": {
+    tool = tool_def("record_fit", "Record the fit judgement.", {
         "type": "object", "required": ["verdict", "score", "summary", "strengths", "gaps", "requirements"],
         "properties": {
             "verdict": {"type": "string", "enum": ["APPLY", "STRETCH", "SKIP"]},
@@ -299,10 +325,10 @@ def fit(cfg, key, *, automatic=False):
             "strengths": {"type": "array", "items": {"type": "string"}},
             "gaps": {"type": "array", "items": {"type": "string"}},
             "requirements": {"type": "array", "items": {"type": "object", "required": ["text", "status"], "properties": {
-                "text": {"type": "string"}, "status": {"type": "string", "enum": ["MET", "PARTIAL", "MISSING"]}}}}}}}
+                "text": {"type": "string"}, "status": {"type": "string", "enum": ["MET", "PARTIAL", "MISSING"]}}}}}})
     out = request_tool(cfg, {"model": cfg["ai"]["model"], "max_tokens": 2000,
                            "system": FIT_RULES + "\n\n" + UNTRUSTED, "tools": [tool],
-                           "tool_choice": {"type": "tool", "name": "record_fit"},
+                           "tool_choice": {"type": "auto"},
                            "messages": [{"role": "user", "content": content}]}, automatic=automatic)
     result = {"verdict": out.get("verdict", "STRETCH"), "score": max(0, min(100, int(out.get("score") or 0))),
               "summary": _tidy(out.get("summary")), "strengths": [_tidy(s) for s in out.get("strengths") or []][:4],
@@ -410,15 +436,15 @@ def tailor(cfg, key):
     rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else DEFAULT_RESUME_RULES
     about = _about(cfg)
     person = (re.search(r"^\s*(?:Name|Full name)\s*:\s*(.+)$", about, re.M | re.I) or [None, ""])[1].strip() or "Resume"
-    tool = {"name": "save_resume", "description": "Save the tailored resume.", "input_schema": {
+    tool = tool_def("save_resume", "Save the tailored resume.", {
         "type": "object", "required": ["tex", "verdict", "numbers_to_find"], "properties": {
             "tex": {"type": "string", "description": "The complete .tex file."},
             "verdict": {"type": "string", "enum": ["APPLY", "STRETCH", "SKIP"]},
             "numbers_to_find": {"type": "array", "items": {"type": "string"}},
-            "notes": {"type": "string", "description": "Two sentences at most on what changed and why."}}}}
+            "notes": {"type": "string", "description": "Two sentences at most on what changed and why."}}})
     extras = _tailor_extras(cfg, job)
     out = request_tool(cfg, {
-        "model": a["model"], "max_tokens": 16000, "tools": [tool], "tool_choice": {"type": "tool", "name": "save_resume"},
+        "model": a["model"], "max_tokens": 16000, "tools": [tool], "tool_choice": {"type": "auto"},
         "system": "You edit a LaTeX resume for one job posting. Follow these rules exactly.\n\n" + rules
                   + "\n\nKeep the base resume's packages and commands. Never add commands that read or write files "
                     "or run programs (such as \\input, \\include, \\write18 or \\openin).\n\n" + UNTRUSTED,
@@ -426,7 +452,8 @@ def tailor(cfg, key):
             posting_block(job, text) + "\n\n"
             + (f"{extras}\n\n" if extras else "")
             + (f"About the person (facts you may use):\n{about}\n\n" if about else "")
-            + f"Base resume (.tex):\n{base.read_text(encoding='utf-8')}\n\nReturn the complete edited .tex with save_resume.")}]}]},
+            + f"Base resume (.tex):\n{base.read_text(encoding='utf-8')}\n\n"
+              "You must call the save_resume tool with the complete edited .tex.")}]}]},
         timeout=300)
     tex = str(out.get("tex") or "")
     if "\\begin{document}" not in tex:
@@ -473,6 +500,6 @@ def tailor(cfg, key):
     return result
 
 
-__all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "used_this_month", "compiler", "FIT_RULES",
-           "DEFAULT_RESUME_RULES", "UNTRUSTED", "posting_block", "consented", "give_consent", "unsafe_tex",
-           "latex_command", "CONSENT_NEEDED"]
+__all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "tool_def", "used_this_month", "compiler",
+           "FIT_RULES", "DEFAULT_RESUME_RULES", "UNTRUSTED", "posting_block", "consented", "give_consent",
+           "unsafe_tex", "latex_command", "CONSENT_NEEDED"]
