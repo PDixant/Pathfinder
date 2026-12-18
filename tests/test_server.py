@@ -614,6 +614,8 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
     edited = client.patch(f"/api/outreach/drafts/{d['id']}", json={"subject": "New subject"}).json()
     assert edited["subject"] == "New subject"
     monkeypatch.setattr(outreach_app.subprocess, "Popen", lambda *a, **k: None)
+    # Windows opens the draft with os.startfile, which can block on a mail app in CI.
+    monkeypatch.setattr(outreach_app.os, "startfile", lambda *a, **k: None, raising=False)
     path = Path(client.post(f"/api/outreach/drafts/{d['id']}/open").json()["path"])
     assert path.exists() and path.read_bytes().startswith(b"X-Unsent: 1")
     client.delete(f"/api/outreach/drafts/{made[1]['id']}")
