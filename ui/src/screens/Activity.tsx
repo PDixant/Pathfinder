@@ -34,7 +34,7 @@ export function Activity() {
       <ErrorNote error={runs.error} />
       {!runs.data && <div style={{ display: "grid", gap: 24, padding: "16px 0 48px" }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={40} />)}</div>}
       {runs.data && !runs.data.length && (
-        <Empty title="No runs yet">Runs show up here once one finishes. Press Run now in the side bar to start the first.</Empty>
+        <Empty title="No runs yet">Runs show up here once one finishes. Press Run now in the top bar to start the first.</Empty>
       )}
       {runs.data && runs.data.length > 0 && (
         <ol className="run-list">

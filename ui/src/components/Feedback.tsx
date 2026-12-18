@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { toast } from "../live";
-import { External, Icon } from "./bits";
+import { External, Icon, useDismiss } from "./bits";
 
 // Report a problem or suggest a feature. Pathfinder holds no GitHub key and posts nothing itself: it
 // opens a new GitHub issue in your browser with everything already written in it, and you press Submit.
@@ -85,17 +85,32 @@ async function copy(text: string) {
   }
 }
 
-/** Help, in the side menu: two separate items, each opening its own form. */
-export function FeedbackNav() {
+/** Help in the top bar. The ? opens the same report, idea, and support actions; the forms are unchanged. */
+export function HelpButton() {
+  const [menu, setMenu] = useState(false);
   const [open, setOpen] = useState<Kind | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(box, menu, () => setMenu(false));
   return (
-    <>
-      <p className="nav-label eyebrow">Help</p>
-      <button type="button" className="nav-item" onClick={() => setOpen("problem")}><span>Report a problem</span></button>
-      <button type="button" className="nav-item" onClick={() => setOpen("idea")}><span>Suggest a feature</span></button>
-      {SUPPORT_URL && <a className="nav-item" href={SUPPORT_URL} target="_blank" rel="noreferrer"><span>Support Pathfinder</span></a>}
+    <div className="help-menu" ref={box}>
+      <button type="button" className="icon-button help-button" aria-label="Help" aria-haspopup="menu"
+        aria-expanded={menu} onClick={() => setMenu((m) => !m)}>?</button>
+      {menu && (
+        <div className="popover" role="menu" aria-label="Help">
+          <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenu(false); setOpen("problem"); }}>
+            Report a problem
+          </button>
+          <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenu(false); setOpen("idea"); }}>
+            Suggest a feature
+          </button>
+          {SUPPORT_URL && (
+            <a className="menu-item" role="menuitem" href={SUPPORT_URL} target="_blank" rel="noreferrer"
+              onClick={() => setMenu(false)}>Support Pathfinder</a>
+          )}
+        </div>
+      )}
       {open && createPortal(<FeedbackDialog kind={open} onClose={() => setOpen(null)} />, document.body)}
-    </>
+    </div>
   );
 }
 

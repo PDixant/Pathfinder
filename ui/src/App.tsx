@@ -4,9 +4,9 @@ import { api, send, TOKEN } from "./api";
 import { External, Icon, Logo } from "./components/bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "./brand";
 import { Welcome } from "./components/Welcome";
-import { RunControls, RunPill } from "./components/RunControls";
+import { RunControls } from "./components/RunControls";
 import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
-import { FeedbackNav } from "./components/Feedback";
+import { HelpButton } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
 import { connect, dismissToast, onLiveRefresh, setRun, useLive, type RefreshKind } from "./live";
@@ -136,14 +136,18 @@ export function App() {
           </span>
         </div>
         <SideNav groups={groups} screen={route.screen} />
-        <RunControls lastRun={summary.data?.last_run ?? null} busyElsewhere={busyElsewhere} />
-        {!live.connected && <p className="offline-note" style={{ marginTop: 12 }}><Icon name="alert" />Reconnecting to the app</p>}
+        {!live.connected && <p className="offline-note"><Icon name="alert" />Reconnecting to the app</p>}
       </aside>
 
       <main className={`content ${WIDE.has(route.screen) ? "is-wide" : ""}`} ref={content} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 48)}>
         <header className={`topbar ${scrolled ? "is-scrolled" : ""}`}>
           <span className="topbar-title" aria-hidden={!scrolled}>{TITLES[route.screen]}</span>
-          <div className="topbar-end"><RunPill hidden={route.screen === "dashboard"} /><UpdateNotice /></div>
+          <div className="topbar-end">
+            <RunControls lastRun={summary.data?.last_run ?? null} busyElsewhere={busyElsewhere} />
+            <HelpButton />
+            <UpdateNotice />
+          </div>
+          <span className="topbar-sweep" aria-hidden="true" />
         </header>
         <div className="page">
           {meta.data?.settings_problem && (
@@ -214,7 +218,6 @@ function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[]
           })}
         </Fragment>
       ))}
-      <FeedbackNav />
       {y != null && <span className="nav-light" style={{ transform: `translateY(${y}px)` }} aria-hidden="true" />}
     </nav>
   );
