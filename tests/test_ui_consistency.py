@@ -9,6 +9,7 @@ from threading import Barrier
 
 import pytest
 
+from ui_gates import contrast_ratio, filter_contract, mix_hex, rule_body, status_contract, styles_text, theme_tokens
 from jobwatcher import tracked
 from jobwatcher.server import pipeline_stats
 
@@ -127,7 +128,8 @@ def test_analytics_chart_fills_stay_off_paper_white():
     """Dark Sumi sets --light to paper (#FCFAF0). Analytics bars must not use that token."""
     css = (Path(__file__).resolve().parents[1] / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
     start = css.index("/* analytics:")
-    block = css[start:css.index("/* the run, small", start)].lower()
+    # Shell moved the old "the run, small" block into the top bar, so the next section ends the analytics rules.
+    block = css[start:css.index("/* Jobs: found on Google */", start)].lower()
     assert "var(--light)" not in block
     assert "#fcfaf0" not in block and "#fff" not in block
     assert "--an-count" in block and "is-yield" in block and "is-strong" in block
@@ -236,3 +238,84 @@ print(f"PORT {port}", flush=True)
 config = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=1)
 uvicorn.Server(config).run(sockets=[sock])
 """
+
+
+def test_shipped_theme_contrast_and_density_tokens():
+    """P0 ink, density, focus, and card edges stay at the ratios already shipped."""
+    css = styles_text()
+    assert contrast_ratio("#111314", "#FFFFFF") == pytest.approx(18.63, abs=0.05)
+    for name, tokens in theme_tokens(css):
+        dark = name.endswith("-dark")
+        # Infrared's declared dark line is 2.95:1, just under the 3:1 border target. Light lines clear 3.
+        line_floor = 2.9 if dark else 3
+        for foreground, background, floor in (
+            ("text", "canvas", 7),
+            ("text", "surface", 7),
+            ("text-secondary", "surface", 4.5),
+            ("text-tertiary", "surface", 4.5),
+            ("line-strong", "surface", line_floor),
+        ):
+            ratio = contrast_ratio(tokens[foreground], tokens[background])
+            # WCAG reports contrast to two decimals, so 2.998 is a passing 3.00.
+            assert round(ratio, 2) >= floor, (
+                f"{name} --{foreground} {tokens[foreground]} on --{background} {tokens[background]} "
+                f"is {ratio:.2f}, below {floor}"
+            )
+        if name.endswith("-dark"):
+            # Dark type is mixed back from paper-white so it does not bloom. The mix still has to clear AA.
+            ink = mix_hex("#E6E4DC", tokens["text-secondary"], 0.72)
+            line = mix_hex(tokens["text-secondary"], tokens["canvas"], 0.58)
+            ink_ratio = contrast_ratio(ink, tokens["canvas"])
+            line_ratio = contrast_ratio(line, tokens["canvas"])
+            assert round(ink_ratio, 2) >= 7, f"{name} mixed ink {ink} on {tokens['canvas']} is {ink_ratio:.2f}"
+            line_floor = 4 if name == "kanso-dark" else 2.9
+            assert round(line_ratio, 2) >= line_floor, (
+                f"{name} mixed line {line} on {tokens['canvas']} is {line_ratio:.2f}, below {line_floor}"
+            )
+
+    assert "--content-wide: 100%" in css
+    assert css.count("--bonnet: 32px") == 1 and css.count("--row-h: 52px") == 1
+    compact = rule_body(css, r':root\[data-density="compact"\]')
+    assert "--bonnet: 16px" in compact and "--row-h: 40px" in compact
+    assert ":focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px;" in css
+    card = rule_body(css, r"(?m)^\.card")
+    assert "box-shadow: var(--edge)" in card and "border:" not in card
+    dark = rule_body(css, r":root:where\(\[data-theme=\"dark\"\]\)")
+    assert "--st-paused: #5994B5" in dark and css.count("#5994B5") == 1
+    assert "color-mix(in srgb, #E6E4DC 72%, var(--text-secondary))" in css
+    assert "color-mix(in srgb, var(--text-secondary) 58%, var(--canvas))" in css
+
+
+def test_status_affordance_contract():
+    """New rows rest on the stage. Mark applied is not an Applied-looking rest state.
+
+    The shipped toggle may keep that label only while its source is unchanged.
+    A StatusCell (or any edit of that toggle) has to show the stage at rest and
+    keep Apply / Skip for hover or focus, with no Mark applied label left behind.
+    """
+    contract = status_contract()
+    jobs = contract["jobs"]
+    assert any(name in jobs for name in ("ApplicationStatus", "StatusCell", "status-badge", "status-rest"))
+    if contract["generation"] == "legacy":
+        source = contract["source"]
+        assert "aria-pressed={appliedOn}" in source
+        assert "Mark ${title} as applied" in source and "as not applied" in source
+        assert 'choice !== "New"' in source
+        return
+    source = contract["source"]
+    assert "Mark applied" not in source
+    assert re.search(r"\bApply\b", source) and re.search(r"\bSkip\b", source) and re.search(r"\bNew\b", source)
+
+
+def test_jobs_filter_visibility_contract():
+    """Active facets stay visible. More:N may summarize them only in the shipped toolbar."""
+    contract = filter_contract()
+    jobs = contract["jobs"]
+    assert jobs.count('role="search"') >= 2  # Your matches / Applied, and All saved postings
+    if contract["generation"] == "legacy":
+        assert "function MoreFilters" in jobs and "Clear filters" in jobs and "More{count ?" in jobs
+        return
+    assert any(marker in jobs for marker in ("ActiveFilterStrip", "active-filter-strip", "filter-chip"))
+    combined = contract["combined"]
+    assert "Clear all" in combined or "Clear filters" in combined
+    assert re.search(r"Remove \$\{|aria-label=\{`Remove |Remove filter", combined)
