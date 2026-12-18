@@ -13,7 +13,7 @@ description = "Finds fresh software jobs on company job boards, tracks them, and
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-  "requests>=2.28",
+  "requests>=2.34.2",
   "openpyxl>=3.1.5",
   "tomli>=2.0; python_version < '3.11'",
 ]
