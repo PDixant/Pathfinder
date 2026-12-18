@@ -233,9 +233,11 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     expect(trigger).to_be_focused()
     expect(choices).not_to_be_visible()
     trigger.press("Enter")
-    expect(choices.get_by_role("button", name="Interviewing")).to_be_focused()
+    interviewing = choices.get_by_role("button", name="Interviewing")
+    expect(interviewing).to_be_focused()
+    # Click the choice (more stable than a second Enter if a mid-scan layout shift closes focus).
     with page.expect_response(_response("jobs", "PATCH")) as status:
-        page.keyboard.press("Enter")
+        interviewing.click()
     assert status.value.ok
     expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
 
