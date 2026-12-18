@@ -14,13 +14,13 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
   "requests>=2.28",
-  "openpyxl>=3.1",
+  "openpyxl>=3.1.5",
   "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
 # The desktop app
-app = ["fastapi>=0.110", "uvicorn>=0.29", "pywebview>=5.0", "tomlkit>=0.12", "pypdf>=5", "keyring>=24", "pystray>=0.19", "Pillow>=10", "amplitude-analytics>=1.2.3"]
+app = ["fastapi>=0.110", "uvicorn>=0.29", "pywebview>=5.0", "tomlkit>=0.12", "pypdf>=5", "keyring>=25.7.0", "pystray>=0.19", "Pillow>=10", "amplitude-analytics>=1.2.3"]
 # Stock metrics for company scores, and desktop pop-ups
 extras = ["yfinance", "plyer"]
 dev = ["pytest>=8", "pyflakes", "httpx", "fastapi>=0.110", "uvicorn>=0.29", "tomlkit>=0.12", "pypdf>=5"]
