@@ -12,13 +12,14 @@ while a run holds companies.csv are queued and applied when the run saves.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hmac
 import sqlite3
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
@@ -54,6 +55,31 @@ RUN_MODES = {
     "check": "Check one company",
     "scores": "Refresh company signals",
 }
+
+
+def jobs_response(request, jobs):
+    """Encode the JSON-native Jobs list once; compress only for clients that accept it."""
+    response = JSONResponse(jobs, headers={"Vary": "Accept-Encoding"})
+    # Most loopback clients accept gzip. Leave small and legacy-client bodies alone.
+    if len(response.body) < 1024:
+        return response
+    qualities = {}
+    for item in ",".join(request.headers.getlist("accept-encoding")).split(","):
+        coding, _, params = item.partition(";")
+        name, _, value = params.strip().partition("=")
+        try:
+            quality = float(value) if name.lower().strip() == "q" else float(not params)
+        except ValueError:
+            quality = 0.0
+        qualities[coding.strip().lower()] = quality if 0 < quality <= 1 else 0.0
+    quality = qualities.get("gzip", qualities.get("*", 0))
+    if not quality or quality < qualities.get("identity", 0):
+        return response
+    body = gzip.compress(response.body, compresslevel=1, mtime=0)
+    if len(body) >= len(response.body):
+        return response
+    return Response(body, media_type="application/json",
+                    headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
 
 
 # ----------------------------------------------------------------- reading files safely
@@ -931,7 +957,7 @@ def create_app(token, dev=False, schedule=False):
         return out
 
     @app.get("/api/jobs")
-    def jobs():
+    def jobs(request: Request):
         cfg = config_or_fail()
         scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in files.company_rows(cfg)}
         tracked = files.jobs(cfg)
@@ -981,7 +1007,7 @@ def create_app(token, dev=False, schedule=False):
                 "same_as": same[j["key"]][0] if j["key"] in same and same[j["key"]][0] != j["key"] else None,
                 "copies": same[j["key"]][1] if j["key"] in same and same[j["key"]][0] == j["key"] else 0})
         out.sort(key=lambda j: (j["open"], j["found"] or "", j["posted"] or ""), reverse=True)
-        return out
+        return jobs_response(request, out)
 
     @app.post("/api/opened")
     def opened_posting(body: dict = Body(...)):

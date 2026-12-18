@@ -417,36 +417,72 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         lanes[lane_of(row, state)].append(row)
     at_once = max(1, int(cfg.get("parallel_requests", 8)))
     answers, batch, done = queue.Queue(), [], 0
-    pools = [ThreadPoolExecutor(max_workers=min(at_once, LANES.get(lane, 2)), initializer=part_of_run,
-                                initargs=(True, run_event_id())) for lane in lanes]
+    # Each site keeps its own workers. Queue two reads per worker instead of one future for every
+    # selected board; a slow site then cannot pile up the others' results.
+    pools, slots = [], []
+
+    def launch(slot, row):
+        future = slot["pool"].submit(work, row)
+        future.add_done_callback(lambda finished, owner=slot: answers.put((owner, finished)))
+        slot["inflight"] += 1
+
+    def fill(slot):
+        rows = slot["rows"]
+        while not CANCEL.is_set() and slot["inflight"] < slot["cap"] and slot["next"] < len(rows):
+            launch(slot, rows[slot["next"]])
+            slot["next"] += 1
+
+    def take(out):
+        nonlocal done, last_answer, last_note, batch, last_save
+        done, last_answer = done + 1, time.monotonic()
+        batch.append(out)
+        outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
+                   else "missing" if out.get("missing") else "read")
+        emit("board_done", done=done, total=len(todo), company=out["row"]["company"],
+             ok=outcome == "read", outcome=outcome)
+        if done == len(todo) or time.monotonic() - last_note >= 30:
+            last_note = time.monotonic()
+            log.info("  ...%d of %d boards read (%.1f min)", done, len(todo), (last_note - started) / 60)
+        # Also save once a full worker window is waiting. The time interval still flushes slower
+        # sites; this only stops a fast site from holding every unread result until that interval.
+        pending_limit = sum(slot["cap"] for slot in slots) or 1
+        if batch and done < len(todo) and not CANCEL.is_set() and (
+                len(batch) >= pending_limit or time.monotonic() - last_save >= SAVE_EVERY):
+            save(batch)
+            batch.clear()
+            last_save = time.monotonic()
+
     try:
-        for pool, waiting in zip(pools, lanes.values()):
-            for row in waiting:
-                pool.submit(work, row).add_done_callback(answers.put)
+        for lane, rows in lanes.items():
+            workers = min(at_once, LANES.get(lane, 2))
+            pool = ThreadPoolExecutor(max_workers=workers, initializer=part_of_run,
+                                      initargs=(True, run_event_id()))
+            pools.append(pool)
+            slot = {"pool": pool, "rows": rows, "next": 0, "inflight": 0, "cap": workers * 2}
+            slots.append(slot)
+            fill(slot)
         while done < len(todo):
+            if CANCEL.is_set():
+                for slot in slots:  # boards not started are recorded without joining the worker queue
+                    rows = slot["rows"]
+                    while slot["next"] < len(rows):
+                        take({"row": rows[slot["next"]], "deferred": "the run was cancelled"})
+                        slot["next"] += 1
+                if all(slot["inflight"] == 0 for slot in slots):
+                    break
             try:
-                out = answers.get(timeout=1).result()
+                slot, future = answers.get(timeout=1)
             except queue.Empty:
-                out = None
                 if time.monotonic() - last_answer >= WAITING_AFTER and not CANCEL.is_set():
                     last_answer = time.monotonic()
                     slow = [c for c, _ in sorted(list(reading.items()), key=lambda x: x[1])]
                     if slow:
                         emit("waiting", companies=slow[:10])
                         log.info("  Waiting for %s to answer.", ", ".join(slow[:5]) + (f" and {len(slow) - 5} more" if len(slow) > 5 else ""))
-            if out:
-                done, last_answer = done + 1, time.monotonic()
-                batch.append(out)
-                outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
-                           else "missing" if out.get("missing") else "read")
-                emit("board_done", done=done, total=len(todo), company=out["row"]["company"],
-                     ok=outcome == "read", outcome=outcome)
-                if done == len(todo) or time.monotonic() - last_note >= 30:
-                    last_note = time.monotonic()
-                    log.info("  ...%d of %d boards read (%.1f min)", done, len(todo), (last_note - started) / 60)
-            if batch and done < len(todo) and time.monotonic() - last_save >= SAVE_EVERY and not CANCEL.is_set():
-                save(batch)
-                batch, last_save = [], time.monotonic()
+                continue
+            slot["inflight"] -= 1
+            take(future.result())
+            fill(slot)
     finally:
         for pool in pools:
             pool.shutdown(wait=True, cancel_futures=True)

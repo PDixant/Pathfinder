@@ -7,7 +7,7 @@ Every point comes with a reason, so the score can be checked and tuned."""
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
-from .signals import norm_title
+from .signals import norm_title, regex_ascii_lower
 from .skills import mentioned, patterns
 
 # Statuses that mean you wanted the job, and the one that means you didn't.
@@ -51,12 +51,17 @@ class Ranker:
         # What the description is checked for: when this changes, saved readings are read again.
         self.resume = patterns((cfg.get("resume") or {}).get("skills") or [])
         self.signature = "|".join([t for t, _ in self.prefer] + ["resume"] + [t for t, _ in self.resume])
+        self._prefer_literals = [(t, p, t.lower() if t.isascii() else None) for t, p in self.prefer]
 
     # ------------------------------------------------------------------ the description
     def read_text(self, text):
         """What the score needs from a description, kept with the other signals."""
         text = text or ""
-        return {"words": all_matches(self.prefer, text), "skills": mentioned(self.resume, text),
+        low = regex_ascii_lower(text)
+        # Most preferred terms aren't mentioned. Search with the original whole-word
+        # patterns only when a literal could match; keep Unicode configured terms on regex.
+        words = [t for t, p, literal in self._prefer_literals if (literal is None or literal in low) and p.search(text)]
+        return {"words": words, "skills": mentioned(self.resume, text),
                 "agency_text": bool(AGENCY_TEXT.search(text))}
 
     # ------------------------------------------------------------------ learning

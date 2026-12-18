@@ -141,6 +141,16 @@ class PostingStore:
         dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
                                   " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
         self.db.commit()
+        # Dropped descriptions can leave a large WAL after the last reader lets go. Truncate it
+        # when the checkpoint can finish immediately; a busy app or reader keeps the WAL for later.
+        previous_timeout = self.db.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.db.execute("PRAGMA busy_timeout=0")
+        try:
+            self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
+        finally:
+            self.db.execute(f"PRAGMA busy_timeout={int(previous_timeout)}")
         return gone, dropped
 
     def free_share(self):
