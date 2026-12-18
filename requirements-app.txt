@@ -10,3 +10,5 @@ keyring>=25.7.0
 # The icon by the clock that keeps automatic runs going when the window is closed
 pystray>=0.19
 Pillow>=10
+# Product analytics (Amplitude Python SDK); key via AMPLITUDE_API_KEY in .env / keyring
+amplitude-analytics>=1.2.3

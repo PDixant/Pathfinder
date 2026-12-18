@@ -42,7 +42,7 @@ const LABELS: Record<string, string> = {
 };
 const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
 
-type TabId = "jobs" | "search" | "runs" | "claude" | "keys" | "appearance" | "updates";
+type TabId = "jobs" | "search" | "runs" | "claude" | "keys" | "appearance" | "privacy" | "updates";
 const TABS: { id: TabId; label: string; sections: string[] }[] = [
   { id: "jobs", label: "Which jobs", sections: ["resume", "jobs", "places", "ranking"] },
   { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
@@ -50,6 +50,7 @@ const TABS: { id: TabId; label: string; sections: string[] }[] = [
   { id: "claude", label: "Claude and email", sections: ["ai", "outreach"] },
   { id: "keys", label: "Keys", sections: [] },
   { id: "appearance", label: "Appearance", sections: [] },
+  { id: "privacy", label: "Privacy & Usage", sections: [] },
   { id: "updates", label: "Updates", sections: [] },
 ];
 
@@ -369,6 +370,7 @@ export function Settings() {
           {tab === "claude" && <Connections />}
           {tab === "keys" && <Keys />}
           {tab === "appearance" && <Appearance />}
+          {tab === "privacy" && <PrivacyUsage />}
           {tab === "updates" && <UpdatesPanel />}
         </div>
         <PlainWords summary={preview?.summary ?? settings.data?.summary} saved={settings.data?.summary} dirty={dirty}
@@ -1003,6 +1005,141 @@ const PAINT_CHOICES: { id: PaintChoice; label: string; note: string }[] = [
   { id: "sandhya", label: "Sandhyā", note: "Twilight, drawn from photographs, with its own typeface. Light is Ekānta: cool mist and ember, soft and slow. Dark is Sūkṣma: warm night and amber, square and exact." },
   { id: "utthana", label: "Utthāna", note: "Rising up, by Mridul Sharma for EmotionallyElevated. Light is Prasāda: warm paper and one purple light. Dark is Āvega: midnight blue and lilac." },
 ];
+
+type TelemetryStatus = {
+  local_logging: boolean;
+  share_weekly: boolean;
+  install_id_set: boolean;
+  install_id_preview: string;
+  prompt_dismissed: boolean;
+  job_opens_counted: number;
+  cloud_upload_ready: boolean;
+  schema_version: number;
+  should_prompt?: boolean;
+};
+
+function PrivacyUsage() {
+  const client = useQueryClient();
+  const status = useQuery({ queryKey: ["telemetry"], queryFn: () => api<TelemetryStatus>("telemetry") });
+  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const data = status.data;
+
+  async function act(fn: () => Promise<unknown>, ok?: string) {
+    setBusy(true);
+    try {
+      await fn();
+      if (ok) toast(ok, "good");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That didn't go through. Try again.", "bad");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = (change: Partial<{ local_logging: boolean; share_weekly: boolean; dismiss_prompt: boolean }>) =>
+    act(async () => {
+      client.setQueryData(["telemetry"], await send<TelemetryStatus>("telemetry", "PUT", change));
+    });
+
+  const showPreview = () => act(async () => {
+    const data = await api<Record<string, unknown>>("telemetry/preview");
+    setPreview(JSON.stringify(data, null, 2));
+  });
+
+  const exportJson = () => act(async () => {
+    const data = await api<Record<string, unknown>>("telemetry/export");
+    const text = JSON.stringify(data, null, 2);
+    await navigator.clipboard.writeText(text);
+    setPreview(text);
+    toast("Weekly summary copied. Nothing was uploaded.", "good");
+  }, undefined);
+
+  const clearHistory = () => act(async () => {
+    await send("telemetry/clear", "POST");
+    setPreview(null);
+    await client.invalidateQueries({ queryKey: ["telemetry"] });
+    await client.invalidateQueries({ queryKey: ["telemetry-usage"] });
+  }, "Local usage history cleared.");
+
+  const resetId = () => act(async () => {
+    client.setQueryData(["telemetry"], await send<TelemetryStatus>("telemetry/reset-install-id", "POST"));
+  }, "Install id reset.");
+
+  return (
+    <section className="card settings-section" aria-labelledby="sec-privacy">
+      <h2 id="sec-privacy">Privacy &amp; Usage</h2>
+      <p className="hint">
+        Pathfinder can keep a short, allowlisted log of product events on this computer so Analytics can grow.
+        Résumé text, about-me notes, job descriptions, company names, URLs and keys are never stored in it.
+        Sharing a weekly summary is off until you turn it on. Cloud upload to Amplitude is not active yet.
+      </p>
+      <ErrorNote error={status.error} />
+
+      <div className="field">
+        <div className="field-label">
+          <span>Keep a local usage log</span>
+          <small>On by default. Powers in-app Analytics. Stays on this computer.</small>
+        </div>
+        <div className="field-control">
+          <label className="switch">
+            <input type="checkbox" role="switch" aria-label="Keep a local usage log"
+              checked={data?.local_logging !== false} disabled={busy || !data}
+              onChange={(e) => save({ local_logging: e.target.checked })} />
+          </label>
+        </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">
+          <span>Share weekly summary</span>
+          <small>Off by default. When cloud sharing lands, only allowlisted counts and enums leave — never résumé or job text. Preview the JSON first.</small>
+        </div>
+        <div className="field-control">
+          <label className="switch">
+            <input type="checkbox" role="switch" aria-label="Share weekly summary"
+              checked={Boolean(data?.share_weekly)} disabled={busy || !data}
+              onChange={(e) => save({ share_weekly: e.target.checked })} />
+          </label>
+        </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">
+          <span>Install id</span>
+          <small>
+            {data?.install_id_set
+              ? `${data.install_id_preview} — anonymous; reset anytime.`
+              : "Not set yet. Created if you turn sharing on."}
+          </small>
+        </div>
+        <div className="field-control">
+          <button type="button" className="button small" onClick={resetId} disabled={busy || !data?.install_id_set}>
+            Reset install id
+          </button>
+        </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">
+          <span>This week&apos;s summary</span>
+          <small>Inspect or copy the exact JSON. Nothing is uploaded from these buttons.</small>
+        </div>
+        <div className="field-control" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button type="button" className="button small" onClick={showPreview} disabled={busy}>Preview</button>
+          <button type="button" className="button small" onClick={exportJson} disabled={busy}>Export / copy</button>
+          <button type="button" className="text-button" onClick={clearHistory} disabled={busy}>Clear history</button>
+        </div>
+      </div>
+
+      {preview && (
+        <pre style={{ marginTop: 16, maxHeight: 320, overflow: "auto", fontSize: 12, fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}>
+          {preview}
+        </pre>
+      )}
+    </section>
+  );
+}
 
 type AppearanceChoice = { theme: ThemeChoice; paint: PaintChoice };
 
