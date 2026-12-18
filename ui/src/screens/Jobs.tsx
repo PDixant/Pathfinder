@@ -7,7 +7,7 @@ import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, 
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
 import { FitBadge, Flags, GapList, MatchCell, MatchReasons, payText, WORKPLACES, type GapBrief } from "../components/Fit";
-import { toast, useLatestRun } from "../live";
+import { setWork, toast, useLatestRun } from "../live";
 import { AppColumnDef, Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
 import { ago, day, formatCompactPay, foundAt, fromRun, n, plural, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
@@ -324,12 +324,40 @@ function Matches({ applied }: { applied: boolean }) {
   }, [warnConvertSetup, consent, ai.data, client, openSavedResume]);
   const convertingJob = converting ? jobs.data?.find((j) => j.key === converting) : null;
   const convertProgressLabel = convertBatch
-    ? `Converting ${convertBatch.current} of ${convertBatch.total}…`
+    ? `Converting ${convertBatch.current} of ${convertBatch.total}`
     : convertingJob
-      ? `Converting resume for ${convertingJob.company}…`
+      ? `Converting ${convertingJob.company}`
       : converting
-        ? "Converting resume…"
+        ? "Converting resume"
         : null;
+  // Soft fill toward ~90% over ~55s for a single Convert (and within each batch item), so the
+  // top bar shows a real progress line like a job pull — not only a text notice.
+  const [convertSoft, setConvertSoft] = useState(0);
+  useEffect(() => {
+    if (!converting) {
+      setConvertSoft(0);
+      return;
+    }
+    const started = Date.now();
+    const tick = window.setInterval(() => {
+      const t = (Date.now() - started) / 55_000;
+      setConvertSoft(Math.min(0.92, 1 - Math.exp(-2.4 * t)));
+    }, 200);
+    return () => window.clearInterval(tick);
+  }, [converting, convertBatch?.current]);
+  const convertShare = convertBatch
+    ? Math.min(0.99, (convertBatch.current - 1 + convertSoft) / convertBatch.total)
+    : converting
+      ? convertSoft
+      : null;
+  useEffect(() => {
+    if (!converting || !convertProgressLabel) {
+      setWork(null);
+      return;
+    }
+    setWork({ kind: "convert", label: convertProgressLabel, share: convertShare });
+    return () => setWork(null);
+  }, [converting, convertProgressLabel, convertShare]);
   // The Fit column is for Claude's fit check; it shows only once some job has one.
   const withFit = Boolean(jobs.data?.some((j) => j.fit));
   const openTailoredResume = useCallback(async (job: Job) => {
@@ -405,10 +433,11 @@ function Matches({ applied }: { applied: boolean }) {
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
           <div className="convert-progress-body">
-            <span>{convertProgressLabel} About a minute each.</span>
-            <LineProgress
-              share={convertBatch ? (convertBatch.current - 1) / convertBatch.total : null}
-              label={convertProgressLabel} />
+            <span>
+              {convertProgressLabel}…
+              {convertShare != null ? ` ${Math.round(convertShare * 100)}%.` : ""} About a minute each.
+            </span>
+            <LineProgress share={convertShare} label={convertProgressLabel} />
           </div>
         </div>
       )}
