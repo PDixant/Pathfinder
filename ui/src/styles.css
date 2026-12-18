@@ -94,13 +94,13 @@
     --surface-raised: #1D2428;
     --surface-sunken: #1D2428;
     --surface-highlight: #242E33;
-    --text: #FCFAF0;
-    --text-secondary: #B6BFC1;
-    --text-tertiary: #A1A39A;
-    --text-disabled: #5D6264;
-    --line-hair: #2A2D2E;
-    --line-strong: #64696A;
-    --line-character: #FCFAF0;
+    --text: #E4E2D8;
+    --text-secondary: #C2C6C4;
+    --text-tertiary: #A7AAA4;
+    --text-disabled: #6A6E6C;
+    --line-hair: #3A4448;
+    --line-strong: #7A8488;
+    --line-character: #C8C6BE;
     --steel: #64696A;
     --edge: inset 0 1px 0 rgba(252, 250, 240, 0.06);
 
@@ -220,6 +220,16 @@
 .theme-preview.is-nori { --pv-canvas: #EBEFE6; --pv-surface: #FFFFFF; --pv-light: #004F46; }
 :where([data-theme="dark"]) .theme-preview.is-nori { --pv-canvas: #112F2C; --pv-surface: #1C3732; --pv-light: #EBD3A2; }
 
+/* Dark ink and edges, every theme. Off-white type (not paper-white) reduces halation; hairlines
+   are mixed up toward the secondary text so rows, tabs and controls separate at about 3:1. */
+:root[data-theme="dark"],
+:root[data-paint-choice][data-theme="dark"] {
+  --text: color-mix(in srgb, #E6E4DC 72%, var(--text-secondary));
+  --line-character: color-mix(in srgb, #E6E4DC 55%, var(--text-tertiary));
+  --line-hair: color-mix(in srgb, var(--text-tertiary) 62%, var(--canvas));
+  --line-strong: color-mix(in srgb, var(--text-secondary) 58%, var(--canvas));
+}
+
 /* ================================================================ complementary fills
    Each Wada paint ships with paint-soft (its complement). These mixes thread that pair through chrome
    and surfaces so every theme — Kanso screen paints, whole-theme choices, Sandhyā and Utthāna — reads as
@@ -235,14 +245,17 @@
   --semantic-positive: color-mix(in srgb, var(--positive) 80%, var(--text-secondary));
   --semantic-negative: color-mix(in srgb, var(--negative) 76%, var(--text-secondary));
 }
+/* Dark: paint-soft is a near-black well, so mixing it in hides edges. Lift with the light accent
+   instead, and keep dividers near WCAG 1.4.11 (3:1) against the canvas. Ink stays off-white so
+   it doesn't bloom against the ground (HCI: avoid maximum black/white contrast in dark UIs). */
 :where([data-theme="dark"]) .shell {
-  --fill-canvas: color-mix(in srgb, var(--paint-soft) 34%, var(--canvas));
-  --fill-sunken: color-mix(in srgb, var(--paint-soft) 40%, var(--surface-sunken));
-  --fill-highlight: color-mix(in srgb, var(--paint-soft) 52%, var(--surface-highlight));
-  --fill-chip: color-mix(in srgb, var(--paint-soft) 38%, var(--surface));
-  --fill-raised: color-mix(in srgb, var(--paint-soft) 26%, var(--surface-raised));
-  --stroke-soft: color-mix(in srgb, var(--paint-soft) 42%, var(--line-hair));
-  --stroke-control: color-mix(in srgb, var(--line-hair) 38%, var(--paint-soft));
+  --fill-canvas: color-mix(in srgb, var(--paint-text) 8%, var(--canvas));
+  --fill-sunken: color-mix(in srgb, var(--paint-text) 10%, var(--surface));
+  --fill-highlight: color-mix(in srgb, var(--paint-text) 18%, var(--surface-raised));
+  --fill-chip: color-mix(in srgb, var(--paint-text) 12%, var(--surface));
+  --fill-raised: color-mix(in srgb, var(--paint-text) 14%, var(--surface-raised));
+  --stroke-soft: color-mix(in srgb, var(--text-tertiary) 46%, var(--canvas));
+  --stroke-control: color-mix(in srgb, var(--text-secondary) 42%, var(--canvas));
 }
 
 /* ================================================================ base */
@@ -416,9 +429,10 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 /* tabs: text, with the active line beneath that slides between them */
 .tabs { position: relative; display: flex; gap: var(--s7); overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
+.tabs { box-shadow: inset 0 -1px 0 var(--stroke-control, var(--line-strong)); }
 .tab {
   position: relative; height: 40px; padding: 0; border: 0; background: none; cursor: pointer;
-  font: 400 16px/24px var(--font-sans); color: var(--text-tertiary); transition: color var(--quick) var(--glide);
+  font: 400 16px/24px var(--font-sans); color: var(--text-secondary); transition: color var(--quick) var(--glide);
 }
 .tabs > * { flex: none; white-space: nowrap; } /* on narrow screens the tabs scroll sideways rather than wrap */
 .tab:hover { color: var(--text); }
@@ -688,13 +702,14 @@ button.row:focus-visible { border-radius: var(--r-s); }
 table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 14px/20px var(--font-sans); letter-spacing: 0.005em; }
 .data th {
   position: sticky; top: var(--bar); z-index: 2; height: 40px; padding: 0 var(--s4); background: var(--canvas); text-align: left;
-  font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-tertiary); box-shadow: inset 0 -1px 0 var(--stroke-soft, var(--line-hair));
+  font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); box-shadow: inset 0 -1px 0 var(--stroke-control, var(--line-strong));
 }
 .data th.num-col, .data td.num-col { text-align: right; }
 .th-sort { display: inline-flex; gap: var(--s2); align-items: center; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; letter-spacing: inherit; }
 .th-sort:hover { color: var(--text); }
 .th-sort[data-dir] { color: var(--text); }
-.data td { height: 64px; padding: var(--s4); border-bottom: 1px solid var(--stroke-soft, var(--line-hair)); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+.data td { height: 64px; padding: var(--s4); border-bottom: 1px solid var(--stroke-control, var(--line-strong)); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+.data td:has(.application-status) { overflow: visible; }
 .data td:first-child { position: relative; }
 .data tbody tr { transition: background-color var(--quick) var(--glide); }
 .data tbody tr[tabindex] { cursor: pointer; }

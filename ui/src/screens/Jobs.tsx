@@ -368,7 +368,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c: { row: { original: Job } }) => <FitBadge fit={c.row.original.fit} />,
     }] : []),
     {
-      id: "pay", header: "Pay", accessorFn: (j) => j.pay?.max ?? -1, size: 116, sortDescFirst: true, meta: { num: true },
+      id: "pay", header: "Pay", accessorFn: (j) => j.pay?.max ?? -1, size: 148, sortDescFirst: true, meta: { num: true },
       cell: (c) => {
         const pay = c.row.original.pay;
         return pay ? (
@@ -380,7 +380,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "status", header: "Status", accessorKey: "status", size: 116,
+      id: "status", header: "Status", accessorKey: "status", size: 188,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
