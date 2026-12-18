@@ -12,7 +12,6 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-import pytest
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,66 +92,6 @@ class FixtureApp:
 
     def open(self, page):
         page.goto(f"{self.origin}/#token={TOKEN}&events={TOKEN}")
-
-
-@pytest.fixture
-def apps(tmp_path):
-    instances = []
-
-    def start(**kwargs):
-        instance = FixtureApp(tmp_path / str(len(instances)), **kwargs)
-        instances.append(instance)
-        return instance.start()
-
-    yield start
-    for instance in reversed(instances):
-        instance.close()
-
-
-@pytest.fixture(scope="session")
-def browser():
-    # This gate is invoked explicitly: a missing Python package or Chromium is an error.
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as driver:
-        instance = driver.chromium.launch(args=[
-            "--disable-background-networking", "--no-proxy-server",
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-        ])
-        yield instance
-        instance.close()
-
-
-@pytest.fixture
-def pages(browser):
-    contexts = []
-
-    def new(app, size=(1366, 800)):
-        context = browser.new_context(viewport=dict(zip(("width", "height"), size)), service_workers="block")
-        denied, errors = [], []
-        contexts.append((context, denied, errors))
-
-        def restrict(route):
-            url = urlsplit(route.request.url)
-            if f"{url.scheme}://{url.netloc}" == app.origin:
-                route.continue_()
-            else:
-                denied.append(route.request.url)
-                route.abort()
-
-        context.route("**/*", restrict)
-        page = context.new_page()
-        page.set_default_timeout(10000)
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        return page
-
-    yield new
-    for context, _, _ in contexts:
-        context.close()
-    denied = [url for _, blocked, _ in contexts for url in blocked]
-    errors = [error for _, _, raised in contexts for error in raised]
-    assert not denied, f"Browser attempted non-fixture requests: {denied}"
-    assert not errors, f"Browser script errors: {errors}"
 
 
 def _loopback_only():
@@ -270,18 +209,24 @@ def _serve(args):
         if control:
             control.attach()
         try:
-            emit("boards_started", total=2)
-            emit("board_done", company="Fixture Company 000", done=1, total=2, outcome="read")
+            # POST /api/runs must reach the browser before board progress events; otherwise SSE
+            # updates are dropped while state.run is still null (see ui/src/live.ts).
+            time.sleep(0.25)
+            emit("boards_started", total=2, run_id=run_id)
+            emit("board_done", company="Fixture Company 000", done=1, total=2, outcome="read", run_id=run_id)
             # Wait for the real cancel endpoint to release the run, never for a provider response.
             if not CANCEL.wait(timeout=30):
-                emit("run_failed", error="Fixture scan timed out waiting for cancellation")
+                emit("run_failed", error="Fixture scan timed out waiting for cancellation", run_id=run_id)
             else:
-                emit("run_finished", status="cancelled", new=0)
+                emit("run_finished", status="cancelled", new=0, run_id=run_id)
             return []
         finally:
             part_of_run(False)
             CANCEL.clear()
 
+    from jobwatcher import runner
+
+    runner.run_once = offline_run
     server.run_once = offline_run
     server.updates.check = lambda *_args, **_kwargs: {"available": False}
     _seed(Path(os.environ["JOBWATCHER_HOME"]), args.size, args.fresh, args.invalid)
@@ -302,3 +247,67 @@ if __name__ == "__main__":
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--invalid", action="store_true")
     _serve(parser.parse_args())
+    raise SystemExit(0)
+
+
+import pytest  # noqa: E402 — --serve subprocess exits above
+
+
+@pytest.fixture
+def apps(tmp_path):
+    instances = []
+
+    def start(**kwargs):
+        instance = FixtureApp(tmp_path / str(len(instances)), **kwargs)
+        instances.append(instance)
+        return instance.start()
+
+    yield start
+    for instance in reversed(instances):
+        instance.close()
+
+
+@pytest.fixture(scope="session")
+def browser():
+    # This gate is invoked explicitly: a missing Python package or Chromium is an error.
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as driver:
+        instance = driver.chromium.launch(args=[
+            "--disable-background-networking", "--no-proxy-server",
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+        ])
+        yield instance
+        instance.close()
+
+
+@pytest.fixture
+def pages(browser):
+    contexts = []
+
+    def new(app, size=(1366, 800)):
+        context = browser.new_context(viewport=dict(zip(("width", "height"), size)), service_workers="block")
+        denied, errors = [], []
+        contexts.append((context, denied, errors))
+
+        def restrict(route):
+            url = urlsplit(route.request.url)
+            if f"{url.scheme}://{url.netloc}" == app.origin:
+                route.continue_()
+            else:
+                denied.append(route.request.url)
+                route.abort()
+
+        context.route("**/*", restrict)
+        page = context.new_page()
+        page.set_default_timeout(10000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        return page
+
+    yield new
+    for context, _, _ in contexts:
+        context.close()
+    denied = [url for _, blocked, _ in contexts for url in blocked]
+    errors = [error for _, _, raised in contexts for error in raised]
+    assert not denied, f"Browser attempted non-fixture requests: {denied}"
+    assert not errors, f"Browser script errors: {errors}"

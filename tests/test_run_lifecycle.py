@@ -4,9 +4,15 @@ import threading
 from collections import Counter
 from contextlib import nullcontext
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import pytest
+
+try:
+    import tzdata  # noqa: F401 — ZoneInfo on Windows needs the IANA database from this package
+except ImportError:
+    pytest.skip("tzdata is required for ZoneInfo on Windows", allow_module_level=True)
+
+from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
 from jobwatcher import base, cli, desktop, runner, runstate, scheduler, server, system, tracked
