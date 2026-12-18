@@ -1,3 +1,4 @@
+import { SUPPORT_URL } from "../brand";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -92,6 +93,7 @@ export function FeedbackNav() {
       <p className="nav-label eyebrow">Help</p>
       <button type="button" className="nav-item" onClick={() => setOpen("problem")}><span>Report a problem</span></button>
       <button type="button" className="nav-item" onClick={() => setOpen("idea")}><span>Suggest a feature</span></button>
+      {SUPPORT_URL && <a className="nav-item" href={SUPPORT_URL} target="_blank" rel="noreferrer"><span>Support Pathfinder</span></a>}
       {open && createPortal(<FeedbackDialog kind={open} onClose={() => setOpen(null)} />, document.body)}
     </>
   );

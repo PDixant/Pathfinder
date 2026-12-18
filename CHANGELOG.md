@@ -5,6 +5,17 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.8.1 (2026-12-17): Runs that don't wait for slow sites
+
+**Changed**
+
+- **Slow careers sites no longer hold up a run.** A site gets 10 seconds to answer instead of 25, and one that stays
+  silent twice isn't asked again that run.
+- **A careers site that asks for a long pause is left for the next run.** Pathfinder used to wait up to 5 minutes for it.
+  Job pages it had already read are kept.
+- **Companies that give nothing are tried once a day**, not every run: ones with no job board found, or with nothing
+  Pathfinder can read. Checking one yourself, or changing it in your company list, tries it right away.
+
 ## 1.8.0 (2026-12-17): Updates you can read
 
 **Added**

@@ -11,6 +11,11 @@ _ROBOTS_LOCK = threading.Lock()
 _PAGES_LOCK = threading.Lock()  # guards the cache of job pages already read
 
 
+PAGE_TIMEOUT = 10  # seconds a careers site gets to start answering, and to keep sending
+PAGE_SECONDS = 20  # and to send one whole page
+SHORT_WAIT = 10  # a site asking for a longer pause than this is left for the next run instead
+
+
 def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
              max_bytes=MAX_PAGE_BYTES, retries=2):
     """(final_url, text) for an ordinary web page, or None if it cannot be read.
@@ -21,12 +26,19 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
         last = attempt == retries - 1
         if site in LIMITER.blocked:
             raise RateLimited(f"{site} asked to slow down")
+        if in_run() and site in LIMITER.silent:
+            return None  # it didn't answer a moment ago, so a run doesn't wait for it again
         LIMITER.wait(site, SETTINGS["website_interval"])
         web = session()
         try:
-            r = unless_stopped(lambda: web.get(url, headers={"Accept": accept}, timeout=25, stream=True))
+            r = unless_stopped(lambda: web.get(url, headers={"Accept": accept}, timeout=PAGE_TIMEOUT, stream=True))
             if r.status_code == 429:
                 r.close()
+                if in_run() and site not in HostLimiter.SITES and retry_after(r) > SHORT_WAIT:
+                    # One company's own site: a run leaves it for next time rather than wait minutes for it
+                    LIMITER.blocked.add(site)
+                    emit("rate_limited", site=site, seconds=0)
+                    raise RateLimited(f"{site} asked to slow down")
                 LIMITER.cool_down(site, retry_after(r))
                 LIMITER.refused(site)
                 if last:
@@ -42,17 +54,22 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
             if r.status_code >= 400:
                 r.close()
                 return None
-            body = bytearray()
+            body, began = bytearray(), time.monotonic()
             for chunk in r.iter_content(65536):
                 if stopping():
                     r.close()
                     raise Stopped
                 body.extend(chunk)
+                if time.monotonic() - began > PAGE_SECONDS:
+                    r.close()
+                    raise requests.Timeout(f"{site} was still sending after {PAGE_SECONDS} seconds")
                 if len(body) > max_bytes:
                     break  # a page this big is cut short; what was read is still used
             r.close()
-        except requests.RequestException:
+        except requests.RequestException as exc:
             if last:
+                if isinstance(exc, (requests.Timeout, requests.ConnectionError)) and site not in HostLimiter.SITES:
+                    LIMITER.silent.add(site)
                 return None
             pause(2)
             continue
@@ -494,12 +511,17 @@ def fetch_website(url, host=None, auto=False, _hop=0):
                          "text": None}
             left += 1
             continue
-        if not robots_allow(link):
-            continue
         try:
+            if not robots_allow(link):
+                continue
             got = get_page(link)
         except BlockedAddress as exc:
             log.info("Job page skipped: %s", exc)
+            continue
+        except RateLimited:  # keep what it did show, and read the rest next run
+            read = SETTINGS["site_pages_per_run"]
+            jobs[key] = {"key": key, "title": title, "posted": None, "locations": [], "url": link, "text": None}
+            left += 1
             continue
         except Stopped:  # this site isn't saved, so forget the pages just read or their descriptions are lost
             with _PAGES_LOCK:

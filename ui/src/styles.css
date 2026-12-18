@@ -500,6 +500,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .nav { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: var(--s6) calc(-1 * var(--s2)) 0; padding: 0 var(--s2); }
 .nav-label { margin: var(--s6) 0 var(--s3); padding-left: var(--s5); }
 .nav > .nav-label:first-child { margin-top: 0; }
+a.nav-item { text-decoration: none; border-bottom: 0; }
 .nav-item {
   display: flex; align-items: center; justify-content: space-between; gap: var(--s3); height: 40px;
   padding: 0 var(--s3) 0 var(--s5); border: 0; border-radius: var(--r-s); background: none; cursor: pointer;

@@ -1,5 +1,5 @@
 """Pathfinder core package. job_watcher.py, outreach.py and the desktop app all use it."""
-__version__ = "1.8.0"
+__version__ = "1.8.1"
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403

@@ -236,7 +236,7 @@ def test_cancel_leaves_boards_for_next_run():
     finally:
         jw.off_event(listener)
         jw.CANCEL.clear()
-    assert {c["result"] for c in state()["companies"].values()} <= {"RETRY", "MANUAL"}
+    assert {c["result"] for c in state()["companies"].values()} <= {"RETRY", "MANUAL", "NO JOBS READ"}  # (nothing readable earlier today: not tried again)
 
 
 def test_refresh_metrics_only(monkeypatch):

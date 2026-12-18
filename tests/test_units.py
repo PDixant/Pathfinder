@@ -2098,3 +2098,124 @@ def test_a_run_says_who_its_waiting_for(tmp_path, monkeypatch):
                      dt.datetime.now(dt.timezone.utc), dt.timedelta(days=1), None, False)
     assert told and told[-1] == ["Slow Co"]
     store.close()
+
+
+class SlowSite:
+    """A careers site: each address answers with a status and text, or raises. Keeps what was asked."""
+    def __init__(self, answers): self.answers, self.asked = answers, []
+
+    def get(self, url, **kw):
+        self.asked.append((url, kw["timeout"]))
+        got = self.answers(url)
+        if isinstance(got, Exception):
+            raise got
+        status, text, headers = (*got, {})[:3]
+        return type("R", (), {"status_code": status, "url": url, "headers": headers, "close": lambda s: None,
+                              "iter_content": lambda s, n: [text.encode()]})()
+
+
+@pytest.fixture
+def slow_site(monkeypatch):
+    from jobwatcher import website
+
+    def use(answers):
+        site = SlowSite(answers)
+        monkeypatch.setattr(website, "session", lambda: site)
+        return site
+    monkeypatch.setattr(website, "pause", lambda s: None)
+    monkeypatch.setitem(jw.SETTINGS, "website_interval", 0)
+    monkeypatch.setattr(website, "_ROBOTS", {})
+    jw.base.LIMITER.reset()
+    jw.base.part_of_run()
+    yield use
+    jw.base.part_of_run(False)
+    jw.base.LIMITER.reset()
+
+
+def test_a_silent_careers_site_is_asked_twice_not_six_times(slow_site):
+    import requests
+    from jobwatcher import website
+    site = slow_site(lambda url: requests.Timeout("slow"))
+    for path in ("robots.txt", "careers", "jobs"):
+        assert website.get_page(f"https://silent.example/{path}") is None
+    assert [t for _, t in site.asked] == [10, 10]
+    jw.base.part_of_run(False)  # you add that company yourself: it's asked, whatever a run found
+    assert website.get_page("https://silent.example/careers") is None and len(site.asked) == 4
+
+
+def test_a_careers_site_asking_for_a_long_pause_is_left_for_the_next_run(slow_site):
+    from jobwatcher import website
+    began = dt.datetime.now()
+    site = slow_site(lambda url: (429, "", {"Retry-After": "300"}))
+    for _ in range(2):
+        with pytest.raises(jw.base.RateLimited):
+            website.get_page("https://busy.example/careers")
+    assert len(site.asked) == 1 and dt.datetime.now() - began < dt.timedelta(seconds=3)
+    assert "busy.example" not in jw.base.LIMITER.next_slot or jw.base.LIMITER.next_slot["busy.example"] < __import__("time").monotonic() + 5
+
+
+def test_pages_read_before_a_site_said_stop_are_kept(slow_site, monkeypatch):
+    from jobwatcher import website
+    home = "https://acme2.example/careers"
+    links = [f"{home}/jobs/{i}-frontend-developer" for i in range(1, 5)]
+    posting = '<script type="application/ld+json">{"@type":"JobPosting","title":"Frontend Developer","datePosted":"2026-12-16","description":"React"}</script>'
+    served = []
+
+    def answers(url):
+        if url.endswith("robots.txt"):
+            return 404, ""
+        if url == home:
+            return 200, "".join(f'<a href="{u}">Frontend Developer {i}</a>' for i, u in enumerate(links))
+        served.append(url)
+        return (200, posting) if len(served) <= 2 else (429, "", {"Retry-After": "120"})
+    slow_site(answers)
+    monkeypatch.setattr(website, "sitemap_job_links", lambda *a: {})
+    monkeypatch.setitem(jw.SETTINGS, "website_pages", {})
+    monkeypatch.setitem(jw.SETTINGS, "rules", None)
+    got = website.fetch_website(home)
+    assert len(got["jobs"]) == 4 and sum(bool(j["text"]) for j in got["jobs"]) == 2 and got["partial"]
+    assert len(jw.SETTINGS["website_pages"]) == 2  # the other two are read next run
+
+
+def test_companies_that_give_nothing_are_tried_once_a_day(tmp_path, monkeypatch):
+    from jobwatcher import runner
+    from jobwatcher.store import PostingStore
+    cfg, asked = jw.load_config(), []
+    assert cfg.get("check_all_every_run", True)
+
+    def fake_board(row, *args):
+        asked.append(row["company"])
+        return {"row": row, "missing": True}
+    monkeypatch.setattr(runner, "fetch_board", fake_board)
+    row = lambda name, **kw: {"company": name, "board": "auto", "slug": "", "careers_url": "", "enabled": "yes", **kw}  # noqa: E731
+    now, store = dt.datetime.now(dt.timezone.utc), PostingStore(tmp_path / "p.db")
+    hours = lambda h: (now - dt.timedelta(hours=h)).isoformat()  # noqa: E731
+    rows = [row("None Co"), row("Yesterday Co"), row("Moved Co", careers_url="https://moved.example/new"), row("New Co"),
+            row("Blank Co", board="website", careers_url="https://blank.example")]
+    state = {"resolved": {}, "jobs": {}, "companies": {
+        "None Co": {"result": "NOT FOUND", "checked": hours(2)}, "Yesterday Co": {"result": "NOT FOUND", "checked": hours(23)},
+        "Moved Co": {"result": "NOT FOUND", "checked": hours(2), "careers_url": "https://moved.example/old"},
+        "Blank Co": {"result": "NO JOBS READ", "checked": hours(2), "careers_url": "https://blank.example"}}}
+
+    def run(which, **kw):
+        asked.clear()
+        runner.fetch_all(cfg, state, store, which, jw.filters.Rules(cfg), now, dt.timedelta(days=1), None, False, **kw)
+        return sorted(asked)
+    assert run(rows) == ["Moved Co", "New Co", "Yesterday Co"]
+    assert state["companies"]["None Co"]["checked"] == hours(2)  # still counts from when it was really tried
+    assert run(rows) == []  # all tried today now
+    assert run(rows[:1], everyone=True) == ["None Co"]  # you asked for it by name
+    store.close()
+
+
+def test_a_company_that_was_fine_and_is_now_slow_is_tried_next_run(monkeypatch):
+    from jobwatcher import runner
+    monkeypatch.setattr(runner, "load_company", lambda *a: None)
+    jw.base.LIMITER.silent.add("slow.example")
+    try:
+        row = {"company": "Slow Co", "board": "website", "slug": "", "careers_url": "https://slow.example"}
+        read = lambda was: runner.fetch_board(row, {"resolved": {}, "companies": {"Slow Co": {"result": was}}}, None, set(),  # noqa: E731
+                                              dt.datetime.now(dt.timezone.utc), None, None, set(), 5)
+        assert "too long to answer" in read("OK")["deferred"] and read("NOT FOUND")["missing"]
+    finally:
+        jw.base.LIMITER.reset()
