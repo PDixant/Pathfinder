@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type KeysData, type KeyStatus, type PlainCheck, type PlainSummary, type RegionValue,
@@ -8,7 +9,7 @@ import { useRunActions } from "../components/RunControls";
 import { Confirm, ErrorNote, Icon, Skeleton, Tabs } from "../components/bits";
 import { toast } from "../live";
 import { hex, n } from "../format";
-import { go, setLeaveGuard, useRoute } from "../router";
+import { go, setLeaveGuard, useRoute, type Route } from "../router";
 import { useMeta } from "../queries";
 import { applyDensity, applyPaint, applyTheme, currentChoice, currentDensity, currentPaint, type DensityChoice, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
@@ -57,6 +58,36 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
 type SettingsPreview = { summary: PlainSummary } & SearchPreview;
 const tidy = (q: string) => q.split(/\s+/).filter(Boolean).join(" ");
+
+/** Replaces the browser confirm. Stay is the safe choice; leaving drops the draft. */
+function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null);
+  const onStayRef = useRef(onStay);
+  onStayRef.current = onStay;
+  useEffect(() => {
+    stay.current?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onStayRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return createPortal(
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text">
+        <h2 id="leave-title">Leave without saving?</h2>
+        <p id="leave-text">Changes to my_settings.toml are still on this page. Save them, or leave and drop them.</p>
+        <div className="card-foot" style={{ marginTop: 28 }}>
+          <button ref={stay} type="button" className="button primary" onClick={onStay}>Keep editing</button>
+          <button type="button" className="text-button danger" onClick={onLeave}>Leave without saving</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 export function Settings() {
   const client = useQueryClient();
@@ -170,13 +201,18 @@ export function Settings() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  const [leaving, setLeaving] = useState<Route | null>(null);
   useEffect(() => {
     if (!dirty) {
       setLeaveGuard(null);
+      setLeaving(null);
       return;
     }
-    setLeaveGuard((next) => next.screen === "settings"
-      || window.confirm("You have unsaved changes to my_settings.toml. Leave without saving?"));
+    setLeaveGuard((next) => {
+      if (next.screen === "settings") return true;
+      setLeaving(next);
+      return false;
+    });
     const onBefore = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -187,6 +223,13 @@ export function Settings() {
       window.removeEventListener("beforeunload", onBefore);
     };
   }, [dirty]);
+  function discardAndLeave() {
+    const next = leaving;
+    setLeaving(null);
+    if (!next) return;
+    setLeaveGuard(null);
+    go(next.screen, Object.fromEntries(next.params.entries()));
+  }
 
   const [copying, setCopying] = useState(false);
   async function copyToml() {
@@ -233,6 +276,7 @@ export function Settings() {
           </div>
         </div>
       )}
+      {leaving && <LeaveDialog onStay={() => setLeaving(null)} onLeave={discardAndLeave} />}
       <div className="settings-layout">
         <div className="settings-forms">
           {!settings.data && current.sections.length > 0 && <Skeleton height={400} style={{ borderRadius: 12 }} />}

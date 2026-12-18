@@ -54,8 +54,8 @@
   --s1: 2px; --s2: 4px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
   --s7: 32px; --s8: 48px; --s9: 64px; --s10: 96px; --s11: 128px;
   --margin: clamp(20px, 4vw, 96px); /* page margins grow and shrink with the window */
-  --content-max: 1200px; /* reading and settings stay inside a calm measure */
-  --content-wide: 100%; /* tables and boards use the window; density sets the margins */
+  --content-max: 1200px; /* a calm measure, kept for anything that is not a working screen */
+  --content-wide: 100%; /* working screens use the window; the margin clamp shrinks with it */
   --bonnet: 32px; /* space above a title, not Kanso's 128px editorial bonnet */
   --row-h: 52px;
   --bar: 64px;
@@ -711,6 +711,8 @@ a.menu-item:hover { text-decoration: none; }
 .notice.warn .icon { color: var(--caution); }
 .notice.info .icon { color: var(--info); }
 .notice > div { flex: 1; display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); align-items: baseline; }
+.notice > span { flex: 1; min-width: 0; }
+.notice > .icon-button { margin-left: auto; align-self: flex-start; }
 
 .toasts { position: fixed; left: 240px; right: 0; bottom: var(--s5); z-index: 50; display: flex; flex-direction: column; align-items: center; gap: var(--s3); pointer-events: none; }
 .toast {
@@ -926,7 +928,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s5) var(--s8); padding-bottom: var(--s6); }
 .hero-figure { display: flex; flex-direction: column; gap: var(--s4); }
 .hero-figure .t-figure { margin-top: var(--s1); }
-.hero-change { font: 400 16px/24px var(--font-sans); color: var(--text-secondary); }
+.hero-change { max-width: 68ch; font: 400 16px/24px var(--font-sans); color: var(--text-secondary); }
 .hero-change .up { color: var(--semantic-positive, var(--positive)); }
 .hero-meta { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s1); font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); text-align: right; }
 .hero + .character { margin-bottom: var(--s8); }
@@ -1258,7 +1260,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .field-label small { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .field.is-changed .field-label span::before { content: ""; position: absolute; left: calc(-1 * var(--s6)); top: 9px; width: 20px; height: 2px; border-radius: 1px; background: var(--light); }
 .field-control { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); }
-.field-control > input:not([type="checkbox"]), .field-control > select { width: min(100%, 360px); }
+.field-control > input:not([type="checkbox"]), .field-control > select { width: min(100%, 640px); }
 .field-control > input[type="number"] { width: 140px; }
 .choice-group { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); }
 .chips-input {

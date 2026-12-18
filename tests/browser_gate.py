@@ -25,6 +25,24 @@ def _response(path, method="GET"):
     return lambda r: urlsplit(r.url).path == f"/api/{path}" and r.request.method == method
 
 
+def test_today_settings_and_activity_fill_the_window(apps, pages):
+    """Those screens use the window like Jobs, and a narrower window does not overflow."""
+    app = apps()
+    page = pages(app, (1800, 1000))
+    app.open(page)
+    for name in ("Today", "Activity", "Settings"):
+        _nav(page, name).click()
+        box = page.locator(".page").bounding_box()
+        assert box and box["width"] > 1400, (name, box)
+        overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 1, (name, overflow)
+    page.set_viewport_size({"width": 900, "height": 800})
+    for name in ("Today", "Activity", "Settings"):
+        _nav(page, name).click()
+        overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 1, (name, overflow)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("size", SIZES)
 def test_screens_fit_without_script_errors(apps, pages, size, theme):
@@ -491,10 +509,11 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(page.get_by_role("heading", name="Appearance")).to_be_visible()
     expect(page.locator(".skill-pill")).to_have_count(0)
 
-    blocked = []
-    page.once("dialog", lambda dialog: blocked.append(dialog.message) or dialog.dismiss())
     _nav(page, "Jobs").click()
-    assert blocked and "unsaved" in blocked[0].lower()
+    leave = page.get_by_role("alertdialog", name="Leave without saving?")
+    expect(leave).to_be_visible()
+    leave.get_by_role("button", name="Keep editing").click()
+    expect(leave).to_be_hidden()
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
     with page.expect_response(_response("settings", "PUT")) as save:
         page.keyboard.press("Control+s")
@@ -502,6 +521,19 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
     _nav(page, "Jobs").click()
     expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
+
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday").click()
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    _nav(page, "Today").click()
+    leave = page.get_by_role("alertdialog", name="Leave without saving?")
+    expect(leave).to_be_visible()
+    leave.get_by_role("button", name="Leave without saving").click()
+    expect(page.get_by_role("region", name="Your matches")).to_be_visible()
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    expect(page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday")).to_be_checked()
 
 
 def test_status_rest_affordance(apps, pages):

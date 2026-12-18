@@ -24,8 +24,8 @@ import { Analytics } from "./screens/Analytics";
 // One paint per screen. Structural is the default; the application journey wears Nori; Settings is ink.
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
 const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", outreach: "nori", settings: "sumi" };
-// Screens built around wide tables and boards get more room; the rest keep Kanso's 1200 px measure.
-const WIDE = new Set<Screen>(["jobs", "applied", "postings", "google", "pipeline", "companies", "analytics"]);
+// Every working screen uses the window. Margins shrink with it; the grids stack when it gets narrow.
+const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "pipeline", "companies", "analytics", "activity", "settings"]);
 const TITLES: Record<Screen, string> = {
   dashboard: "Today", jobs: "Jobs", applied: "Jobs", postings: "Jobs", google: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
   companies: "Companies", analytics: "Analytics", activity: "Activity", settings: "Settings",

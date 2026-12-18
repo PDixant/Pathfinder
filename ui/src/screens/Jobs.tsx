@@ -259,8 +259,7 @@ function Matches({ applied }: { applied: boolean }) {
       {!applied && !hideNudge && unmarked >= 3 && filters.only !== "Opened, still marked New" && (
         <div className="notice info" role="status">
           <Icon name="info" />
-          <span>You opened {plural(unmarked, "job")} that {unmarked === 1 ? "is" : "are"} still marked New. Marking the ones you
-            applied to or passed on keeps your Pipeline right and moves similar jobs up or down.{" "}
+          <span>{plural(unmarked, "opened job is", "opened jobs are")} still New.{" "}
             <button className="text-button" onClick={() => setFilters({ ...NO_FILTERS, only: "Opened, still marked New" })}>Show them</button></span>
           <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setHideNudge(true)}><Icon name="close" /></button>
         </div>

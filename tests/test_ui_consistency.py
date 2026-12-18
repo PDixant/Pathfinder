@@ -144,6 +144,8 @@ def test_settings_sources_keep_one_copy_and_a_quiet_switch():
     assert "Copy TOML" in settings and "CopyField" not in settings
     assert 'value ? "On" : "Off"' not in settings
     assert "setLeaveGuard" in settings and "Control+S" in settings
+    assert "window.confirm" not in settings
+    assert "Leave without saving?" in settings
     assert 'r?.pdf ? "button small" : "button primary"' in resume
     assert "Replace resume" in resume
     assert "export function toastDurationMs" in live
