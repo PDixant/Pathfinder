@@ -120,3 +120,62 @@ export function MatchReasons({ job }: { job: Job }) {
     </div>
   );
 }
+
+export type GapRow = { skill: string; status: string; where: string };
+export type GapBrief = {
+  state: string;
+  have: GapRow[];
+  partial?: GapRow[];
+  missing: GapRow[];
+  wish: GapRow[];
+  unknown: GapRow[];
+  beta?: boolean;
+};
+
+/** Local have / partial / missing / wish list (beta). Not an ATS percent; not Claude. */
+export function GapList({ gaps }: { gaps: GapBrief | null | undefined }) {
+  if (!gaps) return null;
+  const partial = gaps.partial ?? [];
+  const empty =
+    gaps.state === "no_text" ? "The description wasn't downloaded, so there's nothing to compare yet."
+      : gaps.state === "empty_resume" ? "Your resume file has no readable text (a scan with no text layer). Upload a text PDF or .tex, or add skills under Settings → Which jobs."
+        : gaps.state === "no_skills" ? "Add skills under Settings → Which jobs (or upload a resume Pathfinder can read) to see what's missing."
+          : null;
+  const listed = gaps.have.length + partial.length + gaps.missing.length + gaps.wish.length + gaps.unknown.length;
+  const showLists = gaps.state === "ok" || listed > 0;
+  if (!empty && !showLists) return null;
+  return (
+    <div className="match-reasons gap-list" aria-label="Resume gap list beta">
+      <span className="eyebrow">Against your resume <span className="quiet">(beta)</span></span>
+      {empty && <p className="hint" style={{ marginTop: 6 }}>{empty}</p>}
+      {showLists && (
+        <ul>
+          {gaps.missing.map((r) => (
+            <li key={`m-${r.skill}`}><span className="num down">missing</span> {r.skill}</li>
+          ))}
+          {gaps.have.map((r) => (
+            <li key={`h-${r.skill}`}><span className="num up">have</span> {r.skill}</li>
+          ))}
+          {partial.map((r) => (
+            <li key={`p-${r.skill}`}><span className="num">partial</span> {r.skill}</li>
+          ))}
+          {gaps.wish.map((r) => (
+            <li key={`w-${r.skill}`}>
+              <span className="num">{r.status === "have" || r.status === "partial" ? r.status : "wish"}</span> {r.skill}
+              {r.status !== "have" && r.status !== "partial" && <span className="quiet"> (optional)</span>}
+            </li>
+          ))}
+          {gaps.unknown.map((r) => (
+            <li key={`u-${r.skill}`}>
+              <span className="num">unknown</span> {r.skill}
+              <span className="quiet"> (not in your skill list)</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {showLists && listed === 0 && !empty && (
+        <p className="hint" style={{ marginTop: 6 }}>No lexicon skills found under requirements or preferred headings.</p>
+      )}
+    </div>
+  );
+}
