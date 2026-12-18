@@ -557,7 +557,7 @@ def _mark_packages():
     with flag.open("a", encoding="utf-8") as file:
         file.write("pending\n")
         file.flush()
-        os.fsync(file.fileno())
+        archive._fsync_fd(file.fileno())
 
 
 def _only_the_version(old, new):

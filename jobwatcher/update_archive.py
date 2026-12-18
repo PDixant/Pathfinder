@@ -166,7 +166,7 @@ def extract(archive_path, stage, sha, expected):
                         hasher.update(block)
                         dst.write(block)
                     dst.flush()
-                    os.fsync(dst.fileno())
+                    _fsync_fd(dst.fileno())
                 if remaining or hasher.hexdigest() != digest:
                     raise ArchiveProblem("A ZIP member doesn't match the source manifest.")
                 out.chmod(0o755 if executable == "100755" else 0o644)
@@ -195,15 +195,21 @@ def regular_target(root, rel):
     return target
 
 
+def _fsync_fd(fd):
+    """Flush file data to disk when the OS allows it."""
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        # Windows may reject fsync on some handles (e.g. read-only opens); EINVAL/ENOTSUP vary by OS.
+        if exc.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EBADF):
+            raise
+
+
 def _sync_dir(path):
     if os.name != "nt":
         fd = os.open(path, os.O_RDONLY)
         try:
-            try:
-                os.fsync(fd)
-            except OSError as exc:
-                if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
-                    raise
+            _fsync_fd(fd)
         finally:
             os.close(fd)
 
@@ -212,14 +218,14 @@ def _json_file(path, data):
     with path.open("x", encoding="utf-8") as file:
         json.dump(data, file, separators=(",", ":"))
         file.flush()
-        os.fsync(file.fileno())
+        _fsync_fd(file.fileno())
 
 
 def _copy_durable(source, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target)
     with target.open("rb") as file:
-        os.fsync(file.fileno())
+        _fsync_fd(file.fileno())
     _sync_dir(target.parent)
 
 
