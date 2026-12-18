@@ -366,8 +366,9 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     expect(pay).to_have_text("$200k–$300k")
     expect(row.locator(".pay-unit")).to_have_text("CAD / yr")
     assert not pay.evaluate("el => el.scrollWidth > el.clientWidth + 1")
-    tag = row.locator(".match-tag").inner_text().strip()
-    assert 0 < len(tag.split()) <= 2, tag
+    # Match column shows score + tier only; full ranking reasons live in the inspector.
+    expect(row.locator(".match-word")).to_be_visible()
+    expect(row.locator(".match-tag")).to_have_count(0)
 
     page.get_by_role("combobox", name="Found").select_option(label="Any time")
     expect(page.get_by_role("button", name="Remove Found: Any time")).to_be_visible()
