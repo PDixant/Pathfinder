@@ -502,6 +502,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 }
 .status-pill:hover { border-color: var(--line-strong); }
 .status-pill .ico { width: 14px; height: 14px; }
+.status-pill.more { min-width: 32px; padding: 0 6px; }
 /* Applied toggle: paint when on; quiet ink when off. Stage pill uses a softer positive mix. */
 .status-applied-toggle[aria-pressed="false"] {
   color: var(--text-secondary);

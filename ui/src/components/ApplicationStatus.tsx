@@ -17,6 +17,7 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   const label = useId();
   const current = status || "New";
   const appliedOn = current !== "New";
+  const atApplied = current === "Applied";
   const options = choices.filter((choice) => choice !== current && choice !== "New");
 
   useLayoutEffect(() => {
@@ -56,11 +57,12 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
         onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
       {appliedOn ? (
         <>
-          <button ref={trigger} type="button" className="status-pill status-stage"
+          <button ref={trigger} type="button"
+            className={`status-pill status-stage${atApplied ? " more" : ""}`}
             aria-label={`Change status for ${title} (currently ${current})`}
             aria-expanded={open} aria-controls={open ? label : undefined}
             onClick={() => setOpen(!open)}>
-            <span>{current}</span>
+            {atApplied ? null : <span>{current}</span>}
             <Icon name="down" />
           </button>
           {open && createPortal(

@@ -181,12 +181,12 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     trigger = applied.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")
     trigger.press("Enter")
     choices = page.get_by_role("group", name=f"Status choices for {TITLE}")
-    expect(choices.get_by_role("button", name="New")).to_be_focused()
+    # New is only via the Applied toggle; the menu starts at the next pipeline stage.
+    expect(choices.get_by_role("button", name="Interviewing")).to_be_focused()
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
     expect(choices).not_to_be_visible()
     trigger.press("Enter")
-    page.keyboard.press("ArrowDown")
     expect(choices.get_by_role("button", name="Interviewing")).to_be_focused()
     with page.expect_response(_response("jobs", "PATCH")) as status:
         page.keyboard.press("Enter")
