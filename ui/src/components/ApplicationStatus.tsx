@@ -49,6 +49,8 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     if (!open || !trigger.current || !panel.current) return;
     const anchor = trigger.current;
     const list = panel.current;
+    // Place once when opened. Do not close (or re-place) on scroll: a click/scroll-into-view
+    // would detach the menu mid-choice, and live run updates already churn layout.
     const bounds = anchor.getBoundingClientRect();
     const left = Math.max(8, Math.min(bounds.right - list.offsetWidth, window.innerWidth - list.offsetWidth - 8));
     const below = bounds.bottom + 5;
@@ -59,14 +61,9 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     const closeOutside = (event: PointerEvent) => {
       if (!list.contains(event.target as Node) && !anchor.contains(event.target as Node)) setOpen(false);
     };
-    const closeMoved = () => setOpen(false);
     window.addEventListener("pointerdown", closeOutside);
-    window.addEventListener("resize", closeMoved);
-    window.addEventListener("scroll", closeMoved, true);
     return () => {
       window.removeEventListener("pointerdown", closeOutside);
-      window.removeEventListener("resize", closeMoved);
-      window.removeEventListener("scroll", closeMoved, true);
     };
   }, [open]);
 
@@ -74,6 +71,9 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   };
+  // Close on outside pointerdown / Escape only. Blur-close detaches the portal when a live run
+  // re-renders the jobs table (focus briefly goes to body with relatedTarget null), which breaks
+  // mid-choice keyboard and click confirms in browser_gate.
   const menu = open && createPortal(
     <div ref={panel} id={label} className="application-status-popover" role="group" aria-label={`Status choices for ${title}`}
       onKeyDown={(e) => {
@@ -87,12 +87,13 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
           const index = items.indexOf(e.target as HTMLButtonElement);
           items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
         }
-      }}
-      onBlur={(e) => { if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-      {options.map((choice) => <button key={choice} type="button" className="menu-item" onClick={() => {
-        close();
-        onChange(choice);
-      }}>{choice}</button>)}
+      }}>
+      {options.map((choice) => <button key={choice} type="button" className="menu-item"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          close();
+          onChange(choice);
+        }}>{choice}</button>)}
     </div>, document.body);
 
   const move = (

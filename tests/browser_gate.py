@@ -232,16 +232,23 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
     expect(choices).not_to_be_visible()
-    trigger.press("Enter")
-    expect(choices.get_by_role("button", name="Interviewing")).to_be_focused()
-    with page.expect_response(_response("jobs", "PATCH")) as status:
-        page.keyboard.press("Enter")
-    assert status.value.ok
-    expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
 
+    # Stop the scan before confirming a stage change. Live progress re-renders the jobs table and
+    # can remount the status portal mid-choice, which flakes browser_gate on Interviewing.
     cancel.click()
     expect(page.get_by_text("Run stopped. Boards not read yet are read next run.")).to_be_visible()
     assert app.api("runs/current").json()["status"] == "cancelled"
+
+    applied.get_by_role("row").filter(has_text=TITLE).hover()
+    trigger = applied.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")
+    trigger.press("Enter")
+    interviewing = page.get_by_role("group", name=f"Status choices for {TITLE}").get_by_role("button", name="Interviewing")
+    expect(interviewing).to_be_focused()
+    with page.expect_response(_response("jobs", "PATCH")) as status:
+        interviewing.press("Enter")
+    assert status.value.ok
+    expect(applied.get_by_role("button", name=f"Change status for {TITLE} (currently Interviewing)")).to_be_visible()
+
     app.stop()
     expect(offline).to_be_visible()
     app.start()

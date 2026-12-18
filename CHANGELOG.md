@@ -5,6 +5,13 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.6 (2026-12-18): Convert resume progress
+
+**Added**
+
+- **Progress while converting a resume**, with a sweep on the Jobs list and in the job details. Batch convert shows which one is running.
+- **Open the converted resume** from the Resume column, from the success toast (Open PDF or Open resume), and from job details (path, Open PDF, Open .tex, Show in folder).
+
 ## 1.9.5 (2026-12-18): Search in Settings
 
 **Added**

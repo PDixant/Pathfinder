@@ -60,11 +60,13 @@ const companiesOf = (jobs: Job[]) => [...new Set(jobs.map((j) => j.company))];
 
 /** Choosing who to look up: what's ticked, what it costs, and what to do next. With nothing ticked,
  *  it offers to tick the best recent matches, as many as fits today's share of the month's credits. */
-export function PickBar({ shown, picked, setPicked, onConvertPicked, converting }: {
+export function PickBar({ shown, picked, setPicked, onConvertPicked, converting, convertingLabel }: {
   shown: Job[]; picked: Job[]; setPicked: (keys: string[]) => void;
   /** Convert a LaTeX resume for each ticked job (Claude). Optional so other screens can omit it. */
   onConvertPicked?: (jobs: Job[]) => Promise<void>;
   converting?: boolean;
+  /** e.g. "Converting 2 of 5…" while a batch convert is in flight. */
+  convertingLabel?: string;
 }) {
   const credits = useQuery({ queryKey: ["hunter-credits"], queryFn: () => api<HunterCredits>("outreach/credits") });
   const refresh = useRefresh();
@@ -119,7 +121,7 @@ export function PickBar({ shown, picked, setPicked, onConvertPicked, converting 
         <button className="button small primary" type="button" disabled={working}
           onClick={() => void onConvertPicked(best)}
           title="Rewrite your LaTeX resume for each ticked posting (uses one Claude request each)">
-          {converting ? "Converting…" : `Convert ${plural(picked.length, "resume")}`}
+          {converting ? (convertingLabel || "Converting…") : `Convert ${plural(picked.length, "resume")}`}
         </button>
       )}
       {c && toFind.length > 0 && (c.key_set ? (
