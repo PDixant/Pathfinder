@@ -116,8 +116,8 @@ FIELDS = {
         ("score_new_matches", "bool", "Ask the active AI for a fit score on each new match (needs that provider's key; Ollama needs none)"),
         ("monthly_limit", "number", "Never use more AI requests than this in a month (fit scores and tailored resumes)"),
         ("model", "text",
-         "Model id for the active provider. Cloud defaults: Claude / Gemini Flash / gpt-4o-mini. "
-         "For Ollama, use a pulled tag that supports tools (default llama3.1)."),
+         "Model id for the active provider. Defaults: claude-sonnet-5-5, gemini-3.6-flash, gpt-4o-mini, "
+         "or llama3.1 for Ollama. Retired Claude/Gemini ids are upgraded automatically."),
         ("ollama_base", "text",
          "Ollama OpenAI-compatible base URL (default http://127.0.0.1:11434/v1). Only used when Ollama is active."),
         ("resume_tex", "text", "Your base LaTeX resume, in the Pathfinder folder"),
