@@ -1,11 +1,21 @@
 # Build downloadable CI candidates. This workflow has no release write permission.
+# PRs only when packaging / version surfaces change; full discretionary runs via workflow_dispatch.
 name: Windows packaging candidates
 on:
   pull_request:
+    paths:
+      - "packaging/**"
+      - "pyproject.toml"
+      - "jobwatcher/__init__.py"
+      - ".github/workflows/windows-candidates.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-candidates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   candidate:

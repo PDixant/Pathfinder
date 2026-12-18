@@ -1,11 +1,109 @@
+# Lean checks on pull requests (only jobs touched by the diff).
+# Full matrix on pushes to main (and whenever CI itself changes).
 name: tests
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      browser: ${{ steps.filter.outputs.browser }}
+      install: ${{ steps.filter.outputs.install }}
+      test_matrix: ${{ steps.filter.outputs.test_matrix }}
+      install_matrix: ${{ steps.filter.outputs.install_matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          full=false
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            full=true
+          fi
+
+          files=()
+          if [[ "$full" != true ]]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+            if [[ -z "$base" || -z "$head" ]]; then
+              full=true
+            else
+              mapfile -t files < <(git diff --name-only "$base"..."$head")
+              printf 'Changed files (%s):\n' "${#files[@]}"
+              printf '  %s\n' "${files[@]}"
+              for f in "${files[@]}"; do
+                case "$f" in
+                  .github/workflows/*) full=true ;;
+                esac
+              done
+            fi
+          fi
+
+          python=false frontend=false browser=false install=false
+          if [[ "$full" == true ]]; then
+            python=true frontend=true browser=true install=true
+          else
+            for f in "${files[@]}"; do
+              if [[ "$f" == ui/* || "$f" == jobwatcher/ui_dist/* ]]; then
+                frontend=true
+                browser=true
+              fi
+              if [[ "$f" == tests/browser_gate.py ]]; then
+                browser=true
+              fi
+              if [[ "$f" == install/* ]]; then
+                install=true
+              fi
+              if [[ "$f" == packaging/* ]]; then
+                install=true
+                python=true
+              fi
+              if [[ "$f" =~ \.py$ || "$f" == tests/* || "$f" == jobwatcher/* || "$f" == requirements*.txt || "$f" == pyproject.toml ]]; then
+                python=true
+              fi
+            done
+            # Nothing matched → lean python smoke so the PR still has a real gate.
+            if [[ "$python$frontend$browser$install" == "falsefalsefalsefalse" ]]; then
+              python=true
+            fi
+          fi
+
+          if [[ "$full" == true ]]; then
+            test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"},{"os":"windows-latest","python":"3.10"},{"os":"windows-latest","python":"3.12"},{"os":"macos-latest","python":"3.10"},{"os":"macos-latest","python":"3.12"}]'
+            install_matrix='[{"os":"ubuntu-latest"},{"os":"windows-latest"},{"os":"macos-latest"}]'
+          else
+            test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"}]'
+            install_matrix='[{"os":"ubuntu-latest"}]'
+          fi
+
+          {
+            echo "python=$python"
+            echo "frontend=$frontend"
+            echo "browser=$browser"
+            echo "install=$install"
+            echo "test_matrix=$test_matrix"
+            echo "install_matrix=$install_matrix"
+          } | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -13,8 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.10", "3.12"]
+        include: ${{ fromJSON(needs.changes.outputs.test_matrix) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -30,6 +127,8 @@ jobs:
         run: python -m pytest -v --tb=short --durations=30 tests
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -50,6 +149,8 @@ jobs:
         run: git diff --no-index --exit-code -- jobwatcher/ui_dist "$RUNNER_TEMP/pathfinder-ui"
 
   browser:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -69,12 +170,14 @@ jobs:
         run: python -m pytest -v --tb=short --durations=15 tests/browser_gate.py
 
   source-install:
+    needs: changes
+    if: needs.changes.outputs.install == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include: ${{ fromJSON(needs.changes.outputs.install_matrix) }}
     defaults:
       run:
         shell: bash
