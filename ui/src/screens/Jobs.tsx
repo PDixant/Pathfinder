@@ -245,7 +245,7 @@ function Matches({ applied }: { applied: boolean }) {
       return true;
     }
     if (ai.data && !ai.data.key_set) {
-      toast("Add your Anthropic key under Settings → Keys to convert a resume.", "bad", {
+      toast("Set active an AI under Settings → Keys (cloud key or Ollama) to convert a resume.", "bad", {
         label: "Open Keys",
         run: () => go("settings", { tab: "keys" }),
         persist: true,
@@ -276,7 +276,7 @@ function Matches({ applied }: { applied: boolean }) {
       });
       setSelected(job.key);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Claude couldn't convert that resume. Try again in a minute.", "bad");
+      toast(e instanceof Error ? e.message : "That resume didn't convert. Try again in a minute.", "bad");
     } finally {
       setConverting(null);
     }
@@ -287,7 +287,7 @@ function Matches({ applied }: { applied: boolean }) {
     if (!(await consent.ensure())) return;
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? jobs.length : ai.data.limit - ai.data.used) : jobs.length;
     if (ai.data?.limit && left < jobs.length) {
-      toast(`Only ${left} Claude request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI help.`, "bad");
+      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI help.`, "bad");
       return;
     }
     let ok = 0;
@@ -907,8 +907,8 @@ function FitPanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.key_set
-            ? "Add your Anthropic key in Settings, under Keys, and Claude scores how well each match fits your resume."
-            : "Claude reads the posting and your resume and says Apply, Stretch or Skip, with what you have and what's missing."}
+            ? "Set active an AI in Settings → Keys (cloud key or local Ollama), then Pathfinder scores how well each match fits your resume."
+            : "The active AI reads the posting and your resume and says Apply, Stretch or Skip, with what you have and what's missing."}
         </p>
       )}
     </section>
@@ -948,8 +948,8 @@ function ResumePanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.resume_tex_found
-            ? "Upload your LaTeX resume (.tex) in Settings, under Which jobs, and Claude rewrites it for this posting."
-            : "Claude rewrites your base LaTeX resume for this posting, using only facts already in it, and saves a .tex (and a PDF when LaTeX is installed)."}
+            ? "Upload your LaTeX resume (.tex) in Settings, under Which jobs, and the active AI rewrites it for this posting."
+            : "The active AI rewrites your base LaTeX resume for this posting, using only facts already in it, and saves a .tex (and a PDF when LaTeX is installed)."}
         </p>
       )}
       <div className="file-actions convert-actions">

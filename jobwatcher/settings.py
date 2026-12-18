@@ -110,12 +110,16 @@ FIELDS = {
                                  "time you open Pathfinder"),
     ],
     "ai": [
-        ("active_ai", "choice:anthropic,gemini,openai",
-         "Which AI is active for Convert and fit scores. Save that provider's key under Keys, then pick it here "
-         "(or use Set active on the Keys tray). Convert and fit still run on Anthropic until other providers are wired."),
-        ("score_new_matches", "bool", "Ask the active AI for a fit score on each new match (needs that provider's key)"),
+        ("active_ai", "choice:anthropic,gemini,openai,ollama",
+         "Which AI is active for Convert and fit scores. Save a cloud key under Keys and Set active, or pick Ollama "
+         "for a free local model (no key). Anthropic, Gemini, OpenAI, and Ollama all run Convert and fit when active."),
+        ("score_new_matches", "bool", "Ask the active AI for a fit score on each new match (needs that provider's key; Ollama needs none)"),
         ("monthly_limit", "number", "Never use more AI requests than this in a month (fit scores and tailored resumes)"),
-        ("model", "text", "Model id for the active provider (Claude model name when Anthropic is active)"),
+        ("model", "text",
+         "Model id for the active provider. Cloud defaults: Claude / Gemini Flash / gpt-4o-mini. "
+         "For Ollama, use a pulled tag that supports tools (default llama3.1)."),
+        ("ollama_base", "text",
+         "Ollama OpenAI-compatible base URL (default http://127.0.0.1:11434/v1). Only used when Ollama is active."),
         ("resume_tex", "text", "Your base LaTeX resume, in the Pathfinder folder"),
         ("resume_rules", "text", "Your rules for tailoring it (a text file; built-in rules if missing)"),
     ],

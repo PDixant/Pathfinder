@@ -28,11 +28,12 @@ KEYS = {
     "GMAIL_APP_PASSWORD": "Gmail app password",
     "NTFY_TOPIC": "ntfy topic (phone alerts)",
 }
-# Convert / fit / drafts: which saved AI key is active. Anthropic is wired today; others are selectable now.
+# Convert / fit / drafts: which AI is active. Ollama needs no API key (local server).
 AI_PROVIDERS = {
     "anthropic": ("ANTHROPIC_API_KEY", "Anthropic (Claude)"),
     "gemini": ("GEMINI_API_KEY", "Google Gemini"),
     "openai": ("OPENAI_API_KEY", "OpenAI"),
+    "ollama": (None, "Ollama (local)"),
 }
 SOURCES = {}  # name -> "environment", "password store" or ".env", filled by load_keys
 
@@ -48,7 +49,12 @@ def ai_key_name(provider=None, cfg=None):
 
 
 def ai_key_set(cfg=None):
-    return bool(os.environ.get(ai_key_name(cfg=cfg), "").strip())
+    """True when Convert/fit can run for the active provider. Ollama is always ready (no key)."""
+    provider = active_ai_provider(cfg)
+    if provider == "ollama":
+        return True
+    name = ai_key_name(provider=provider, cfg=cfg)
+    return bool(name and os.environ.get(name, "").strip())
 
 
 class NoPasswordStore(ValueError):
