@@ -146,15 +146,31 @@ def test_ollama_tool_call_uses_local_base(cfg, monkeypatch):
     assert out["verdict"] == "APPLY" and "Local" in out["tex"]
 
 
-def test_test_ollama_reports_missing_model(cfg, monkeypatch):
+def test_test_ollama_picks_installed_when_configured_missing(cfg, monkeypatch):
     cfg["ai"]["active_ai"] = "ollama"
-    cfg["ai"]["model"] = "llama3.1"
+    cfg["ai"]["model"] = "qwen2.5"
 
     def get(url, timeout=0):
         assert url.endswith("/v1/models")
-        return _Resp(200, {"data": [{"id": "mistral:latest"}]})
+        return _Resp(200, {"data": [{"id": "mimo-cline:latest"}, {"id": "llama3.1:latest"}]})
 
     monkeypatch.setattr(ai.requests, "get", get)
-    ok, message = ai.test_ollama(cfg)
-    assert ok is False
-    assert "llama3.1" in message and "ollama pull" in message
+    ok, message, model, ids = ai.test_ollama(cfg)
+    assert ok is True
+    assert model == "llama3.1:latest"  # prefer llama3.1 over mimo when qwen missing
+    assert "llama3.1:latest" in ids
+    assert "qwen2.5" in message and "llama3.1:latest" in message
+
+
+def test_prefer_ollama_keeps_installed_preferred(cfg):
+    ids = ["mimo-cline:latest", "llama3.1:latest", "mimo-v2.6:9b-q4_K_M"]
+    assert ai.prefer_ollama_model(ids, "mimo-cline:latest") == "mimo-cline:latest"
+    assert ai.prefer_ollama_model(ids, "claude-sonnet-5-5") == "llama3.1:latest"
+    assert ai.resolve_model_for_provider(
+        {**cfg, "ai": {**cfg["ai"], "active_ai": "ollama", "model": "claude-sonnet-5-5"}},
+        "ollama", ollama_ids=ids,
+    ) == "llama3.1:latest"
+    assert ai.resolve_model_for_provider(
+        {**cfg, "ai": {**cfg["ai"], "active_ai": "anthropic", "model": "mimo-cline:latest"}},
+        "anthropic",
+    ) == "claude-sonnet-5-5"

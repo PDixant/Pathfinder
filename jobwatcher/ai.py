@@ -250,27 +250,78 @@ def _claude_retired(model_id):
     return any(low.startswith(prefix) for prefix in _ANTHROPIC_RETIRED_PREFIXES)
 
 
-def model_for(cfg):
-    """Model id for the active provider. Uses ai.model when it matches that family."""
-    provider = keystore.active_ai_provider(cfg)
-    configured = str((cfg.get("ai") or {}).get("model") or "").strip()
-    low = configured.lower()
+_CLOUD_PREFIXES = ("claude", "gemini", "gpt", "o1", "o3", "o4", "chatgpt")
+# Prefer these when auto-picking among pulled Ollama tags (tools-friendly first).
+_OLLAMA_PREFER = ("qwen2.5", "llama3.2", "mistral-nemo", "llama3.1", "mistral", "qwen", "mimo")
+
+
+def model_matches_provider(provider, model):
+    """True when model looks like it belongs to that provider family."""
+    low = (model or "").strip().lower()
+    if not low:
+        return False
     if provider == "anthropic":
-        if configured and low.startswith("claude") and not _claude_retired(low):
-            return configured
-        return DEFAULT_MODELS["anthropic"]
+        return low.startswith("claude") and not _claude_retired(low)
     if provider == "gemini":
-        if configured and "gemini" in low and low not in _GEMINI_RETIRED:
-            return configured
-        return DEFAULT_MODELS["gemini"]
-    if provider == "openai" and (not configured or low.startswith(("gpt", "o1", "o3", "o4", "chatgpt"))):
-        return configured or DEFAULT_MODELS["openai"]
+        return "gemini" in low and low not in _GEMINI_RETIRED
+    if provider == "openai":
+        return low.startswith(("gpt", "o1", "o3", "o4", "chatgpt"))
     if provider == "ollama":
-        # Any local tag is fine; only swap when ai.model still looks like a cloud id.
-        if configured and not low.startswith(("claude", "gemini", "gpt", "o1", "o3", "o4", "chatgpt")):
-            return configured
-        return DEFAULT_MODELS["ollama"]
-    return DEFAULT_MODELS[provider]
+        return not low.startswith(_CLOUD_PREFIXES)
+    return False
+
+
+def model_for(cfg, provider=None):
+    """Model id for the active provider. Uses ai.model when it matches that family."""
+    provider = provider or keystore.active_ai_provider(cfg)
+    configured = str((cfg.get("ai") or {}).get("model") or "").strip()
+    if model_matches_provider(provider, configured):
+        return configured
+    return DEFAULT_MODELS.get(provider) or DEFAULT_MODELS["anthropic"]
+
+
+def list_ollama_models(cfg=None, timeout=8):
+    """Tags reported by the local Ollama OpenAI-compatible /models endpoint."""
+    base = ollama_base(cfg)
+    try:
+        r = requests.get(f"{base}/models", timeout=timeout)
+    except requests.RequestException:
+        return []
+    if r.status_code >= 400:
+        return []
+    try:
+        return [str(m.get("id")) for m in (r.json().get("data") or [])
+                if isinstance(m, dict) and m.get("id")]
+    except ValueError:
+        return []
+
+
+def prefer_ollama_model(installed, preferred=None):
+    """Pick a pulled tag: keep preferred if installed, else a tools-friendly name, else first."""
+    ids = [str(i) for i in (installed or []) if i]
+    pref = (preferred or "").strip()
+    if pref:
+        if pref in ids:
+            return pref
+        for i in ids:
+            if i.startswith(pref + ":") or pref.startswith(i + ":"):
+                return i
+    for needle in _OLLAMA_PREFER:
+        for i in ids:
+            low = i.lower()
+            if low == needle or low.startswith(needle + ":"):
+                return i
+    return ids[0] if ids else DEFAULT_MODELS["ollama"]
+
+
+def resolve_model_for_provider(cfg, provider, *, ollama_ids=None):
+    """Model to write into settings when switching to this provider."""
+    configured = str((cfg.get("ai") or {}).get("model") or "").strip()
+    if provider == "ollama":
+        ids = list(ollama_ids) if ollama_ids is not None else list_ollama_models(cfg)
+        pref = configured if model_matches_provider("ollama", configured) else None
+        return prefer_ollama_model(ids, pref)
+    return model_for(cfg, provider=provider)
 
 
 def _strict_schema(node):
@@ -477,28 +528,40 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
 
 
 def test_ollama(cfg=None):
-    """Ping the local Ollama OpenAI-compatible /models endpoint. Returns (ok, message)."""
+    """Ping local Ollama. Returns (ok, message, model, installed_ids).
+
+    When the configured model is missing but other tags are pulled, message says which
+    tag would be used — callers that activate Ollama should persist that pick.
+    """
     cfg = cfg or {}
     base = ollama_base(cfg)
-    model = model_for({**cfg, "ai": {**(cfg.get("ai") or {}), "active_ai": "ollama"}})
+    configured = str((cfg.get("ai") or {}).get("model") or "").strip()
     try:
         r = requests.get(f"{base}/models", timeout=8)
     except requests.RequestException as exc:
-        return False, (f"Could not reach Ollama at {base} ({exc.__class__.__name__}). "
-                       "Install from https://ollama.com/download , start it, then Test again.")
+        return (False,
+                f"Could not reach Ollama at {base} ({exc.__class__.__name__}). "
+                "Install from https://ollama.com/download , start it, then Test again.",
+                model_for({**cfg, "ai": {**(cfg.get("ai") or {}), "active_ai": "ollama"}}),
+                [])
     if r.status_code >= 400:
-        return False, f"Ollama answered {r.status_code} at {base}/models."
+        return False, f"Ollama answered {r.status_code} at {base}/models.", model_for(cfg), []
     try:
-        ids = [m.get("id") for m in (r.json().get("data") or []) if isinstance(m, dict)]
+        ids = [str(m.get("id")) for m in (r.json().get("data") or [])
+               if isinstance(m, dict) and m.get("id")]
     except ValueError:
         ids = []
-    if model and ids and model not in ids and not any(str(i).startswith(model + ":") for i in ids if i):
-        sample = ", ".join(str(i) for i in ids[:6] if i) or "(none)"
-        return False, (f"Ollama is up, but {model} is not pulled. Run `ollama pull {model}`. "
-                       f"Installed: {sample}.")
-    if ids:
-        return True, f"Ollama is up at {base}. Model for Convert: {model}."
-    return True, f"Ollama is up at {base}. Pull a tool-capable model (e.g. `ollama pull {model}`)."
+    model = prefer_ollama_model(ids, configured if model_matches_provider("ollama", configured) else None)
+    if not ids:
+        return True, (f"Ollama is up at {base}. Pull a tool-capable model "
+                      f"(e.g. `ollama pull {DEFAULT_MODELS['ollama']}`), then Set active again."), model, ids
+    if configured and model != configured and not any(
+            configured == i or i.startswith(configured + ":") or configured.startswith(i + ":")
+            for i in ids):
+        sample = ", ".join(ids[:6])
+        return True, (f"Ollama is up. {configured} is not pulled — will use {model} "
+                      f"(installed: {sample}). Set active to save that Model."), model, ids
+    return True, f"Ollama is up at {base}. Model for Convert: {model}.", model, ids
 
 
 def tool_call(payload, timeout=180):
@@ -888,5 +951,6 @@ __all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "tool_def", "
            "FIT_RULES", "DEFAULT_RESUME_RULES", "UNTRUSTED", "posting_block", "consented", "give_consent",
            "unsafe_tex", "latex_command", "needs_unicode_engine", "ensure_tex_program_comment",
            "overleaf_compiler_tip", "CONSENT_NEEDED",
-           "model_for", "DEFAULT_MODELS", "ollama_base", "chat_completions_url",
+           "model_for", "model_matches_provider", "list_ollama_models", "prefer_ollama_model",
+           "resolve_model_for_provider", "DEFAULT_MODELS", "ollama_base", "chat_completions_url",
            "test_ollama", "DEFAULT_OLLAMA_BASE"]

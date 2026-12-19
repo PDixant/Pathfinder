@@ -1422,15 +1422,26 @@ function Keys() {
   const [busyActive, setBusyActive] = useState(false);
   const [ollamaTest, setOllamaTest] = useState<{ ok: boolean; message: string } | null>(null);
   const [ollamaBusy, setOllamaBusy] = useState(false);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [ollamaModel, setOllamaModel] = useState("");
 
   const setActive = async (provider: AiProvider) => {
     setBusyActive(true);
     try {
-      await send("ai/provider", "PUT", { provider });
+      const out = await send<{ ai_provider: string; model?: string; ollama_models?: string[] }>(
+        "ai/provider", "PUT", { provider },
+      );
+      if (out.ollama_models) setOllamaModels(out.ollama_models);
+      if (out.model) setOllamaModel(out.model);
       await client.invalidateQueries({ queryKey: ["keys"] });
       client.invalidateQueries({ queryKey: ["settings"] });
       client.invalidateQueries({ queryKey: ["ai"] });
-      toast(`${AI_SHORT[provider]} is active.`, "good");
+      toast(
+        out.model
+          ? `${AI_SHORT[provider]} is active — Model set to ${out.model}.`
+          : `${AI_SHORT[provider]} is active.`,
+        "good",
+      );
     } catch (e) {
       toast(e instanceof Error ? e.message : "That didn't go through. Try again.", "bad");
     } finally {
@@ -1441,11 +1452,33 @@ function Keys() {
   const testOllama = async () => {
     setOllamaBusy(true);
     try {
-      setOllamaTest(await send<{ ok: boolean; message: string }>("ai/ollama/test", "POST"));
+      const out = await send<{ ok: boolean; message: string; model?: string; models?: string[]; saved_model?: string }>(
+        "ai/ollama/test", "POST",
+      );
+      setOllamaTest(out);
+      if (out.models) setOllamaModels(out.models);
+      if (out.model) setOllamaModel(out.model);
+      if (out.saved_model) {
+        client.invalidateQueries({ queryKey: ["settings"] });
+        client.invalidateQueries({ queryKey: ["ai"] });
+      }
     } catch (e) {
       setOllamaTest({ ok: false, message: e instanceof Error ? e.message : "Could not reach Ollama." });
     } finally {
       setOllamaBusy(false);
+    }
+  };
+
+  const pickOllamaModel = async (tag: string) => {
+    setOllamaModel(tag);
+    try {
+      await send("settings", "PUT", { changes: { ai: { model: tag, active_ai: "ollama" } } });
+      await client.invalidateQueries({ queryKey: ["settings"] });
+      client.invalidateQueries({ queryKey: ["ai"] });
+      client.invalidateQueries({ queryKey: ["keys"] });
+      toast(`Model set to ${tag}.`, "good");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't save that model.", "bad");
     }
   };
 
@@ -1498,8 +1531,8 @@ function Keys() {
               <External href="https://ollama.com/search?c=tools">Models with tools</External>
               {" · "}
               <External href="https://github.com/ollama/ollama/blob/main/docs/api.md">API docs</External>
-              . Pull any tool-capable tag you like (e.g. <code>ollama pull qwen2.5</code>), put that exact name under{" "}
-              <strong>AI help → Model</strong>, then Set active. Default base URL{" "}
+              . Set active picks a tag you already pulled and writes it under{" "}
+              <strong>Claude and email → Model</strong>. Or choose one below after Test. Default base URL{" "}
               <code>http://127.0.0.1:11434/v1</code>.
             </small>
             <small className="key-state on">
@@ -1519,6 +1552,22 @@ function Keys() {
                 </button>
               )}
             </div>
+            {ollamaModels.length > 0 && (
+              <label className="field" style={{ marginTop: 10, width: "100%" }}>
+                <span className="field-label"><span>Pulled models</span></span>
+                <select
+                  className="select"
+                  value={ollamaModel && ollamaModels.includes(ollamaModel) ? ollamaModel : ollamaModels[0]}
+                  onChange={(e) => pickOllamaModel(e.target.value)}
+                  disabled={ollamaBusy || busyActive}
+                  aria-label="Ollama model for Convert"
+                >
+                  {ollamaModels.map((tag) => (
+                    <option key={tag} value={tag}>{tag}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             {ollamaTest && (
               <p className={ollamaTest.ok ? "key-result ok" : "key-result bad"} role="status">
                 <Icon name={ollamaTest.ok ? "check" : "alert"} />

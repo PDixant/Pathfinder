@@ -7,7 +7,8 @@ import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, 
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
 import { FitBadge, Flags, GapList, MatchCell, MatchReasons, payText, WORKPLACES, type GapBrief } from "../components/Fit";
-import { setWork, toast, useLatestRun } from "../live";
+import { toast, useLatestRun } from "../live";
+import { convertMany, convertOne, convertProgressLabel, useConvert } from "../convert";
 import { AppColumnDef, Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
 import { ago, day, formatCompactPay, foundAt, fromRun, n, plural, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
@@ -231,8 +232,9 @@ function Matches({ applied }: { applied: boolean }) {
   });
   const [picks, setPicks] = useState<string[]>([]); // ticked, to look up or write to together
   const [writing, setWriting] = useState<string | null>(null); // the match the Message window is about
-  const [converting, setConverting] = useState<string | null>(null); // key of the resume convert in flight
-  const [convertBatch, setConvertBatch] = useState<{ current: number; total: number } | null>(null);
+  // Convert state lives in convert.ts so leaving Jobs (Settings, etc.) does not drop the run.
+  const convertState = useConvert();
+  const converting = convertState.key;
   const ai = useAi();
   const consent = useClaudeConsent();
   const warnConvertSetup = useCallback(() => {
@@ -262,31 +264,15 @@ function Matches({ applied }: { applied: boolean }) {
   const convertResume = useCallback(async (job: Job) => {
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
-    setConverting(job.key);
-    setConvertBatch(null);
-    try {
-      const saved = await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
-      await client.invalidateQueries({ queryKey: ["jobs"] });
-      client.invalidateQueries({ queryKey: ["ai"] });
-      client.invalidateQueries({ queryKey: ["job-details", job.key] });
-      const name = (saved.pdf || saved.tex).split("/").pop() || saved.tex;
-      const tip = saved.overleaf || saved.problem;
-      toast(
-        tip
-          ? `Converted resume saved for ${job.company} as ${name}. ${tip}`
-          : `Converted resume saved for ${job.company} as ${name}.`,
-        tip && !saved.pdf ? "bad" : "good",
-        {
-          label: saved.pdf ? "Open PDF" : "Open resume",
-          run: () => openSavedResume(saved),
-        },
-      );
-      setSelected(job.key);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "That resume didn't convert. Try again in a minute.", "bad");
-    } finally {
-      setConverting(null);
-    }
+    await convertOne(job, {
+      openSaved: openSavedResume,
+      after: async () => {
+        await client.invalidateQueries({ queryKey: ["jobs"] });
+        client.invalidateQueries({ queryKey: ["ai"] });
+        client.invalidateQueries({ queryKey: ["job-details", job.key] });
+        setSelected(job.key);
+      },
+    });
   }, [warnConvertSetup, consent, client, openSavedResume]);
   const convertPicked = useCallback(async (jobs: Job[]) => {
     if (!jobs.length) return;
@@ -294,77 +280,24 @@ function Matches({ applied }: { applied: boolean }) {
     if (!(await consent.ensure())) return;
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? jobs.length : ai.data.limit - ai.data.used) : jobs.length;
     if (ai.data?.limit && left < jobs.length) {
-      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI help.`, "bad");
+      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Claude and email → Model.`, "bad");
       return;
     }
-    let ok = 0;
-    let fail = 0;
-    let firstSaved: Pick<Tailored, "tex" | "pdf"> | null = null;
-    for (let i = 0; i < jobs.length; i++) {
-      const job = jobs[i];
-      setConverting(job.key);
-      setConvertBatch({ current: i + 1, total: jobs.length });
-      try {
-        const saved = await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
-        ok += 1;
-        firstSaved ??= { tex: saved.tex, pdf: saved.pdf };
-      } catch {
-        fail += 1;
-      }
-    }
-    setConverting(null);
-    setConvertBatch(null);
-    await client.invalidateQueries({ queryKey: ["jobs"] });
-    client.invalidateQueries({ queryKey: ["ai"] });
-    setPicks([]);
-    const openAction = firstSaved
-      ? {
-          label: (ok === 1 && firstSaved.pdf ? "Open PDF" : ok === 1 ? "Open resume" : "Show in folder") as string,
-          run: () => openSavedResume(firstSaved!, ok !== 1),
-        }
-      : undefined;
-    if (ok && !fail) {
-      toast(ok === 1 ? "Converted 1 resume into your Tailored resumes folder." : `Converted ${ok} resumes into your Tailored resumes folder.`,
-        "good", openAction);
-    } else if (ok) toast(`Converted ${ok}, ${fail} failed.`, "bad", openAction);
-    else toast("None of those resumes converted. Try one at a time.", "bad");
+    await convertMany(jobs, {
+      openSaved: openSavedResume,
+      after: async () => {
+        await client.invalidateQueries({ queryKey: ["jobs"] });
+        client.invalidateQueries({ queryKey: ["ai"] });
+        setPicks([]);
+      },
+    });
   }, [warnConvertSetup, consent, ai.data, client, openSavedResume]);
-  const convertingJob = converting ? jobs.data?.find((j) => j.key === converting) : null;
-  const convertProgressLabel = convertBatch
-    ? `Converting ${convertBatch.current} of ${convertBatch.total}`
-    : convertingJob
-      ? `Converting ${convertingJob.company}`
-      : converting
-        ? "Converting resume"
-        : null;
-  // Soft fill toward ~90% over ~55s for a single Convert (and within each batch item), so the
-  // top bar shows a real progress line like a job pull — not only a text notice.
-  const [convertSoft, setConvertSoft] = useState(0);
-  useEffect(() => {
-    if (!converting) {
-      setConvertSoft(0);
-      return;
-    }
-    const started = Date.now();
-    const tick = window.setInterval(() => {
-      const t = (Date.now() - started) / 55_000;
-      setConvertSoft(Math.min(0.92, 1 - Math.exp(-2.4 * t)));
-    }, 200);
-    return () => window.clearInterval(tick);
-  }, [converting, convertBatch?.current]);
-  const convertShare = convertBatch
-    ? Math.min(0.99, (convertBatch.current - 1 + convertSoft) / convertBatch.total)
+  const convertProgressLabelText = convertProgressLabel(convertState);
+  const convertShare = convertState.batch
+    ? Math.min(0.99, (convertState.batch.current - 1 + convertState.soft) / convertState.batch.total)
     : converting
-      ? convertSoft
+      ? convertState.soft
       : null;
-  useEffect(() => {
-    if (!converting || !convertProgressLabel) {
-      setWork(null);
-      return;
-    }
-    setWork({ kind: "convert", label: convertProgressLabel, share: convertShare });
-    return () => setWork(null);
-  }, [converting, convertProgressLabel, convertShare]);
   // The Fit column is for Claude's fit check; it shows only once some job has one.
   const withFit = Boolean(jobs.data?.some((j) => j.fit));
   const openTailoredResume = useCallback(async (job: Job) => {
@@ -435,16 +368,16 @@ function Matches({ applied }: { applied: boolean }) {
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
         onConvertPicked={convertPicked} converting={Boolean(converting)}
-        convertingLabel={convertProgressLabel ?? undefined} />}
-      {converting && convertProgressLabel && (
+        convertingLabel={convertProgressLabelText ?? undefined} />}
+      {converting && convertProgressLabelText && (
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
           <div className="convert-progress-body">
             <span>
-              {convertProgressLabel}…
+              {convertProgressLabelText}…
               {convertShare != null ? ` ${Math.round(convertShare * 100)}%.` : ""} About a minute each.
             </span>
-            <LineProgress share={convertShare} label={convertProgressLabel} />
+            <LineProgress share={convertShare} label={convertProgressLabelText} />
           </div>
         </div>
       )}
