@@ -264,22 +264,32 @@ function Matches({ applied }: { applied: boolean }) {
   const convertResume = useCallback(async (job: Job) => {
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
+    const pending = (convertState.key ? 1 : 0) + convertState.waiting;
+    const already = job.key === convertState.key || convertState.queuedKeys.includes(job.key);
+    if (!already && ai.data?.limit) {
+      const left = Math.max(0, ai.data.limit - ai.data.used - pending);
+      if (left < 1) {
+        toast("No AI requests left this month. Raise the limit under Settings → Claude and email → Model.", "bad");
+        return;
+      }
+    }
     await convertOne(job, {
       openSaved: openSavedResume,
       after: async () => {
         await client.invalidateQueries({ queryKey: ["jobs"] });
         client.invalidateQueries({ queryKey: ["ai"] });
         client.invalidateQueries({ queryKey: ["job-details", job.key] });
-        setSelected(job.key);
       },
     });
-  }, [warnConvertSetup, consent, client, openSavedResume]);
+  }, [warnConvertSetup, consent, client, openSavedResume, convertState.key, convertState.waiting, convertState.queuedKeys, ai.data]);
   const convertPicked = useCallback(async (jobs: Job[]) => {
     if (!jobs.length) return;
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
-    const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? jobs.length : ai.data.limit - ai.data.used) : jobs.length;
-    if (ai.data?.limit && left < jobs.length) {
+    const pending = (convertState.key ? 1 : 0) + convertState.waiting;
+    const fresh = jobs.filter((job) => job.key !== convertState.key && !convertState.queuedKeys.includes(job.key));
+    const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? fresh.length : ai.data.limit - ai.data.used - pending) : fresh.length;
+    if (ai.data?.limit && left < fresh.length) {
       toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Claude and email → Model.`, "bad");
       return;
     }
@@ -288,10 +298,10 @@ function Matches({ applied }: { applied: boolean }) {
       after: async () => {
         await client.invalidateQueries({ queryKey: ["jobs"] });
         client.invalidateQueries({ queryKey: ["ai"] });
-        setPicks([]);
       },
     });
-  }, [warnConvertSetup, consent, ai.data, client, openSavedResume]);
+    setPicks([]);
+  }, [warnConvertSetup, consent, ai.data, client, openSavedResume, convertState.key, convertState.waiting, convertState.queuedKeys]);
   const convertProgressLabelText = convertProgressLabel(convertState);
   const convertShare = convertState.batch
     ? Math.min(0.99, (convertState.batch.current - 1 + convertState.soft) / convertState.batch.total)
@@ -320,10 +330,11 @@ function Matches({ applied }: { applied: boolean }) {
       onConvert: convertResume,
       onOpen: openTailoredResume,
       convertingKey: converting,
+      queuedKeys: convertState.queuedKeys,
       ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
     }),
-    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, converting, ai.data],
+    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, converting, convertState.queuedKeys, ai.data],
   );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
@@ -367,15 +378,15 @@ function Matches({ applied }: { applied: boolean }) {
       <ActiveFilterStrip chips={chips} onClear={() => setFilters(defaults)} />
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
-        onConvertPicked={convertPicked} converting={Boolean(converting)}
-        convertingLabel={convertProgressLabelText ?? undefined} />}
+        onConvertPicked={convertPicked} converting={Boolean(converting)} />}
       {converting && convertProgressLabelText && (
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
           <div className="convert-progress-body">
             <span>
               {convertProgressLabelText}…
-              {convertShare != null ? ` ${Math.round(convertShare * 100)}%.` : ""} About a minute each.
+              {convertShare != null ? ` ${Math.round(convertShare * 100)}%.` : ""}
+              {convertState.waiting ? ` ${convertState.waiting} more waiting.` : ""} About a minute each. Click Convert on another job to add it to the queue.
             </span>
             <LineProgress share={convertShare} label={convertProgressLabelText} />
           </div>
@@ -511,6 +522,7 @@ type ConvertResume = {
   onConvert: (job: Job) => void;
   onOpen: (job: Job) => void;
   convertingKey: string | null;
+  queuedKeys: string[];
   ready: boolean;
   missingTex: boolean;
 };
@@ -606,6 +618,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;
+        const queued = convert.queuedKeys.includes(job.key);
         return (
           <span className="resume-cell">
             {job.tailored && !busy && (
@@ -625,18 +638,24 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
             <button
               type="button"
               className={`text-button convert-resume ${convert.missingTex ? "needs-tex" : ""}`}
-              disabled={busy || (Boolean(convert.convertingKey) && !busy)}
+              disabled={busy || queued}
               title={convert.missingTex
                 ? "Needs a LaTeX resume (.tex) under Settings → Which jobs"
-                : job.tailored
-                  ? "Convert your resume again for this posting"
-                  : "Rewrite your LaTeX resume for this posting"}
+                : queued
+                  ? "Waiting in the Convert queue"
+                  : job.tailored
+                    ? "Convert your resume again for this posting"
+                    : convert.convertingKey
+                      ? "Add this posting to the Convert queue"
+                      : "Rewrite your LaTeX resume for this posting"}
               aria-label={convert.missingTex
                 ? `Convert resume for ${job.title} (needs a .tex upload)`
-                : `${job.tailored ? "Convert resume again" : "Convert resume"} for ${job.title}`}
+                : queued
+                  ? `Convert queued for ${job.title}`
+                  : `${job.tailored ? "Convert resume again" : "Convert resume"} for ${job.title}`}
               onClick={(e) => { e.stopPropagation(); convert.onConvert(job); }}
             >
-              {busy ? "Converting…" : convert.missingTex ? (
+              {busy ? "Converting…" : queued ? "Queued" : convert.missingTex ? (
                 <><Icon name="alert" size={13} /> Convert</>
               ) : job.tailored ? "Convert again" : "Convert"}
             </button>
@@ -894,14 +913,32 @@ function FitPanel({ job }: { job: Job }) {
 function ResumePanel({ job }: { job: Job }) {
   const details = useDetails(job);
   const ai = useAi();
-  const { busy, run, dialog } = useClaude(job, "tailor");
+  const client = useQueryClient();
+  const consent = useClaudeConsent();
+  const convertState = useConvert();
+  const converting = convertState.key === job.key;
+  const queued = convertState.queuedKeys.includes(job.key);
   const t = details.data?.tailored;
   const open = (path: string, folder = false) =>
     send("files/open", "POST", { path, folder }).catch((e) => toast(e instanceof Error ? e.message : "That file didn't open.", "bad"));
   const ready = ai.data?.key_set && ai.data.resume_tex_found;
+  const run = async () => {
+    if (!(await consent.ensure())) return;
+    await convertOne(job, {
+      openSaved: (saved) => {
+        send("files/open", "POST", { path: saved.pdf || saved.tex })
+          .catch((e) => toast(e instanceof Error ? e.message : "That file didn't open.", "bad"));
+      },
+      after: async () => {
+        await client.invalidateQueries({ queryKey: ["jobs"] });
+        client.invalidateQueries({ queryKey: ["ai"] });
+        client.invalidateQueries({ queryKey: ["job-details", job.key] });
+      },
+    });
+  };
   return (
     <section className="sheet-section" aria-labelledby="resume-title">
-      {dialog}
+      {consent.dialog}
       <h3 id="resume-title">Tailored resume</h3>
       {t ? (
         <>
@@ -931,11 +968,13 @@ function ResumePanel({ job }: { job: Job }) {
         </p>
       )}
       <div className="file-actions convert-actions">
-        <button className="button small" onClick={run} disabled={busy || !ready}
-          title={ai.data && !ai.data.resume_tex_found ? "Upload a LaTeX resume (.tex) under Settings → Which jobs first" : undefined}>
-          {busy ? "Writing your resume, about a minute" : t ? "Convert again" : "Convert resume"}
+        <button className="button small" onClick={() => void run()} disabled={!ready || converting || queued}
+          title={ai.data && !ai.data.resume_tex_found ? "Upload a LaTeX resume (.tex) under Settings → Which jobs first"
+            : queued ? "Waiting in the Convert queue"
+            : convertState.busy && !converting ? "Add this posting to the Convert queue" : undefined}>
+          {converting ? "Writing your resume, about a minute" : queued ? "Queued" : t ? "Convert again" : "Convert resume"}
         </button>
-        {busy && <LineProgress share={null} label="Writing your resume" />}
+        {converting && <LineProgress share={null} label="Writing your resume" />}
       </div>
     </section>
   );

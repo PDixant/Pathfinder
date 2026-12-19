@@ -1,4 +1,5 @@
-/** Convert resumes outside the Jobs screen so leaving Jobs does not drop progress. */
+/** Convert resumes outside the Jobs screen so leaving Jobs does not drop progress.
+ *  One convert runs at a time. Clicking Convert while one is running adds that job to the queue. */
 import { useSyncExternalStore } from "react";
 import { send, type Job, type Tailored } from "./api";
 import { setWork, toast } from "./live";
@@ -9,20 +10,50 @@ export type ConvertState = {
   key: string | null;
   company: string | null;
   batch: ConvertBatch | null;
+  queuedKeys: string[];
+  waiting: number;
   soft: number;
   busy: boolean;
 };
 
 type OpenSaved = (saved: Pick<Tailored, "tex" | "pdf">, folder?: boolean) => void;
 
-let state: ConvertState = { key: null, company: null, batch: null, soft: 0, busy: false };
+type QueueItem = {
+  job: Job;
+  openSaved: OpenSaved;
+  after?: () => void | Promise<void>;
+};
+
+const idle: ConvertState = {
+  key: null, company: null, batch: null, queuedKeys: [], waiting: 0, soft: 0, busy: false,
+};
+
+let state: ConvertState = { ...idle };
 const listeners = new Set<() => void>();
 let softTimer = 0;
 let softStarted = 0;
+let queue: QueueItem[] = [];
+let pumping = false;
+let done = 0;
+let ok = 0;
+let fail = 0;
+let firstSaved: Pick<Tailored, "tex" | "pdf"> | null = null;
+let lastError: string | null = null;
+let lastOpen: OpenSaved | null = null;
 
 function emit() {
   listeners.forEach((l) => l());
   publishWork();
+}
+
+function queuedKeys() {
+  return queue.map((item) => item.job.key);
+}
+
+function batchNow(): ConvertBatch | null {
+  const total = done + (state.key ? 1 : 0) + queue.length;
+  if (total <= 1) return null;
+  return { current: Math.min(total, done + 1), total };
 }
 
 function publishWork() {
@@ -57,22 +88,31 @@ function stopSoft() {
   softTimer = 0;
 }
 
-function begin(job: Job, batch: ConvertBatch | null) {
-  state = { key: job.key, company: job.company, batch, soft: 0, busy: true };
-  startSoft();
-  emit();
-}
-
-function advanceBatch(job: Job, batch: ConvertBatch) {
-  state = { key: job.key, company: job.company, batch, soft: 0, busy: true };
+function show(job: Job) {
+  const waiting = queue.length;
+  const keys = queuedKeys();
+  state = {
+    key: job.key,
+    company: job.company,
+    batch: null,
+    queuedKeys: keys,
+    waiting,
+    soft: 0,
+    busy: true,
+  };
+  state = { ...state, batch: batchNow() };
   startSoft();
   emit();
 }
 
 function end() {
   stopSoft();
-  state = { key: null, company: null, batch: null, soft: 0, busy: false };
+  state = { ...idle, queuedKeys: [] };
   emit();
+}
+
+function alreadyQueued(key: string) {
+  return state.key === key || queue.some((item) => item.job.key === key);
 }
 
 export function useConvert(): ConvertState {
@@ -92,69 +132,73 @@ export function convertProgressLabel(c: ConvertState): string | null {
   return "Converting resume";
 }
 
-export async function convertOne(
-  job: Job,
-  opts: { openSaved: OpenSaved; after?: () => void | Promise<void> },
-): Promise<void> {
-  if (state.busy) {
-    toast("A convert is already running — wait for it to finish.", "info");
-    return;
+function enqueue(jobs: Job[], opts: { openSaved: OpenSaved; after?: () => void | Promise<void> }) {
+  let added = 0;
+  for (const job of jobs) {
+    if (alreadyQueued(job.key)) continue;
+    queue.push({ job, openSaved: opts.openSaved, after: opts.after });
+    added += 1;
+    lastOpen = opts.openSaved;
   }
-  begin(job, null);
-  try {
-    const saved = await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
-    await opts.after?.();
-    const name = (saved.pdf || saved.tex).split("/").pop() || saved.tex;
-    const tip = saved.overleaf || saved.problem;
-    toast(
-      tip
-        ? `Converted resume saved for ${job.company} as ${name}. ${tip}`
-        : `Converted resume saved for ${job.company} as ${name}.`,
-      tip && !saved.pdf ? "bad" : "good",
-      {
-        label: saved.pdf ? "Open PDF" : "Open resume",
-        run: () => opts.openSaved(saved),
-      },
-    );
-  } catch (e) {
-    toast(e instanceof Error ? e.message : "That resume didn't convert. Try again in a minute.", "bad");
-  } finally {
-    end();
+  if (state.key) {
+    state = { ...state, queuedKeys: queuedKeys(), waiting: queue.length, batch: batchNow() };
+    emit();
   }
+  return added;
 }
 
-export async function convertMany(
-  jobs: Job[],
-  opts: { openSaved: OpenSaved; after?: () => void | Promise<void> },
-): Promise<void> {
-  if (!jobs.length) return;
-  if (state.busy) {
-    toast("A convert is already running — wait for it to finish.", "info");
-    return;
-  }
-  let ok = 0;
-  let fail = 0;
-  let firstSaved: Pick<Tailored, "tex" | "pdf"> | null = null;
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  done = 0;
+  ok = 0;
+  fail = 0;
+  firstSaved = null;
+  lastError = null;
   try {
-    for (let i = 0; i < jobs.length; i++) {
-      const job = jobs[i];
-      advanceBatch(job, { current: i + 1, total: jobs.length });
+    while (queue.length) {
+      const item = queue.shift()!;
+      show(item.job);
       try {
-        const saved = await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(job.key)}`, "POST");
+        const saved = await send<Tailored>(`jobs/tailor?key=${encodeURIComponent(item.job.key)}`, "POST");
         ok += 1;
         firstSaved ??= { tex: saved.tex, pdf: saved.pdf };
-      } catch {
+        lastOpen = item.openSaved;
+        await item.after?.();
+        if (ok + fail === 1 && !queue.length) {
+          const name = (saved.pdf || saved.tex).split("/").pop() || saved.tex;
+          const tip = saved.overleaf || saved.problem;
+          toast(
+            tip
+              ? `Converted resume saved for ${item.job.company} as ${name}. ${tip}`
+              : `Converted resume saved for ${item.job.company} as ${name}.`,
+            tip && !saved.pdf ? "bad" : "good",
+            {
+              label: saved.pdf ? "Open PDF" : "Open resume",
+              run: () => item.openSaved(saved),
+            },
+          );
+        }
+      } catch (e) {
         fail += 1;
+        lastError = e instanceof Error ? e.message : "That resume didn't convert. Try again in a minute.";
+        if (ok + fail === 1 && !queue.length) toast(lastError, "bad");
       }
+      done += 1;
     }
   } finally {
+    pumping = false;
     end();
   }
-  await opts.after?.();
-  const openAction = firstSaved
+  if (queue.length) {
+    void pump();
+    return;
+  }
+  if (ok + fail <= 1) return;
+  const openAction = firstSaved && lastOpen
     ? {
         label: (ok === 1 && firstSaved.pdf ? "Open PDF" : ok === 1 ? "Open resume" : "Show in folder") as string,
-        run: () => opts.openSaved(firstSaved!, ok !== 1),
+        run: () => lastOpen!(firstSaved!, ok !== 1),
       }
     : undefined;
   if (ok && !fail) {
@@ -166,5 +210,40 @@ export async function convertMany(
       openAction,
     );
   } else if (ok) toast(`Converted ${ok}, ${fail} failed.`, "bad", openAction);
-  else toast("None of those resumes converted. Try one at a time.", "bad");
+  else toast(lastError || "None of those resumes converted. Try one at a time.", "bad");
+}
+
+export async function convertOne(
+  job: Job,
+  opts: { openSaved: OpenSaved; after?: () => void | Promise<void> },
+): Promise<void> {
+  if (alreadyQueued(job.key)) {
+    toast(state.key === job.key ? "That resume is already converting." : "That resume is already in the Convert queue.", "info");
+    return;
+  }
+  const waiting = state.busy;
+  enqueue([job], opts);
+  if (waiting) {
+    toast(`Queued Convert for ${job.title}. ${queue.length} waiting.`, "info");
+    return;
+  }
+  await pump();
+}
+
+export async function convertMany(
+  jobs: Job[],
+  opts: { openSaved: OpenSaved; after?: () => void | Promise<void> },
+): Promise<void> {
+  if (!jobs.length) return;
+  const waiting = state.busy;
+  const added = enqueue(jobs, opts);
+  if (!added) {
+    toast("Those resumes are already converting or waiting.", "info");
+    return;
+  }
+  if (waiting) {
+    toast(`Queued ${added} more Convert${added === 1 ? "" : "s"}. ${queue.length} waiting.`, "info");
+    return;
+  }
+  await pump();
 }
