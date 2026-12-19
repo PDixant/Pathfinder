@@ -137,12 +137,15 @@ def test_analytics_chart_fills_stay_off_paper_white():
 
 
 def test_settings_sources_keep_one_copy_and_a_quiet_switch():
-    """Settings load: one Copy TOML, no per-field Copy, PDF/.tex uploads stay separate, toasts can wait."""
+    """Settings load: Copy TOML and per-field Copy, PDF/.tex uploads stay separate, toasts can wait."""
     root = Path(__file__).resolve().parents[1]
     settings = (root / "ui" / "src" / "screens" / "Settings.tsx").read_text(encoding="utf-8")
+    table = (root / "ui" / "src" / "components" / "Table.tsx").read_text(encoding="utf-8")
     resume = (root / "ui" / "src" / "screens" / "ResumeUpload.tsx").read_text(encoding="utf-8")
     live = (root / "ui" / "src" / "live.ts").read_text(encoding="utf-8")
-    assert "Copy TOML" in settings and "CopyField" not in settings
+    assert "Copy TOML" in settings and "CopyField" in settings
+    assert "sortedRowModel: createSortedRowModel()" in table
+    assert "paginatedRowModel: createPaginatedRowModel()" in table
     assert 'value ? "On" : "Off"' not in settings
     assert "setLeaveGuard" in settings and "Control+S" in settings
     assert "window.confirm" not in settings

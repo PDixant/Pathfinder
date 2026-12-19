@@ -174,3 +174,48 @@ def test_prefer_ollama_keeps_installed_preferred(cfg):
         {**cfg, "ai": {**cfg["ai"], "active_ai": "anthropic", "model": "mimo-cline:latest"}},
         "anthropic",
     ) == "claude-sonnet-5-5"
+
+
+def test_ollama_recovers_unescaped_latex_tool_arguments(cfg, monkeypatch):
+    """Local models often emit \\begin/\\end with one backslash, which json.loads rejects."""
+    cfg["ai"]["active_ai"] = "ollama"
+    cfg["ai"]["model"] = "qwen2.5"
+    ai.give_consent(cfg)
+    raw = '{"tex": "\\documentclass{article}\\begin{document}Local\\end{document}", "verdict": "APPLY", "numbers_to_find": []}'
+
+    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+        return _Resp(200, {
+            "choices": [{"message": {"tool_calls": [{"function": {
+                "name": "save_resume", "arguments": raw,
+            }}]}}],
+        })
+
+    monkeypatch.setattr(ai.requests, "post", post)
+    out = ai.request_tool(cfg, _payload())
+    assert "\\begin{document}" in out["tex"]
+    assert "Local" in out["tex"]
+    assert out["verdict"] == "APPLY"
+
+
+def test_ollama_reads_latex_from_message_when_tool_args_empty(cfg, monkeypatch):
+    cfg["ai"]["active_ai"] = "ollama"
+    cfg["ai"]["model"] = "qwen2.5"
+    ai.give_consent(cfg)
+
+    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+        return _Resp(200, {
+            "choices": [{"message": {
+                "content": "```latex\n\\documentclass{article}\\begin{document}From text\\end{document}\n```",
+                "tool_calls": [{"function": {"name": "save_resume", "arguments": "{}"}}],
+            }}],
+        })
+
+    monkeypatch.setattr(ai.requests, "post", post)
+    out = ai.request_tool(cfg, _payload())
+    assert "From text" in out["tex"]
+    assert "\\begin{document}" in out["tex"]
+
+
+def test_repair_resume_tex_restores_json_backspace_begin():
+    broken = "\x08egin{document}Hi\\end{document}"
+    assert "\\begin{document}" in ai.repair_resume_tex(broken)

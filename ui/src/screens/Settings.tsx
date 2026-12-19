@@ -670,12 +670,28 @@ function Field({ field, value, changed, onChange }: {
       <div className="field-label">
         <span className="field-name">
           <label htmlFor={inputId}>{label}</label>
+          {kind !== "bool" && <CopyField kind={kind} value={value} label={label} />}
         </span>
         <small>{field.help}</small>
       </div>
       <div className="field-control">{control}</div>
     </div>
   );
+}
+
+/** A setting's whole value as one CSV line: items split by commas, and an item with a comma, quote or
+ *  line break in it wrapped in quotes (its quotes doubled), so it pastes cleanly into a spreadsheet. */
+export function asCsv(items: unknown[]) {
+  return items.map((item) => {
+    const text = String(item ?? "");
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  }).join(", ");
+}
+
+function fieldText(kind: string, value: unknown): string {
+  if (kind === "regions") return asCsv(((value as RegionValue[]) ?? []).map((r) => r.name));
+  if (Array.isArray(value)) return asCsv(value);
+  return value === null || value === undefined ? "" : String(value);
 }
 
 async function copyText(text: string) {
@@ -694,6 +710,26 @@ async function copyText(text: string) {
     box.remove();
     if (!ok) throw new Error("Couldn't reach the clipboard. Select the text and press Ctrl+C instead.");
   }
+}
+
+/** Copy: the field's whole value to the clipboard, as CSV. */
+function CopyField({ kind, value, label }: { kind: string; value: unknown; label: string }) {
+  const text = fieldText(kind, value);
+  const count = Array.isArray(value) ? value.length : 0;
+  async function copy() {
+    try {
+      await copyText(text);
+      toast(Array.isArray(value) ? `Copied ${label} (${count}) as CSV.` : `Copied ${label}.`, "good");
+    } catch {
+      toast("Couldn't reach the clipboard. Select the text and press Ctrl+C instead.", "bad");
+    }
+  }
+  return (
+    <button type="button" className="text-button copy-field" onClick={copy} disabled={!text}
+      aria-label={`Copy ${label}`} title={Array.isArray(value) ? "Copy all of it as one comma-separated (CSV) line" : "Copy"}>
+      <Icon name="copy" size={14} /> Copy
+    </button>
+  );
 }
 
 function saveShortcut() {

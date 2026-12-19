@@ -492,7 +492,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
 
 
 def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
-    """Which jobs shows the core skill dozen, one Copy TOML, and the save bar blocks leaving."""
+    """Which jobs shows the core skill dozen, Copy TOML, per-field Copy, and the save bar blocks leaving."""
     import io
 
     from pypdf import PdfWriter
@@ -509,8 +509,9 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     page.get_by_role("button", name=re.compile(r"^Languages")).click()
     expect(page.get_by_role("button", name="Java", exact=True)).to_be_visible()
     assert page.locator(".skill-pill").count() < 40
-    expect(page.get_by_role("button", name=re.compile(r"Copy"))).to_have_count(1)
     expect(page.get_by_role("button", name="Copy TOML")).to_be_visible()
+    expect(page.get_by_role("button", name="Copy Job titles")).to_be_visible()
+    assert page.get_by_role("button", name=re.compile(r"^Copy ")).count() > 1
     for switch in page.locator(".settings-forms .switch").all():
         assert switch.inner_text().strip() == ""
 
