@@ -288,10 +288,11 @@ def test_retarget_header_locations_sets_the_posting_city():
     assert ai.retarget_header_locations(tex, ["Remote - Canada"]) == tex
     ontario = ai.retarget_header_locations(tex, ["Ottawa, Ontario, Canada"])
     assert ontario.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Ottawa, ON}\\par")
-    remote_city = ai.retarget_header_locations(tex, ["Remote Toronto, Canada"])
-    assert remote_city.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Toronto}\\par")
-    both = ai.retarget_header_locations(tex, ["Seattle, WA", "Remote"])
-    assert both.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Seattle, WA}\\par")
+    remote_city = ai.locations_for_resume({}, {"locations": ["Remote Toronto, Canada"]}, tex)
+    assert remote_city == []
+    assert ai.retarget_header_locations(tex, remote_city) == tex
+    both = ai.locations_for_resume({}, {"locations": ["Seattle, WA", "Remote"]}, tex)
+    assert both == []
     header = ("{\\small{\\color{accent}\\rule[2.5pt]{14pt}{0.6pt}\\hspace{6pt}FULL-STACK SOFTWARE ENGINEER}%\n"
               "  \\hfill Toronto, ON\\sep Vancouver, BC}\\par\\vspace{4pt}")
     seattle_header = ai.retarget_header_locations(header, ["Seattle, WA, United States"])
@@ -312,6 +313,9 @@ def test_locations_for_resume_follow_the_persons_places():
     other = {"regions": [{"name": "Germany", "match": ["Berlin", "Germany"]}]}
     assert ai.locations_for_resume(other, job, tex) == ["Berlin, Germany"]
     assert ai.locations_for_resume(cfg, {"locations": ["Remote - Canada"]}, tex) == []
+    assert ai.locations_for_resume(cfg, {"locations": ["Seattle, WA"], "workplace": "remote"}, tex) == []
+    hybrid = ai.locations_for_resume(cfg, {"locations": ["Seattle, WA"], "workplace": "hybrid"}, tex)
+    assert hybrid == ["Seattle, WA"]
 
 
 def test_retarget_resume_skills_moves_posting_tools_first():

@@ -111,7 +111,7 @@ ALLOWED edits (headline, skills already on the resume, and the posting location)
 - Project stack lines may reorder tools already on that line. Do not add new tools.
 - Header locations: set the resume location to the posting city that matches this person's Places
   settings, including a city that is not already on the upload. If the posting lists several cities,
-  keep the ones in the person's watched regions. A remote posting with no city keeps the uploaded locations.
+  keep the ones in the person's watched regions. A remote posting keeps the uploaded locations.
 - Never add a tool, language, title, date, employer, metric, or domain the resume does not already contain.
 - Do not return a PDF. Return replacements only. Pathfinder compiles the PDF from the .tex.
 - No em dashes.
@@ -1283,8 +1283,21 @@ def _spelled_like_resume(place, resume_places):
     return place
 
 
+def _posting_is_remote(job):
+    """True when the saved posting is remote. Hybrid and on-site postings are not remote."""
+    workplace = str((job or {}).get("workplace") or "").strip().lower()
+    if workplace == "hybrid" or workplace == "on-site":
+        return False
+    if workplace == "remote":
+        return True
+    locations = [str(place) for place in (job or {}).get("locations") or [] if str(place).strip()]
+    return bool(locations) and any(re.search(r"\bremote\b", place, re.I) for place in locations)
+
+
 def locations_for_resume(cfg, job, tex=""):
-    """Posting cities for this person's resume. Prefer cities in their watched Places, in that order."""
+    """Posting cities for this person's resume. Remote postings keep the uploaded locations."""
+    if _posting_is_remote(job):
+        return []
     raw = [str(place).strip() for place in (job or {}).get("locations") or [] if str(place).strip()]
     regions = (cfg or {}).get("regions") or []
     chosen = []
@@ -1303,18 +1316,6 @@ def locations_for_resume(cfg, job, tex=""):
         place = _spelled_like_resume(_resume_place(loc), resume_places)
         if place and place not in formatted:
             formatted.append(place)
-    if formatted:
-        return formatted
-    hubs = [str(hub).strip() for hub in (job or {}).get("company_hubs") or [] if str(hub).strip()]
-    if regions and hubs:
-        from .filters import Places, _plain_place
-        for region in regions:
-            places = Places(region.get("match") or [])
-            for hub in hubs:
-                if places.match([_plain_place(hub)]):
-                    place = _spelled_like_resume(_resume_place(hub.replace(" / ", ", ")), resume_places)
-                    if place and place not in formatted:
-                        formatted.append(place)
     return formatted
 
 
@@ -1345,7 +1346,7 @@ def enrich_convert_job(cfg, job, text):
 
 
 def retarget_header_locations(tex, locations):
-    """Set the header location from the job's saved locations. Remote postings with no city stay unchanged."""
+    """Set the header location from the job's saved locations. An empty list leaves the upload unchanged."""
     places = []
     for raw in locations or []:
         place = _resume_place(raw)
