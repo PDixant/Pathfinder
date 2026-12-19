@@ -5,6 +5,17 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.15 (2026-12-18): Auto Model + Convert survives leaving Jobs
+
+**Added**
+
+- **Set active** under Keys also sets **Model** for that provider (cloud default, or a tag already pulled in Ollama). Test on Ollama lists pulled models and can save the pick; a dropdown appears when tags are found.
+- **Convert keeps running** if you leave Jobs (top bar progress stays); coming back shows the same in-progress convert.
+
+**Fixed**
+
+- Help text points at **Claude and email → Model** instead of a missing “AI help” tab.
+
 ## 1.9.14 (2026-12-18): Overleaf XeLaTeX tip for Convert
 
 **Fixed**

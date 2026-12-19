@@ -1199,7 +1199,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         provider = keystore.active_ai_provider(cfg)
         return {"key_set": keystore.ai_key_set(cfg), "provider": provider,
                 "used": ai.used_this_month(cfg),
-                "limit": a["monthly_limit"], "model": a["model"], "score_new_matches": a["score_new_matches"],
+                "limit": a["monthly_limit"], "model": ai.model_for(cfg), "score_new_matches": a["score_new_matches"],
                 "resume_tex": tex.name, "resume_tex_found": tex.exists(), "latex": name,
                 "rules_found": (BASE / a["resume_rules"]).exists(),
                 "unscored": sum(1 for j in jobs_.values() if j.get("open") and not j.get("fit")),
@@ -1653,6 +1653,18 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             cfg = settings_module.save(changes)
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
+        # Keep Model in the active provider's family when Active AI changes or Model is wrong-family.
+        ai_patch = (changes or {}).get("ai") if isinstance((changes or {}).get("ai"), dict) else None
+        if ai_patch is not None:
+            provider = keystore.active_ai_provider(cfg)
+            current_model = str((cfg.get("ai") or {}).get("model") or "").strip()
+            if "active_ai" in ai_patch or not ai.model_matches_provider(provider, current_model):
+                wanted = ai.resolve_model_for_provider(cfg, provider)
+                if wanted != current_model:
+                    try:
+                        cfg = settings_module.save({"ai": {"model": wanted}})
+                    except ConfigError:
+                        pass
         files.forget("config")
         # Map which settings sections changed → allowlisted settings_saved.section values.
         section_map = {
@@ -1687,20 +1699,39 @@ def create_app(token, dev=False, schedule=False, events_token=None):
 
     @app.put("/api/ai/provider")
     def put_ai_provider(body: dict = Body(...)):
-        """Set which AI key is active for Convert and fit scores."""
+        """Set which AI is active and write a matching Model (Ollama: a pulled tag)."""
         provider = str(body.get("provider") or "").strip()
         if provider not in keystore.AI_PROVIDERS:
             raise HTTPException(400, "Unknown AI provider. Choose anthropic, gemini, openai, or ollama.")
-        cfg = settings_module.save({"ai": {"active_ai": provider}})
+        cfg, _ = files.config()
+        ollama_ids = ai.list_ollama_models(cfg) if provider == "ollama" else []
+        model = ai.resolve_model_for_provider(cfg, provider, ollama_ids=ollama_ids)
+        cfg = settings_module.save({"ai": {"active_ai": provider, "model": model}})
+        files.forget("config")
         hub.publish("settings_changed", {})
-        return {"ai_provider": keystore.active_ai_provider(cfg), "keys": keystore.status()}
+        return {"ai_provider": keystore.active_ai_provider(cfg), "model": model,
+                "ollama_models": ollama_ids, "keys": keystore.status()}
+
+    @app.get("/api/ai/ollama/models")
+    def get_ollama_models():
+        """List tags pulled in local Ollama (for the Model picker)."""
+        cfg, _ = files.config()
+        ids = ai.list_ollama_models(cfg)
+        return {"ok": bool(ids) or True, "models": ids, "model": ai.model_for(cfg)}
 
     @app.post("/api/ai/ollama/test")
     def test_ollama_endpoint():
-        """Check that local Ollama answers on ai.ollama_base (no API key)."""
+        """Check that local Ollama answers; if Model is missing, pick a pulled tag and save it."""
         cfg, _ = files.config()
-        ok, message = ai.test_ollama(cfg)
-        return {"ok": ok, "message": message}
+        ok, message, model, ids = ai.test_ollama(cfg)
+        saved = None
+        if ok and ids and model and model != str((cfg.get("ai") or {}).get("model") or "").strip():
+            cfg = settings_module.save({"ai": {"model": model}})
+            files.forget("config")
+            hub.publish("settings_changed", {})
+            saved = model
+            message = f"{message} Saved Model as {model}."
+        return {"ok": ok, "message": message, "model": model, "models": ids, "saved_model": saved}
 
     @app.put("/api/keys/{name}")
     def put_key(name: str, body: dict = Body(...)):
