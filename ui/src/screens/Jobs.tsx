@@ -926,8 +926,8 @@ function ResumePanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.resume_tex_found
-            ? "Upload your LaTeX resume (.tex) in Settings, under Which jobs, and the active AI retargets headline and skills for this posting."
-            : "The active AI keeps your uploaded page count and bullet wording, retargets headline and skills for this posting, and saves a .tex (and a PDF when LaTeX is installed)."}
+            ? "Upload your LaTeX resume (.tex) in Settings, under Which jobs, and the active AI retargets headline, skills, and locations for this posting."
+            : "The active AI keeps your uploaded page count and bullet wording, retargets headline, skills, and locations for this posting, and saves a .tex. Pathfinder compiles the PDF when LaTeX is installed."}
         </p>
       )}
       <div className="file-actions convert-actions">

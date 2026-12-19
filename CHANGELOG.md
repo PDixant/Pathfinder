@@ -5,6 +5,14 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.18 (2026-12-19): Convert retargets skills and locations
+
+**Changed**
+
+- **Convert** keeps the uploaded page count and bullet wording. It retargets the headline, skills already on the resume, and header locations already listed. If the posting names a city or tool the resume already has, that place or tool is listed first. It does not add a city or skill, and it does not rewrite bullets.
+- Pathfinder still compiles the PDF from the converted `.tex` when LaTeX is installed. The model returns edits, not a PDF.
+- If both are pulled, Ollama auto-pick prefers `qwen3.8` over `qwen2.5`. A model you already set under **AI help → Model** stays selected.
+
 ## 1.9.17 (2026-12-19): Convert keeps page count
 
 **Changed**

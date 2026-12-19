@@ -167,6 +167,7 @@ def test_prefer_ollama_keeps_installed_preferred(cfg):
     ids = ["mimo-cline:latest", "llama3.1:latest", "mimo-v2.6:9b-q4_K_M"]
     assert ai.prefer_ollama_model(ids, "mimo-cline:latest") == "mimo-cline:latest"
     assert ai.prefer_ollama_model(ids, "claude-sonnet-5-5") == "llama3.1:latest"
+    assert ai.prefer_ollama_model(["qwen2.5:7b", "qwen3.8:27b"]) == "qwen3.8:27b"
     assert ai.resolve_model_for_provider(
         {**cfg, "ai": {**cfg["ai"], "active_ai": "ollama", "model": "claude-sonnet-5-5"}},
         "ollama", ollama_ids=ids,
@@ -226,6 +227,8 @@ def test_convert_rules_keep_page_count_and_bullets():
     rules = ai.DEFAULT_RESUME_RULES + "\n" + ai.CONVERT_LAYOUT_RULES
     assert "2-page resume stays 2 pages" in rules
     assert "Do not rewrite" in rules or "Do not rewrite bullet text" in rules
+    assert "Header locations" in rules
+    assert "Do not return a PDF" in ai.DEFAULT_RESUME_RULES
     assert "One page." not in ai.DEFAULT_RESUME_RULES
 
 
@@ -251,6 +254,56 @@ def test_apply_convert_replacements_retargets_headline_only():
     assert "IDENTITY" not in tex and "ACCESS ENGINEER" not in tex
     assert applied == ["full-stack software engineer"]
     assert skipped
+
+
+def test_apply_convert_replacements_can_reorder_skills_and_locations():
+    base = ("FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC\n"
+            "TypeScript, React, Node.js, AWS\n"
+            "Languages & TypeScript, JavaScript, Python, SQL\n"
+            "\\item Built React apps.\n")
+    tex, applied, skipped = ai.apply_convert_replacements(base, [
+        {"find": "Toronto, ON\\sep Vancouver, BC", "replace": "Vancouver, BC\\sep Toronto, ON"},
+        {"find": "TypeScript, React, Node.js, AWS", "replace": "Python, AWS, TypeScript, React"},
+        {"find": "Calgary, AB", "replace": "Calgary, AB"},
+    ])
+    assert "Vancouver, BC\\sep Toronto, ON" in tex
+    assert "Python, AWS, TypeScript, React" in tex
+    assert "Built React apps." in tex
+    assert "Calgary" not in tex
+    assert applied == ["Toronto, ON\\sep Vancouver, BC", "TypeScript, React, Node.js, AWS"]
+    assert skipped
+
+
+def test_retarget_header_locations_puts_the_posting_city_first():
+    tex = ("\\newenvironment{entry}{\\hfill{\\small dates}\\par}{}\n"
+           "FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC}\\par")
+    out = ai.retarget_header_locations(tex, ["Vancouver, BC, Canada"])
+    assert out.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Vancouver, BC\\sep Toronto, ON}\\par")
+    assert "\\hfill{\\small dates}" in out
+    assert ai.retarget_header_locations(tex, ["Toronto, ON"]) == tex
+    assert ai.retarget_header_locations(tex, ["Calgary, AB"]) == tex
+    assert "Calgary" not in ai.retarget_header_locations(tex, ["Calgary, AB"])
+
+
+def test_retarget_resume_skills_moves_posting_tools_first():
+    tex = (
+        "{\\small TypeScript, React, Node.js, AWS\\sep Payments}\\par\n"
+        "\\section{Technical Skills}\n"
+        "Languages & TypeScript, JavaScript, Python, SQL \\\\\n"
+        "Data and Cloud & AWS (DynamoDB, Lambda, S3), PostgreSQL, SQLite \\\\\n"
+        "\\section{Experience}\n"
+        "\\item Built React apps with Python.\n"
+    )
+    out = ai.retarget_resume_skills(
+        tex, {"stack": ["Python", "AWS", "PostgreSQL"], "title": "Software Engineer"},
+        "Python, AWS, PostgreSQL")
+    assert "{\\small AWS, TypeScript, React, Node.js\\sep Payments}" in out
+    assert "Languages & Python, TypeScript, JavaScript, SQL \\\\" in out
+    assert "Data and Cloud & AWS (DynamoDB, Lambda, S3), PostgreSQL, SQLite \\\\" in out
+    sql_only = ai.retarget_resume_skills(tex, {"stack": [], "title": "Engineer"}, "PostgreSQL only")
+    assert "Languages & TypeScript, JavaScript, Python, SQL \\\\" in sql_only
+    assert "\\item Built React apps with Python." in out
+    assert "Kubernetes" not in out
 
 
 def test_layout_drift_flags_dropped_sections_and_bullets():
