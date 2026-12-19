@@ -2,8 +2,9 @@
 
 - fit(): reads your resume and the posting and says APPLY, STRETCH or SKIP, with a 0 to 100
   screening chance, what matches and what is missing. New matches can be scored automatically.
-- tailor(): retargets your base LaTeX resume for one posting (headline and skill keywords),
-  keeping the uploaded page count and bullet wording, and makes a PDF when LaTeX is installed.
+- tailor(): retargets your base LaTeX resume for one posting (headline, skills already on the
+  resume, and the header location set from the posting cities that match this person's Places
+  settings), keeping the uploaded page count and bullet wording, and makes a PDF when LaTeX is installed.
   Outreach attaches it for that company.
 
 Each call sends the posting, your resume and about_me.md to the active provider (Anthropic,
@@ -102,13 +103,17 @@ KEEP the document the same:
 - If the base uses \\ifPDFTeX / \\else / \\fi for fonts, keep that whole block unchanged so pdfLaTeX
   (Helvetica) and XeLaTeX (fontspec) both still work. Never replace it with a bare \\usepackage{fontspec}.
 
-ALLOWED edits (tech stack / title only):
+ALLOWED edits (headline, skills already on the resume, and the posting location):
 - Copy each `find` string exactly from the upload, including capitalization.
 - Headline: retarget the role title to the posting only when the resume already supports that title.
 - Header skills line and Technical Skills: put tools the person already lists, and that the posting
   asks for, first. Do not add a tool or phrase the resume does not already name. Do not drop skills to save space.
 - Project stack lines may reorder tools already on that line. Do not add new tools.
+- Header locations: set the resume location to the posting city that matches this person's Places
+  settings, including a city that is not already on the upload. If the posting lists several cities,
+  keep the ones in the person's watched regions. A remote posting keeps the uploaded locations.
 - Never add a tool, language, title, date, employer, metric, or domain the resume does not already contain.
+- Do not return a PDF. Return replacements only. Pathfinder compiles the PDF from the .tex.
 - No em dashes.
 
 Do not rewrite the file. Return exact find/replace edits copied from the upload.
@@ -119,7 +124,8 @@ Return the original .tex only if you cannot express the change as replacements."
 CONVERT_LAYOUT_RULES = """Hard layout rules for this convert (override any older 'one page' advice):
 - Match the uploaded resume's page count exactly. A 2-page upload must stay 2 pages.
 - Do not drop sections or bullets. Do not rewrite bullet text. You do not know facts that are not already on the resume.
-- Only retarget the headline and skill keywords that are already on the resume."""
+- Only retarget the headline and skill keywords already on the resume. The header location may be set to the posting city.
+- Do not rewrite bullet text. Bullet edits are out of scope for this convert."""
 
 _CONVERT_META = re.compile(r"^% Pathfinder convert:.*\n", re.M)
 
@@ -174,6 +180,11 @@ def _tailor_extras(cfg, job):
     if skills:
         parts.append("Skills on the person's Pathfinder list (only use those already evidenced in the .tex):\n"
                      + "\n".join(f"- {s}" for s in skills[:80]))
+    regions = [r.get("name") for r in (cfg.get("regions") or []) if isinstance(r, dict) and r.get("name")]
+    if regions:
+        parts.append("Places this person watches, in their order: " + ", ".join(regions))
+    if job.get("company_hubs"):
+        parts.append("Company hubs from the watched company list: " + ", ".join(job["company_hubs"]))
     fit = job.get("fit")
     if isinstance(fit, dict) and fit.get("verdict"):
         lines = [f"Earlier Claude fit (optional hint, not a second score to invent): {fit.get('verdict')}"]
@@ -281,7 +292,7 @@ def _claude_retired(model_id):
 
 _CLOUD_PREFIXES = ("claude", "gemini", "gpt", "o1", "o3", "o4", "chatgpt")
 # Prefer these when auto-picking among pulled Ollama tags (tools-friendly first).
-_OLLAMA_PREFER = ("qwen2.5", "llama3.2", "mistral-nemo", "llama3.1", "mistral", "qwen", "mimo")
+_OLLAMA_PREFER = ("qwen3.8", "qwen3", "qwen2.5", "llama3.2", "mistral-nemo", "llama3.1", "mistral", "qwen", "mimo")
 
 
 def model_matches_provider(provider, model):
@@ -1205,6 +1216,247 @@ def _keep_known_words(base_tex, replace):
     return cleaned.strip(" ,")
 
 
+_PLACE_COUNTRY = re.compile(
+    r"^(canada|united states(?: of america)?|usa|us|u\.s\.a?\.?)$", re.I)
+_PLACE_REMOTE = re.compile(r"\bremote\b", re.I)
+_REGION_SHORT = {
+    "alberta": "AB", "british columbia": "BC", "manitoba": "MB", "new brunswick": "NB",
+    "newfoundland and labrador": "NL", "newfoundland": "NL", "nova scotia": "NS",
+    "ontario": "ON", "prince edward island": "PE", "quebec": "QC", "québec": "QC",
+    "saskatchewan": "SK", "northwest territories": "NT", "nunavut": "NU", "yukon": "YT",
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
+    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "florida": "FL", "georgia": "GA",
+    "hawaii": "HI", "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD",
+    "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
+    "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV",
+    "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "new york": "NY",
+    "north carolina": "NC", "north dakota": "ND", "ohio": "OH", "oklahoma": "OK",
+    "oregon": "OR", "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC",
+    "south dakota": "SD", "tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT",
+    "virginia": "VA", "washington": "WA", "west virginia": "WV", "wisconsin": "WI",
+    "wyoming": "WY", "district of columbia": "DC",
+}
+
+
+def _resume_place(place):
+    """A posting location as a resume header place: city and region, no country."""
+    raw_parts = [part.strip() for part in str(place or "").split(",") if part.strip()]
+    if len(raw_parts) >= 3 and raw_parts[-1].upper() in {"CA", "US", "USA"}:
+        raw_parts = raw_parts[:-1]
+    parts = []
+    for part in raw_parts:
+        if _PLACE_COUNTRY.match(part):
+            continue
+        part = re.sub(r"(?i)\bremote\b", " ", part)
+        part = re.sub(r"[\s\-:;/]+", " ", part).strip(" -:;/")
+        if not part or _PLACE_COUNTRY.match(part):
+            continue
+        parts.append(_REGION_SHORT.get(part.lower(), part))
+    if not parts:
+        return ""
+    return ", ".join(parts[:2])
+
+
+def _header_location_match(tex):
+    for found in re.finditer(r"(\\hfill\s*)(.+?)(\}\s*\\par)", tex or ""):
+        chunk = found.group(2)
+        if "\\#" in chunk or "\\small" in chunk:
+            continue
+        if "," in chunk or "\\sep" in chunk:
+            return found
+    return None
+
+
+def _header_places(tex):
+    match = _header_location_match(tex)
+    if not match:
+        return []
+    return [part.strip() for part in re.split(r"\\sep", match.group(2)) if part.strip()]
+
+
+def _spelled_like_resume(place, resume_places):
+    city = place.split(",")[0].strip().lower()
+    for existing in resume_places:
+        if existing.split(",")[0].strip().lower() == city:
+            return existing
+    return place
+
+
+def _posting_is_remote(job):
+    """True when the saved posting is remote. Hybrid and on-site postings are not remote."""
+    workplace = str((job or {}).get("workplace") or "").strip().lower()
+    if workplace == "hybrid" or workplace == "on-site":
+        return False
+    if workplace == "remote":
+        return True
+    locations = [str(place) for place in (job or {}).get("locations") or [] if str(place).strip()]
+    return bool(locations) and any(re.search(r"\bremote\b", place, re.I) for place in locations)
+
+
+def locations_for_resume(cfg, job, tex=""):
+    """Posting cities for this person's resume. Remote postings keep the uploaded locations."""
+    if _posting_is_remote(job):
+        return []
+    raw = [str(place).strip() for place in (job or {}).get("locations") or [] if str(place).strip()]
+    regions = (cfg or {}).get("regions") or []
+    chosen = []
+    if regions:
+        from .filters import Places, _plain_place
+        for region in regions:
+            places = Places(region.get("match") or [])
+            for loc in raw:
+                if loc not in chosen and places.match([_plain_place(loc)]):
+                    chosen.append(loc)
+    if not chosen:
+        chosen = raw
+    resume_places = _header_places(tex)
+    formatted = []
+    for loc in chosen:
+        place = _spelled_like_resume(_resume_place(loc), resume_places)
+        if place and place not in formatted:
+            formatted.append(place)
+    return formatted
+
+
+def enrich_convert_job(cfg, job, text):
+    """Add the signals and company hubs Pathfinder already reads, without recruiter emails."""
+    out = dict(job or {})
+    try:
+        from .signals import read as read_signals
+        for key, value in read_signals(out, text).items():
+            if key != "emails" and value not in (None, "", [], {}):
+                out[key] = value
+    except Exception:
+        pass
+    company = str(out.get("company") or "")
+    if company:
+        try:
+            from .companies import load_company_rows
+            row = next((item for item in load_company_rows(cfg) if item.get("company") == company), None)
+        except Exception:
+            row = None
+        if row:
+            hubs = [part.strip() for part in re.split(r"[;,]", row.get("hubs") or "") if part.strip()]
+            if hubs:
+                out["company_hubs"] = hubs
+            if row.get("region"):
+                out["company_region"] = row["region"]
+    return out
+
+
+def retarget_header_locations(tex, locations):
+    """Set the header location from the job's saved locations. An empty list leaves the upload unchanged."""
+    places = []
+    for raw in locations or []:
+        place = _resume_place(raw)
+        if place and place not in places:
+            places.append(place)
+    if not tex or not places:
+        return tex
+    match = _header_location_match(tex)
+    if not match:
+        return tex
+    shown = "\\sep ".join(places)
+    if match.group(2).strip() == shown:
+        return tex
+    return tex[:match.start(2)] + shown + tex[match.end(2):]
+
+
+def _plain_skill(text):
+    return re.sub(r"\\#", "#", str(text or "")).strip()
+
+
+def _skill_needles(tex, job, posting):
+    """Skills already on the resume that the posting or parsed stack also names."""
+    blob = " ".join([
+        str(posting or ""),
+        " ".join(str(s) for s in (job or {}).get("stack") or []),
+        str((job or {}).get("title") or ""),
+    ]).lower()
+    phrases = []
+    header = re.search(r"\{\\small ([^}\\]+)\\sep", tex or "")
+    if header:
+        phrases.extend(part.strip() for part in header.group(1).split(",") if part.strip())
+    skills = re.search(r"\\section\{Technical Skills\}([\s\S]*?)(?:\\section\{|\Z)", tex or "")
+    if skills:
+        for row in re.findall(r"&\s*([^\\]+)", skills.group(1)):
+            phrases.extend(part.strip() for part in row.split(",") if part.strip())
+    def named(token):
+        return bool(re.search(r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#.])", blob))
+
+    needles = []
+    for phrase in phrases:
+        plain = _plain_skill(phrase).lower()
+        token = plain.split("(")[0].strip()
+        if len(token) >= 2 and (named(token) or named(plain)):
+            needles.append(token)
+    resume = (tex or "").lower().replace("\\#", "#")
+    for item in (job or {}).get("stack") or []:
+        token = _plain_skill(item).lower()
+        if len(token) >= 2 and re.search(r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#.])", resume):
+            needles.append(token)
+    return list(dict.fromkeys(needles))
+
+
+def _split_skill_csv(segment):
+    items, buf, depth = [], [], 0
+    for char in segment:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        if char == "," and depth == 0:
+            items.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(char)
+    if buf:
+        items.append("".join(buf).strip())
+    return [item for item in items if item]
+
+
+def _reorder_skill_csv(segment, needles):
+    items = _split_skill_csv(segment)
+    if len(items) < 2 or not needles:
+        return segment
+    def hits(item):
+        low = _plain_skill(item).lower()
+        head = low.split("(")[0].strip()
+        return any(
+            needle == head or re.search(r"(?<![a-z0-9+#.])" + re.escape(needle) + r"(?![a-z0-9+#.])", low)
+            for needle in needles
+        )
+    matched = [item for item in items if hits(item)]
+    rest = [item for item in items if item not in matched]
+    if not matched or matched + rest == items:
+        return segment
+    return ", ".join(matched + rest)
+
+
+def retarget_resume_skills(tex, job=None, posting=""):
+    """Move posting skills that are already listed to the front. Do not add or drop skills."""
+    needles = _skill_needles(tex, job or {}, posting)
+    if not tex or not needles:
+        return tex
+
+    def header(match):
+        return match.group(1) + _reorder_skill_csv(match.group(2), needles) + match.group(3)
+
+    tex = re.sub(r"(\{\\small )([^}\\]+)(\\sep)", header, tex, count=1)
+
+    def skills_section(match):
+        body = match.group(1)
+
+        def row(row_match):
+            return row_match.group(1) + _reorder_skill_csv(row_match.group(2), needles) + row_match.group(3)
+
+        body = re.sub(r"(&[ \t]*)(.*?)([ \t]*\\\\)", row, body)
+        return match.group(0)[:0] + "\\section{Technical Skills}" + body
+
+    return re.sub(r"\\section\{Technical Skills\}([\s\S]*?)(?=\\section\{|\Z)", skills_section, tex, count=1)
+
+
 def apply_convert_replacements(base_tex, replacements):
     """Apply exact keyword replacements to the upload. Skip unsafe or ambiguous edits."""
     tex = base_tex or ""
@@ -1297,6 +1549,7 @@ def tailor(cfg, key):
     _require_consent(cfg)
     _check_budget(cfg)
     job, text = _posting(cfg, key)
+    job = enrich_convert_job(cfg, job, text)
     a = cfg["ai"]
     base = Path(a["resume_tex"])
     base = base if base.is_absolute() else BASE / base
@@ -1348,12 +1601,13 @@ def tailor(cfg, key):
                 + f"Base resume (.tex):\n{base_tex}\n\n"
                   "You must call the save_resume tool. Prefer replacements: exact find/replace "
                   "pairs copied from the uploaded .tex, including capitalization. "
-                  "Change only the headline and skill keywords. "
-                  "Every word in a replacement must already appear on the uploaded resume. "
+                  "Change only the headline and skill keywords already on the resume. "
+                  "Every skill or title word in a replacement must already appear on the uploaded resume. "
                   "If the headline is FULL-STACK SOFTWARE ENGINEER, copy that exact string. "
-                  "A safe headline replacement is SOFTWARE ENGINEER. Do not add posting words "
-                  "that are not already on the resume. "
-                  "Do not rewrite bullet points. Do not return a shortened resume.")}]}]},
+                  "A safe headline replacement is SOFTWARE ENGINEER. "
+                  "Leave the header location line alone. Pathfinder sets it to the posting city. "
+                  "Do not add posting skill words that are not already on the resume. "
+                  "Do not rewrite bullet points. Do not return a PDF or a shortened resume.")}]}]},
             timeout=600 if provider == "ollama" else 300)
 
     def take_tex(out):
@@ -1378,18 +1632,24 @@ def tailor(cfg, key):
 
     out = ask()
     tex = take_tex(out)
+    tex = retarget_header_locations(tex, locations_for_resume(cfg, job, base_tex))
+    tex = retarget_resume_skills(tex, job, text)
     drift = layout_drift(base_tex, tex)
     if drift:
         log.warning("Convert for %s drifted (%s); retrying with a copy-only prompt",
                     job["company"], "; ".join(drift))
         out = ask("The previous convert was rejected because it " + "; ".join(drift)
                   + ". Do not rewrite the file. Return replacements only: exact find/replace pairs "
-                    "copied from the uploaded .tex. Change ONLY the headline and skill keywords. "
+                    "copied from the uploaded .tex. Change ONLY the headline and skill keywords "
+                    "already on the resume. Leave the header location line alone. "
                     "Leave every section and every bullet untouched.")
         tex = take_tex(out)
+        tex = retarget_header_locations(tex, locations_for_resume(cfg, job, base_tex))
+        tex = retarget_resume_skills(tex, job, text)
         if layout_drift(base_tex, tex):
             log.warning("Convert for %s still drifted; keeping the uploaded resume", job["company"])
-            tex = base_tex
+            tex = retarget_resume_skills(
+                retarget_header_locations(base_tex, locations_for_resume(cfg, job, base_tex)), job, text)
     folder = BASE / (cfg["outreach"]["tailored_resumes_folder"] or "resumes")
     folder.mkdir(parents=True, exist_ok=True)
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
@@ -1457,4 +1717,5 @@ __all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "tool_def", "
            "resolve_model_for_provider", "DEFAULT_MODELS", "ollama_base", "chat_completions_url",
            "ollama_chat_url", "test_ollama", "DEFAULT_OLLAMA_BASE", "complete_resume_tex", "repair_resume_tex",
            "CONVERT_LAYOUT_RULES", "stamp_convert_meta", "read_convert_meta", "layout_drift",
-           "apply_convert_replacements", "pdf_page_count"]
+           "apply_convert_replacements", "retarget_header_locations", "retarget_resume_skills",
+           "pdf_page_count"]

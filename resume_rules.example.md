@@ -11,7 +11,11 @@ follows these rules to rewrite your base LaTeX resume (`resume.tex`) for one pos
 - Headline: retarget the role title only when the resume already supports it.
 - Skills: put the posting's tools you already list first. Do not add tools you have not used.
   Do not drop skills just to save space.
+- Locations: set the header location to the posting city that matches the Places this person
+  watches, including a city that is not already on the resume. A remote posting keeps the
+  uploaded locations.
 - Never add a tool, language, title, date or domain you haven't used.
+- Do not rewrite bullet points.
 
 ## Always
 

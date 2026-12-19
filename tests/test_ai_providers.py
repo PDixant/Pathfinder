@@ -167,6 +167,7 @@ def test_prefer_ollama_keeps_installed_preferred(cfg):
     ids = ["mimo-cline:latest", "llama3.1:latest", "mimo-v2.6:9b-q4_K_M"]
     assert ai.prefer_ollama_model(ids, "mimo-cline:latest") == "mimo-cline:latest"
     assert ai.prefer_ollama_model(ids, "claude-sonnet-5-5") == "llama3.1:latest"
+    assert ai.prefer_ollama_model(["qwen2.5:7b", "qwen3.8:27b"]) == "qwen3.8:27b"
     assert ai.resolve_model_for_provider(
         {**cfg, "ai": {**cfg["ai"], "active_ai": "ollama", "model": "claude-sonnet-5-5"}},
         "ollama", ollama_ids=ids,
@@ -226,6 +227,8 @@ def test_convert_rules_keep_page_count_and_bullets():
     rules = ai.DEFAULT_RESUME_RULES + "\n" + ai.CONVERT_LAYOUT_RULES
     assert "2-page resume stays 2 pages" in rules
     assert "Do not rewrite" in rules or "Do not rewrite bullet text" in rules
+    assert "Header locations" in rules
+    assert "Do not return a PDF" in ai.DEFAULT_RESUME_RULES
     assert "One page." not in ai.DEFAULT_RESUME_RULES
 
 
@@ -251,6 +254,89 @@ def test_apply_convert_replacements_retargets_headline_only():
     assert "IDENTITY" not in tex and "ACCESS ENGINEER" not in tex
     assert applied == ["full-stack software engineer"]
     assert skipped
+
+
+def test_apply_convert_replacements_can_reorder_skills_and_locations():
+    base = ("FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC\n"
+            "TypeScript, React, Node.js, AWS\n"
+            "Languages & TypeScript, JavaScript, Python, SQL\n"
+            "\\item Built React apps.\n")
+    tex, applied, skipped = ai.apply_convert_replacements(base, [
+        {"find": "Toronto, ON\\sep Vancouver, BC", "replace": "Vancouver, BC\\sep Toronto, ON"},
+        {"find": "TypeScript, React, Node.js, AWS", "replace": "Python, AWS, TypeScript, React"},
+        {"find": "Calgary, AB", "replace": "Calgary, AB"},
+    ])
+    assert "Vancouver, BC\\sep Toronto, ON" in tex
+    assert "Python, AWS, TypeScript, React" in tex
+    assert "Built React apps." in tex
+    assert "Calgary" not in tex
+    assert applied == ["Toronto, ON\\sep Vancouver, BC", "TypeScript, React, Node.js, AWS"]
+    assert skipped
+
+
+def test_retarget_header_locations_sets_the_posting_city():
+    tex = ("\\newenvironment{entry}{\\hfill{\\small dates}\\par}{}\n"
+           "FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC}\\par")
+    out = ai.retarget_header_locations(tex, ["Vancouver, BC, Canada"])
+    assert out.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Vancouver, BC}\\par")
+    assert "Toronto" not in out.split("FULL-STACK", 1)[1]
+    assert "\\hfill{\\small dates}" in out
+    seattle = ai.retarget_header_locations(tex, ["Seattle, WA, United States"])
+    assert seattle.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Seattle, WA}\\par")
+    ottawa = ai.retarget_header_locations(tex, ["Ottawa, ON, Canada"])
+    assert "Ottawa, ON" in ottawa and "Seattle" not in ottawa
+    assert ai.retarget_header_locations(tex, ["Remote - Canada"]) == tex
+    ontario = ai.retarget_header_locations(tex, ["Ottawa, Ontario, Canada"])
+    assert ontario.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Ottawa, ON}\\par")
+    remote_city = ai.locations_for_resume({}, {"locations": ["Remote Toronto, Canada"]}, tex)
+    assert remote_city == []
+    assert ai.retarget_header_locations(tex, remote_city) == tex
+    both = ai.locations_for_resume({}, {"locations": ["Seattle, WA", "Remote"]}, tex)
+    assert both == []
+    header = ("{\\small{\\color{accent}\\rule[2.5pt]{14pt}{0.6pt}\\hspace{6pt}FULL-STACK SOFTWARE ENGINEER}%\n"
+              "  \\hfill Toronto, ON\\sep Vancouver, BC}\\par\\vspace{4pt}")
+    seattle_header = ai.retarget_header_locations(header, ["Seattle, WA, United States"])
+    assert "\\hfill Seattle, WA}\\par" in seattle_header
+    assert "Toronto" not in seattle_header and "Vancouver" not in seattle_header
+
+
+def test_locations_for_resume_follow_the_persons_places():
+    tex = "FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC}\\par"
+    cfg = {"regions": [
+        {"name": "Seattle", "match": ["Seattle", "Bellevue"]},
+        {"name": "Canada - Ontario", "match": ["Ontario", "ON", "Toronto", "Ottawa"]},
+    ]}
+    job = {"locations": ["Seattle, WA, United States", "Berlin, Germany"]}
+    assert ai.locations_for_resume(cfg, job, tex) == ["Seattle, WA"]
+    toronto = ai.locations_for_resume(cfg, {"locations": ["Toronto, Ontario, Canada"]}, tex)
+    assert toronto == ["Toronto, ON"]
+    other = {"regions": [{"name": "Germany", "match": ["Berlin", "Germany"]}]}
+    assert ai.locations_for_resume(other, job, tex) == ["Berlin, Germany"]
+    assert ai.locations_for_resume(cfg, {"locations": ["Remote - Canada"]}, tex) == []
+    assert ai.locations_for_resume(cfg, {"locations": ["Seattle, WA"], "workplace": "remote"}, tex) == []
+    hybrid = ai.locations_for_resume(cfg, {"locations": ["Seattle, WA"], "workplace": "hybrid"}, tex)
+    assert hybrid == ["Seattle, WA"]
+
+
+def test_retarget_resume_skills_moves_posting_tools_first():
+    tex = (
+        "{\\small TypeScript, React, Node.js, AWS\\sep Payments}\\par\n"
+        "\\section{Technical Skills}\n"
+        "Languages & TypeScript, JavaScript, Python, SQL \\\\\n"
+        "Data and Cloud & AWS (DynamoDB, Lambda, S3), PostgreSQL, SQLite \\\\\n"
+        "\\section{Experience}\n"
+        "\\item Built React apps with Python.\n"
+    )
+    out = ai.retarget_resume_skills(
+        tex, {"stack": ["Python", "AWS", "PostgreSQL"], "title": "Software Engineer"},
+        "Python, AWS, PostgreSQL")
+    assert "{\\small AWS, TypeScript, React, Node.js\\sep Payments}" in out
+    assert "Languages & Python, TypeScript, JavaScript, SQL \\\\" in out
+    assert "Data and Cloud & AWS (DynamoDB, Lambda, S3), PostgreSQL, SQLite \\\\" in out
+    sql_only = ai.retarget_resume_skills(tex, {"stack": [], "title": "Engineer"}, "PostgreSQL only")
+    assert "Languages & TypeScript, JavaScript, Python, SQL \\\\" in sql_only
+    assert "\\item Built React apps with Python." in out
+    assert "Kubernetes" not in out
 
 
 def test_layout_drift_flags_dropped_sections_and_bullets():
