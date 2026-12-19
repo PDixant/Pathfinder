@@ -299,6 +299,21 @@ def test_retarget_header_locations_sets_the_posting_city():
     assert "Toronto" not in seattle_header and "Vancouver" not in seattle_header
 
 
+def test_locations_for_resume_follow_the_persons_places():
+    tex = "FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC}\\par"
+    cfg = {"regions": [
+        {"name": "Seattle", "match": ["Seattle", "Bellevue"]},
+        {"name": "Canada - Ontario", "match": ["Ontario", "ON", "Toronto", "Ottawa"]},
+    ]}
+    job = {"locations": ["Seattle, WA, United States", "Berlin, Germany"]}
+    assert ai.locations_for_resume(cfg, job, tex) == ["Seattle, WA"]
+    toronto = ai.locations_for_resume(cfg, {"locations": ["Toronto, Ontario, Canada"]}, tex)
+    assert toronto == ["Toronto, ON"]
+    other = {"regions": [{"name": "Germany", "match": ["Berlin", "Germany"]}]}
+    assert ai.locations_for_resume(other, job, tex) == ["Berlin, Germany"]
+    assert ai.locations_for_resume(cfg, {"locations": ["Remote - Canada"]}, tex) == []
+
+
 def test_retarget_resume_skills_moves_posting_tools_first():
     tex = (
         "{\\small TypeScript, React, Node.js, AWS\\sep Payments}\\par\n"

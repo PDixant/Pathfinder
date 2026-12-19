@@ -3,8 +3,8 @@
 - fit(): reads your resume and the posting and says APPLY, STRETCH or SKIP, with a 0 to 100
   screening chance, what matches and what is missing. New matches can be scored automatically.
 - tailor(): retargets your base LaTeX resume for one posting (headline, skills already on the
-  resume, and the header location set from the posting's saved location), keeping the uploaded
-  page count and bullet wording, and makes a PDF when LaTeX is installed.
+  resume, and the header location set from the posting cities that match this person's Places
+  settings), keeping the uploaded page count and bullet wording, and makes a PDF when LaTeX is installed.
   Outreach attaches it for that company.
 
 Each call sends the posting, your resume and about_me.md to the active provider (Anthropic,
@@ -109,9 +109,9 @@ ALLOWED edits (headline, skills already on the resume, and the posting location)
 - Header skills line and Technical Skills: put tools the person already lists, and that the posting
   asks for, first. Do not add a tool or phrase the resume does not already name. Do not drop skills to save space.
 - Project stack lines may reorder tools already on that line. Do not add new tools.
-- Header locations: set the resume location to the posting's city when the posting names one,
-  including a city that is not already on the upload. A Seattle posting can say Seattle, WA.
-  A remote posting with no city keeps the uploaded locations.
+- Header locations: set the resume location to the posting city that matches this person's Places
+  settings, including a city that is not already on the upload. If the posting lists several cities,
+  keep the ones in the person's watched regions. A remote posting with no city keeps the uploaded locations.
 - Never add a tool, language, title, date, employer, metric, or domain the resume does not already contain.
 - Do not return a PDF. Return replacements only. Pathfinder compiles the PDF from the .tex.
 - No em dashes.
@@ -180,6 +180,11 @@ def _tailor_extras(cfg, job):
     if skills:
         parts.append("Skills on the person's Pathfinder list (only use those already evidenced in the .tex):\n"
                      + "\n".join(f"- {s}" for s in skills[:80]))
+    regions = [r.get("name") for r in (cfg.get("regions") or []) if isinstance(r, dict) and r.get("name")]
+    if regions:
+        parts.append("Places this person watches, in their order: " + ", ".join(regions))
+    if job.get("company_hubs"):
+        parts.append("Company hubs from the watched company list: " + ", ".join(job["company_hubs"]))
     fit = job.get("fit")
     if isinstance(fit, dict) and fit.get("verdict"):
         lines = [f"Earlier Claude fit (optional hint, not a second score to invent): {fit.get('verdict')}"]
@@ -1253,6 +1258,92 @@ def _resume_place(place):
     return ", ".join(parts[:2])
 
 
+def _header_location_match(tex):
+    for found in re.finditer(r"(\\hfill\s*)(.+?)(\}\s*\\par)", tex or ""):
+        chunk = found.group(2)
+        if "\\#" in chunk or "\\small" in chunk:
+            continue
+        if "," in chunk or "\\sep" in chunk:
+            return found
+    return None
+
+
+def _header_places(tex):
+    match = _header_location_match(tex)
+    if not match:
+        return []
+    return [part.strip() for part in re.split(r"\\sep", match.group(2)) if part.strip()]
+
+
+def _spelled_like_resume(place, resume_places):
+    city = place.split(",")[0].strip().lower()
+    for existing in resume_places:
+        if existing.split(",")[0].strip().lower() == city:
+            return existing
+    return place
+
+
+def locations_for_resume(cfg, job, tex=""):
+    """Posting cities for this person's resume. Prefer cities in their watched Places, in that order."""
+    raw = [str(place).strip() for place in (job or {}).get("locations") or [] if str(place).strip()]
+    regions = (cfg or {}).get("regions") or []
+    chosen = []
+    if regions:
+        from .filters import Places, _plain_place
+        for region in regions:
+            places = Places(region.get("match") or [])
+            for loc in raw:
+                if loc not in chosen and places.match([_plain_place(loc)]):
+                    chosen.append(loc)
+    if not chosen:
+        chosen = raw
+    resume_places = _header_places(tex)
+    formatted = []
+    for loc in chosen:
+        place = _spelled_like_resume(_resume_place(loc), resume_places)
+        if place and place not in formatted:
+            formatted.append(place)
+    if formatted:
+        return formatted
+    hubs = [str(hub).strip() for hub in (job or {}).get("company_hubs") or [] if str(hub).strip()]
+    if regions and hubs:
+        from .filters import Places, _plain_place
+        for region in regions:
+            places = Places(region.get("match") or [])
+            for hub in hubs:
+                if places.match([_plain_place(hub)]):
+                    place = _spelled_like_resume(_resume_place(hub.replace(" / ", ", ")), resume_places)
+                    if place and place not in formatted:
+                        formatted.append(place)
+    return formatted
+
+
+def enrich_convert_job(cfg, job, text):
+    """Add the signals and company hubs Pathfinder already reads, without recruiter emails."""
+    out = dict(job or {})
+    try:
+        from .signals import read as read_signals
+        for key, value in read_signals(out, text).items():
+            if key != "emails" and value not in (None, "", [], {}):
+                out[key] = value
+    except Exception:
+        pass
+    company = str(out.get("company") or "")
+    if company:
+        try:
+            from .companies import load_company_rows
+            row = next((item for item in load_company_rows(cfg) if item.get("company") == company), None)
+        except Exception:
+            row = None
+        if row:
+            hubs = [part.strip() for part in re.split(r"[;,]", row.get("hubs") or "") if part.strip()]
+            if hubs:
+                out["company_hubs"] = hubs
+            if row.get("region"):
+                out["company_region"] = row["region"]
+    return out
+
+
 def retarget_header_locations(tex, locations):
     """Set the header location from the job's saved locations. Remote postings with no city stay unchanged."""
     places = []
@@ -1262,14 +1353,7 @@ def retarget_header_locations(tex, locations):
             places.append(place)
     if not tex or not places:
         return tex
-    match = None
-    for found in re.finditer(r"(\\hfill\s*)(.+?)(\}\s*\\par)", tex):
-        chunk = found.group(2)
-        if "\\#" in chunk or "\\small" in chunk:
-            continue
-        if "," in chunk or "\\sep" in chunk:
-            match = found
-            break
+    match = _header_location_match(tex)
     if not match:
         return tex
     shown = "\\sep ".join(places)
@@ -1464,6 +1548,7 @@ def tailor(cfg, key):
     _require_consent(cfg)
     _check_budget(cfg)
     job, text = _posting(cfg, key)
+    job = enrich_convert_job(cfg, job, text)
     a = cfg["ai"]
     base = Path(a["resume_tex"])
     base = base if base.is_absolute() else BASE / base
@@ -1546,7 +1631,7 @@ def tailor(cfg, key):
 
     out = ask()
     tex = take_tex(out)
-    tex = retarget_header_locations(tex, job.get("locations"))
+    tex = retarget_header_locations(tex, locations_for_resume(cfg, job, base_tex))
     tex = retarget_resume_skills(tex, job, text)
     drift = layout_drift(base_tex, tex)
     if drift:
@@ -1558,12 +1643,12 @@ def tailor(cfg, key):
                     "already on the resume. Leave the header location line alone. "
                     "Leave every section and every bullet untouched.")
         tex = take_tex(out)
-        tex = retarget_header_locations(tex, job.get("locations"))
+        tex = retarget_header_locations(tex, locations_for_resume(cfg, job, base_tex))
         tex = retarget_resume_skills(tex, job, text)
         if layout_drift(base_tex, tex):
             log.warning("Convert for %s still drifted; keeping the uploaded resume", job["company"])
             tex = retarget_resume_skills(
-                retarget_header_locations(base_tex, job.get("locations")), job, text)
+                retarget_header_locations(base_tex, locations_for_resume(cfg, job, base_tex)), job, text)
     folder = BASE / (cfg["outreach"]["tailored_resumes_folder"] or "resumes")
     folder.mkdir(parents=True, exist_ok=True)
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
