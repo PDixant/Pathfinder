@@ -274,15 +274,29 @@ def test_apply_convert_replacements_can_reorder_skills_and_locations():
     assert skipped
 
 
-def test_retarget_header_locations_puts_the_posting_city_first():
+def test_retarget_header_locations_sets_the_posting_city():
     tex = ("\\newenvironment{entry}{\\hfill{\\small dates}\\par}{}\n"
            "FULL-STACK SOFTWARE ENGINEER\\hfill Toronto, ON\\sep Vancouver, BC}\\par")
     out = ai.retarget_header_locations(tex, ["Vancouver, BC, Canada"])
-    assert out.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Vancouver, BC\\sep Toronto, ON}\\par")
+    assert out.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Vancouver, BC}\\par")
+    assert "Toronto" not in out.split("FULL-STACK", 1)[1]
     assert "\\hfill{\\small dates}" in out
-    assert ai.retarget_header_locations(tex, ["Toronto, ON"]) == tex
-    assert ai.retarget_header_locations(tex, ["Calgary, AB"]) == tex
-    assert "Calgary" not in ai.retarget_header_locations(tex, ["Calgary, AB"])
+    seattle = ai.retarget_header_locations(tex, ["Seattle, WA, United States"])
+    assert seattle.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Seattle, WA}\\par")
+    ottawa = ai.retarget_header_locations(tex, ["Ottawa, ON, Canada"])
+    assert "Ottawa, ON" in ottawa and "Seattle" not in ottawa
+    assert ai.retarget_header_locations(tex, ["Remote - Canada"]) == tex
+    ontario = ai.retarget_header_locations(tex, ["Ottawa, Ontario, Canada"])
+    assert ontario.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Ottawa, ON}\\par")
+    remote_city = ai.retarget_header_locations(tex, ["Remote Toronto, Canada"])
+    assert remote_city.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Toronto}\\par")
+    both = ai.retarget_header_locations(tex, ["Seattle, WA", "Remote"])
+    assert both.endswith("FULL-STACK SOFTWARE ENGINEER\\hfill Seattle, WA}\\par")
+    header = ("{\\small{\\color{accent}\\rule[2.5pt]{14pt}{0.6pt}\\hspace{6pt}FULL-STACK SOFTWARE ENGINEER}%\n"
+              "  \\hfill Toronto, ON\\sep Vancouver, BC}\\par\\vspace{4pt}")
+    seattle_header = ai.retarget_header_locations(header, ["Seattle, WA, United States"])
+    assert "\\hfill Seattle, WA}\\par" in seattle_header
+    assert "Toronto" not in seattle_header and "Vancouver" not in seattle_header
 
 
 def test_retarget_resume_skills_moves_posting_tools_first():

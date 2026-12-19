@@ -9,7 +9,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 **Changed**
 
-- **Convert** keeps the uploaded page count and bullet wording. It retargets the headline, skills already on the resume, and header locations already listed. If the posting names a city or tool the resume already has, that place or tool is listed first. It does not add a city or skill, and it does not rewrite bullets.
+- **Convert** keeps the uploaded page count and bullet wording. It retargets the headline and skills already on the resume. The header location is set to the posting city, including a city that was not already on the resume, such as Seattle or Ottawa. A remote posting with no city keeps the uploaded locations. Convert does not add a skill the resume does not list, and it does not rewrite bullets.
 - Pathfinder still compiles the PDF from the converted `.tex` when LaTeX is installed. The model returns edits, not a PDF.
 - If both are pulled, Ollama auto-pick prefers `qwen3.8` over `qwen2.5`. A model you already set under **AI help → Model** stays selected.
 

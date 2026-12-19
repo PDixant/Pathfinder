@@ -2,9 +2,9 @@
 
 - fit(): reads your resume and the posting and says APPLY, STRETCH or SKIP, with a 0 to 100
   screening chance, what matches and what is missing. New matches can be scored automatically.
-- tailor(): retargets your base LaTeX resume for one posting (headline, skills, and locations
-  already on the resume), keeping the uploaded page count and bullet wording, and makes a PDF
-  when LaTeX is installed.
+- tailor(): retargets your base LaTeX resume for one posting (headline, skills already on the
+  resume, and the header location set from the posting's saved location), keeping the uploaded
+  page count and bullet wording, and makes a PDF when LaTeX is installed.
   Outreach attaches it for that company.
 
 Each call sends the posting, your resume and about_me.md to the active provider (Anthropic,
@@ -103,16 +103,16 @@ KEEP the document the same:
 - If the base uses \\ifPDFTeX / \\else / \\fi for fonts, keep that whole block unchanged so pdfLaTeX
   (Helvetica) and XeLaTeX (fontspec) both still work. Never replace it with a bare \\usepackage{fontspec}.
 
-ALLOWED edits (headline, skills, and locations already on the resume):
+ALLOWED edits (headline, skills already on the resume, and the posting location):
 - Copy each `find` string exactly from the upload, including capitalization.
 - Headline: retarget the role title to the posting only when the resume already supports that title.
 - Header skills line and Technical Skills: put tools the person already lists, and that the posting
   asks for, first. Do not add a tool or phrase the resume does not already name. Do not drop skills to save space.
 - Project stack lines may reorder tools already on that line. Do not add new tools.
-- Header locations: keep every place already on the resume. If the posting names a city or region
-  that is already on the resume, put that place first. Do not add a city, province, country, or
-  "Remote" the resume does not already list. Do not delete a place.
-- Never add a tool, language, title, place, date, employer, metric, or domain the resume does not already contain.
+- Header locations: set the resume location to the posting's city when the posting names one,
+  including a city that is not already on the upload. A Seattle posting can say Seattle, WA.
+  A remote posting with no city keeps the uploaded locations.
+- Never add a tool, language, title, date, employer, metric, or domain the resume does not already contain.
 - Do not return a PDF. Return replacements only. Pathfinder compiles the PDF from the .tex.
 - No em dashes.
 
@@ -124,7 +124,7 @@ Return the original .tex only if you cannot express the change as replacements."
 CONVERT_LAYOUT_RULES = """Hard layout rules for this convert (override any older 'one page' advice):
 - Match the uploaded resume's page count exactly. A 2-page upload must stay 2 pages.
 - Do not drop sections or bullets. Do not rewrite bullet text. You do not know facts that are not already on the resume.
-- Only retarget the headline, skill keywords, and header locations that are already on the resume.
+- Only retarget the headline and skill keywords already on the resume. The header location may be set to the posting city.
 - Do not rewrite bullet text. Bullet edits are out of scope for this convert."""
 
 _CONVERT_META = re.compile(r"^% Pathfinder convert:.*\n", re.M)
@@ -1211,33 +1211,71 @@ def _keep_known_words(base_tex, replace):
     return cleaned.strip(" ,")
 
 
+_PLACE_COUNTRY = re.compile(
+    r"^(canada|united states(?: of america)?|usa|us|u\.s\.a?\.?)$", re.I)
+_PLACE_REMOTE = re.compile(r"\bremote\b", re.I)
+_REGION_SHORT = {
+    "alberta": "AB", "british columbia": "BC", "manitoba": "MB", "new brunswick": "NB",
+    "newfoundland and labrador": "NL", "newfoundland": "NL", "nova scotia": "NS",
+    "ontario": "ON", "prince edward island": "PE", "quebec": "QC", "québec": "QC",
+    "saskatchewan": "SK", "northwest territories": "NT", "nunavut": "NU", "yukon": "YT",
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
+    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "florida": "FL", "georgia": "GA",
+    "hawaii": "HI", "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD",
+    "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
+    "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV",
+    "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "new york": "NY",
+    "north carolina": "NC", "north dakota": "ND", "ohio": "OH", "oklahoma": "OK",
+    "oregon": "OR", "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC",
+    "south dakota": "SD", "tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT",
+    "virginia": "VA", "washington": "WA", "west virginia": "WV", "wisconsin": "WI",
+    "wyoming": "WY", "district of columbia": "DC",
+}
+
+
+def _resume_place(place):
+    """A posting location as a resume header place: city and region, no country."""
+    raw_parts = [part.strip() for part in str(place or "").split(",") if part.strip()]
+    if len(raw_parts) >= 3 and raw_parts[-1].upper() in {"CA", "US", "USA"}:
+        raw_parts = raw_parts[:-1]
+    parts = []
+    for part in raw_parts:
+        if _PLACE_COUNTRY.match(part):
+            continue
+        part = re.sub(r"(?i)\bremote\b", " ", part)
+        part = re.sub(r"[\s\-:;/]+", " ", part).strip(" -:;/")
+        if not part or _PLACE_COUNTRY.match(part):
+            continue
+        parts.append(_REGION_SHORT.get(part.lower(), part))
+    if not parts:
+        return ""
+    return ", ".join(parts[:2])
+
+
 def retarget_header_locations(tex, locations):
-    """Put a posting place that is already on the header location line first. Keep every place."""
-    places = [str(p).strip() for p in (locations or []) if str(p).strip()]
+    """Set the header location from the job's saved locations. Remote postings with no city stay unchanged."""
+    places = []
+    for raw in locations or []:
+        place = _resume_place(raw)
+        if place and place not in places:
+            places.append(place)
     if not tex or not places:
         return tex
     match = None
     for found in re.finditer(r"(\\hfill\s*)(.+?)(\}\s*\\par)", tex):
-        if "\\sep" in found.group(2) and "\\#" not in found.group(2):
+        chunk = found.group(2)
+        if "\\#" in chunk or "\\small" in chunk:
+            continue
+        if "," in chunk or "\\sep" in chunk:
             match = found
             break
     if not match:
         return tex
-    chunk = match.group(2)
-    parts = [part.strip() for part in re.split(r"\\sep", chunk) if part.strip()]
-    if len(parts) < 2:
+    shown = "\\sep ".join(places)
+    if match.group(2).strip() == shown:
         return tex
-
-    def hits(part):
-        city = part.split(",")[0].strip().lower()
-        return bool(city) and any(city in place.lower() for place in places)
-
-    matched = [part for part in parts if hits(part)]
-    rest = [part for part in parts if part not in matched]
-    ordered = matched + rest
-    if not matched or ordered == parts:
-        return tex
-    return tex[:match.start(2)] + "\\sep ".join(ordered) + tex[match.end(2):]
+    return tex[:match.start(2)] + shown + tex[match.end(2):]
 
 
 def _plain_skill(text):
@@ -1477,13 +1515,12 @@ def tailor(cfg, key):
                 + f"Base resume (.tex):\n{base_tex}\n\n"
                   "You must call the save_resume tool. Prefer replacements: exact find/replace "
                   "pairs copied from the uploaded .tex, including capitalization. "
-                  "Change only the headline, skill keywords, and header locations already on the resume. "
-                  "Every word in a replacement must already appear on the uploaded resume. "
+                  "Change only the headline and skill keywords already on the resume. "
+                  "Every skill or title word in a replacement must already appear on the uploaded resume. "
                   "If the headline is FULL-STACK SOFTWARE ENGINEER, copy that exact string. "
                   "A safe headline replacement is SOFTWARE ENGINEER. "
-                  "If the header says Toronto, ON and Vancouver, BC and the posting is in Vancouver, "
-                  "put Vancouver, BC first and keep Toronto, ON. Do not add a place the resume does not list. "
-                  "Do not add posting words that are not already on the resume. "
+                  "Leave the header location line alone. Pathfinder sets it to the posting city. "
+                  "Do not add posting skill words that are not already on the resume. "
                   "Do not rewrite bullet points. Do not return a PDF or a shortened resume.")}]}]},
             timeout=600 if provider == "ollama" else 300)
 
@@ -1517,8 +1554,8 @@ def tailor(cfg, key):
                     job["company"], "; ".join(drift))
         out = ask("The previous convert was rejected because it " + "; ".join(drift)
                   + ". Do not rewrite the file. Return replacements only: exact find/replace pairs "
-                    "copied from the uploaded .tex. Change ONLY the headline, skill keywords, "
-                    "and header locations already on the resume. "
+                    "copied from the uploaded .tex. Change ONLY the headline and skill keywords "
+                    "already on the resume. Leave the header location line alone. "
                     "Leave every section and every bullet untouched.")
         tex = take_tex(out)
         tex = retarget_header_locations(tex, job.get("locations"))
