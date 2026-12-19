@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  createPaginatedRowModel,
+  createSortedRowModel,
   flexRender,
   stockFeatures,
   useTable,
@@ -8,12 +10,19 @@ import {
   type RowData,
   type SortingState,
 } from "@tanstack/react-table";
+
+/** stockFeatures enables sort/page state; v9 still needs these factories or rows stay in server order. */
+const appTableFeatures = {
+  ...stockFeatures,
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+};
 import { Icon, Loading } from "./bits";
 import { n } from "../format";
 import { loadPrefs, savePrefs } from "../queries";
 
 /** Column defs for the app's stock table features (TanStack Table v9). */
-export type AppColumnDef<T extends RowData, V = any> = ColumnDef<typeof stockFeatures, T, V>; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type AppColumnDef<T extends RowData, V = any> = ColumnDef<typeof appTableFeatures, T, V>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** How many rows a page holds: 20 is the least. */
 export const PAGE_SIZES = [20, 50, 100] as const;
@@ -91,7 +100,7 @@ export function Table<T extends RowData>({
   const pageSize = paged ? size : Math.max(1, data.length);
   const pagination: PaginationState = { pageIndex, pageSize };
   const table = useTable({
-    features: stockFeatures,
+    features: appTableFeatures,
     data,
     columns,
     state: { sorting, pagination },

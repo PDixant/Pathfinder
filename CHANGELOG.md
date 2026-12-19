@@ -5,6 +5,14 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.16 (2026-12-18): Best match, Settings Copy, Ollama LaTeX
+
+**Fixed**
+
+- **Best match** on Jobs sorts by Match again. Tables were keeping newest-first order after the TanStack Table v9 upgrade.
+- **Settings** has **Copy** on each field again (lists copy as CSV). **Copy TOML** stays in the header.
+- **Ollama Convert** accepts a `.tex` even when the model left LaTeX backslashes unescaped in the tool JSON, or put the file in the reply text.
+
 ## 1.9.15 (2026-12-18): Auto Model + Convert survives leaving Jobs
 
 **Added**

@@ -447,14 +447,196 @@ def _gemini_tool_call(cfg, payload, timeout, api_key):
     for part in parts:
         fc = part.get("functionCall") or part.get("function_call") or {}
         if fc.get("name") == tool["name"]:
-            args = fc.get("args")
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except ValueError:
-                    args = {}
-            return args if isinstance(args, dict) else {}
+            args = _parse_tool_arguments(fc.get("args"))
+            if tool["name"] == "save_resume":
+                tex = complete_resume_tex(args, raw=fc.get("args") if isinstance(fc.get("args"), str) else "")
+                if tex:
+                    args = {**args, "tex": tex}
+            return args
     raise AIProblem("Gemini didn't return an answer. Try again.")
+
+
+_LATEX_DOC = re.compile(r"(\\documentclass\b[\s\S]*\\end\s*\{document\})", re.I)
+_LATEX_BODY = re.compile(r"(\\begin\s*\{document\}[\s\S]*\\end\s*\{document\})", re.I)
+_FENCE = re.compile(r"^```(?:json|latex|tex|plain)?\s*|\s*```$", re.I)
+# JSON control escapes that local models often meant as LaTeX (\begin, \textbf, \newcommand).
+_N_COMMAND = re.compile(
+    r"\n(?=(?:ew(?:command|environment|length|theorem|page|line|counter)|oindent|"
+    r"ormal(?:font|size)|umberwithin|ame|ot(?:in)?\b))"
+)
+
+
+def _strip_model_fences(text):
+    text = str(text or "").strip()
+    if text.startswith("```"):
+        text = _FENCE.sub("", text).strip()
+    return text
+
+
+def _repair_latex_json(text):
+    """Double LaTeX backslashes that are not valid JSON escapes, so json.loads can read them.
+
+    Models often emit save_resume arguments as {"tex": "\\begin{document}...\\end{document}"}.
+    json.loads then turns \\begin into a backspace and rejects \\end because \\e is illegal.
+    """
+    out = []
+    in_str = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if not in_str:
+            out.append(ch)
+            if ch == '"':
+                in_str = True
+            i += 1
+            continue
+        if ch == "\\":
+            if i + 1 >= n:
+                out.append("\\\\")
+                i += 1
+                continue
+            nxt = text[i + 1]
+            after = text[i + 2] if i + 2 < n else ""
+            if nxt in '"\\/':
+                out.extend(("\\", nxt))
+                i += 2
+                continue
+            if nxt == "u" and i + 5 < n and re.fullmatch(r"[0-9a-fA-F]{4}", text[i + 2:i + 6]):
+                out.append(text[i:i + 6])
+                i += 6
+                continue
+            # Keep JSON \n as a newline so resume line breaks survive. \begin/\textbf still need doubling.
+            if nxt == "n":
+                out.extend(("\\", nxt))
+                i += 2
+                continue
+            if nxt in "bfrt" and after.isalpha():
+                out.extend(("\\\\", nxt))
+                i += 2
+                continue
+            if nxt in "bfrt":
+                out.extend(("\\", nxt))
+                i += 2
+                continue
+            out.extend(("\\\\", nxt))
+            i += 2
+            continue
+        out.append(ch)
+        if ch == '"':
+            in_str = False
+        i += 1
+    return "".join(out)
+
+
+def _extract_latex(text):
+    """Pull a complete .tex document out of a blob, including markdown fences."""
+    blob = _strip_model_fences(text)
+    if not blob:
+        return ""
+    for pattern in (_LATEX_DOC, _LATEX_BODY):
+        match = pattern.search(blob)
+        if match:
+            return _tidy_extracted_tex(match.group(1))
+    return ""
+
+
+def _tidy_extracted_tex(tex):
+    tex = tex.replace('\\"', '"')
+    # Leftover JSON newlines that never became real line breaks.
+    tex = re.sub(r"\\n(?![A-Za-z])", "\n", tex)
+    return tex.strip()
+
+
+def repair_resume_tex(tex):
+    """Undo JSON parsing that ate LaTeX commands, and unwrap a fenced document."""
+    tex = _strip_model_fences(tex)
+    if not tex:
+        return ""
+    if "\\begin{document}" in tex:
+        return tex
+    repaired = tex.replace("\x08", "\\b").replace("\x0c", "\\f")
+    repaired = re.sub(r"\t(?=[A-Za-z])", r"\\t", repaired)
+    repaired = re.sub(r"\r(?=[A-Za-z])", r"\\r", repaired)
+    repaired = _N_COMMAND.sub(r"\\n", repaired)
+    if "\\begin{document}" in repaired:
+        return repaired
+    extracted = _extract_latex(repaired) or _extract_latex(tex)
+    return extracted or repaired
+
+
+def complete_resume_tex(out, *, raw="", content=""):
+    """Best-effort complete .tex from a save_resume tool result, raw arguments, or message text."""
+    args = out if isinstance(out, dict) else {}
+    tex = repair_resume_tex(str(args.get("tex") or args.get("latex") or args.get("resume") or ""))
+    if "\\begin{document}" in tex:
+        return tex
+    for blob in (raw, content, json.dumps(args) if args else ""):
+        got = repair_resume_tex(_extract_latex(blob) or "")
+        if "\\begin{document}" in got:
+            return got
+        got = _extract_latex(blob)
+        if "\\begin{document}" in got:
+            return got
+    return tex
+
+
+def _parse_tool_arguments(raw):
+    """Parse OpenAI/Ollama tool arguments, including LaTeX that was not JSON-escaped."""
+    if isinstance(raw, dict):
+        return dict(raw)
+    if raw is None:
+        return {}
+    if not isinstance(raw, str):
+        return {}
+    text = _strip_model_fences(raw)
+    if not text:
+        return {}
+    for candidate in (text, _repair_latex_json(text)):
+        try:
+            val = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(val, str):
+            inner = _strip_model_fences(val)
+            try:
+                val = json.loads(inner)
+            except ValueError:
+                try:
+                    val = json.loads(_repair_latex_json(inner))
+                except ValueError:
+                    if "\\begin{document}" in inner or "\\documentclass" in inner:
+                        return {"tex": repair_resume_tex(inner)}
+                    continue
+        if isinstance(val, dict):
+            return val
+    extracted = _extract_latex(text)
+    if extracted:
+        return {"tex": extracted}
+    return {}
+
+
+def _message_text(message):
+    content = (message or {}).get("content")
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content or []:
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict):
+            parts.append(str(block.get("text") or block.get("content") or ""))
+    return "\n".join(parts)
+
+
+def _tool_name_matches(got, expected):
+    got = (got or "").strip()
+    expected = (expected or "").strip()
+    if not expected:
+        return True
+    if not got:
+        return True
+    return got == expected or got.endswith("." + expected) or got.endswith("/" + expected)
 
 
 def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
@@ -507,17 +689,31 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
         raise AIProblem(f"{label} answered {r.status_code}{': ' + detail if detail else ''}.")
     try:
         message = ((r.json().get("choices") or [{}])[0].get("message")) or {}
-        calls = message.get("tool_calls") or []
+        calls = list(message.get("tool_calls") or [])
+        legacy = message.get("function_call")
+        if legacy:
+            calls.append({"function": legacy})
     except (TypeError, IndexError, AttributeError):
-        calls = []
+        message, calls = {}, []
+    content = _message_text(message)
+    want_tex = tool["name"] == "save_resume"
     for call in calls:
         fn = call.get("function") or {}
-        if fn.get("name") == tool["name"]:
-            raw = fn.get("arguments") or "{}"
-            try:
-                return json.loads(raw) if isinstance(raw, str) else (raw or {})
-            except ValueError:
-                return {}
+        if not _tool_name_matches(fn.get("name"), tool["name"]) and len(calls) > 1:
+            continue
+        raw = fn.get("arguments") if fn.get("arguments") is not None else "{}"
+        parsed = _parse_tool_arguments(raw)
+        if want_tex:
+            tex = complete_resume_tex(parsed, raw=raw if isinstance(raw, str) else json.dumps(raw),
+                                      content=content)
+            if tex:
+                parsed = {**parsed, "tex": tex}
+        if parsed:
+            return parsed
+    if want_tex:
+        tex = complete_resume_tex({}, content=content)
+        if "\\begin{document}" in tex:
+            return {"tex": tex, "verdict": "STRETCH", "numbers_to_find": []}
     hint = (
         f" Model {model} answered without a tool call (downloaded ≠ tools). "
         f"Under AI help → Model set qwen2.5, llama3.2, or mistral-nemo "
@@ -892,9 +1088,13 @@ def tailor(cfg, key):
             + f"Base resume (.tex):\n{base.read_text(encoding='utf-8')}\n\n"
               "You must call the save_resume tool with the complete edited .tex.")}]}]},
         timeout=300)
-    tex = str(out.get("tex") or "")
+    tex = complete_resume_tex(out if isinstance(out, dict) else {})
     if "\\begin{document}" not in tex:
-        raise AIProblem(f"{_provider_label(cfg)} didn't return a complete LaTeX file. Try again.")
+        raise AIProblem(
+            f"{_provider_label(cfg)} didn't return a complete LaTeX file. Try again. "
+            "If this is Ollama, Convert can recover a .tex the model put in the reply, "
+            "but the file still needs \\begin{document}."
+        )
     folder = BASE / (cfg["outreach"]["tailored_resumes_folder"] or "resumes")
     folder.mkdir(parents=True, exist_ok=True)
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
@@ -953,4 +1153,4 @@ __all__ = ["AIProblem", "fit", "score_new", "tailor", "tool_call", "tool_def", "
            "overleaf_compiler_tip", "CONSENT_NEEDED",
            "model_for", "model_matches_provider", "list_ollama_models", "prefer_ollama_model",
            "resolve_model_for_provider", "DEFAULT_MODELS", "ollama_base", "chat_completions_url",
-           "test_ollama", "DEFAULT_OLLAMA_BASE"]
+           "test_ollama", "DEFAULT_OLLAMA_BASE", "complete_resume_tex", "repair_resume_tex"]

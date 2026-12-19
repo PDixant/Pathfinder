@@ -1559,8 +1559,12 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 .popover .news-title { font-size: 14px; line-height: 20px; }
 .update-step { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s4); }
 
-/* Settings: one Copy TOML in the header, not a Copy on every field */
+/* Settings: Copy TOML in the header, plus Copy on each field */
 .field-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
+.copy-field { display: inline-flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--text-tertiary); }
+.copy-field:hover:not(:disabled) { color: var(--text); }
+.copy-field:disabled { color: var(--text-disabled); cursor: default; }
+.copy-field .icon { flex: none; }
 .settings-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4); flex: 1 1 100%; }
 .file-pill { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--s4); border-radius: var(--r-pill); background: var(--surface-sunken); font: 400 13px/20px var(--font-mono); color: var(--text); }
 .head-actions .text-button { display: inline-flex; align-items: center; gap: var(--s2); }
