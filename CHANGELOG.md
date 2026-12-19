@@ -5,7 +5,7 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
-## Unreleased: Convert keeps page count
+## 1.9.17 (2026-12-19): Convert keeps page count
 
 **Changed**
 
