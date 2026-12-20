@@ -1,0 +1,43 @@
+/* ================================================================ base */
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--canvas);
+  color: var(--text);
+  font: 400 16px/24px var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button:not([data-slot]), input:not([data-slot]), select:not([data-slot]), textarea:not([data-slot]) { font: inherit; color: inherit; letter-spacing: inherit; }
+[data-slot] { letter-spacing: inherit; }
+b, strong { font-weight: 500; }
+p { margin: 0; }
+a.button { text-decoration: none; }
+a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+a:hover { text-decoration-color: var(--light); }
+h1, h2, h3, h4 { margin: 0; font-weight: 500; }
+::selection { background: var(--fill-highlight, var(--surface-highlight)); color: var(--text); }
+
+/* the jewel focus ring: 2 px of paint, offset 2 px (a soft halo in the dark) */
+:focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px; border-radius: var(--r-s); }
+/* dark */ :where([data-theme="dark"]) :focus-visible { box-shadow: 0 0 0 6px color-mix(in srgb, var(--light) 16%, transparent); }
+
+.num { font-variant-numeric: tabular-nums; }
+.quiet { color: var(--text-tertiary); }
+.secondary { color: var(--text-secondary); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* type tokens */
+.t-display-l { font: 400 56px/60px var(--font-display); letter-spacing: -0.015em; }
+.t-display-m { font: 400 40px/44px var(--font-display); letter-spacing: -0.01em; }
+.t-headline { font: 400 32px/38px var(--font-display); letter-spacing: -0.005em; }
+.t-figure { font: 400 64px/64px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.t-title-l { font: 500 24px/32px var(--font-sans); letter-spacing: -0.005em; }
+.t-title-m { font: 500 20px/28px var(--font-sans); }
+.t-title-s { font: 500 17px/24px var(--font-sans); }
+.t-body-l { font: 400 18px/28px var(--font-sans); }
+.t-body-s { font: 400 14px/20px var(--font-sans); letter-spacing: 0.005em; }
+.t-label { font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; }
+.t-badge { font: 500 11px/16px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }
+.t-mono { font: 400 12px/16px var(--font-mono); }
+

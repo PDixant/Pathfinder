@@ -1,0 +1,27 @@
+/* ================================================================ toolbars and filters */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); margin-bottom: var(--s5); }
+.toolbar .search-input { flex: 0 1 320px; }
+.toolbar-end { margin-left: auto; display: flex; gap: var(--s5); align-items: center; font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
+.search-input { position: relative; display: flex; align-items: center; }
+.search-input .icon { position: absolute; left: 14px; color: var(--text-tertiary); pointer-events: none; }
+.search-input input { width: 100%; height: 36px; padding-left: 40px; border-radius: var(--r-pill); font-size: 14px; }
+.search-input input:focus-visible { border-radius: var(--r-pill); }
+.filter-pop { position: relative; }
+.filter-pop.end .popover { left: auto; right: 0; }
+.filter-pop .popover { top: calc(100% + 8px); left: 0; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s5); width: 300px; }
+.filter-pop label.field-stack { display: flex; flex-direction: column; gap: var(--s3); font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); }
+.filter-pop .checks { display: flex; flex-direction: column; gap: var(--s3); }
+.filter-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin: 0 0 var(--s5); }
+.filter-strip ul { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.filter-chip {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; padding: 0 2px 0 10px;
+  border-radius: 999px; background: var(--fill-chip, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--stroke-soft, var(--line-hair));
+  font: 500 13px/18px var(--font-sans); color: var(--text);
+}
+.filter-chip button {
+  display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--text-tertiary); cursor: pointer;
+}
+.filter-chip button:hover { color: var(--text); background: var(--fill-sunken, var(--surface-sunken)); }
+

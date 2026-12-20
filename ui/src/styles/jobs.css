@@ -1,0 +1,35 @@
+/* ================================================================ jobs */
+.found-cell { display: inline-flex; align-items: center; gap: var(--s3); color: var(--text-tertiary); }
+.found-cell.is-latest { color: var(--text); }
+.jewel { width: 6px; height: 6px; border-radius: 50%; background: var(--light); flex: none; }
+.fit-cell { display: inline-flex; align-items: center; gap: var(--s3); }
+.fit-cell .num { color: var(--text-secondary); }
+.flags-line { display: flex; gap: var(--s3); align-items: center; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flags-line .warn { color: var(--caution-text); display: inline-flex; gap: 3px; align-items: center; }
+.flags-line .good { color: var(--semantic-positive, var(--positive)); }
+.data th.col-pay, .data td.col-pay { width: 148px; overflow: visible; white-space: nowrap; text-align: right; }
+.data td.col-pay .cell-stack { align-items: flex-end; }
+.data td.col-pay .cell-stack > * { overflow: visible; text-overflow: clip; white-space: nowrap; max-width: none; }
+.pay-range, .pay-unit { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay-range.is-missing { color: var(--text-tertiary); font-weight: 400; }
+.data th.col-match, .data td.col-match { width: 168px; }
+.data td.col-match .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: normal; }
+.data td.col-match .match-why { white-space: normal; }
+
+.fit-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s5); margin-bottom: var(--s4); }
+.fit-score { display: flex; align-items: baseline; gap: var(--s4); }
+.fit-score .t-display-m { font-variant-numeric: tabular-nums; }
+.reqs { list-style: none; margin: var(--s5) 0 0; padding: 0; display: grid; gap: var(--s3); font: 400 14px/20px var(--font-sans); }
+.req { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--s3); align-items: start; }
+.req .icon { margin-top: 2px; }
+.req-met .icon { color: var(--positive); }
+.req-partial .icon { color: var(--caution); }
+.req-missing .icon { color: var(--negative); }
+.req-word { font: 400 13px/20px var(--font-sans); color: var(--text-tertiary); }
+.edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin-bottom: var(--s5); }
+.field-stack { display: flex; flex-direction: column; gap: var(--s3); font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); }
+.field-stack small { font: 400 14px/20px var(--font-sans); letter-spacing: 0.005em; color: var(--text-tertiary); }
+.file-actions { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; margin-top: var(--s5); }
+.numbers ul { margin: var(--s3) 0 0; padding-left: var(--s6); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); font: 400 14px/20px var(--font-sans); }
+

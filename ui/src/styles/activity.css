@@ -1,0 +1,22 @@
+/* ================================================================ activity */
+.run-list { list-style: none; margin: 0 0 var(--s8); padding: 0; }
+.run-row { border-top: 1px solid var(--line-hair); }
+.run-row:first-child { border-top: 0; }
+.run-row summary { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto 20px; gap: var(--s5); align-items: center; min-height: 64px; padding: var(--s3) 0; cursor: pointer; list-style: none; }
+.run-row summary::-webkit-details-marker { display: none; }
+.run-row summary .icon { color: var(--text-tertiary); transition: transform var(--base) var(--glide); }
+.run-row[open] summary .icon { transform: rotate(180deg); }
+.run-when { font: 500 14px/20px var(--font-sans); }
+.run-label { display: flex; flex-direction: column; gap: var(--s1); font: 400 14px/20px var(--font-sans); }
+.run-label small { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
+.run-facts-r { font: 400 14px/20px var(--font-sans); color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+.run-facts-r.bad { color: var(--negative); display: inline-flex; gap: var(--s2); align-items: center; }
+.run-detail { padding: 0 0 var(--s5) calc(180px + var(--s5)); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); display: grid; gap: var(--s3); }
+.run-detail ul { margin: 0; padding-left: var(--s5); }
+.log-panel summary { display: inline-flex; gap: var(--s3); align-items: center; cursor: pointer; font: 500 17px/24px var(--font-sans); list-style: none; }
+.log-panel summary::-webkit-details-marker { display: none; }
+.log-lines {
+  margin: var(--s4) 0 0; max-height: 400px; overflow: auto; padding: var(--s5); border-radius: var(--r-m);
+  background: var(--surface-sunken); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary);
+}
+

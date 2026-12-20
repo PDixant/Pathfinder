@@ -110,7 +110,7 @@ def test_pipeline_board_caps_follow_ups_and_keeps_empty_lanes():
     """P2.1: at most three follow-ups by default, New off the board, empty lanes stay columns."""
     root = Path(__file__).resolve().parents[1]
     screen = (root / "ui" / "src" / "screens" / "Pipeline.tsx").read_text(encoding="utf-8")
-    css = (root / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
+    css = styles_text()
     assert "const FOLLOW_CAP = 3" in screen
     assert "FOLLOW_CAP)" in screen
     assert 'status !== "New"' in screen
@@ -129,7 +129,7 @@ def test_pipeline_board_caps_follow_ups_and_keeps_empty_lanes():
 
 def test_analytics_chart_fills_stay_off_paper_white():
     """Dark Sumi sets --light to paper (#FCFAF0). Analytics bars must not use that token."""
-    css = (Path(__file__).resolve().parents[1] / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
+    css = styles_text()
     start = css.index("/* analytics:")
     # Shell moved the old "the run, small" block into the top bar, so the next section ends the analytics rules.
     block = css[start:css.index("/* Jobs: found on Google */", start)].lower()
@@ -142,6 +142,7 @@ def test_settings_sources_keep_one_copy_and_a_quiet_switch():
     """Settings load: Copy TOML and per-field Copy, PDF/.tex uploads stay separate, toasts can wait."""
     root = Path(__file__).resolve().parents[1]
     settings = (root / "ui" / "src" / "screens" / "Settings.tsx").read_text(encoding="utf-8")
+    settings += "\n".join(path.read_text(encoding="utf-8") for path in sorted((root / "ui" / "src" / "screens" / "settings").glob("*.tsx")))
     table = (root / "ui" / "src" / "components" / "Table.tsx").read_text(encoding="utf-8")
     resume = (root / "ui" / "src" / "screens" / "ResumeUpload.tsx").read_text(encoding="utf-8")
     live = (root / "ui" / "src" / "live.ts").read_text(encoding="utf-8")

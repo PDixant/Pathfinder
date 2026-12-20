@@ -704,7 +704,8 @@ def test_outreach_choice_cards_drop_the_executive_badge():
     root = Path(__file__).resolve().parent.parent
     outreach = (root / "ui/src/screens/Outreach.tsx").read_text(encoding="utf-8")
     recruiter = (root / "ui/src/components/Recruiter.tsx").read_text(encoding="utf-8")
-    css = (root / "ui/src/styles.css").read_text(encoding="utf-8")
+    from ui_gates import styles_text
+    css = styles_text()
     assert "badge warn" not in outreach and "badge warn" not in recruiter
     assert "Recommended" in outreach and "Other contacts" in outreach
     rule = css.split('.person-choice input[type="checkbox"]', 1)[1][:500]
