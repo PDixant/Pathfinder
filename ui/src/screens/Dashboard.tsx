@@ -175,7 +175,11 @@ function MatchRows({ jobs, byKey }: { jobs: TodayJob[]; byKey: Map<string, Job> 
             <button type="button" className="today-match" onClick={() => go("jobs", { job: job.key })}>
               <span className="row-main">
                 <span className="row-title">{job.title}</span>
-                <span className="row-sub">{[job.company, job.region, pay].filter(Boolean).join(" · ")}</span>
+                <span className="row-sub" title={job.catchup
+                  ? "Shown because this company was recently added to the boards Pathfinder can read."
+                  : undefined}>
+                  {[job.company, job.region, pay, job.catchup ? "recently added company" : ""].filter(Boolean).join(" · ")}
+                </span>
               </span>
               {rank ? <span className={`match-word ${rank.tone}`}>{rank.label}</span> : job.fit ? <FitBadge fit={job.fit} score={false} /> : null}
             </button>

@@ -6,6 +6,7 @@ import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
 import { RecruiterPanel } from "../../components/Recruiter";
 import { FitBadge, GapList, MatchReasons, payText, WORKPLACES, type GapBrief } from "../../components/Fit";
+import { isApplication } from "../../components/ApplicationStatus";
 import { toast } from "../../live";
 import { convertOne, useConvert } from "../../convert";
 import { ago, day, n, plural, when } from "../../format";
@@ -27,6 +28,16 @@ export function WhyMatched({ job }: { job: Job }) {
       </p>
     );
   }
+  if (job.catchup) {
+    return (
+      <p className="why-matched">
+        <span className="eyebrow">Why it's here</span>
+        <span>Shown because this company was recently added to the boards Pathfinder can read. After this first look, only jobs posted in the last 24 hours are added.
+          {parts.length > 0 && <> {parts.map((p, i) => <Fragment key={i}>{i ? (i === parts.length - 1 ? " and " : ", ") : ""}{p}</Fragment>)}.</>}
+        </span>
+      </p>
+    );
+  }
   if (!parts.length) return null;
   return (
     <p className="why-matched">
@@ -37,8 +48,33 @@ export function WhyMatched({ job }: { job: Job }) {
   );
 }
 
-export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit) => void; onMessage: () => void }) {
+export async function turnOffCompany(company: string, client: ReturnType<typeof useQueryClient>) {
+  try {
+    const r = await send<{ queued: boolean; detail?: string }>(
+      `companies?name=${encodeURIComponent(company)}`, "PATCH", { enabled: false });
+    toast(r.queued
+      ? (r.detail ?? `${company} will turn off when the company list is free.`)
+      : `${company} is off. Its jobs are hidden from your listings. Turn it back on from Companies.`,
+      r.queued ? "info" : "good");
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["jobs"] }),
+      client.invalidateQueries({ queryKey: ["companies"] }),
+      client.invalidateQueries({ queryKey: ["summary"] }),
+      client.invalidateQueries({ queryKey: ["close-matches"] }),
+    ]);
+    return true;
+  } catch (e) {
+    toast(e instanceof Error ? e.message : "That company didn't turn off.", "bad");
+    return false;
+  }
+}
+
+export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOff }: {
+  job: Job; applied?: boolean; onEdit: (c: JobEdit) => void; onMessage: () => void; onTurnedOff?: () => void;
+}) {
   const [notes, setNotes] = useState(job.notes);
+  const [turningOff, setTurningOff] = useState(false);
+  const client = useQueryClient();
   useEffect(() => setNotes(job.notes), [job.key, job.notes]);
   const notesChanged = notes !== job.notes;
   const description = useQuery({
@@ -46,6 +82,12 @@ export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: J
     queryFn: () => api<{ text: string | null; gaps?: GapBrief }>(`description?key=${encodeURIComponent(job.key)}`),
     staleTime: Infinity,
   });
+  async function turnOff() {
+    setTurningOff(true);
+    const ok = await turnOffCompany(job.company, client);
+    setTurningOff(false);
+    if (ok) onTurnedOff?.();
+  }
   return (
     <div className="details details-split">
       <div className="details-col">
@@ -53,6 +95,15 @@ export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: J
       <FitPanel job={job} />
       <MatchReasons job={job} />
       <GapList gaps={description.data?.gaps} />
+      {!applied && !isApplication(job.status, job.applied, job.application_recorded) && (
+        <p className="hint turn-off-company">
+          Do not want jobs from {job.company}?{" "}
+          <button type="button" className="text-button" disabled={turningOff} onClick={() => void turnOff()}>
+            {turningOff ? "Turning off" : "Turn off this company"}
+          </button>
+          . Its jobs leave your listings. Turn it back on from Companies.
+        </p>
+      )}
       <section className="sheet-section" aria-label="About the job">
         <h3>About the job</h3>
         <dl className="facts">
@@ -70,6 +121,9 @@ export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: J
           <div><dt>Location</dt><dd>{job.locations.join("; ") || "Not listed"}</dd></div>
           <div><dt>Level</dt><dd>{job.level}</dd></div>
           <div><dt>Posted</dt><dd>{job.posted ? `${when(job.posted)} (${ago(job.posted)})` : "No date on the posting"}</dd></div>
+          {job.catchup && (
+            <div><dt>Why it's here</dt><dd>Shown because this company was recently added to the boards Pathfinder can read. After this first look, only jobs posted in the last 24 hours are added.</dd></div>
+          )}
           <div><dt>Found</dt><dd>{when(job.found)}</dd></div>
           <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
           {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
