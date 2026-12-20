@@ -50,7 +50,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     app.api("appearance", "PUT", json={"theme": theme})
     page = pages(app, SIZES[size])
     app.open(page)
-    expect(page.get_by_text("No runs yet. Press Run now to check every company.", exact=True)).to_be_visible()
+    expect(page.get_by_text("No runs yet. Check Which jobs and your resume, then press Run now. The first check reads every watched company.", exact=True)).to_be_visible()
     nav = page.get_by_role("navigation", name="Screens")
     expect(nav.get_by_role("button", name="Report a problem", exact=True)).to_be_visible()
     expect(nav.get_by_role("button", name="Suggest a feature", exact=True)).to_be_visible()
