@@ -229,6 +229,12 @@ def test_full_run_and_reads(client):
 
     page = client.get("/api/postings", params={"q": "frontend", "size": 10}).json()
     assert page["total"] == 1 and page["rows"][0]["tracked"] is True
+    assert page["rows"][0]["match"] is True and page["rows"][0]["first_miss"] is None
+    details = client.get("/api/postings/details", params={"key": page["rows"][0]["key"]}).json()
+    assert details["checks"] and details["match"] is True and details["first_miss"] is None
+    assert details["tracked"] is True and any(check["text"] == "Already in your tracker" for check in details["checks"])
+    missed = client.get("/api/postings", params={"q": "Filler", "size": 5, "days": 0}).json()
+    assert missed["rows"] and missed["rows"][0]["match"] is False and missed["rows"][0]["first_miss"]
     assert client.get("/api/postings", params={"where": "Toronto"}).json()["total"] == 24
     assert isinstance(client.get("/api/log").json()["lines"], list)  # app.py adds the log file
     assert "Canada - BC" in client.get("/api/settings/explain").json()["text"]
@@ -910,6 +916,8 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
     assert pipe["by_status"]["Applied"] >= 1 and pipe["applied_total"] >= 1 and len(pipe["applied_weeks"]) == 8
     assert any(f["key"] == maple["key"] and f["kind"] == "application" for f in pipe["follow_ups"])
     assert pipe["fit"]["APPLY"] == 1
+    assert pipe["follow_up_count"] == len(pipe["follow_ups"])
+    assert "waiting" in pipe
     client.post("/api/jobs/followed-up", params={"key": maple["key"]})
     assert not any(f["key"] == maple["key"] for f in client.get("/api/pipeline").json()["follow_ups"])
 

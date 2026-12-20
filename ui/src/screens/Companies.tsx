@@ -64,6 +64,7 @@ export function Companies() {
   const companies = useCompanies();
   const route = useRoute();
   const result = route.params.get("result");
+  const problems = route.params.get("problems") === "1";
   const picked = route.params.get("c");
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
@@ -85,13 +86,25 @@ export function Companies() {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     return (companies.data ?? []).filter((c) => {
       if (result !== null && shownResult(c) !== result) return false;
+      if (problems && ["OK", "OFF", ""].includes(shownResult(c))) return false;
       const hay = `${c.company} ${c.region} ${c.hubs} ${c.notes} ${c.careers_url} ${boardOf(c)}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-  }, [companies.data, result, text]);
+  }, [companies.data, result, problems, text]);
 
   const company = companies.data?.find((c) => c.company === selected) ?? null;
-  const setResult = (r: string | null) => go("companies", r === null ? {} : { result: r });
+  const setResult = (r: string | null) => go("companies", {
+    ...(r === null ? {} : { result: r }),
+    ...(picked ? { c: picked } : {}),
+  });
+  const openCompany = (name: string) => {
+    setSelected(name);
+    go("companies", { ...(result ? { result } : {}), ...(problems ? { problems: "1" } : {}), c: name });
+  };
+  const closeCompany = () => {
+    setSelected(null);
+    go("companies", { ...(result ? { result } : {}), ...(problems ? { problems: "1" } : {}) });
+  };
 
   return (
     <>
@@ -120,6 +133,9 @@ export function Companies() {
               {resultInfo(r).label} <span className="num">{n(counts.get(r) ?? 0)}</span>
             </button>
           ))}
+          <button aria-pressed={problems} onClick={() => go("companies", problems ? {} : { problems: "1" })}>
+            Last-run problems
+          </button>
         </div>
         <span className="toolbar-end">
           <button type="button" className="text-button" onClick={() => document.getElementById("finding-title")?.scrollIntoView({ block: "start" })}>
@@ -133,10 +149,10 @@ export function Companies() {
         <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
       ) : (
         <Table label="Companies" data={shown} columns={columns} rowKey={(c) => c.company} selected={selected}
-          onOpen={(c) => setSelected(c.company)} initialSort={[{ id: "score", desc: true }]} flexColumn="board" />
+          onOpen={(c) => openCompany(c.company)} initialSort={[{ id: "matches", desc: true }]} flexColumn="board" paged />
       )}
       <FindingCompanies />
-      <Drawer open={Boolean(company)} onClose={() => setSelected(null)} title={company?.company ?? ""}
+      <Drawer open={Boolean(company)} onClose={closeCompany} title={company?.company ?? ""}
         sub={company ? [company.region, company.score ? `signal ${company.score}` : ""].filter(Boolean).join(", ") : null}
         foot={company && company.enabled && !company.from_config ? (
           <button className="button primary" disabled={locked} onClick={() => actions.start("check", company.company)}>Check this company now</button>
@@ -157,6 +173,7 @@ function lastRunText(c: Company) {
 
 function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
   const jobs = useJobs();
+  const actions = useRunActions();
   const theirs = (jobs.data ?? []).filter((j) => j.company === c.company);
   const shown = shownResult(c);
   const blocked = c.why.startsWith("Careers page not read:");  // not a public website: no link to it
@@ -176,8 +193,17 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
           <p>{c.home_page ? <External href={c.home_page}>Open its home page</External> : <External href={siteFor(c)}>Search the web for it</External>}
             {" "}to find its careers page, then paste it into <strong>Careers page</strong> under Edit below.</p>
         )}
+        <p className="file-actions">
+          {c.enabled && !c.from_config && (
+            <button type="button" className="button small" disabled={locked} onClick={() => actions.start("check", c.company)}>Check this company now</button>
+          )}
+          <External href={siteFor(c)}>Search the web for it</External>
+          {c.careers_url && !blocked && <External href={c.careers_url}>Open its careers page</External>}
+          {c.home_page && <External href={c.home_page}>Open its home page</External>}
+        </p>
       </div>
-      <section className="sheet-section" aria-label="About the company">
+      <section className="sheet-section" aria-label="Careers">
+        <h3>Careers</h3>
         <dl className="facts">
           <div><dt>Region</dt><dd>{c.region || "Not set"}{c.hubs && c.hubs !== c.region ? ` (hubs: ${c.hubs})` : ""}</dd></div>
           <div><dt>Board</dt><dd>{c.found_on ? boardOf(c) : c.board && c.board !== "auto"

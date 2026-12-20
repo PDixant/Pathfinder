@@ -42,7 +42,7 @@ def test_today_settings_and_activity_fill_the_window(apps, pages):
     for name in ("Today", "Stats", "Settings"):
         _nav(page, name).click()
         if name == "Stats":
-            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Activity").click()
+            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Run log").click()
         box = page.locator(".page").bounding_box()
         assert box and box["width"] > 1400, (name, box)
         overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
@@ -51,7 +51,7 @@ def test_today_settings_and_activity_fill_the_window(apps, pages):
     for name in ("Today", "Stats", "Settings"):
         _nav(page, name).click()
         if name == "Stats":
-            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Activity").click()
+            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Run log").click()
         overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 1, (name, overflow)
 
@@ -116,7 +116,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         nav.click()
         expect(nav).to_have_attribute("aria-current", "page")
         if screen == "Stats":
-            expect(page.get_by_role("heading", level=1, name="Analytics")).to_be_visible()
+            expect(page.get_by_role("heading", level=1, name="Stats")).to_be_visible()
         elif screen != "Today":
             expect(page.get_by_role("heading", level=1, name=screen)).to_be_visible()
         if screen in loaded:

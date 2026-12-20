@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, send, type Draft, type OutreachCompany, type OutreachData, type Person } from "../api";
-import { Confirm, Empty, ErrorNote, External, Icon, Skeleton } from "../components/bits";
+import { api, send, type Connection, type Draft, type JobDetailsData, type JobRecruiter, type OutreachCompany, type OutreachData, type Person } from "../api";
+import { Confirm, Empty, ErrorNote, External, Icon, SearchInput, Skeleton } from "../components/bits";
 import { useClaudeConsent } from "../components/ClaudeConsent";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../components/ui/dialog";
 import { ago, day, n, plural } from "../format";
 import { toast } from "../live";
 import { go, useRoute } from "../router";
@@ -34,9 +35,11 @@ export function Outreach() {
   const includeSkipped = route.params.get("skipped") === "1";
   const data = useOutreach(includeSkipped);
   const picked = route.params.get("c");
+  const [rail, setRail] = useState("");
   const companies = data.data?.companies ?? [];
+  const shown = companies.filter((c) => !rail.trim() || c.company.toLowerCase().includes(rail.trim().toLowerCase()));
   const skipped = data.data?.skipped ?? 0;
-  const selected = companies.find((c) => c.company === picked) ?? companies.find((c) => c.stage !== "replied") ?? null;
+  const selected = shown.find((c) => c.company === picked) ?? shown.find((c) => c.stage !== "replied") ?? shown[0] ?? null;
   useEffect(() => {
     // Keep the company you're working on selected when the list re-sorts after writing or sending.
     if (selected && selected.company !== picked) {
@@ -83,8 +86,14 @@ export function Outreach() {
       ) : (
         <div className="outreach-layout">
           <nav className="outreach-list" aria-label="Companies">
-            {STAGES.map((s) => {
-              const items = companies.filter((c) => c.stage === s.id);
+            <SearchInput value={rail} onChange={setRail} label="Find a company" placeholder="Find a company" />
+            {!shown.length ? (
+              <Empty small title="No companies fit this search"
+                action={<button type="button" className="button" onClick={() => setRail("")}>Clear search</button>}>
+                Try part of the company name, or clear the search.
+              </Empty>
+            ) : STAGES.map((s) => {
+              const items = shown.filter((c) => c.stage === s.id);
               if (!items.length) return null;
               return (
                 <section key={s.id}>
@@ -254,7 +263,14 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
   }
 
   const canWrite = followUp || c.stage === "to_write" || (c.stage === "drafts" && !open.length);
-  const known = Math.max(0, ...(jobs.data ?? []).filter((j) => j.company === c.company).map((j) => j.connections));
+  const here = (jobs.data ?? []).filter((j) => j.company === c.company);
+  const known = Math.max(0, ...here.map((j) => j.connections));
+  const jobKey = here[0]?.key;
+  const people = useQuery({
+    queryKey: ["job-details", jobKey],
+    queryFn: () => api<JobDetailsData>(`jobs/details?key=${encodeURIComponent(jobKey!)}`),
+    enabled: Boolean(jobKey) && known > 0,
+  });
   const toggle = (email: string, on: boolean) => setChosen(on ? [...chosen, email] : chosen.filter((x) => x !== email));
   const showPin = canWrite && recipients.length > 0 && data.writer.key_set;
   return (
@@ -280,12 +296,8 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
       {(c.skipped ?? 0) > 0 && c.jobs.every((j) => j.status.toLowerCase() !== "skipped") && (
         <p className="hint">{plural(c.skipped ?? 0, "skipped role is", "skipped roles are")} hidden. Show skipped to include {c.skipped === 1 ? "it" : "them"}.</p>
       )}
-      {known > 0 && (
-        <p className="known-note">
-          You know {plural(known, "person", "people")} at {c.company} on LinkedIn. A referral usually beats a cold email;
-          open a {c.company} match in Jobs to see who.
-        </p>
-      )}
+      {known > 0 && <PeopleYouKnow company={c.company} people={people.data?.people ?? []} count={known} />}
+      {jobKey && <OutreachRecruiter jobKey={jobKey} company={c.company} hunter={data.hunter.key_set} />}
 
       {canWrite && !followUp && (
         <div className="workspace-section contact-pane">
@@ -302,6 +314,9 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
               <PeoplePicker people={recipients} suggested={c.contacts.suggested} chosen={chosen} onToggle={toggle} />
             ) : (
               <p className="hint">Hunter found nobody at {c.contacts.domain || c.company}{c.contacts.error ? ` (${c.contacts.error})` : ""}. Try LinkedIn:</p>
+            )}
+            {recipients.some((p) => p.executive) && (
+              <p className="hint">Executives at large companies rarely answer job emails.</p>
             )}
             <p className="linkedin-links">
               {c.linkedin.map((url, i) => <External key={url} href={url}>{i ? "Engineering managers on LinkedIn" : "Recruiters on LinkedIn"}</External>)}
@@ -352,6 +367,104 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
   );
 }
 
+function PeopleYouKnow({ company, people, count }: { company: string; people: Connection[]; count: number }) {
+  return (
+    <section className="known-note" aria-labelledby="known-title">
+      <h3 id="known-title">People you know</h3>
+      <p>You know {plural(count, "person", "people")} at {company} on LinkedIn. A referral usually beats a cold email.</p>
+      {people.length > 0 && (
+        <ul className="rows">
+          {people.map((p) => (
+            <li key={p.url || `${p.first}-${p.last}`}>
+              <External href={p.url}>{[p.first, p.last].filter(Boolean).join(" ") || "Open profile"}</External>
+              {p.position && <span className="quiet"> {p.position}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function OutreachRecruiter({ jobKey, company, hunter }: { jobKey: string; company: string; hunter: boolean }) {
+  const refresh = useRefresh();
+  const rec = useQuery({
+    queryKey: ["recruiter", jobKey],
+    queryFn: () => api<JobRecruiter>(`jobs/recruiter?key=${encodeURIComponent(jobKey)}`),
+  });
+  const [site, setSite] = useState(rec.data?.domain ?? "");
+  const [name, setName] = useState("");
+  const [position, setPosition] = useState("");
+  const [email, setEmail] = useState("");
+  const [adding, setAdding] = useState(false);
+  useEffect(() => { if (rec.data?.domain) setSite(rec.data.domain); }, [rec.data?.domain]);
+  const data = rec.data;
+  if (!data) return null;
+  const copyEmail = (address: string) => navigator.clipboard.writeText(address)
+    .then(() => toast(`${address} copied.`, "good"), () => toast(`Copying didn't work. The address is ${address}`, "bad"));
+  return (
+    <section className="workspace-section" aria-labelledby="recruiter-actions">
+      <h3 id="recruiter-actions">Recruiter</h3>
+      <p className="hint">
+        {data.domain ? <>Their website: <strong>{data.domain}</strong>.</> : `Pathfinder doesn't know ${company}'s website yet.`}
+      </p>
+      <div className="write-row">
+        <label className="field-stack">Website
+          <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="acme.com" spellCheck={false} />
+        </label>
+        <button type="button" className="button small" disabled={!site.trim()}
+          onClick={() => attempt(() => send("jobs/recruiter/website", "POST", { key: jobKey, website: site.trim() }), "Website saved.").then(refresh)}>
+          Save website
+        </button>
+        {hunter && data.contacts && data.domain && data.contacts.domain !== data.domain && (
+          <button type="button" className="text-button"
+            onClick={() => attempt(() => send("outreach/contacts", "POST", { company }), "Asked Hunter again.").then(refresh)}>
+            Ask Hunter again with this website (1 credit)
+          </button>
+        )}
+      </div>
+      {data.people.filter((p) => p.source === "you" && p.verification === "not checked").map((p) => (
+        <p key={p.email} className="hint">
+          {p.name}: {p.email}{" "}
+          {hunter && <button type="button" className="text-button"
+            onClick={() => attempt(() => send("jobs/recruiter/check", "POST", { key: jobKey, email: p.email }), "Checked.").then(refresh)}>
+            Check it (half a credit)
+          </button>}
+          {" "}
+          <button type="button" className="text-button" onClick={() => copyEmail(p.email)}>Copy email</button>
+        </p>
+      ))}
+      {data.people.filter((p) => p.source !== "you").slice(0, 4).map((p) => (
+        <p key={p.email} className="hint">
+          {p.name}: {p.email}{" "}
+          <button type="button" className="text-button" onClick={() => copyEmail(p.email)}>Copy email</button>
+        </p>
+      ))}
+      {!adding ? (
+        <p className="hint">Found someone yourself? <button type="button" className="text-button" onClick={() => setAdding(true)}>Work out their email from their name</button></p>
+      ) : (
+        <form className="add-person" onSubmit={(e) => {
+          e.preventDefault();
+          attempt(() => send("jobs/recruiter/person", "POST", { key: jobKey, name, position, email }), "Added.").then(() => {
+            setAdding(false); setName(""); setPosition(""); setEmail(""); refresh();
+          });
+        }}>
+          <h3>Someone you found</h3>
+          <div className="add-person-fields">
+            <label className="field-stack">Name<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></label>
+            <label className="field-stack">Job title (optional)<input value={position} onChange={(e) => setPosition(e.target.value)} autoComplete="off" /></label>
+            <label className="field-stack">Email<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="off" spellCheck={false} /></label>
+          </div>
+          <div className="write-row">
+            <button className="button small" disabled={!name.trim() || !email.trim()}>Add {name.trim().split(" ")[0] || "them"}</button>
+            <button type="button" className="text-button" onClick={() => setAdding(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function NoWriter({ data }: { data: OutreachData }) {
   const refresh = useRefresh();
   return (
@@ -381,6 +494,7 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
   const [edit, setEdit] = useState<Partial<Record<keyof DraftText, { value: string }>>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [askSent, setAskSent] = useState(false);
   const acting = useRef(false);
   const saved = useRef<DraftText>(d);
   const queued = useRef<{ input: DraftText; done: Promise<void> } | null>(null);
@@ -428,7 +542,10 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
     setBusy(true);
     try {
       await save();
-      if (await attempt(() => send(`outreach/drafts/${d.id}/${path}`, "POST"), done)) refresh();
+      if (await attempt(() => send(`outreach/drafts/${d.id}/${path}`, "POST"), done)) {
+        refresh();
+        if (path === "open" || path === "gmail") setAskSent(true);
+      }
     } catch {
       // Keep the draft and the failed edit in the form. Nothing was handed off.
     } finally {
@@ -470,6 +587,20 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
         <Confirm label="Delete" disabled={busy} question={`Delete this draft to ${d.to_name || d.to_email}? You can't undo this.`} yes="Delete draft"
           onYes={() => attempt(() => send(`outreach/drafts/${d.id}`, "DELETE"), "Draft deleted.").then(refresh)} />
       </div>
+      <Dialog open={askSent} onOpenChange={setAskSent}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>Did you send it?</DialogTitle>
+            <DialogDescription>
+              Your mail app opened with the draft to {d.to_name || d.to_email}. Pathfinder cannot see your mail, so tell it when you send.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button type="button" className="button" onClick={() => setAskSent(false)}>Not yet</button>
+            <button type="button" className="button primary" disabled={busy} onClick={() => { setAskSent(false); void act("sent", "Marked sent. A follow-up is suggested if there's no reply."); }}>I sent it</button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </article>
   );
 }

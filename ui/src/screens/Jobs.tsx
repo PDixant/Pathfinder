@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, logOpen, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Meta, type PostingPage,
+import { api, logOpen, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Meta, type PostingDetails, type PostingPage,
   type SettingsData, type Tailored } from "../api";
 import { ActiveFilterStrip, type FilterChip } from "../components/ActiveFilterStrip";
 import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../components/bits";
@@ -187,12 +187,47 @@ function CloseDetails({ job }: { job: CloseMatch }) {
 
 type Filters = {
   text: string; regions: string[]; level: string; status: string; outreach: string; fit: string; workplace: string;
-  only: string; closed: boolean; found: string; repeats: boolean;
+  only: string; closed: boolean; found: string; repeats: boolean; company: string; score: string; opened: boolean;
 };
 const NO_FILTERS: Filters = {
   text: "", regions: [], level: "", status: "", outreach: "", fit: "", workplace: "", only: "", closed: false, found: "",
-  repeats: false,
+  repeats: false, company: "", score: "", opened: false,
 };
+
+function matchQuality(score: number | null | undefined) {
+  if (score == null) return "Weak";
+  if (score >= 7) return "Strong";
+  if (score >= 4.5) return "Good";
+  if (score >= 1.5) return "Fair";
+  return "Weak";
+}
+
+function hashFilters(params: URLSearchParams, defaults: Filters): Filters | null {
+  const keys = ["company", "region", "level", "fit", "score", "status", "only", "opened", "found", "q"];
+  if (!keys.some((key) => params.get(key))) return null;
+  const next = { ...defaults, found: "", closed: true, repeats: true };
+  const company = params.get("company");
+  const region = params.get("region");
+  const level = params.get("level");
+  const fit = params.get("fit");
+  const score = params.get("score");
+  const status = params.get("status");
+  const only = params.get("only");
+  const found = params.get("found");
+  const text = params.get("q");
+  if (company) next.company = company;
+  if (region) next.regions = [region];
+  if (level) next.level = level;
+  if (fit) next.fit = fit;
+  if (score) next.score = score;
+  if (status) next.status = status;
+  if (only) next.only = only;
+  if (found === "any") next.found = "";
+  else if (found && found in FOUND_CHOICES) next.found = found;
+  if (text) next.text = text;
+  if (params.get("opened") === "1") next.opened = true;
+  return next;
+}
 const FOUND_CHOICES: Record<string, string> = { recent: "Last 5 days", run: "Latest run", day: "Last 24 hours" };
 const FIT_CHOICES: Record<string, string> = { APPLY: "Apply", STRETCH: "Stretch", SKIP: "Skip", none: "Not scored" };
 const ONLY: Record<string, (j: Job) => boolean> = {
@@ -291,6 +326,9 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   if (filters.status !== defaults.status) add("status", `Status: ${filters.status}`, { status: defaults.status });
   if (filters.outreach !== defaults.outreach) add("outreach", `Outreach: ${filters.outreach}`, { outreach: defaults.outreach });
   if (filters.level !== defaults.level) add("level", `Level: ${filters.level}`, { level: defaults.level });
+  if (filters.company !== defaults.company) add("company", `Company: ${filters.company}`, { company: defaults.company });
+  if (filters.score !== defaults.score) add("score", `Match score: ${filters.score}`, { score: defaults.score });
+  if (filters.opened !== defaults.opened) add("opened", "Opened from Pathfinder", { opened: defaults.opened });
   if (filters.workplace !== defaults.workplace) {
     add("where", `Where: ${WORKPLACES[filters.workplace] ?? filters.workplace}`, { workplace: defaults.workplace });
   }
@@ -311,15 +349,24 @@ function Matches({ applied }: { applied: boolean }) {
   const defaults = applied ? { ...NO_FILTERS, closed: true, repeats: true } : { ...NO_FILTERS, found: "recent" };
   const preferences = applied ? "appliedFilters" : "jobFiltersV2";
   const [filters, setFilters] = useState<Filters>(() => {
+    const fromHash = hashFilters(route.params, defaults);
+    if (fromHash) return fromHash;
     const saved = loadPrefs(preferences, applied ? defaults : { ...loadPrefs("jobFilters", defaults), found: "recent",
       status: "", outreach: "", only: "" });
-    return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : saved;
+    return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : { ...defaults, ...saved };
   });
   const [selected, setSelected] = useState<string | null>(picked);
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
-  // A link to the latest run's matches works from this screen too.
-  useEffect(() => { if (foundParam && foundParam in FOUND_CHOICES) setFilters((f) => ({ ...f, found: foundParam })); }, [foundParam]);
-  useEffect(() => savePrefs(preferences, filters), [preferences, filters]);
+  // A link to the latest run's matches works from this screen too. Stats bars use the other hash fields.
+  useEffect(() => {
+    const fromHash = hashFilters(route.params, defaults);
+    if (fromHash) setFilters(fromHash);
+    else if (foundParam && foundParam in FOUND_CHOICES) setFilters((f) => ({ ...f, found: foundParam }));
+  }, [foundParam, route.params]);
+  useEffect(() => {
+    if (hashFilters(route.params, defaults)) return;
+    savePrefs(preferences, filters);
+  }, [preferences, filters, route.params]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   // Newest first unless you pick Best match, which is remembered.
   const [order, setOrder] = useState<"match" | "found" | "fit">(() => {
@@ -340,8 +387,14 @@ function Matches({ applied }: { applied: boolean }) {
     return cohort.filter((j) => {
       if (!filters.closed && !j.open && j.key !== picked) return false;
       if (!filters.repeats && j.same_as && j.key !== picked) return false;
-      if (filters.regions.length && !filters.regions.includes(j.region)) return false;
-      if (filters.level && j.level !== filters.level) return false;
+      if (filters.regions.length) {
+        const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
+        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return false;
+      }
+      if (filters.level && (j.level || "Unlabelled") !== filters.level) return false;
+      if (filters.company && j.company !== filters.company) return false;
+      if (filters.score && matchQuality(j.rank?.score) !== filters.score) return false;
+      if (filters.opened && !j.opened) return false;
       if (filters.status && j.status !== filters.status) return false;
       if (filters.outreach && (j.outreach || "None") !== filters.outreach) return false;
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
@@ -878,7 +931,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
 }
 
 /** The sheet's foot: the one thing to do next, anchored low, and where the application stands. */
-function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
+export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
   job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
 }) {
   return (
@@ -928,7 +981,7 @@ function WhyMatched({ job }: { job: Job }) {
   );
 }
 
-function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit) => void; onMessage: () => void }) {
+export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit) => void; onMessage: () => void }) {
   const [notes, setNotes] = useState(job.notes);
   useEffect(() => setNotes(job.notes), [job.key, job.notes]);
   const notesChanged = notes !== job.notes;
@@ -1244,6 +1297,7 @@ export function Postings() {
   const [status, setStatus] = useState("open");
   const [span, setSpan] = useState<"recent" | "all">("recent");
   const [page, setPage] = useState(1);
+  const [picked, setPicked] = useState<string | null>(null);
   const [debounced, setDebounced] = useState({ q: "", where: "" });
   useEffect(() => {
     const t = window.setTimeout(() => { setDebounced({ q, where }); setPage(1); }, 250);
@@ -1277,26 +1331,37 @@ export function Postings() {
     { id: "posted", header: "Posted", size: 96, cell: (c) => <span className="quiet num">{day(c.row.original.posted)}</span> },
     { id: "company", header: "Company", size: 180, cell: (c) => <span className="cell-main">{c.row.original.company}</span> },
     { id: "title", header: "Title",
-      cell: (c) => <span className="cell-main"><External href={c.row.original.url} log={{ key: c.row.original.key, place: "all postings" }}>{c.row.original.title}</External></span> },
-    { id: "where", header: "Location", size: 240, cell: (c) => <span className="quiet">{c.row.original.locations.join("; ")}</span> },
+      cell: (c) => <span className="cell-stack">
+        <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); setPicked(c.row.original.key); }}>{c.row.original.title}</button>
+        <span className="cell-sub">{c.row.original.company} · {c.row.original.locations.join("; ") || "No location"}</span>
+      </span> },
+    { id: "miss", header: "First miss", size: 240, cell: (c) => <span className="quiet">{c.row.original.tracked || c.row.original.match ? "In your matches" : (c.row.original.first_miss || "")}</span> },
     { id: "tracked", header: "Tracker", size: 104, cell: (c) => (c.row.original.tracked ? <span className="badge">Tracked</span> : null) },
   ], []);
+  const selected = data?.rows.find((row) => row.key === picked) ?? null;
+  const details = useQuery({
+    queryKey: ["posting-details", picked],
+    queryFn: () => api<PostingDetails>(`postings/details?key=${encodeURIComponent(picked!)}`),
+    enabled: Boolean(picked),
+  });
 
   return (
     <>
       <div className="toolbar" role="search">
         <SearchInput value={q} onChange={setQ} label="Search all saved postings" placeholder="Title or company" />
         <SearchInput value={where} onChange={setWhere} label="Location" placeholder="Location, such as Vancouver" />
-        <div className="segmented" role="group" aria-label="Which postings">
-          {[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([v, label]) => (
-            <button key={v} aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{label}</button>
+        <SegmentedControl aria-label="Which postings">
+          {([["open", "Open"], ["closed", "Closed"], ["all", "All"]] as const).map(([v, label]) => (
+            <SegmentedControlItem key={v} aria-pressed={status === v} data-pressed={status === v ? "" : undefined}
+              onClick={() => { setStatus(v); setPage(1); }}>{label}</SegmentedControlItem>
           ))}
-        </div>
-        <div className="segmented" role="group" aria-label="First seen">
+        </SegmentedControl>
+        <SegmentedControl aria-label="First seen">
           {([["recent", "Last 5 days"], ["all", "Any time"]] as const).map(([v, label]) => (
-            <button key={v} aria-pressed={span === v} onClick={() => { setSpan(v); setPage(1); }}>{label}</button>
+            <SegmentedControlItem key={v} aria-pressed={span === v} data-pressed={span === v ? "" : undefined}
+              onClick={() => { setSpan(v); setPage(1); }}>{label}</SegmentedControlItem>
           ))}
-        </div>
+        </SegmentedControl>
         <span className="toolbar-end">{data && <span className="num">{plural(data.total, "posting")}, newest first</span>}</span>
       </div>
       <ActiveFilterStrip chips={postingChips} onClear={clearPostings} />
@@ -1304,7 +1369,20 @@ export function Postings() {
         Choose Any time to see older saved postings. Applications stay in Applications.</p>
       <ErrorNote error={postings.error} />
       {!data ? <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
-        <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false} />
+        <div className={`jobs-workspace ${selected ? "has-inspector" : ""}`}>
+          <div className="jobs-main">
+            <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false}
+              selected={picked} onOpen={(p) => setPicked(p.key)} />
+          </div>
+          <QuickView open={Boolean(selected)} onClose={() => setPicked(null)} title={selected ? `${selected.title} · ${selected.company}` : ""}
+            sub={selected ? selected.locations.join("; ") : null}
+            foot={selected && <>
+              <External href={selected.url} className="button primary" log={{ key: selected.key, place: "all postings" }}>Open the posting <Icon name="external" /></External>
+              <button type="button" className="text-button" onClick={() => go("settings", { tab: "jobs" })}>Edit places</button>
+            </>}>
+            {selected && <PostingWhy details={details.data} loading={details.isLoading} error={details.error} />}
+          </QuickView>
+        </div>
       ) : (
         <Empty small title={!q && !where && status === "open" && span === "recent" && summary.data && !summary.data.postings.open
           ? (summary.data.last_run ? "No open postings saved" : "No saved postings yet")
@@ -1321,5 +1399,33 @@ export function Postings() {
           onSize={(s) => { setSize(s); setPage(1); }} />
       )}
     </>
+  );
+}
+
+function PostingWhy({ details, loading, error }: { details?: PostingDetails; loading: boolean; error: unknown }) {
+  return (
+    <div className="details">
+      <section className="sheet-section" aria-labelledby="why-not-title">
+        <h3 id="why-not-title">{details?.match || details?.tracked ? "Why this posting" : "Why this is not a match"}</h3>
+        {loading && <p className="hint">Checking this posting against your settings</p>}
+        <ErrorNote error={error} />
+        {details?.tracked && (
+          <p className="hint">This posting is already in your tracker. The checks below are against today's settings.</p>
+        )}
+        {details && !details.tracked && details.match && (
+          <p className="hint">This posting fits today's settings.</p>
+        )}
+        {details && (
+          <ul className="posting-checks">
+            {details.checks.map((check) => (
+              <li key={check.text} className={check.ok ? "is-pass" : "is-miss"}>
+                <span className="badge">{check.ok ? "Pass" : "Miss"}</span> {check.text}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="hint">Read only. Nothing here changes a status.</p>
+      </section>
+    </div>
   );
 }

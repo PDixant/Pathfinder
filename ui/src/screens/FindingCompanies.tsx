@@ -58,12 +58,53 @@ function shortQuery(q: string) {
 export function FindingCompanies() {
   const d = useQuery({ queryKey: ["discovery"], queryFn: () => api<Discovery>("discovery"), staleTime: 60_000 });
   const tip = useTip();
+  const [open, setOpen] = useState(false);
   if (!d.data) return null;
   if (!d.data.enabled) return <><OtherSources data={d.data} /><MissingBoards card /></>;
   const { days, last, last_skip } = d.data;
   const total = days.reduce((s, x) => s + x.added, 0);
+  const week = days.slice(-7).reduce((s, x) => s + x.added, 0);
+  const searches = (d.data.searches ?? []).filter((s) => !s.retired);
+  const retired = (d.data.searches ?? []).filter((s) => s.retired).length;
+  const found = [...new Set((d.data.searches ?? []).flatMap((s) => s.companies))];
   const max = Math.max(1, ...days.map((x) => x.added));
   const skipNewer = last_skip && (!last || last_skip.at > last.at);
+  const copyList = async () => {
+    try {
+      await navigator.clipboard.writeText(found.join("\n"));
+      toast(`Copied ${plural(found.length, "company", "companies")}.`, "good");
+    } catch {
+      toast("Couldn't copy. Use Save as spreadsheet instead.", "bad");
+    }
+  };
+  const saveList = () => {
+    const csv = ["Company", ...found].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "new-companies.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  if (!open) {
+    return (
+      <section className="card finding finding-line" aria-labelledby="finding-title">
+        <div className="finding-head">
+          <div>
+            <h2 id="finding-title">Finding new companies</h2>
+            <p className="hint">{n(week)} new this week from {plural(searches.length || last?.queries || 0, "search", "searches")}
+              {retired ? ` · ${plural(retired, "search", "searches")} taken out for not paying off` : ""}.</p>
+          </div>
+          <span className="finding-line-actions">
+            <button type="button" className="text-button" onClick={() => void copyList()} disabled={!found.length}>Copy list</button>
+            <button type="button" className="text-button" onClick={saveList} disabled={!found.length}>Save as spreadsheet</button>
+            <button type="button" className="button small" onClick={() => setOpen(true)}>Show detail</button>
+          </span>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="card finding" aria-labelledby="finding-title">
       <div className="finding-head">
@@ -72,7 +113,11 @@ export function FindingCompanies() {
           <p className="hint">{plural(total, "new company", "new companies")} from web search in the last 30 days.
             {" "}{n(d.data.used)} of {n(d.data.limit)} searches used this month.</p>
         </div>
-        <button className="text-button" onClick={() => go("settings", { tab: "search" })}>Change searches</button>
+        <span>
+          <button className="text-button" onClick={() => go("settings", { tab: "search" })}>Change searches</button>
+          {" "}
+          <button type="button" className="text-button" onClick={() => setOpen(false)}>Hide detail</button>
+        </span>
       </div>
       {skipNewer && <p className="notice info finding-skip">{SKIP[last_skip.reason]}</p>}
       <figure className="weeks finding-chart">

@@ -239,11 +239,11 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
         )}
         <div className="card-foot feedback-foot">
           {link ? (
-            <External href={link} className="button primary">Continue on GitHub</External>
+            <External href={link} className="button">Continue on GitHub</External>
           ) : (
-            <button type="button" className="button primary" disabled>Continue on GitHub</button>
+            <button type="button" className="button" disabled>Continue on GitHub</button>
           )}
-          <button type="button" className="text-button" disabled={!ready || !info.data}
+          <button type="button" className="button" disabled={!ready || !info.data}
             onClick={() => info.data && copy(reportText(kind, info.data, p, i))}
             title="No GitHub account? Copy it and send it to Dixant another way">
             {cut ? "Copy everything" : "Copy instead"}

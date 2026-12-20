@@ -217,7 +217,8 @@ export type Pipeline = {
   by_status: Record<string, number>; applied_total: number; applied_weeks: { week: string; applied: number }[];
   undated_applications: number;
   heard_back: number; response_rate: number | null; fit: Record<Verdict, number>;
-  follow_ups: FollowUp[]; follow_up_after_days: number;
+  follow_ups: FollowUp[]; follow_up_count?: number; waiting?: FollowUp[]; waiting_count?: number;
+  follow_up_after_days: number;
 };
 
 export type Company = {
@@ -273,6 +274,14 @@ export type Posting = {
   open: boolean;
   closed: string | null;
   tracked: boolean;
+  first_miss?: string | null;
+  match?: boolean;
+};
+
+export type PostingCheck = { ok: boolean; text: string };
+export type PostingDetails = Posting & {
+  first_miss: string | null; misses: { code: string; text: string }[]; checks: PostingCheck[];
+  match: boolean; pending: boolean;
 };
 
 export type PostingPage = { total: number; page: number; size: number; rows: Posting[] };
@@ -431,8 +440,8 @@ export type RunRecord = {
   status: "running" | "finished" | "cancelled" | "failed";
   summary: {
     minutes?: number; boards_read?: number; boards_paused?: number; requests?: number;
-    by_site?: Record<string, number>; new_postings?: number; new_matches?: string[]; open_matches?: number;
-    offline?: boolean; companies?: string[] | null; error?: string;
+    by_site?: Record<string, number>; new_postings?: number; new_matches?: string[]; new_keys?: string[];
+    open_matches?: number; offline?: boolean; companies?: string[] | null; error?: string;
   };
 };
 

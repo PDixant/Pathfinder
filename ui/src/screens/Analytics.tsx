@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { ErrorNote, useTip } from "../components/bits";
 import { TableSkeleton } from "../components/Table";
+import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
 import { day, n, when } from "../format";
 import { go } from "../router";
 
@@ -70,17 +71,14 @@ export function Analytics() {
   const matches = d?.funnel.find((b) => b.label === "Matches")?.value ?? 0;
   return (
     <>
-      <header className="page-head">
-        <h1>Analytics</h1>
-        <p className="lede">This is a snapshot of the tracker right now. It is not a stored history of past cohorts.</p>
-        <div className="segmented" role="group" aria-label="Days shown">
-          {SPANS.map((s) => <button key={s} aria-pressed={span === s} onClick={() => setSpan(s)}>{s} days</button>)}
-        </div>
-      </header>
-      <hr className="character" style={{ marginBottom: 32 }} />
+      <p className="lede">This is a snapshot of the tracker right now. It is not a stored history of past cohorts.</p>
+      <SegmentedControl aria-label="Days shown">
+        {SPANS.map((s) => (
+          <SegmentedControlItem key={s} aria-pressed={span === s} data-pressed={span === s ? "" : undefined} onClick={() => setSpan(s)}>{s} days</SegmentedControlItem>
+        ))}
+      </SegmentedControl>
       <ErrorNote error={q.error} />
       <ErrorNote error={usage.error} />
-      <UsageWeek data={usage.data} loading={usage.isLoading} span={span} />
       {!d ? <TableSkeleton label="Working out your charts" /> : (
         <>
           <dl className="an-tiles">
@@ -97,21 +95,26 @@ export function Analytics() {
                 tip: <><strong>{n(x.value)} new {x.value === 1 ? "match" : "matches"}</strong>{day(x.day)}: {n(x.good)} Good or Strong</> }))}
                 first={day(d.days[0])} last="Today" label="New matches a day" />
             </Card>
-            <Card title="Open matches by Match score"><HBars items={d.quality} tones /></Card>
-            <Card title="Open matches by place"><HBars items={d.regions} withGood /></Card>
-            <Card title="Open matches by level"><HBars items={d.levels} unlabelledLast /></Card>
+            <Card title="Open matches by Match score"><HBars items={d.quality} tones onPick={(label) => go("jobs", { score: label, found: "any" })} /></Card>
+            <Card title="Open matches by place"><HBars items={d.regions} withGood onPick={(label) => go("jobs", { region: label, found: "any" })} /></Card>
+            <Card title="Open matches by level"><HBars items={d.levels} unlabelledLast onPick={(label) => go("jobs", { level: label, found: "any" })} /></Card>
             <Card title="Where open matches come from" note="Which list each match's company came from.">
               <HBars items={d.sources} withGood />
             </Card>
             <Card title="Companies with the most Good or Strong matches" wide>
-              <HBars items={d.companies} withGood scale="good" />
+              <HBars items={d.companies} withGood scale="good" onPick={(label) => go("jobs", { company: label, found: "any" })} />
             </Card>
           </div>
 
           <h2 className="an-section">What you did</h2>
           <div className="an-grid">
             <Card title="From match to offer" note="Opened counts only postings opened from Pathfinder, logged since Dec 9. Applied and later come from the status you set, so marking jobs keeps this right.">
-              <HBars items={d.funnel} />
+              <HBars items={d.funnel} onPick={(label) => {
+                if (label === "Applied") go("applied");
+                else if (label === "Opened") go("jobs", { opened: "1", found: "any" });
+                else if (label === "Interviewing" || label === "Offer") go("jobs", { status: label, found: "any" });
+                else go("jobs", { found: "any" });
+              }} />
             </Card>
             <Card title={`Postings you opened a day, last ${span} days`}>
               <Columns items={d.opened_by_day.map((x) => ({ key: x.day, value: x.value,
@@ -126,12 +129,20 @@ export function Analytics() {
                 tip: <><strong>{n(x.value)} postings</strong>{day(x.day)}</> }))} first={day(d.days[0])} last="Today" label="Postings first seen a day" />
             </Card>
             <Card title="Companies by what happened on the last run" note={`${n(d.totals.watched)} companies watched.`}>
-              <HBars items={d.results} />
+              <HBars items={d.results} onPick={(label) => {
+                const result = Object.entries({
+                  Read: "OK", "Paused, read next run": "RETRY", "Careers page unreadable": "NO JOBS READ",
+                  "No board found": "NOT FOUND", "Same board as another": "SAME BOARD", "You check it yourself": "MANUAL",
+                  Error: "ERROR", "Waiting to be found": "PENDING",
+                }).find(([name]) => name === label)?.[1];
+                go("companies", result ? { result } : {});
+              }} />
             </Card>
             <RunCharts runs={d.runs} />
           </div>
           <p className="hint an-foot">How each web search is doing, from companies added to jobs applied for, is under{" "}
             <button className="text-button" onClick={() => go("companies")}>Companies, Finding new companies</button>.</p>
+          <UsageWeek data={usage.data} loading={usage.isLoading} span={span} />
         </>
       )}
     </>
@@ -249,10 +260,11 @@ function toneFor(label: string, tones: boolean): string {
 /**
  * Horizontal bars. Yield charts draw Good or Strong over the total.
  * A chart titled for Good or Strong scales to that count, so a large weak company stays short.
- * Jobs does not read a level, place, score, or company from the address, so a bar is not a filter link.
+ * A bar opens Jobs or Companies filtered when onPick is set.
  */
-function HBars({ items, withGood = false, scale = "value", tones = false, unlabelledLast: pin = false }: {
+function HBars({ items, withGood = false, scale = "value", tones = false, unlabelledLast: pin = false, onPick }: {
   items: Bar[]; withGood?: boolean; scale?: "value" | "good"; tones?: boolean; unlabelledLast?: boolean;
+  onPick?: (label: string) => void;
 }) {
   const tip = useTip();
   const rows = pin ? unlabelledLast(items) : items;
@@ -280,7 +292,11 @@ function HBars({ items, withGood = false, scale = "value", tones = false, unlabe
             <li key={b.label} onMouseMove={(e) => tip.show(e, <><strong>{b.label}</strong>{withGood
               ? <>{n(good)} Good or Strong of {n(b.value)}{yieldPct ? ` (${yieldPct})` : ""}</>
               : <>{n(b.value)}{part ? ` (${part})` : ""}</>}</>)}>
-              <span className="hbar-label" title={b.label}>{b.label}</span>
+              {onPick ? (
+                <button type="button" className="hbar-label text-button" title={b.label} onClick={() => onPick(b.label)}>{b.label}</button>
+              ) : (
+                <span className="hbar-label" title={b.label}>{b.label}</span>
+              )}
               <span className="hbar-track">
                 {withGood && scale === "value" && <span className="hbar-fill is-total" style={{ width: widthOf(b.value) }} />}
                 <span className={`hbar-fill ${withGood ? "is-yield" : toneFor(b.label, tones)}`}
