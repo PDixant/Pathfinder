@@ -232,6 +232,7 @@ def test_full_run_and_reads(client):
     assert page["rows"][0]["match"] is True and page["rows"][0]["first_miss"] is None
     details = client.get("/api/postings/details", params={"key": page["rows"][0]["key"]}).json()
     assert details["checks"] and details["match"] is True and details["first_miss"] is None
+    assert details["tracked"] is True and any(check["text"] == "Already in your tracker" for check in details["checks"])
     missed = client.get("/api/postings", params={"q": "Filler", "size": 5, "days": 0}).json()
     assert missed["rows"] and missed["rows"][0]["match"] is False and missed["rows"][0]["first_miss"]
     assert client.get("/api/postings", params={"where": "Toronto"}).json()["total"] == 24

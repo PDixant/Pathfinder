@@ -1409,6 +1409,12 @@ function PostingWhy({ details, loading, error }: { details?: PostingDetails; loa
         <h3 id="why-not-title">{details?.match || details?.tracked ? "Why this posting" : "Why this is not a match"}</h3>
         {loading && <p className="hint">Checking this posting against your settings</p>}
         <ErrorNote error={error} />
+        {details?.tracked && (
+          <p className="hint">This posting is already in your tracker. The checks below are against today's settings.</p>
+        )}
+        {details && !details.tracked && details.match && (
+          <p className="hint">This posting fits today's settings.</p>
+        )}
         {details && (
           <ul className="posting-checks">
             {details.checks.map((check) => (

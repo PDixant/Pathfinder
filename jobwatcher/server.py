@@ -774,8 +774,6 @@ def posting_report(cfg, row, text_of, tracked=False):
         checks.append(_check_line(True, f"Title matches {word}" if word else "Title matches one of your job titles"))
     else:
         checks.append(_check_line(False, why_not("title", title, rules, rules.max_age)))
-        return {"first_miss": first, "misses": misses, "checks": checks, "match": False, "tracked": tracked,
-                "pending": seen["pending"]}
     posted = parse_date(row["posted"])
     appeared = posted or (None if row["baseline"] else parse_date(row["first_seen"]))
     if appeared is None:
