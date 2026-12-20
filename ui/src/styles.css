@@ -1819,7 +1819,7 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 }
 
 /* Jobs: found on Google */
-/* Today: three morning steps, plus the shipped Next up, last-24 h count and BoardMap */
+/* Today: three morning steps, plus the last-24 h count and BoardMap */
 .today-head { margin-bottom: var(--s6); }
 .today-head h1 { font: 400 36px/40px var(--font-display); }
 .today-lede { margin-top: var(--s2); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }

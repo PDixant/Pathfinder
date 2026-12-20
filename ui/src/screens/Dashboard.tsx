@@ -96,7 +96,6 @@ export function Dashboard() {
         </div>
         <div className="side-stack">
           <LastCheck summary={s} latestCount={latestRun.length} companies={companies.data ?? []} />
-          <NextUp jobs={jobs.data ?? []} />
           <AtAGlance summary={s} />
           <ThisMonth summary={s} ai={ai.data} />
         </div>
@@ -333,54 +332,6 @@ function ThisMonth({ summary, ai }: { summary: ReturnType<typeof useSummary>["da
           )}
         </>
       ) : <Skeleton height={160} />}
-    </section>
-  );
-}
-
-/** What to do next: follow-ups, applications waiting, and matches you haven't acted on. */
-function NextUp({ jobs }: { jobs: TodayJob[] }) {
-  const pipeline = usePipeline();
-  const unacted = jobs.filter((j) => j.open && (j.status || "New") === "New");
-  const scored = unacted.filter((j) => j.fit?.verdict === "APPLY")
-    .sort((a, b) => (b.fit?.score ?? 0) - (a.fit?.score ?? 0));
-  const rest = unacted.filter((j) => j.fit?.verdict !== "APPLY")
-    .sort((a, b) => (b.found ?? "").localeCompare(a.found ?? ""));
-  const best = [...scored, ...rest].slice(0, 4);
-  const due = pipeline.data?.follow_ups ?? [];
-  const waiting = pipeline.data?.by_status.Applied ?? 0;
-  if (!best.length && !due.length && !waiting) return null;
-  return (
-    <section className="card" aria-labelledby="todo-title">
-      <header className="card-head"><h2 id="todo-title">Next up</h2></header>
-      <ul className="rows">
-        {due.length > 0 && (
-          <li>
-            <button className="row" onClick={() => go("pipeline", { view: "followups" })}>
-              <span className="row-main"><span className="row-title">{plural(due.length, "follow-up")} due</span>
-                <span className="row-sub">Applications and emails waiting on you</span></span>
-              <Icon name="right" />
-            </button>
-          </li>
-        )}
-        {waiting > 0 && due.length === 0 && (
-          <li>
-            <button className="row" onClick={() => go("applied")}>
-              <span className="row-main"><span className="row-title">{plural(waiting, "application")} waiting</span>
-                <span className="row-sub">Open the list and update where each one stands</span></span>
-              <Icon name="right" />
-            </button>
-          </li>
-        )}
-        {best.map((j) => (
-          <li key={j.key}>
-            <button className="row" onClick={() => go("jobs", { job: j.key })}>
-              <span className="row-main"><span className="row-title">{j.title}</span><span className="row-sub">{j.company}</span></span>
-              <span className="row-end">{j.fit?.score != null ? <span className="num secondary">{j.fit.score}</span> : null}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {best.length > 0 && <p className="hint" style={{ marginTop: 16 }}>These matches are still New. Open one to decide, or skip it from the list.</p>}
     </section>
   );
 }
