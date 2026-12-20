@@ -224,7 +224,7 @@ function GoogleStep({ checks, saved, loading }: { checks: GoogleChecksData["chec
     <section className="card today-step" aria-labelledby="today-step-2">
       <header className="today-step-head">
         <span className="today-step-num" aria-hidden="true">2</span>
-        <h2 id="today-step-2">Next: check Google</h2>
+        <h2 id="today-step-2">Check Google</h2>
         <span className="quiet">{loading ? "Loading searches" : plural(saved, "saved search", "saved searches")}</span>
         <button type="button" className="button small" disabled={opening || !checks.length} onClick={() => void openAll()}>Open all</button>
         <button type="button" className="text-button" onClick={() => go("google")}>Results</button>

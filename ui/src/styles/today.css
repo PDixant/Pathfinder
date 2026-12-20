@@ -200,7 +200,7 @@
   .jobs-workspace.has-inspector .jobs-main .col-found { display: table-cell; }
   .jobs-workspace.has-inspector .jobs-main th.col-found,
   .jobs-workspace.has-inspector .jobs-main td.col-found { width: 88px !important; min-width: 80px; }
-  .jobs-toolbar .search-with-key { flex: 1 1 100%; max-width: none; min-width: min(100%, 280px); }
+  .jobs-toolbar .search-with-key { flex: 1 1 220px; max-width: 320px; min-width: 200px; } /* R2-06: one toolbar row */
 }
 @media (max-width: 640px) {
   .jobs-toolbar .toolbar-end { margin-left: 0; flex: 1 1 100%; }
@@ -281,7 +281,19 @@
 }
 @media (max-width: 1180px) {
   .settings-layout, .settings-layout.no-plain { grid-template-columns: minmax(0, 1fr); }
-  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
+  /* R2-05: the rail becomes one row of compact chips above the form instead of a full-width stacked list */
+  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--s2); }
+  .settings-rail-item { width: auto; min-height: var(--control-h-sm); padding-inline: var(--s4); border-radius: var(--r-pill); }
+  .settings-rail-item[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+}
+/* R2-05: on desktop windows the tab row scrolls sideways rather than wrapping to a second row (retires D-03).
+   Phone widths keep the wrapped rows, so every tab stays in view without sideways scrolling. */
+@media (max-width: 1180px) and (min-width: 721px) {
+  .settings-tab-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-bottom: 4px; margin-bottom: calc(-1 * var(--s6) - 4px); }
+  .page-head .settings-tab-list.tabs { margin-bottom: 0; } /* the scroller carries the header offset, so the underline is not clipped */
+  .settings-tab-scroll::-webkit-scrollbar { display: none; }
+  .settings-tab-list { flex-wrap: nowrap; width: max-content; min-width: 100%; }
+  .settings-tab-list [data-slot="tabs-tab"] { flex: none; }
 }
 @media (max-width: 900px) {
   .field[data-slot="field"] { grid-template-columns: minmax(0, 1fr); }

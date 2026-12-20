@@ -49,4 +49,6 @@
 .data td.col-do .do-cell { flex-wrap: nowrap; gap: var(--s2); }
 .data td.col-decide .application-status.status-triage, .data td.col-decide .status-triage .status-actions { gap: 4px; }
 .jobs-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); margin: 0 0 var(--s3); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+.jobs-meta .pick-hint { margin: 0; }
+.jobs-meta > :not(.jobs-count):not(.pick-hint) { flex-basis: 100%; } /* the pick bar, when jobs are ticked */
 .th-short { display: none; }

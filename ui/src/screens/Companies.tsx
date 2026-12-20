@@ -82,6 +82,9 @@ export function Companies() {
     return m;
   }, [companies.data]);
 
+  // R2-23: before the first run no company has a board, open count or check time, so those columns stay hidden
+  const neverRun = Boolean(companies.data?.length) && !companies.data!.some((c) => c.checked);
+  const shownColumns = useMemo(() => neverRun ? columns.filter((col) => !["board", "open", "checked"].includes(col.id ?? "")) : columns, [neverRun]);
   const shown = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     return (companies.data ?? []).filter((c) => {
@@ -155,8 +158,11 @@ export function Companies() {
           {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
             <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
           ) : (
-            <Table label="Companies" data={shown} columns={columns} rowKey={(c) => c.company} selected={selected}
-              onOpen={(c) => openCompany(c.company)} initialSort={[{ id: "matches", desc: true }]} flexColumn="board" paged />
+            <>
+            {neverRun && <p className="hint">Board, Open postings and Checked fill in after the first run.</p>}
+            <Table label="Companies" data={shown} columns={shownColumns} rowKey={(c) => c.company} selected={selected}
+              onOpen={(c) => openCompany(c.company)} initialSort={[{ id: "matches", desc: true }]} flexColumn={neverRun ? "company" : "board"} paged />
+            </>
           )}
         </div>
         <QuickView size="drawer" takeFocus open={Boolean(company)} onClose={closeCompany} title={company?.company ?? ""}

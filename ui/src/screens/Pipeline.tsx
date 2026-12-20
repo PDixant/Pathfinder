@@ -140,7 +140,8 @@ export function Pipeline() {
         <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
         {/* The panel comes first in the tab order so its Close and actions are reachable before 50+ cards (D3);
             CSS order keeps it on the right. */}
-        <QuickView open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
+        {/* R2-07: opening a card moves focus into the panel and Escape returns it to the card, as on Companies */}
+        <QuickView takeFocus open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
           sub={job ? [job.company, job.region].filter(Boolean).join(" · ") : null}
           foot={job && <>
             <External href={job.url} className="button primary" log={{ key: job.key, place: "pipeline" }}>Open the posting <Icon name="external" /></External>

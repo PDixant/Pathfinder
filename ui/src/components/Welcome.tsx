@@ -60,7 +60,9 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
     const others = [...shell.children].filter((el): el is HTMLElement =>
       el instanceof HTMLElement && el !== dialog && !el.classList.contains("toasts") && !el.inert);
     others.forEach((el) => { el.inert = true; });
-    const first = dialog.querySelector<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
+    // Start on the first control of the step, not the author link in the brand
+    const first = [...dialog.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+      .find((el) => !el.closest(".welcome-brand"));
     first?.focus({ preventScroll: true });
     return () => { others.forEach((el) => { el.inert = false; }); };
   }, [draft !== null]); // the dialog renders once the settings draft is ready

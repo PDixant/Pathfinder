@@ -16,6 +16,7 @@ import { go, useRoute } from "../../router";
 import { useRunActions } from "../../components/RunControls";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../../components/ApplicationStatus";
 import { Kbd } from "../../components/ui/kbd";
+import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
@@ -177,6 +178,8 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
 }
 
 export function Matches({ applied }: { applied: boolean }) {
+  // R2-06: at 1100 px and below (and beside the job panel) Found and Region fold into Filters (n), so the toolbar keeps one row
+  const narrowWindow = useMediaQuery("(max-width: 1100px)");
   const jobs = useJobs();
   const meta = useMeta();
   const route = useRoute();
@@ -367,6 +370,7 @@ export function Matches({ applied }: { applied: boolean }) {
     return shown.filter((j) => selectedKeys.has(j.key));
   }, [shown, picks]);
   const job = jobs.data?.find((j) => j.key === selected) ?? null;
+  const foldFilters = Boolean(job) || narrowWindow;
   const about = jobs.data?.find((j) => j.key === writing) ?? null;
   const chips = filterChips(filters, defaults, set);
   const prune = useQuery({ queryKey: ["prune"], queryFn: () => api<{ count: number }>("jobs/prune") });
@@ -394,13 +398,13 @@ export function Matches({ applied }: { applied: boolean }) {
           <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
             placeholder="Title, company, place or stack" kbd={<Kbd>/</Kbd>} />
         </span>
-        {!job && <>
+        {!foldFilters && <>
           <PillSelect label="Found" value={filters.found} onChange={(found) => set({ found })} options={Object.keys(FOUND_CHOICES)}
             labels={FOUND_CHOICES} any="Any time" />
           <RegionFilter regions={meta.data?.regions.map((r) => r.name) ?? []} value={filters.regions} onChange={(regions) => set({ regions })} />
         </>}
         <MoreFilters filters={filters} set={set} applied={applied} statuses={meta.data?.statuses ?? APPLICATION_STATUSES}
-          outreach={meta.data?.outreach ?? []} compact={job ? { regions: meta.data?.regions.map((r) => r.name) ?? [], active: chips.length } : null} />
+          outreach={meta.data?.outreach ?? []} compact={foldFilters ? { regions: meta.data?.regions.map((r) => r.name) ?? [], active: chips.length } : null} />
         <span className="toolbar-end">
           <SegmentedControl aria-label="Order" className="jobs-order">
             <SegmentedControlItem aria-pressed={order === "found"} data-pressed={order === "found" ? "" : undefined} onClick={() => orderBy("found")}>Newest</SegmentedControlItem>
@@ -422,10 +426,11 @@ export function Matches({ applied }: { applied: boolean }) {
         <span className="num jobs-count">{filters.found === "recent"
           ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
           : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>
+        {/* R2-10: the count and the pick hint share one line; with jobs ticked the pick bar wraps to its own row */}
+        <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
+          onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
+          missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />
       </div>}
-      {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
-        onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
-        missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}
       {converting && convertProgressLabelText && (
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
@@ -603,7 +608,7 @@ const COLUMN_CHOICES: { id: string; label: string; fitOnly?: boolean }[] = [
   { id: "decide", label: "Decide" },
   { id: "status", label: "Status" },
   { id: "outreach", label: "Outreach" },
-  { id: "do", label: "Convert and recruiter" },
+  { id: "do", label: "Resume · Recruiter" },
 ];
 
 function ColumnsMenu({ visible, withFit, onChange }: { visible: string[]; withFit: boolean; onChange: (cols: string[]) => void }) {

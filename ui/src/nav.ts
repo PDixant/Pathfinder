@@ -39,7 +39,7 @@ export function crumbFor(screen: Screen, params: URLSearchParams): string {
     if (params.get("view") === "followups") return `${NAV.applications} / Follow-ups`;
     return `${NAV.applications} / Board`;
   }
-  if (screen === "how") return NAV.how;
+  if (screen === "how") return `Help / ${NAV.how}`; // R2-26: the crumb names the Help menu it came from
   if (screen === "dashboard") return NAV.today;
   if (screen === "outreach") return NAV.outreach;
   if (screen === "companies") return NAV.companies;
