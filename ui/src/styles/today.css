@@ -165,7 +165,7 @@
 .data td.col-title .pay-range, .data td.col-title .pay-unit, .pay-inline { white-space: nowrap; }
 .data td.col-title .pay-inline::before { content: "·"; margin-right: var(--s2); color: var(--text-tertiary); }
 .jobs-tabs { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
-.jobs-tabs .button.small { height: 36px; }
+.jobs-tabs .button.small { height: var(--control-h); }
 .jobs-tabs .button.small.is-on { background: var(--paint); color: var(--on-paint); box-shadow: none; }
 .jobs-tabs .button.small .num { margin-left: var(--s3); font-weight: 400; opacity: 0.8; }
 .page-head.with-tabs .jobs-tabs { margin: 0 0 calc(-1 * var(--s6)); flex-basis: 100%; }
@@ -175,7 +175,7 @@
 .jobs-toolbar .search-input input { min-width: 0; }
 .jobs-toolbar .pill-select,
 .jobs-toolbar .jobs-filter {
-  height: 36px; padding: 0 var(--s5); border-radius: var(--r-pill);
+  height: var(--control-h-sm); padding: 0 var(--s4); border-radius: var(--r-pill);
   box-shadow: inset 0 0 0 1px var(--stroke-control, var(--line-strong));
   background: transparent; font: 500 13px/16px var(--font-sans); color: var(--text);
 }

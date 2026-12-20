@@ -53,6 +53,8 @@
   /* space: 4 px base, 8 px rhythm */
   --s1: 2px; --s2: 4px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
   --s7: 32px; --s8: 48px; --s9: 64px; --s10: 96px; --s11: 128px;
+  /* control heights (UI-004, R2 components): regular 36, small and chips 30. Tabs stay 40 (D-03). */
+  --control-h: 36px; --control-h-sm: 30px;
   --margin: clamp(20px, 4vw, 96px); /* page margins grow and shrink with the window */
   --content-max: 1200px; /* a calm measure, kept for anything that is not a working screen */
   --content-wide: 100%; /* working screens use the window; the margin clamp shrinks with it */
