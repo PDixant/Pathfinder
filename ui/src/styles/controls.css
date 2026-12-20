@@ -196,3 +196,6 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .stat-tile-value { font: 400 40px/44px var(--font-display); color: var(--text); font-variant-numeric: tabular-nums; }
 .stat-tile-note { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .stat-tile.is-zero .stat-tile-value { color: var(--text-tertiary); }
+
+/* Segmented items: the same focus ring as every other control, stated here so it does not rest on a coss utility */
+[data-slot="segmented-control-item"]:focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px; }
