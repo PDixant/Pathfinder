@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.21 (2026-12-19): Convert queue
+
+**Added**
+
+- **Convert stays clickable while a resume is converting.** Click Convert on another job, or tick jobs and choose Queue, and Pathfinder lines them up. One resume converts at a time, about a minute each. A waiting job shows **Queued**.
+
 ## 1.9.20 (2026-12-19): Convert accepts Qwen3.8 tool calls
 
 **Fixed**
