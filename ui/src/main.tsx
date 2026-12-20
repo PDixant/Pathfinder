@@ -10,6 +10,7 @@ import "@fontsource/geist-mono/latin-400.css";
 import "@fontsource-variable/mona-sans/wdth.css";
 import "@fontsource/monaspace-neon/latin-400.css";
 import "@fontsource-variable/plus-jakarta-sans/wght.css";
+import "./tokens.css";
 import "./styles.css";
 import { App } from "./App";
 

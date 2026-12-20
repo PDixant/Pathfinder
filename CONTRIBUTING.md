@@ -58,6 +58,18 @@ threshold in CI, run `python -m pytest -q -s tests/jobs_profile.py` with the sam
 reports JSON for 1,000 and 10,000 synthetic tracked jobs. Build the interface before profiling source
 changes, and compare on the same host and browser version.
 
+Redesign screenshots and the Jobs Title width check also use that fixture data:
+
+```sh
+python tests/screenshots.py --out /tmp/pathfinder-shots
+python tests/title_width.py
+```
+
+`screenshots.py` writes Today, Jobs, Companies, Applications, Outreach, Sources, Analytics, Activity
+and Settings at 1000×640, 1280×800, 1340×880 and 1440×900. `title_width.py` prints the Title column
+width on Your matches. From Phase 2 on, run it with `--enforce`: Title must stay at least 240 px with
+the inspector closed, and at least 180 px with it open.
+
 To check the shipped UI without rewriting it, run from the repository root:
 
 ```sh

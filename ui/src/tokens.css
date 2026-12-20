@@ -1,0 +1,215 @@
+/* Tailwind v4 for later coss ui work. Preflight is omitted on purpose: a global
+   reset would change unmigrated styles.css screens. Theme values read the live
+   Kanso variables, so data-theme, data-paint, data-paint-choice and data-density
+   still restyle every utility with no extra work. */
+
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@custom-variant dark (&:is([data-theme="dark"] *));
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-heading: var(--font-heading);
+  --font-mono: var(--font-mono);
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-highlight: var(--surface-highlight);
+  --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-text-disabled: var(--text-disabled);
+  --color-line-hair: var(--line-hair);
+  --color-line-strong: var(--line-strong);
+  --color-line-character: var(--line-character);
+  --color-steel: var(--steel);
+  --color-paint: var(--paint);
+  --color-on-paint: var(--on-paint);
+  --color-paint-text: var(--paint-text);
+  --color-paint-soft: var(--paint-soft);
+  --color-light: var(--light);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-caution: var(--caution);
+  --color-caution-text: var(--caution-text);
+  --color-info: var(--info);
+
+  --color-background: var(--canvas);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--paint);
+  --color-primary-foreground: var(--on-paint);
+  --color-secondary: var(--surface-sunken);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--surface-sunken);
+  --color-muted-foreground: var(--text-tertiary);
+  --color-accent: var(--paint-soft);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--negative);
+  --color-destructive-foreground: var(--on-paint);
+  --color-success: var(--positive);
+  --color-success-foreground: var(--on-paint);
+  --color-warning: var(--caution);
+  --color-warning-foreground: var(--caution-text);
+  --color-info-foreground: var(--info);
+  --color-border: var(--line-hair);
+  --color-hairline: var(--line-hair);
+  --color-input: var(--line-strong);
+  --color-ring: var(--light);
+  --color-sidebar: var(--canvas);
+  --color-sidebar-foreground: var(--text);
+  --color-sidebar-primary: var(--paint);
+  --color-sidebar-primary-foreground: var(--on-paint);
+  --color-sidebar-accent: var(--paint-soft);
+  --color-sidebar-accent-foreground: var(--text);
+  --color-sidebar-border: var(--line-hair);
+  --color-sidebar-ring: var(--light);
+
+  --radius-xs: var(--r-xs);
+  --radius-s: var(--r-s);
+  --radius-m: var(--r-m);
+  --radius-l: var(--r-l);
+  --radius-pill: var(--r-pill);
+  --radius-sm: var(--r-xs);
+  --radius-md: var(--r-s);
+  --radius-lg: var(--r-m);
+  --radius-xl: var(--r-l);
+
+  --spacing-s1: var(--s1);
+  --spacing-s2: var(--s2);
+  --spacing-s3: var(--s3);
+  --spacing-s4: var(--s4);
+  --spacing-s5: var(--s5);
+  --spacing-s6: var(--s6);
+  --spacing-s7: var(--s7);
+  --spacing-s8: var(--s8);
+  --spacing-s9: var(--s9);
+  --spacing-s10: var(--s10);
+  --spacing-s11: var(--s11);
+  --animate-skeleton: skeleton 2s -1s infinite linear;
+  --animate-caret-blink: 1s ease-out infinite caret-blink;
+  --animate-toast-success-odd: toast-success-odd 0.32s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-toast-success-even: toast-success-even 0.32s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-toast-error-odd: toast-error-odd 0.28s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-toast-error-even: toast-error-even 0.28s cubic-bezier(0.5, 1, 0.89, 1);
+  @keyframes skeleton {
+  to {
+    background-position: -200% 0;
+    }
+  }
+  @keyframes caret-blink {
+  0%, 70%, to {
+    opacity: 1;
+    }
+  20%, 50% {
+    opacity: 0;
+    }
+  }
+  @keyframes toast-success-odd {
+  0% {
+    scale: 1;
+    }
+  30% {
+    scale: 1.025;
+    }
+  60% {
+    scale: 0.99;
+    }
+  100% {
+    scale: 1;
+    }
+  }
+  @keyframes toast-error-odd {
+  0% {
+    translate: 0 0;
+    }
+  25% {
+    translate: -3px 0;
+    }
+  50% {
+    translate: 3px 0;
+    }
+  75% {
+    translate: -3px 0;
+    }
+  100% {
+    translate: 0 0;
+    }
+  }
+  @keyframes toast-success-even {
+  0% {
+    scale: 1;
+    }
+  30% {
+    scale: 1.025;
+    }
+  60% {
+    scale: 0.99;
+    }
+  100% {
+    scale: 1;
+    }
+  }
+  @keyframes toast-error-even {
+  0% {
+    translate: 0 0;
+    }
+  25% {
+    translate: -3px 0;
+    }
+  50% {
+    translate: 3px 0;
+    }
+  75% {
+    translate: -3px 0;
+    }
+  100% {
+    translate: 0 0;
+    }
+  }
+}
+
+/* Coss and shadcn names, pointed at Kanso. These aliases do not replace Kanso tokens. */
+:root {
+  --background: var(--canvas);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--text);
+  --primary: var(--paint);
+  --primary-foreground: var(--on-paint);
+  --secondary: var(--surface-sunken);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-sunken);
+  --muted-foreground: var(--text-tertiary);
+  --accent: var(--paint-soft);
+  --accent-foreground: var(--text);
+  --destructive: var(--negative);
+  --destructive-foreground: var(--on-paint);
+  --success: var(--positive);
+  --success-foreground: var(--on-paint);
+  --warning: var(--caution);
+  --warning-foreground: var(--caution-text);
+  --info-foreground: var(--info);
+  --input: var(--line-strong);
+  --ring: var(--light);
+  --radius: var(--r-m);
+  --font-heading: var(--font-display);
+  --sidebar: var(--canvas);
+  --sidebar-foreground: var(--text);
+  --sidebar-primary: var(--paint);
+  --sidebar-primary-foreground: var(--on-paint);
+  --sidebar-accent: var(--paint-soft);
+  --sidebar-accent-foreground: var(--text);
+  --sidebar-border: var(--line-hair);
+  --sidebar-ring: var(--light);
+}
