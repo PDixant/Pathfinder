@@ -45,17 +45,17 @@ export function Postings() {
   const clearPostings = () => { setQ(""); setWhere(""); setStatus("open"); setSpan("recent"); setPage(1); };
 
   const columns = useMemo<AppColumnDef<PostingPage["rows"][number], any>[]>(() => [ // eslint-disable-line @typescript-eslint/no-explicit-any
-    { id: "seen", header: "First seen", size: 104,
+    { id: "seen", header: "First seen", size: 104, meta: { panelHide: "narrow" },
       cell: (c) => <span className="quiet num" title={when(c.row.original.first_seen)}>{day(c.row.original.first_seen)}</span> },
-    { id: "posted", header: "Posted", size: 96, cell: (c) => <span className="quiet num">{day(c.row.original.posted)}</span> },
-    { id: "company", header: "Company", size: 180, cell: (c) => <span className="cell-main">{c.row.original.company}</span> },
+    { id: "posted", header: "Posted", size: 96, meta: { panelHide: true }, cell: (c) => <span className="quiet num">{day(c.row.original.posted)}</span> },
+    { id: "company", header: "Company", size: 180, meta: { panelHide: true, narrowHide: true }, cell: (c) => <span className="cell-main">{c.row.original.company}</span> },
     { id: "title", header: "Title",
       cell: (c) => <span className="cell-stack">
         <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); setPicked(c.row.original.key); }}>{c.row.original.title}</button>
         <span className="cell-sub">{c.row.original.company} · {c.row.original.locations.join("; ") || "No location"}</span>
       </span> },
     { id: "miss", header: "First miss", size: 240, cell: (c) => <span className="quiet">{c.row.original.tracked || c.row.original.match ? "In your matches" : (c.row.original.first_miss || "")}</span> },
-    { id: "tracked", header: "Tracker", size: 104, cell: (c) => (c.row.original.tracked ? <span className="badge">Tracked</span> : null) },
+    { id: "tracked", header: "Tracker", size: 104, meta: { panelHide: true }, cell: (c) => (c.row.original.tracked ? <span className="badge">Tracked</span> : null) },
   ], []);
   const selected = data?.rows.find((row) => row.key === picked) ?? null;
   const details = useQuery({

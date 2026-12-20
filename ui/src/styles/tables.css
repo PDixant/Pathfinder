@@ -93,15 +93,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .meter-fill.high { background: var(--caution); }
 .meter-note { margin-top: var(--s3); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 
-/* the sheet: details float in from the right, radius 20 */
-.sheet {
-  position: fixed; top: var(--s4); right: var(--s4); bottom: var(--s4); z-index: 20; width: min(560px, calc(100vw - 280px));
-  display: flex; flex-direction: column; overflow: hidden; outline: none;
-  background: var(--surface); border-radius: var(--r-l); box-shadow: var(--e3), 0 0 0 1px var(--line-hair);
-  animation: sheet-in var(--considered) var(--launch);
-}
-/* dark */ :where([data-theme="dark"]) .sheet { background: var(--surface-raised); }
-@keyframes sheet-in { from { opacity: 0; transform: translateX(24px); } }
+/* side panels share one layout: .quick-view beside the list (Jobs, Board, Close matches, All saved postings, Companies) */
 .sheet-head { display: flex; gap: var(--s4); align-items: flex-start; justify-content: space-between; padding: var(--s7) var(--s7) var(--s5); }
 .sheet-head h2 { font: 400 32px/38px var(--font-display); letter-spacing: -0.005em; }
 .sheet-head .sheet-sub { margin-top: var(--s3); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
@@ -111,7 +103,8 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .jobs-workspace { display: flex; align-items: flex-start; gap: var(--s5); width: 100%; min-width: 0; max-width: 100%; }
 .jobs-main { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 .quick-view {
-  position: sticky; top: var(--bar); flex: 0 0 440px; width: 440px; max-height: calc(100dvh - var(--bar) - var(--s5));
+  position: sticky; top: var(--bar); flex: 0 0 360px; width: 360px; max-height: calc(100dvh - var(--bar) - var(--s5));
+  container: panel / inline-size;
   display: flex; flex-direction: column; overflow: hidden; z-index: 3;
   background: var(--surface); border-radius: var(--r-l); box-shadow: var(--e2), 0 0 0 1px var(--line-hair);
 }
@@ -121,6 +114,24 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .quick-view .sheet-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s5) var(--s5); }
 .quick-view .sheet-foot { flex: none; padding: var(--s4) var(--s5); }
 .quick-view-close { flex: none; }
+.quick-view-actions { display: flex; flex: none; align-items: center; gap: var(--s3); }
+.quick-view:focus { outline: none; }
+.quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--paint); }
+/* The job inspector (R2 04) grows to 648 px but always leaves the list 400 px (plus the 16 px gap). */
+.jobs-workspace.has-inspector .quick-view.is-wide { flex-basis: clamp(360px, calc(100% - 416px), 648px); width: clamp(360px, calc(100% - 416px), 648px); }
+/* Two columns only when the panel itself is wide enough for two 280 px columns, whatever the window size. */
+@container panel (min-width: 616px) {
+  .details-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
+}
+/* Columns marked meta.panelHide step aside while a panel is open. */
+.jobs-workspace.has-inspector .panel-hide { display: none; }
+.jobs-workspace.has-inspector th.col-miss { width: 38% !important; }
+@media (max-width: 1100px) {
+  .narrow-hide, .jobs-workspace.has-inspector .panel-hide-narrow { display: none; }
+  .jobs-workspace.has-inspector table[aria-label="Companies"] th.col-company { width: auto !important; }
+  .jobs-workspace.has-inspector table[aria-label="Companies"] th.col-result { width: 120px !important; }
+  .jobs-workspace.has-inspector table[aria-label="Companies"] th.col-matches { width: 80px !important; }
+}
 .jobs-workspace.has-inspector .col-match,
 .jobs-workspace.has-inspector .col-fit,
 .jobs-workspace.has-inspector .col-pay,
@@ -155,20 +166,13 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .convert-actions .line-progress { width: 100%; }
 .saved-path { margin-top: var(--s3); overflow-wrap: anywhere; }
 .saved-path code { font: 400 12px/18px var(--font-mono); color: var(--text); }
-@media (min-width: 1280px) {
-  .jobs-workspace.has-inspector .quick-view { flex-basis: min(560px, 46%); width: min(560px, 46%); }
-  .details-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: var(--s6); }
-}
-@media (max-width: 1280px) {
-  .jobs-workspace.has-inspector .quick-view { flex-basis: 360px; width: 360px; }
-}
 @media (max-width: 1100px) {
   .jobs-workspace.has-inspector .col-pick { display: none; }
 }
 @media (max-width: 960px) {
   .jobs-workspace { flex-direction: column; align-items: stretch; }
   .jobs-main { width: 100%; }
-  .quick-view { position: relative; top: auto; flex-basis: auto; width: 100%; max-height: none; }
+  .quick-view, .jobs-workspace.has-inspector .quick-view.is-wide { position: relative; top: auto; flex-basis: auto; width: 100%; max-height: none; }
   .jobs-workspace.has-inspector .col-company { display: table-cell; }
 }
 .sheet-section { padding: var(--s6) 0; border-top: 1px solid var(--line-hair); }

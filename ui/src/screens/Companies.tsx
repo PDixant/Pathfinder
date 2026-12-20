@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { RESULT_ORDER, resultInfo, shownResult, type Company } from "../api";
-import { Drawer, Empty, ErrorNote, External, Icon, SearchInput } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, QuickView, SearchInput } from "../components/bits";
 import { AppColumnDef, Table, TableSkeleton } from "../components/Table";
 import { ago, n, when } from "../format";
 import { useCompanies, useJobs, useSummary } from "../queries";
@@ -46,17 +46,17 @@ const columns: AppColumnDef<Company, any>[] = [ // eslint-disable-line @typescri
         <span className="cell-sub">{c.row.original.region || "No region"}</span>
       </span>
     ) },
-  { id: "score", header: "Signal", accessorFn: (c) => Number(c.score) || -1, size: 88, meta: { num: true },
+  { id: "score", header: "Signal", accessorFn: (c) => Number(c.score) || -1, size: 88, meta: { num: true, panelHide: true },
     cell: (c) => <span className="num" title={c.row.original.score ? "Company signal: a rough read of its funding facts. Open the company to see why." : undefined}>{c.row.original.score}</span> },
   { id: "result", header: "Last run", accessorFn: (c) => RESULT_ORDER.indexOf(shownResult(c)), size: 180,
     cell: (c) => <Result result={shownResult(c.row.original)} /> },
-  { id: "board", header: "Board", accessorFn: (c) => boardOf(c),
+  { id: "board", header: "Board", accessorFn: (c) => boardOf(c), meta: { panelHide: "narrow" },
     cell: (c) => <span className="quiet">{c.row.original.found_on ? boardOf(c.row.original) : ""}</span> },
-  { id: "open", header: "Open postings", accessorFn: (c) => c.open ?? -1, size: 128, meta: { num: true },
+  { id: "open", header: "Open postings", accessorFn: (c) => c.open ?? -1, size: 128, meta: { num: true, panelHide: true },
     cell: (c) => <span className="num">{c.row.original.open ?? ""}</span> },
   { id: "matches", header: "Matches", accessorKey: "matches", size: 96, meta: { num: true },
     cell: (c) => <span className="num">{c.row.original.matches || ""}</span> },
-  { id: "checked", header: "Checked", accessorFn: (c) => c.checked ?? "", size: 112,
+  { id: "checked", header: "Checked", accessorFn: (c) => c.checked ?? "", size: 112, meta: { panelHide: true },
     cell: (c) => <span className="quiet" title={when(c.row.original.checked)}>{ago(c.row.original.checked)}</span> },
 ];
 
@@ -100,6 +100,11 @@ export function Companies() {
   const openCompany = (name: string) => {
     setSelected(name);
     go("companies", { ...(result ? { result } : {}), ...(problems ? { problems: "1" } : {}), c: name });
+  };
+  const editCompany = () => {
+    const section = document.getElementById("edit-title")?.closest("section");
+    section?.scrollIntoView({ block: "start", behavior: "smooth" });
+    section?.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
   };
   const closeCompany = () => {
     setSelected(null);
@@ -145,20 +150,22 @@ export function Companies() {
       </div>
       {result !== null && <p className="hint" style={{ marginBottom: 16 }}>{resultInfo(result).explain}</p>}
       <ErrorNote error={companies.error} />
-      {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
-        <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
-      ) : (
-        <Table label="Companies" data={shown} columns={columns} rowKey={(c) => c.company} selected={selected}
-          onOpen={(c) => openCompany(c.company)} initialSort={[{ id: "matches", desc: true }]} flexColumn="board" paged />
-      )}
+      <div className={`jobs-workspace ${company ? "has-inspector" : ""}`}>
+        <div className="jobs-main">
+          {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
+            <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
+          ) : (
+            <Table label="Companies" data={shown} columns={columns} rowKey={(c) => c.company} selected={selected}
+              onOpen={(c) => openCompany(c.company)} initialSort={[{ id: "matches", desc: true }]} flexColumn="board" paged />
+          )}
+        </div>
+        <QuickView takeFocus open={Boolean(company)} onClose={closeCompany} title={company?.company ?? ""}
+          sub={company ? [company.region, company.score ? `signal ${company.score}` : ""].filter(Boolean).join(", ") : null}
+          actions={company && <button type="button" className="button small" onClick={editCompany}>Edit</button>}>
+          {company && <CompanyDetails c={company} locked={locked} />}
+        </QuickView>
+      </div>
       <FindingCompanies />
-      <Drawer open={Boolean(company)} onClose={closeCompany} title={company?.company ?? ""}
-        sub={company ? [company.region, company.score ? `signal ${company.score}` : ""].filter(Boolean).join(", ") : null}
-        foot={company && company.enabled && !company.from_config ? (
-          <button className="button primary" disabled={locked} onClick={() => actions.start("check", company.company)}>Check this company now</button>
-        ) : null}>
-        {company && <CompanyDetails c={company} locked={locked} />}
-      </Drawer>
     </>
   );
 }

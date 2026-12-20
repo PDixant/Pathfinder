@@ -222,12 +222,31 @@ export function Meter({ used, limit, label, note }: { used: number; limit: numbe
  * Does not take focus, so the list keeps its scroll position and a note keeps its caret.
  * Escape closes it unless a menu inside is open (that menu takes the first Escape).
  */
-export function QuickView({ open, onClose, title, sub, foot, children }: {
-  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
+export function QuickView({ open, onClose, title, sub, foot, actions, wide, takeFocus, children }: {
+  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode;
+  /** Buttons in the header, before Close. */
+  actions?: ReactNode;
+  /** The job inspector: grows up to 648 px and keeps the list at least 400 px wide. Others stay 360 px. */
+  wide?: boolean;
+  /** Move focus into the panel when it opens and give it back when it closes (Companies). */
+  takeFocus?: boolean;
+  children: ReactNode;
 }) {
   const close = useRef(onClose);
   const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    if (!open || !takeFocus) return;
+    const el = panel.current;
+    const previous = document.activeElement;
+    el?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected &&
+          (document.activeElement === document.body || el?.contains(document.activeElement))) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open, takeFocus]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -262,51 +281,16 @@ export function QuickView({ open, onClose, title, sub, foot, children }: {
   }, [open, title]);
   if (!open) return null;
   return (
-    <aside className="quick-view" aria-label="Details" ref={panel}>
+    <aside className={`quick-view ${wide ? "is-wide" : ""}`} aria-label="Details" ref={panel} tabIndex={takeFocus ? -1 : undefined}>
       <header className="sheet-head">
         <div>
           <h2>{title}</h2>
           {sub && <p className="sheet-sub">{sub}</p>}
         </div>
-        <button type="button" className="button small quick-view-close" onClick={onClose} aria-label="Close details">Close</button>
-      </header>
-      <div className="sheet-body">{children}</div>
-      {foot && <footer className="sheet-foot">{foot}</footer>}
-    </aside>
-  );
-}
-
-/** Details that float in from the right. Escape closes it. */
-export function Drawer({ open, onClose, title, sub, foot, children }: {
-  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
-}) {
-  const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const sheet = panel.current;
-    const previous = document.activeElement;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) close.current(); };
-    window.addEventListener("keydown", onKey);
-    sheet?.focus();
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      if (previous instanceof HTMLElement && previous.isConnected &&
-          (document.activeElement === document.body || sheet?.contains(document.activeElement))) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-  }, [open]);
-  if (!open) return null;
-  return (
-    <aside className="sheet" ref={panel} tabIndex={-1} aria-label="Details">
-      <header className="sheet-head">
-        <div>
-          <h2>{title}</h2>
-          {sub && <p className="sheet-sub">{sub}</p>}
-        </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close details"><Icon name="close" size={20} /></button>
+        <span className="quick-view-actions">
+          {actions}
+          <button type="button" className="button small quick-view-close" onClick={onClose} aria-label="Close details">Close</button>
+        </span>
       </header>
       <div className="sheet-body">{children}</div>
       {foot && <footer className="sheet-foot">{foot}</footer>}
