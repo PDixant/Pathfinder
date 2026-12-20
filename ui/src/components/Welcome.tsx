@@ -73,7 +73,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
     </>,
     <>
       <h2 className="small">Where?</h2>
-      <p>A job has to be in one of these regions. Each region lists the places that count.</p>
+      <p>A job has to be in one of these regions. Each region lists the places that count. Remote, Anywhere, and Work from home also count, because you can work from those places.</p>
       <div className="field-stack"><Regions value={draft.region} onChange={(region) => set({ region })} /></div>
     </>,
     <>

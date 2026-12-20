@@ -40,10 +40,15 @@ def test_title_aliases_and_hyphen_normalisation():
 def test_ca_disambiguation_and_skip_places_keep_other_cities():
     rules = Rules(_cfg())
     assert rules.region_for(["Toronto, CA"]) == "Canada - Ontario"
-    assert rules.region_for(["Remote, CA"]) is None
+    assert rules.region_for(["Remote, CA"]) == "Remote"
     assert rules.region_for(["San Francisco, CA"]) == "California"
     assert rules.region_for(["Toronto; Bengaluru"]) == "Canada - Ontario"
-    assert rules.region_for(["Remote"]) is None
+    assert rules.region_for(["Remote"]) == "Remote"
+    assert rules.region_for(["Anywhere"]) == "Remote"
+    assert rules.region_for(["Work from home"]) == "Remote"
+    assert rules.region_for(["Remote - Canada"]) == "Canada - Other/Remote"
+    assert rules.region_for(["Remote - Germany"]) is None
+    assert rules.region_for(["Remote - US"]) is None
 
 
 def test_pending_description_is_not_a_stack_fail():
@@ -120,16 +125,17 @@ def test_ranking_prefers_skills_over_favourite_region_title():
 def test_close_matches_cap_and_one_soft_miss(tmp_path):
     store = PostingStore(tmp_path / "p.db")
     cfg = _cfg()
-    cfg["resume"] = {"skills": ["React", "TypeScript"], "min_skills": 2}
+    cfg["resume"] = {"skills": ["React", "TypeScript", "JavaScript"], "min_skills": 3}
     rules = Rules(cfg)
     jobs = []
     for i in range(3):
         jobs.append({"key": f"k{i}", "title": "Frontend Developer", "url": f"https://x/{i}",
-                     "locations": ["Remote"], "posted": NOW, "text": "Requirements:\nReact and TypeScript.\n"})
+                     "locations": ["Toronto"], "posted": NOW,
+                     "text": "Requirements:\nReact and TypeScript for the product UI.\n"})
     store.save_board("greenhouse:acme", "Acme", "greenhouse", jobs, NOW, complete=True, first_time=False)
     ranker = Ranker(cfg)
     found = find_close_matches(store, {}, rules, NOW, ranker=ranker)
-    assert found and all(row["kind"] == "region" for row in found)
+    assert found and all(row["kind"] == "resume" for row in found)
     assert len(found) <= 30
     store.close()
 

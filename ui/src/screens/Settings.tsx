@@ -556,6 +556,7 @@ function CheckValue({ c }: { c: PlainCheck }) {
           <p key={g.name} className="plain-group"><b>{g.name}:</b> <span className="secondary">{g.words.join(", ")}</span></p>
         ))}
         {c.except && c.except.length > 0 && <p className="plain-note">Not if it's only in <Words words={c.except} /></p>}
+        {c.note && <p className="plain-note">{c.note}</p>}
       </>
     );
   }

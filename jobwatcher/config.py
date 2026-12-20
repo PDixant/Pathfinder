@@ -649,6 +649,8 @@ def describe_config(cfg):
     lines.append("  - the location is in one of your regions:")
     for r in cfg["regions"]:
         lines.append(f"      {r['name']}: {', '.join(r['match'])}")
+    if cfg["regions"]:
+        lines.append("    Remote, Anywhere, and Work from home count, because you can work from those places")
     if cfg["locations_exclude"]:
         lines.append(f"    and not only in: {', '.join(cfg['locations_exclude'])}")
     lines.append(f"  - it was posted within the last {cfg['max_posted_age_hours']:g} hours")
@@ -717,7 +719,9 @@ def summarize_config(cfg):
                        "words": list(cfg["resume"]["skills"])})
     checks.append({"id": "places", "label": "Located in",
                    "groups": [{"name": r["name"], "words": list(r["match"])} for r in cfg["regions"]],
-                   "except": list(cfg["locations_exclude"])})
+                   "except": list(cfg["locations_exclude"]),
+                   "note": "Remote, Anywhere, and Work from home count, because you can work from those places."
+                   if cfg["regions"] else ""})
     hours = cfg["max_posted_age_hours"]
     checks.append({"id": "age", "label": "Posted",
                    "text": f"Within the last {hours / 24:g} days" if hours >= 48 and hours % 24 == 0

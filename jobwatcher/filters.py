@@ -23,6 +23,8 @@ GENERIC_TITLES = re.compile(
 SPECIFIC_TITLE = re.compile(
     r"\b(front[\s\-]?end|full[\s\-]?stack|web|ui|ux|react|product engineer)\b", re.I)
 _REMOTE = re.compile(r"(?<![A-Za-z])(remote|anywhere|flexible|distributed|work from home)(?![A-Za-z])", re.I)
+_REMOTE_ONLY = re.compile(
+    r"^(?:fully |100% )?(?:remote|anywhere|flexible|distributed|work from home|wfh)(?: only)?$", re.I)
 _CANADA = re.compile(
     r"\b(canada|canadian|toronto|vancouver|ontario|montreal|montr[eé]al|ottawa|calgary|"
     r"edmonton|winnipeg|halifax|quebec|waterloo|kitchener|mississauga|burnaby|victoria|"
@@ -67,6 +69,11 @@ def generic_title(title):
 def _plain_place(text):
     """A place with its punctuation as spaces: "Remote - US", "Remote (US)" and "Remote, US" are the same."""
     return " ".join(re.sub(r"[\s\-\u2013\u2014/,()|:;]+", " ", str(text)).split())
+
+
+def unrestricted_remote(places):
+    """True when every remaining place is only Remote, Anywhere, or Work from home, with no country or city."""
+    return bool(places) and all(_REMOTE_ONLY.match(p) for p in places)
 
 
 def split_locations(locations):
@@ -161,6 +168,9 @@ class Rules:
         for name, region in self.regions:
             if region.match(places):
                 return name
+        # Unrestricted remote can be done from any watched place.
+        if self.regions and unrestricted_remote(places):
+            return "Remote"
         return None
 
     def stack_for(self, title, text):

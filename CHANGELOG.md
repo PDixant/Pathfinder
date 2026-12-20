@@ -9,7 +9,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 **Changed**
 
-- **Your matches** treats SWE, Web Engineer, UI Developer and Front-End as the matching titles. `Remote, CA` is not read as California. A missing description stays pending instead of failing the skill check.
+- **Your matches** treats SWE, Web Engineer, UI Developer and Front-End as the matching titles. A job listed only as Remote, Anywhere, or Work from home counts for your regions, because you can work from those places. `Remote, CA` is not read as California. A missing description stays pending instead of failing the skill check.
 - New installs look back **48 hours**. A value already saved in `my_settings.toml` stays as you set it.
 - **Re-filter** removes unacted New and Old matches that no longer pass, and offers Undo. Applications, notes, and jobs you added from Close matches stay.
 - **Match** shows the tier and the top reason. Local points stay in the job panel. Ranking follows skills more than title wording or region order.
