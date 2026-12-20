@@ -150,6 +150,18 @@ def test_usage_for_analytics_charts(cfg):
     assert "secret-role" not in blob
     assert "https://" not in blob
 
+    older = now - dt.timedelta(days=10)
+    assert telemetry.record(cfg, "screen_viewed", {"screen": "today"}, now=older) is True
+    week = telemetry.usage_for_analytics(cfg, now=now)
+    ranged = telemetry.usage_for_analytics(cfg, now=now, days=14)
+    assert len(week["days"]) == 7
+    assert len(ranged["days"]) == 14
+    assert ranged["span_days"] == 14
+    assert ranged["totals"]["screen_views"] == week["totals"]["screen_views"] + 1
+    assert any(x["day"] == "2026-12-06" and x["value"] == 1 for x in ranged["events_by_day"])
+    blob = json.dumps(ranged)
+    assert "greenhouse" not in blob and "https://" not in blob
+
 
 def test_usage_respects_local_logging_off(cfg):
     telemetry.record(cfg, "screen_viewed", {"screen": "today"})
@@ -178,7 +190,11 @@ def test_telemetry_api_routes():
         assert usage.status_code == 200
         body = usage.json()
         assert "local_logging" in body and "totals" in body and "screens" in body
+        assert len(body["days"]) == 7
         assert "local_job_key" not in json.dumps(body)
+        ranged = client.get("/api/telemetry/usage", params={"days": 14})
+        assert ranged.status_code == 200
+        assert len(ranged.json()["days"]) == 14
         assert client.get("/api/telemetry/export").status_code == 200
         assert client.post("/api/telemetry/screen", json={"screen": "dashboard"}).json() == {"ok": True}
         assert client.post("/api/telemetry/clear").json() == {"ok": True}

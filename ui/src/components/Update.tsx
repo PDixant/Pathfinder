@@ -212,8 +212,11 @@ export function UpdatesPanel() {
       setChecking(false);
     }
   }
-  const have = u.kind === "installed" || u.kind === "portable" ? `Version ${u.current}`
-    : `Version ${u.current}${u.commit ? ` (${u.commit}${u.date ? `, ${new Date(u.date).toLocaleDateString()}` : ""})` : ""}`;
+  const version = u.current || "unavailable";
+  const checkedAt = u.checked ? new Date(u.checked) : null;
+  const checkedLabel = checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt.toLocaleString() : "not yet";
+  const have = u.kind === "installed" || u.kind === "portable" ? `Version ${version}`
+    : `Version ${version}${u.commit ? ` (${u.commit}${u.date && !Number.isNaN(new Date(u.date).getTime()) ? `, ${new Date(u.date).toLocaleDateString()}` : ""})` : ""}`;
   return (
     <section className="card settings-section" aria-labelledby="sec-updates">
       <h2 id="sec-updates">Updates</h2>
@@ -245,7 +248,7 @@ export function UpdatesPanel() {
         {u.kind === "git" ? "This folder is a Git clone, so updating fast-forwards to the revision shown here."
           : u.kind === "download" ? "Updating verifies the reviewed revision against GitHub's file manifest and keeps recoverable backups while replacing files."
           : "Verified Windows update artifacts are not available. Check the release notes for source installation options."}{" "}
-        Your settings, company list, jobs and keys are never touched. Checked {new Date(u.checked).toLocaleString()}.
+        Your settings, company list, jobs and keys are never touched. Checked {checkedLabel}.
       </p>
       <UpdatingNote apply={apply} />
     </section>

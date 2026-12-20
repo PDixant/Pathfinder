@@ -137,8 +137,19 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             check_width("Found on Google")
         check_width(screen)
 
-    tops = page.locator(".tabs .tab").evaluate_all("(tabs) => tabs.map(t => Math.round(t.getBoundingClientRect().top))")
-    assert tops and len(set(tops)) == 1, f"Settings tabs wrap at {size} width"
+    tabs = page.locator(".settings-tabs .tab").evaluate_all("""(tabs) => tabs.map(t => {
+        const r = t.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 16), r.top + r.height / 2);
+        return {
+            label: t.textContent.trim(),
+            height: Math.round(r.height),
+            inView: r.width > 0 && r.height >= 36 && r.left >= -1 && r.right <= innerWidth + 1,
+            clickable: Boolean(hit && hit.closest(".tab, [data-slot='tabs-tab']")),
+        };
+    })""")
+    assert len(tabs) == 8, f"Settings tabs missing at {size} width: {tabs}"
+    clipped = [t for t in tabs if not t["inView"] or not t["clickable"]]
+    assert not clipped, f"Settings tabs clipped or not clickable at {size} width: {clipped}"
 
 
 def test_first_launch_and_persisted_setup(apps, pages):

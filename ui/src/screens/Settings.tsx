@@ -17,9 +17,6 @@ import { Card, CardPanel } from "../components/ui/card";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
 import { Checkbox } from "../components/ui/checkbox";
 import { CheckboxGroup } from "../components/ui/checkbox-group";
-import {
-  Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxPopup,
-} from "../components/ui/combobox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { Field as UiField, FieldDescription, FieldLabel } from "../components/ui/field";
 import { Fieldset, FieldsetLegend } from "../components/ui/fieldset";
@@ -35,7 +32,7 @@ import { Switch } from "../components/ui/switch";
 import { Tabs, TabsList, TabsTab } from "../components/ui/tabs";
 import { Toggle } from "../components/ui/toggle";
 import { Textarea } from "../components/ui/textarea";
-import { asCsv, searchSentence } from "../lib/listParse";
+import { asCsv, mergeList, parseListText, searchSentence } from "../lib/listParse";
 import { toast } from "../live";
 import { hex, n } from "../format";
 import { go, setLeaveGuard, useRoute, type Route } from "../router";
@@ -695,32 +692,11 @@ function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
   tab: TabId; querying: boolean; hitsByTab: Record<TabId, number>;
   changedIn: (t: (typeof TABS)[number]) => number;
 }) {
-  const list = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
-  useEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const measure = () => setOverflow(el.scrollWidth > el.clientWidth + 2);
-    measure();
-    const watch = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    watch?.observe(el);
-    const active = el.querySelector<HTMLElement>("[data-active], [aria-selected='true']");
-    if (active) {
-      const pad = 56;
-      const box = el.getBoundingClientRect();
-      const tabBox = active.getBoundingClientRect();
-      const left = tabBox.left - box.left + el.scrollLeft;
-      const right = left + tabBox.width;
-      if (left < el.scrollLeft + pad) el.scrollLeft = Math.max(0, left - pad);
-      else if (right > el.scrollLeft + el.clientWidth - pad) el.scrollLeft = right - el.clientWidth + pad;
-    }
-    return () => watch?.disconnect();
-  }, [tab, querying, hitsByTab]);
   return (
-    <div className={`settings-tabs ${overflow ? "is-overflow" : ""}`}>
+    <div className="settings-tabs">
       <nav aria-label="Settings">
         <Tabs value={tab} onValueChange={(next) => go("settings", { tab: String(next) })}>
-          <div ref={list} className="settings-tab-scroll">
+          <div className="settings-tab-scroll">
           <TabsList variant="underline" className="settings-tab-list tabs">
             {TABS.map((t) => {
               const count = querying
@@ -736,7 +712,6 @@ function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
           </div>
         </Tabs>
       </nav>
-      {overflow && <span className="settings-tabs-cue" aria-hidden="true">More</span>}
     </div>
   );
 }
@@ -867,7 +842,12 @@ function Field({ field, value, changed, onChange, hit }: {
   const label = LABELS[field.key] ?? field.key;
   const [kind, options] = field.kind.split(":");
   const inputId = `f-${field.key}`;
-  const wide = kind === "regions" || kind === "lines" || kind === "list" || field.key === "skills" || field.key === "sites";
+  const longText = field.key === "resume" || field.key === "about_me" || field.key === "resume_tex"
+    || field.key === "resume_rules" || field.key === "tailored_resumes_folder" || field.key === "ntfy_server"
+    || field.key === "ollama_base";
+  const wide = kind === "regions" || kind === "lines" || kind === "list" || kind === "choices"
+    || field.key === "skills" || field.key === "sites" || longText;
+  const compact = !wide && (kind === "number" || kind === "choice" || kind === "bool" || kind === "text");
   const listLike = kind === "list" || field.key === "skills";
   let control;
   if (field.key === "skills") control = <SkillField value={(value as string[]) ?? []} onChange={onChange} />;
@@ -916,7 +896,7 @@ function Field({ field, value, changed, onChange, hit }: {
   } else if (kind === "regions") control = <Regions value={(value as RegionValue[]) ?? []} onChange={onChange} />;
   else control = <Input id={inputId} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
   return (
-    <UiField className={`field ${changed ? "is-changed" : ""} ${wide ? "wide" : ""}`} data-setting-hit={hit ? "true" : undefined}>
+    <UiField className={`field ${changed ? "is-changed" : ""} ${wide ? "wide" : ""} ${compact ? "compact" : ""}`} data-setting-hit={hit ? "true" : undefined}>
       <div className="field-label">
         <span className="field-name">
           <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
@@ -1244,6 +1224,11 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
     }
     return hits;
   }, [q, value]);
+  const typed = query.trim().replace(/,+$/, "");
+  const exactHit = Boolean(typed) && [...SKILL_GROUPS.flatMap((g) => g.skills), ...value]
+    .some((s) => s.toLowerCase() === typed.toLowerCase());
+  const canAddCustom = Boolean(typed) && !exactHit;
+  const choices = canAddCustom ? [...suggestions, typed] : suggestions;
   useEffect(() => setHi(0), [q]);
   useEffect(() => {
     if (!q) return;
@@ -1263,6 +1248,18 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
     onChange([...latest.current, name]);
     setQuery("");
   }
+  function addMany(raw: string) {
+    const incoming = parseListText(raw);
+    if (!incoming.length) {
+      setQuery("");
+      return;
+    }
+    onChange(mergeList(latest.current, incoming).next);
+    if (incoming.some((skill) => !KNOWN_SKILLS.has(skill))) {
+      setOpenGroups((s) => ({ ...s, yours: true }));
+    }
+    setQuery("");
+  }
   function remove(skill: string) {
     const at = latest.current.findIndex((s) => s.toLowerCase() === skill.toLowerCase());
     if (at < 0) return;
@@ -1273,17 +1270,21 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
     else add(skill);
   }
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "ArrowDown" && suggestions.length) {
+    if (e.key === "ArrowDown" && choices.length) {
       e.preventDefault();
-      setHi((i) => (i + 1) % suggestions.length);
-    } else if (e.key === "ArrowUp" && suggestions.length) {
+      setHi((i) => (i + 1) % choices.length);
+    } else if (e.key === "ArrowUp" && choices.length) {
       e.preventDefault();
-      setHi((i) => (i + suggestions.length - 1) % suggestions.length);
+      setHi((i) => (i + choices.length - 1) % choices.length);
     } else if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      if (!q) return;
-      if (suggestions.length) toggle(suggestions[Math.min(hi, suggestions.length - 1)]);
-      else add(query);
+      if (!typed && e.key === "Enter") return;
+      if (e.key === "," || !choices.length) addMany(query);
+      else {
+        const pick = choices[Math.min(hi, choices.length - 1)];
+        if (canAddCustom && pick === typed) addMany(query);
+        else toggle(pick);
+      }
       setQuery("");
     } else if (e.key === "Escape") setQuery("");
   }
@@ -1293,28 +1294,45 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
   return (
     <div className="skill-field" ref={box}>
       <ListField value={value} onChange={onChange} label="Your skills" showChips={false} />
-      <p className="hint">{n(value.length)} {value.length === 1 ? "skill" : "skills"}. Core stack stays open. Search finds the rest, or open a group.</p>
+      <p className="hint">{n(value.length)} {value.length === 1 ? "skill" : "skills"}. Core stack stays open. Search a preset, type a new skill, or open a group.</p>
       <div className="skill-search">
-        <Combobox items={suggestions} value={null} onValueChange={(skill) => { if (skill) toggle(String(skill)); setQuery(""); }}>
-          <ComboboxInput
-            showTrigger={false}
-            aria-label="Find or add a skill"
-            placeholder="Type or paste, separated by commas"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onKey}
-          />
-          <ComboboxPopup>
-            <ComboboxEmpty>No matching skill. Press Enter to add it.</ComboboxEmpty>
-            <ComboboxList>
-              {suggestions.map((skill) => (
-                <ComboboxItem key={skill} value={skill}>
-                  {skill}{chosen.has(skill) ? " · Added" : ""}
-                </ComboboxItem>
-              ))}
-            </ComboboxList>
-          </ComboboxPopup>
-        </Combobox>
+        <input
+          aria-label="Find or add a skill"
+          aria-autocomplete="list"
+          aria-expanded={Boolean(q)}
+          placeholder="Type or paste, separated by commas"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onKey}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData("text");
+            if (!pasted || (!pasted.includes(",") && !pasted.includes("\n") && !pasted.includes("\t"))) return;
+            e.preventDefault();
+            addMany(pasted);
+          }}
+        />
+        {q && (
+          <ul className="skill-suggest" role="listbox" aria-label="Skill matches">
+            {suggestions.map((skill, i) => (
+              <li key={skill} role="option" aria-selected={i === hi}>
+                <button type="button" aria-selected={i === hi} onMouseDown={(e) => e.preventDefault()} onClick={() => toggle(skill)}>
+                  <span>{skill}</span>
+                  {chosen.has(skill) ? <span className="quiet">Added</span> : null}
+                </button>
+              </li>
+            ))}
+            {canAddCustom && (
+              <li role="option" aria-selected={hi === suggestions.length}>
+                <button type="button" aria-selected={hi === suggestions.length} onMouseDown={(e) => e.preventDefault()} onClick={() => addMany(query)}>
+                  Add "{typed}"
+                </button>
+              </li>
+            )}
+            {!suggestions.length && !canAddCustom && (
+              <li><span className="quiet" style={{ display: "block", padding: "8px 12px" }}>No matching skill.</span></li>
+            )}
+          </ul>
+        )}
       </div>
       {groups.map((g) => {
         const count = g.skills.filter((s) => chosen.has(s)).length;
@@ -1376,7 +1394,7 @@ export function Regions({ value, onChange }: { value: RegionValue[]; onChange: (
   return (
     <div className="regions">
       {value.map((r, i) => (
-        <div key={i} className="region-card">
+        <div key={i} className="region-card" style={{ ["--region-color" as string]: hex(r.color || "EDEDED") }}>
           <div className="region-top">
             <Input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
               aria-label="Region name" placeholder="Region name" />

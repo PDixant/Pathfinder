@@ -231,7 +231,13 @@ def _serve(args):
 
     runner.run_once = offline_run
     server.run_once = offline_run
-    server.updates.check = lambda *_args, **_kwargs: {"available": False}
+    from jobwatcher import __version__ as APP_VERSION
+    server.updates.check = lambda *_args, **_kwargs: {
+        "available": False, "newer": False, "kind": "git", "current": APP_VERSION,
+        "checked": dt.datetime.now(dt.timezone.utc).isoformat(), "changes": [],
+        "can_update": False, "problem": None, "url": None, "latest": APP_VERSION,
+        "news": [], "behind": None, "commit": None, "date": None, "installed": False,
+    }
     _seed(Path(os.environ["JOBWATCHER_HOME"]), args.size, args.fresh, args.invalid)
     app = server.create_app(TOKEN, events_token=TOKEN)
     with socket.socket() as sock:
