@@ -29,7 +29,7 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   title: string; status: string; choices?: string[]; onChange: (status: string) => void;
   /** menu: Pipeline cards, one stage control that opens Move. triage: Jobs rows, quiet stage until hover or focus. */
   variant?: "menu" | "triage";
-  /** triage actions stay visible (the side inspector). Rows reveal them on hover or focus. */
+  /** triage actions stay visible (Jobs rows and the side inspector). */
   reveal?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -132,13 +132,16 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
         <span className={`status-badge ${stage}`}>{current}</span>
       )}
       <span className="status-actions">
-        {showHoverToggles && (
+        {(showHoverToggles || (reveal && !appliedOn && !skippedOn)) && current !== "Skipped" && (
           <button type="button" className="status-action" title="Applied (A)" aria-pressed={appliedOn}
-            aria-label={`Applied, ${title}`} onClick={() => onChange("Applied")}>Applied</button>
+            aria-label={`Applied, ${title}`} onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
         )}
-        {showHoverToggles && (
+        {(showHoverToggles || (reveal && !appliedOn && !skippedOn)) && current !== "Applied" && (
           <button type="button" className="status-action is-skip" title="Skip (S)" aria-pressed={skippedOn}
-            aria-label={`Skip ${title}`} onClick={() => onChange("Skipped")}>Skip</button>
+            aria-label={`Skip ${title}`} onClick={() => onChange(skippedOn ? "New" : "Skipped")}>Skip</button>
+        )}
+        {reveal && (appliedOn || skippedOn) && (
+          <button type="button" className="text-button status-undo" onClick={() => onChange("New")}>Undo</button>
         )}
         {move}
         {menu}

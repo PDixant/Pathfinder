@@ -103,6 +103,30 @@ def test_canonical_counts_use_open_unacted_new_or_old():
     counts = match_counts(jobs)
     assert counts["matches"] == counts["open"] == 2
     assert counts["applications"] == 1
+    assert counts["your_matches"] == 4
+    assert counts["open_including_applications"] == 4
+
+
+def test_your_matches_count_is_the_default_table():
+    """Badge and tab count the default Your matches rows, including Applied."""
+    import datetime as dt
+    now = dt.datetime(2026, 12, 19, 12, 0, tzinfo=dt.timezone.utc)
+    jobs = {
+        "fresh": {"key": "fresh", "open": True, "status": "New", "company": "A", "title": "Frontend",
+                  "found": (now - dt.timedelta(hours=2)).isoformat()},
+        "applied": {"key": "applied", "open": True, "status": "Applied", "company": "B", "title": "Backend",
+                    "found": (now - dt.timedelta(days=1)).isoformat()},
+        "old": {"key": "old", "open": True, "status": "New", "company": "C", "title": "Web",
+                "found": (now - dt.timedelta(days=6)).isoformat()},
+        "noted": {"key": "noted", "open": True, "status": "New", "company": "D", "title": "Data",
+                  "found": (now - dt.timedelta(days=8)).isoformat(), "notes": "Ask about the team"},
+        "closed": {"key": "closed", "open": False, "status": "Applied", "company": "E", "title": "Ops",
+                   "found": (now - dt.timedelta(hours=3)).isoformat()},
+    }
+    counts = match_counts(jobs, now=now)
+    assert counts["your_matches"] == 3
+    assert counts["open_including_applications"] == 4
+    assert counts["matches"] == 3
 
 
 def test_ranking_prefers_skills_over_favourite_region_title():
