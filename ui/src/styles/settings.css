@@ -112,6 +112,7 @@
 .settings-section > .hint + .key-row { border-top: 0; }
 .key-controls { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
 .key-controls input { flex: 1 1 240px; }
+.key-controls > [data-slot="input-control"] { flex: 1 1 240px; width: auto; } /* R2-16: Save sits beside the field, as elsewhere */
 .ai-key-tray {
   margin: var(--s5) 0 var(--s6);
   padding: var(--s5);

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
-import { Empty, ErrorNote, External, Icon, QuickView, SearchInput, Skeleton, Tabs, useTip } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, QuickView, SearchInput, Skeleton, StatTile, Tabs, useTip } from "../components/bits";
 import { FitBadge } from "../components/Fit";
 import { MessageDialog } from "../components/Recruiter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -307,13 +307,7 @@ function Stats({ p }: { p: PipelineData }) {
 }
 
 function Stat({ label, value, note, quiet }: { label: string; value: string; note: string; quiet?: boolean }) {
-  return (
-    <div className={quiet ? "stat is-zero" : "stat"}>
-      <span className="eyebrow">{label}</span>
-      <span className="t-display-m">{value}</span>
-      <small>{note}</small>
-    </div>
-  );
+  return <StatTile label={label} value={value} note={note} quiet={quiet} />;
 }
 
 function FollowUps({ p, mode, onShowAll, query = "" }: {

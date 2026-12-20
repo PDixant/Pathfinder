@@ -28,7 +28,7 @@ import { Pipeline, usePipeline } from "./screens/Pipeline";
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
 const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", applied: "nori", outreach: "nori", settings: "sumi" };
 // Every working screen uses the window. Margins shrink with it; the grids stack when it gets narrow.
-const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "companies", "analytics", "activity", "settings", "how"]);
+const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "companies", "analytics", "activity", "settings", "how", "outreach"]); // R2-15: Outreach uses the shared page width
 
 type NavItem = {
   screen: Screen; label: string; count?: number; due?: number; saved?: number; also?: Screen[]; quiet?: boolean;
@@ -149,7 +149,9 @@ export function App() {
   const lastCheck = summary.data?.last_check ?? null;
 
   return (
-    <div className="shell" data-paint={paint === "screen" ? PAINT[route.screen] : paint}>
+    // R2-17: a paint picked in Appearance colours the whole shell. The per-screen paint (the "screen" choice) now tints
+    // only the page body, so the sidebar, the top bar and every primary button keep one paint, as Figma draws them.
+    <div className="shell" data-paint={paint === "screen" ? undefined : paint}>
       <aside className="sidenav">
         <div className="brand">
           <Logo size={32} lit={running || busyElsewhere || converting} />
@@ -176,7 +178,7 @@ export function App() {
           </div>
           <span className="topbar-sweep" aria-hidden="true" />
         </header>
-        <div className="page">
+        <div className="page" data-paint={paint === "screen" ? PAINT[route.screen] : undefined}>
           {meta.data?.settings_problem && (
             <div className="notice bad" role="alert">
               <Icon name="alert" size={20} />

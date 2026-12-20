@@ -119,6 +119,20 @@ export function Tabs<T extends string>({ items, active, onPick, label }: {
   );
 }
 
+/**
+ * R2-14: one stat tile for the Applications board and Stats (R2 10 and R2 16 draw the same tile): label, a serif
+ * number, an optional note. "stat" and "is-zero" are the board's tested class names.
+ */
+export function StatTile({ label, value, note, quiet }: { label: ReactNode; value: ReactNode; note?: ReactNode; quiet?: boolean }) {
+  return (
+    <div className={`stat stat-tile${quiet ? " is-zero" : ""}`}>
+      <span className="stat-tile-label">{label}</span>
+      <span className="stat-tile-value num">{value}</span>
+      {note ? <span className="stat-tile-note">{note}</span> : null}
+    </div>
+  );
+}
+
 /** A filter shown as a pill ("Fit: Apply") that opens the normal menu. */
 export function PillSelect({ label, value, options, onChange, labels, any = "Any" }: {
   label: string; value: string; options: string[]; onChange: (v: string) => void; labels?: Record<string, string>; any?: string;

@@ -121,7 +121,7 @@
 
 /* Sandhyā: its condensed headings, the structural light on the main button, and Sūkṣma's square buttons */
 :root[data-paint-choice="sandhya"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
-  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .an-tile dd) {
+  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .stat-tile-value) {
   font-weight: var(--display-weight); font-stretch: 75%; letter-spacing: var(--display-tracking);
 }
 :root[data-paint-choice="sandhya"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 600; font-stretch: 87.5%; }
@@ -132,7 +132,7 @@
 /* captions reach 4.5:1 on tinted grounds too */
 /* Utthāna: ExtraBold headings, and lift on the one main button */
 :root[data-paint-choice="utthana"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
-  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .an-tile dd) { font-weight: 800; letter-spacing: -0.015em; }
+  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .stat-tile-value) { font-weight: 800; letter-spacing: -0.015em; }
 :root[data-paint-choice="utthana"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 700; }
 :root[data-paint-choice="utthana"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
 :root[data-paint-choice="utthana"] :is(.eyebrow, .badge) { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
@@ -164,11 +164,6 @@
 .data td.col-title .job-place { min-width: 0; }
 .data td.col-title .pay-range, .data td.col-title .pay-unit, .pay-inline { white-space: nowrap; }
 .data td.col-title .pay-inline::before { content: "·"; margin-right: var(--s2); color: var(--text-tertiary); }
-.jobs-tabs { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
-.jobs-tabs .button.small { height: var(--control-h); }
-.jobs-tabs .button.small.is-on { background: var(--paint); color: var(--on-paint); box-shadow: none; }
-.jobs-tabs .button.small .num { margin-left: var(--s3); font-weight: 400; opacity: 0.8; }
-.page-head.with-tabs .jobs-tabs { margin: 0 0 calc(-1 * var(--s6)); flex-basis: 100%; }
 .jobs-toolbar { align-items: center; }
 .jobs-toolbar .search-with-key { flex: 0 1 280px; min-width: 0; }
 .jobs-toolbar .search-input { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; }
@@ -269,7 +264,9 @@
   [data-slot="combobox-input"],
   [data-slot="number-field-input"]
 ) {
-  height: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; outline: none;
+  /* R2-16: hand size and padding back to the coss utilities (revert-layer) instead of zeroing them; zeroing left
+     the Keys fields 24 px tall with the text against the border. Only the chrome is dropped here. */
+  height: revert-layer; min-height: revert-layer; padding: revert-layer; border: 0; background: transparent; box-shadow: none; outline: none;
 }
 :where([data-slot="input"], [data-slot="combobox-chips-input"], [data-slot="number-field-input"]):focus-visible,
 :where([data-slot="textarea"] textarea):focus-visible { outline: 0; border: 0; }

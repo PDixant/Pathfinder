@@ -11,8 +11,10 @@
 .button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--paint-text); background: color-mix(in srgb, var(--paint-soft) 18%, transparent); }
 .button:active:not(:disabled) { transform: scale(0.98); }
 .button:focus-visible { border-radius: var(--r-pill); }
-.button.primary { background: var(--paint); color: var(--on-paint); box-shadow: none; }
-.button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--paint) 92%, var(--text)); box-shadow: none; }
+/* R2-17: primary actions use the shell's paint (--action), not the page's per-screen accent */
+.shell { --action: var(--paint); --on-action: var(--on-paint); }
+.button.primary { background: var(--action, var(--paint)); color: var(--on-action, var(--on-paint)); box-shadow: none; }
+.button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action, var(--paint)) 92%, var(--text)); box-shadow: none; }
 .button.paint { background: var(--paint); color: var(--on-paint); box-shadow: none; }
 .button.paint:hover:not(:disabled) { background: color-mix(in srgb, var(--paint) 94%, var(--canvas)); box-shadow: none; }
 .button.danger { background: var(--negative); color: var(--surface); box-shadow: none; }
@@ -141,10 +143,10 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
   transition: transform var(--base) var(--glide), width var(--base) var(--glide);
 }
 
-/* badges: the only caps in Kanso; one per row at most */
+/* badges (R2-13): sentence-case pills like Figma's Pill components and the status pills; caps stay for eyebrows only */
 .badge {
-  display: inline-block; padding: 3px 7px; border-radius: var(--r-xs); white-space: nowrap;
-  font: 500 11px/16px var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase;
+  display: inline-block; padding: 2px 8px; border-radius: var(--r-pill); white-space: nowrap;
+  font: 500 12px/18px var(--font-sans); letter-spacing: 0;
   background: var(--fill-highlight, var(--surface-highlight)); color: var(--text);
 }
 .badge.good { background: color-mix(in srgb, var(--positive) 14%, var(--fill-chip, var(--surface))); color: var(--semantic-positive, var(--positive)); }
@@ -187,3 +189,10 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 [data-slot="segmented-control-item"]:not([data-pressed]):not([data-checked]):not([aria-current="page"]):hover { color: var(--text-secondary); }
 :root[data-theme="dark"] [data-slot="segmented-control-indicator"] { background: var(--surface-highlight); }
 :root[data-theme="dark"] [data-slot="segmented-control-item"]:is([data-pressed], [data-checked], [aria-current="page"]) { color: var(--text); }
+
+/* R2-14 shared stat tile (Applications board, Stats): R2 10 and R2 16 */
+.stat-tile { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s5) var(--s6); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--edge); min-width: 0; }
+.stat-tile-label { font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.stat-tile-value { font: 400 40px/44px var(--font-display); color: var(--text); font-variant-numeric: tabular-nums; }
+.stat-tile-note { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+.stat-tile.is-zero .stat-tile-value { color: var(--text-tertiary); }

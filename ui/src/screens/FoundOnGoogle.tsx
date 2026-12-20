@@ -195,7 +195,7 @@ export function FoundOnGoogle() {
     <>
       <header className="page-head google-page-head">
         <h1>Found on Google</h1>
-        <p className="google-step-note">Step 2 of the morning, after Your matches</p>
+        <p className="page-meta google-step-note">Step 2 of the morning, after Your matches</p>
       </header>
       <GoogleChecks />
       <section className="google-results" aria-labelledby="google-results-title">

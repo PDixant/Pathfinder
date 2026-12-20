@@ -7,6 +7,7 @@ import { useSummary } from "../queries";
 import { CloseMatches } from "./jobs/CloseMatches";
 import { Matches } from "./jobs/Matches";
 import { Postings } from "./jobs/Postings";
+import { Tabs } from "../components/bits";
 
 export { JobDetails } from "./jobs/JobDetails";
 export { JobFoot } from "./jobs/Matches";
@@ -51,18 +52,13 @@ type CloseMatch = {
   why: string; kind: string; rank?: { score: number; reasons: [string, number][] } | null;
 };
 
+/** R2-12: the same underline tabs as Applications and Stats (R2 02 draws Jobs with underline tabs). */
 function JobsTabs({ view, yourMatches, closeMatches }: { view: "jobs" | "close"; yourMatches: string; closeMatches: string }) {
   return (
-    <nav className="jobs-tabs" aria-label="Jobs views">
-      <button type="button" className={view === "jobs" ? "button small is-on" : "button small"}
-        aria-current={view === "jobs" ? "page" : undefined} onClick={() => go("jobs")}>
-        Your matches{yourMatches !== "" && <span className="num">{yourMatches}</span>}
-      </button>
-      <button type="button" className={view === "close" ? "button small is-on" : "button small"}
-        aria-current={view === "close" ? "page" : undefined} onClick={() => go("close")}>
-        Close matches{closeMatches !== "" && <span className="num">{closeMatches}</span>}
-      </button>
-    </nav>
+    <Tabs label="Jobs views" active={view} onPick={(id) => go(id)} items={[
+      { id: "jobs", label: "Your matches", count: yourMatches },
+      { id: "close", label: "Close matches", count: closeMatches },
+    ]} />
   );
 }
 
@@ -72,5 +68,5 @@ function PostedWindows() {
   const posted = typeof hours === "number" ? hours : 48;
   // R2-04: the old line ended "Found filter: days" with no number. The Found filter is the toolbar chip; this line
   // names only the Settings rule (Posted within), in the same words Settings uses.
-  return <p className="jobs-windows">Posted within {posted} hours</p>;
+  return <p className="page-meta jobs-windows">Posted within {posted} hours</p>;
 }
