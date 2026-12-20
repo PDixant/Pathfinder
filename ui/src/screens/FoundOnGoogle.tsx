@@ -145,7 +145,7 @@ export function FoundOnGoogle() {
   } else body = (
     <>
       <div className="google-results-head">
-        <h2>Web search results</h2>
+        <h2 id="google-results-title">Web search results</h2>
         <p className="hint">
           {n(all.length)} from {n(found.data.searches)} {found.data.searches === 1 ? "search" : "searches"}
           {found.data.since ? ` at ${when(found.data.since)}` : ""}
@@ -195,11 +195,12 @@ export function FoundOnGoogle() {
     <>
       <header className="page-head google-page-head">
         <h1>Found on Google</h1>
-        <p className="google-step-note">Step 2 of the morning, after Your matches</p>
+        <p className="page-meta google-step-note">Step 2 of the morning, after Your matches</p>
       </header>
       <GoogleChecks />
       <section className="google-results" aria-labelledby="google-results-title">
-        <h2 id="google-results-title" className="sr-only">Web search results</h2>
+        {/* R2-20: the visible heading labels the section once results show; this copy only stands in before that */}
+        {!all.length && <h2 id="google-results-title" className="sr-only">Web search results</h2>}
         {body}
       </section>
     </>

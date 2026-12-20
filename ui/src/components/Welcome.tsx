@@ -6,7 +6,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { ResumeUpload } from "../screens/ResumeUpload";
 import { useRunActions } from "./RunControls";
-import { External, Logo, Mesh } from "./bits";
+import { External, Logo } from "./bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "../brand";
 import { n } from "../format";
 import { toast } from "../live";
@@ -51,6 +51,21 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
   const [saving, setSaving] = useState(false);
 
   useEffect(() => { overlay.current?.scrollTo(0, 0); }, [step]);
+  // R2-01: a real modal. Everything else in the shell is inert while Welcome is open (no Tab, no clicks, hidden from
+  // screen readers); toasts stay live. Focus starts in the dialog and is not left behind on the page when it closes.
+  useEffect(() => {
+    const dialog = overlay.current;
+    const shell = dialog?.parentElement;
+    if (!dialog || !shell) return;
+    const others = [...shell.children].filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el !== dialog && !el.classList.contains("toasts") && !el.inert);
+    others.forEach((el) => { el.inert = true; });
+    // Start on the first control of the step, not the author link in the brand
+    const first = [...dialog.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+      .find((el) => !el.closest(".welcome-brand"));
+    first?.focus({ preventScroll: true });
+    return () => { others.forEach((el) => { el.inert = false; }); };
+  }, [draft !== null]); // the dialog renders once the settings draft is ready
 
   if (settings.data && !draft) {
     const v = (section: string, key: string) =>
@@ -131,7 +146,8 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
 
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-label="Set up Pathfinder" ref={overlay}>
-      <div className="welcome-band"><Mesh /></div>
+      {/* R2 19: a 760 px dialog over Today on a scrim, not a full page */}
+      <div className="welcome-card">
       <div className="welcome-inner">
         <p className="welcome-brand">
           <Logo size={40} />
@@ -160,6 +176,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
             </>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

@@ -932,7 +932,7 @@ def test_ollama(cfg=None):
             configured == i or i.startswith(configured + ":") or configured.startswith(i + ":")
             for i in ids):
         sample = ", ".join(ids[:6])
-        return True, (f"Ollama is up. {configured} is not pulled — will use {model} "
+        return True, (f"Ollama is up. {configured} is not pulled, so it will use {model} "
                       f"(installed: {sample}). Set active to save that Model."), model, ids
     return True, f"Ollama is up at {base}. Model for Convert: {model}.", model, ids
 
@@ -1748,7 +1748,7 @@ def tailor(cfg, key):
     converted_pages = None
     if _IF_PDFTEX.search(base_tex) and not _IF_PDFTEX.search(tex) and needs_unicode_engine(tex):
         problem = ("Converted .tex dropped the pdfLaTeX font fallback (\\ifPDFTeX). "
-                   "On Overleaf: Menu → Compiler → XeLaTeX, then Recompile — or Convert again.")
+                   "On Overleaf: Menu → Compiler → XeLaTeX, then Recompile, or Convert again.")
     risky = unsafe_tex(tex, base_tex)
     name, exe = compiler(tex)
     if risky:

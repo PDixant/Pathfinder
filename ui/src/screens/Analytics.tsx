@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
-import { ErrorNote, useTip } from "../components/bits";
+import { ErrorNote, StatTile, useTip } from "../components/bits";
 import { TableSkeleton } from "../components/Table";
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
 import { day, n, when } from "../format";
 import { go } from "../router";
+import { usePipeline } from "./Pipeline";
 
 type Bar = { label: string; value: number; good?: number };
 type Run = { at: string; label: string; minutes: number; new_postings: number; new_matches: number; boards_read: number;
@@ -68,25 +69,35 @@ export function Analytics() {
     staleTime: 60_000,
   });
   const d = q.data;
+  const pipeline = usePipeline();
+  const p = pipeline.data;
   const matches = d?.funnel.find((b) => b.label === "Matches")?.value ?? 0;
   return (
     <>
-      <p className="lede">This is a snapshot of the tracker right now. It is not a stored history of past cohorts.</p>
-      <SegmentedControl aria-label="Days shown">
-        {SPANS.map((s) => (
-          <SegmentedControlItem key={s} aria-pressed={span === s} data-pressed={span === s ? "" : undefined} onClick={() => setSpan(s)}>{s} days</SegmentedControlItem>
-        ))}
-      </SegmentedControl>
+      <div className="an-head">
+        <p className="lede">This is a snapshot of the tracker right now. It is not a stored history of past cohorts.</p>
+        <span className="an-range">
+          <span className="an-range-label" aria-hidden="true">Days shown</span>
+          <SegmentedControl aria-label="Days shown">
+            {SPANS.map((s) => (
+              <SegmentedControlItem key={s} aria-pressed={span === s} data-pressed={span === s ? "" : undefined} onClick={() => setSpan(s)}>{s} days</SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </span>
+      </div>
       <ErrorNote error={q.error} />
       <ErrorNote error={usage.error} />
       {!d ? <TableSkeleton label="Working out your charts" /> : (
         <>
-          <dl className="an-tiles">
-            <Tile label="Open matches" value={d.totals.open_matches} ratio={ratioOf(d.totals.open_matches, matches, "of matches")} />
-            <Tile label="Good or Strong" value={d.totals.good} ratio={ratioOf(d.totals.good, d.totals.open_matches, "of open")} />
-            <Tile label={`Opened, last ${span} days`} value={d.totals.opened} />
+          <div className="an-tiles">
+            {/* R2 16: matches, applications, replies and follow-ups. Good or Strong rides on Open matches; postings
+                opened stay in the funnel and in Your usage. Every number comes from the tracker; none are estimated. */}
+            <Tile label="Open matches" value={d.totals.open_matches} ratio={[`${n(d.totals.good)} Good or Strong`, ratioOf(d.totals.good, d.totals.open_matches, "of open")].filter(Boolean).join(", ")} />
             <Tile label="Applied" value={d.totals.applied} ratio={ratioOf(d.totals.applied, matches, "of matches")} />
-          </dl>
+            {p && <Tile label="Heard back" value={p.heard_back}
+              ratio={p.response_rate == null ? null : `${p.response_rate}% of applications`} />}
+            {p && <Tile label="Follow-ups due" value={p.follow_ups.length} ratio={p.follow_ups.length ? null : "None today"} />}
+          </div>
 
           <h2 className="an-section">Your matches</h2>
           <div className="an-grid">
@@ -184,12 +195,12 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
         </p>
       ) : (
         <>
-          <dl className="an-tiles">
+          <div className="an-tiles">
             <Tile label="Sessions" value={data.totals.sessions} />
             <Tile label="Active days" value={data.totals.active_days} ratio={ratioOf(data.totals.active_days, shown, `of ${shown} days`)} />
             <Tile label="Postings opened" value={data.totals.opens} />
             <Tile label="Screen views" value={data.totals.screen_views} />
-          </dl>
+          </div>
           <div className="an-grid" style={{ marginBottom: 32 }}>
             <Card title={`Events a day, last ${shown} days`} wide>
               <Columns
@@ -229,12 +240,7 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
 }
 
 function Tile({ label, value, ratio }: { label: string; value: number; ratio?: string | null }) {
-  return (
-    <div className="an-tile">
-      <dt>{label}</dt>
-      <dd className="num">{n(value)}{ratio && <span className="an-ratio">{ratio}</span>}</dd>
-    </div>
-  );
+  return <StatTile label={label} value={n(value)} note={ratio} />;
 }
 
 function Card({ title, note, wide, children }: { title: string; note?: string; wide?: boolean; children: ReactNode }) {

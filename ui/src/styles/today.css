@@ -121,7 +121,7 @@
 
 /* Sandhyā: its condensed headings, the structural light on the main button, and Sūkṣma's square buttons */
 :root[data-paint-choice="sandhya"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
-  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .an-tile dd) {
+  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .stat-tile-value) {
   font-weight: var(--display-weight); font-stretch: 75%; letter-spacing: var(--display-tracking);
 }
 :root[data-paint-choice="sandhya"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 600; font-stretch: 87.5%; }
@@ -132,7 +132,7 @@
 /* captions reach 4.5:1 on tinted grounds too */
 /* Utthāna: ExtraBold headings, and lift on the one main button */
 :root[data-paint-choice="utthana"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
-  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .an-tile dd) { font-weight: 800; letter-spacing: -0.015em; }
+  .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .stat-tile-value) { font-weight: 800; letter-spacing: -0.015em; }
 :root[data-paint-choice="utthana"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 700; }
 :root[data-paint-choice="utthana"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
 :root[data-paint-choice="utthana"] :is(.eyebrow, .badge) { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
@@ -164,18 +164,13 @@
 .data td.col-title .job-place { min-width: 0; }
 .data td.col-title .pay-range, .data td.col-title .pay-unit, .pay-inline { white-space: nowrap; }
 .data td.col-title .pay-inline::before { content: "·"; margin-right: var(--s2); color: var(--text-tertiary); }
-.jobs-tabs { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
-.jobs-tabs .button.small { height: 36px; }
-.jobs-tabs .button.small.is-on { background: var(--paint); color: var(--on-paint); box-shadow: none; }
-.jobs-tabs .button.small .num { margin-left: var(--s3); font-weight: 400; opacity: 0.8; }
-.page-head.with-tabs .jobs-tabs { margin: 0 0 calc(-1 * var(--s6)); flex-basis: 100%; }
 .jobs-toolbar { align-items: center; }
-.jobs-toolbar .search-with-key { flex: 1 1 280px; min-width: min(100%, 280px); max-width: 420px; }
+.jobs-toolbar .search-with-key { flex: 0 1 280px; min-width: 0; }
 .jobs-toolbar .search-input { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; }
 .jobs-toolbar .search-input input { min-width: 0; }
 .jobs-toolbar .pill-select,
 .jobs-toolbar .jobs-filter {
-  height: 36px; padding: 0 var(--s5); border-radius: var(--r-pill);
+  height: var(--control-h-sm); padding: 0 var(--s4); border-radius: var(--r-pill);
   box-shadow: inset 0 0 0 1px var(--stroke-control, var(--line-strong));
   background: transparent; font: 500 13px/16px var(--font-sans); color: var(--text);
 }
@@ -185,7 +180,7 @@
 }
 .jobs-count { white-space: nowrap; }
 .jobs-toolbar .toolbar-end { flex-wrap: wrap; max-width: 100%; min-width: 0; }
-.jobs-workspace.has-inspector .jobs-toolbar .search-with-key { flex: 1 1 100%; max-width: none; }
+.jobs-workspace.has-inspector .jobs-toolbar .search-with-key { flex: 1 1 200px; }
 .jobs-workspace.has-inspector .jobs-toolbar .search-input { max-width: none; }
 .jobs-workspace.has-inspector .toolbar-end { margin-left: 0; flex-wrap: wrap; max-width: 100%; }
 .jobs-workspace.has-inspector .jobs-count { flex: 1 1 auto; }
@@ -205,7 +200,7 @@
   .jobs-workspace.has-inspector .jobs-main .col-found { display: table-cell; }
   .jobs-workspace.has-inspector .jobs-main th.col-found,
   .jobs-workspace.has-inspector .jobs-main td.col-found { width: 88px !important; min-width: 80px; }
-  .jobs-toolbar .search-with-key { flex: 1 1 100%; max-width: none; min-width: min(100%, 280px); }
+  .jobs-toolbar .search-with-key { flex: 1 1 220px; max-width: 320px; min-width: 200px; } /* R2-06: one toolbar row */
 }
 @media (max-width: 640px) {
   .jobs-toolbar .toolbar-end { margin-left: 0; flex: 1 1 100%; }
@@ -232,6 +227,9 @@
 .settings-layout.no-plain { grid-template-columns: 180px minmax(0, 1fr); }
 .settings-rail { display: flex; flex-direction: column; align-items: stretch; gap: 2px; position: sticky; top: var(--s6); overflow: visible; padding: 2px; }
 .settings-rail-item { justify-content: flex-start; width: 100%; white-space: normal; text-align: left; height: auto; min-height: 32px; }
+.settings-rail-item { color: var(--text-secondary); }
+.settings-rail-item:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.settings-rail-item[aria-current="true"] { color: var(--text); font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); box-shadow: inset 2px 0 0 var(--paint-text, var(--light)); }
 .field[data-slot="field"] {
   display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--s3) var(--s6);
 }
@@ -266,7 +264,9 @@
   [data-slot="combobox-input"],
   [data-slot="number-field-input"]
 ) {
-  height: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; outline: none;
+  /* R2-16: hand size and padding back to the coss utilities (revert-layer) instead of zeroing them; zeroing left
+     the Keys fields 24 px tall with the text against the border. Only the chrome is dropped here. */
+  height: revert-layer; min-height: revert-layer; padding: revert-layer; border: 0; background: transparent; box-shadow: none; outline: none;
 }
 :where([data-slot="input"], [data-slot="combobox-chips-input"], [data-slot="number-field-input"]):focus-visible,
 :where([data-slot="textarea"] textarea):focus-visible { outline: 0; border: 0; }
@@ -281,8 +281,27 @@
 }
 @media (max-width: 1180px) {
   .settings-layout, .settings-layout.no-plain { grid-template-columns: minmax(0, 1fr); }
-  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
+  /* R2-05: the rail becomes one row of compact chips above the form instead of a full-width stacked list */
+  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--s2); }
+  .settings-rail-item { width: auto; min-height: var(--control-h-sm); padding-inline: var(--s4); border-radius: var(--r-pill); }
+  .settings-rail-item[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+}
+/* R2-05: on desktop windows the tab row scrolls sideways rather than wrapping to a second row (retires D-03).
+   Phone widths keep the wrapped rows, so every tab stays in view without sideways scrolling. */
+@media (max-width: 1180px) and (min-width: 721px) {
+  .settings-tab-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-bottom: 4px; margin-bottom: calc(-1 * var(--s6) - 4px); }
+  .page-head .settings-tab-list.tabs { margin-bottom: 0; } /* the scroller carries the header offset, so the underline is not clipped */
+  .settings-tab-scroll::-webkit-scrollbar { display: none; }
+  .settings-tab-list { flex-wrap: nowrap; width: max-content; min-width: 100%; }
+  .settings-tab-list [data-slot="tabs-tab"] { flex: none; }
 }
 @media (max-width: 900px) {
   .field[data-slot="field"] { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Settings header (R2 07): title left; search 260 px, the file pill, Open folder and Copy TOML in one row on the right.
+   Below about 1060 px the tool row moves under the title as one group. Tabs start at the left edge. */
+@media (min-width: 761px) { .settings-head-tools, .settings-head-tools .head-actions { flex-wrap: nowrap; } }
+.settings-search { flex: 0 1 260px; min-width: 200px; }
+.settings-tab-list { justify-content: flex-start; }
+.settings-head-gap { height: var(--s7); }

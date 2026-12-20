@@ -1,9 +1,6 @@
 /* analytics: counts as tiles, bars from the data palette.
    Fills use semantic colours. Sumi's dark accent is paper, so these bars do not use it. */
 .an-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin: 0 0 var(--s8); }
-.an-tile { padding: var(--s5) var(--s6); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--edge); }
-.an-tile dt { font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
-.an-tile dd { margin: var(--s2) 0 0; font: 400 40px/44px var(--font-display); color: var(--text); }
 .an-ratio { display: block; margin-top: var(--s1); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .an-section { margin: var(--s8) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
 .an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
@@ -27,7 +24,7 @@
 .an-swatch.is-total { background: var(--an-total); }
 .hbars { display: grid; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
 .hbars li { display: grid; grid-template-columns: minmax(96px, 34%) 1fr auto; gap: var(--s3); align-items: center; cursor: default; }
-.hbar-label { font: 400 14px/20px var(--font-sans); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-label { font: 400 14px/18px var(--font-sans); color: var(--text-secondary); overflow-wrap: anywhere; } /* wraps to two lines instead of cutting off (UI-019) */
 .hbar-track { position: relative; height: 12px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 35%, transparent); }
 .hbar-fill { position: absolute; inset: 0 auto 0 0; height: 100%; border-radius: 0 4px 4px 0; background: var(--an-count);
   transition: opacity var(--quick) var(--glide); }
@@ -46,3 +43,9 @@
   .an-grid { grid-template-columns: 1fr; }
 }
 
+
+/* R2 16: the range control sits on its own line on the right, with space above the tiles */
+.an-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s6); margin: 0 0 var(--s7); }
+.an-head .lede { margin: 0; }
+.an-range { display: inline-flex; align-items: center; gap: var(--s4); }
+.an-range-label { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }

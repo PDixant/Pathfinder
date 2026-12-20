@@ -119,6 +119,20 @@ export function Tabs<T extends string>({ items, active, onPick, label }: {
   );
 }
 
+/**
+ * R2-14: one stat tile for the Applications board and Stats (R2 10 and R2 16 draw the same tile): label, a serif
+ * number, an optional note. "stat" and "is-zero" are the board's tested class names.
+ */
+export function StatTile({ label, value, note, quiet }: { label: ReactNode; value: ReactNode; note?: ReactNode; quiet?: boolean }) {
+  return (
+    <div className={`stat stat-tile${quiet ? " is-zero" : ""}`}>
+      <span className="stat-tile-label">{label}</span>
+      <span className="stat-tile-value num">{value}</span>
+      {note ? <span className="stat-tile-note">{note}</span> : null}
+    </div>
+  );
+}
+
 /** A filter shown as a pill ("Fit: Apply") that opens the normal menu. */
 export function PillSelect({ label, value, options, onChange, labels, any = "Any" }: {
   label: string; value: string; options: string[]; onChange: (v: string) => void; labels?: Record<string, string>; any?: string;
@@ -158,13 +172,16 @@ export function usePopSide(ref: RefObject<HTMLElement | null>, open: boolean, wi
 }
 
 /** Search box with its magnifier. */
-export function SearchInput({ value, onChange, placeholder, label, inputRef }: {
+export function SearchInput({ value, onChange, placeholder, label, inputRef, kbd }: {
   value: string; onChange: (v: string) => void; placeholder: string; label: string; inputRef?: Ref<HTMLInputElement>;
+  /** A keyboard hint shown inside the field, on the right (R2 02: "/"). */
+  kbd?: ReactNode;
 }) {
   return (
-    <span className="search-input">
+    <span className={`search-input${kbd ? " has-kbd" : ""}`}>
       <Icon name="search" />
       <input ref={inputRef} type="search" value={value} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      {kbd && <span className="search-kbd" aria-hidden="true">{kbd}</span>}
     </span>
   );
 }
@@ -222,12 +239,36 @@ export function Meter({ used, limit, label, note }: { used: number; limit: numbe
  * Does not take focus, so the list keeps its scroll position and a note keeps its caret.
  * Escape closes it unless a menu inside is open (that menu takes the first Escape).
  */
-export function QuickView({ open, onClose, title, sub, foot, children }: {
-  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
+export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", takeFocus, children }: {
+  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode;
+  /** Buttons in the header, before Close. */
+  actions?: ReactNode;
+  /**
+   * standard: 360 px (All saved postings, Board, Close matches). drawer: 380 px (Companies, R2 14).
+   * wide: the job inspector on Jobs (R2 04), grows up to 648 px and keeps the list at least 400 px wide.
+   */
+  size?: "standard" | "drawer" | "wide";
+  /** Move focus into the panel when it opens and give it back when it closes (Companies). */
+  takeFocus?: boolean;
+  children: ReactNode;
 }) {
   const close = useRef(onClose);
   const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    if (!open || !takeFocus) return;
+    const el = panel.current;
+    const previous = document.activeElement;
+    el?.focus({ preventScroll: true });
+    // Stacked under the list (narrow windows), the panel can start below the fold: bring its top into view.
+    if (el && el.getBoundingClientRect().top > window.innerHeight - 80) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected &&
+          (document.activeElement === document.body || el?.contains(document.activeElement))) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open, takeFocus]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -262,51 +303,16 @@ export function QuickView({ open, onClose, title, sub, foot, children }: {
   }, [open, title]);
   if (!open) return null;
   return (
-    <aside className="quick-view" aria-label="Details" ref={panel}>
+    <aside className={`quick-view${size === "standard" ? "" : ` is-${size}`}`} aria-label="Details" ref={panel} tabIndex={takeFocus ? -1 : undefined}>
       <header className="sheet-head">
         <div>
           <h2>{title}</h2>
           {sub && <p className="sheet-sub">{sub}</p>}
         </div>
-        <button type="button" className="button small quick-view-close" onClick={onClose} aria-label="Close details">Close</button>
-      </header>
-      <div className="sheet-body">{children}</div>
-      {foot && <footer className="sheet-foot">{foot}</footer>}
-    </aside>
-  );
-}
-
-/** Details that float in from the right. Escape closes it. */
-export function Drawer({ open, onClose, title, sub, foot, children }: {
-  open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
-}) {
-  const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const sheet = panel.current;
-    const previous = document.activeElement;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) close.current(); };
-    window.addEventListener("keydown", onKey);
-    sheet?.focus();
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      if (previous instanceof HTMLElement && previous.isConnected &&
-          (document.activeElement === document.body || sheet?.contains(document.activeElement))) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-  }, [open]);
-  if (!open) return null;
-  return (
-    <aside className="sheet" ref={panel} tabIndex={-1} aria-label="Details">
-      <header className="sheet-head">
-        <div>
-          <h2>{title}</h2>
-          {sub && <p className="sheet-sub">{sub}</p>}
-        </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close details"><Icon name="close" size={20} /></button>
+        <span className="quick-view-actions">
+          {actions}
+          <button type="button" className="button small quick-view-close" onClick={onClose} aria-label="Close details">Close</button>
+        </span>
       </header>
       <div className="sheet-body">{children}</div>
       {foot && <footer className="sheet-foot">{foot}</footer>}

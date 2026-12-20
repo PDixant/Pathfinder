@@ -1,20 +1,28 @@
 /* ================================================================ welcome */
-.welcome { position: fixed; inset: 0; z-index: 60; overflow: auto; background: var(--canvas); animation: fade var(--grand) var(--launch); }
-.welcome-band { position: relative; height: 160px; overflow: hidden; }
-.welcome-inner { max-width: 880px; padding: var(--s8) var(--margin) var(--s10); }
-.welcome-brand { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s8); }
+.welcome {
+  position: fixed; inset: 0; z-index: 60; overflow: auto; display: flex; align-items: flex-start; justify-content: center;
+  padding: clamp(var(--s6), 10vh, 100px) var(--s6) var(--s6);
+  background: color-mix(in srgb, #111 48%, transparent); animation: fade var(--grand) var(--launch);
+}
+.welcome-card {
+  width: min(760px, 100%); border-radius: var(--r-l); background: var(--canvas); box-shadow: var(--e3);
+  animation: reveal var(--considered) var(--launch);
+}
+/* dark */ :where([data-theme="dark"]) .welcome-card { background: var(--surface-raised); }
+.welcome-inner { padding: var(--s7); }
+.welcome-brand { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s6); }
 .about-app { display: flex; gap: var(--s5); align-items: center; margin-top: var(--s4); }
-.welcome-steps { display: flex; flex-wrap: wrap; gap: var(--s6); margin-bottom: var(--s9); }
+.welcome-steps { display: flex; flex-wrap: wrap; gap: var(--s6); margin-bottom: var(--s6); }
 .welcome-step { position: relative; padding-bottom: var(--s3); font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
 .welcome-step.is-done { color: var(--text-secondary); }
 .welcome-step.is-on { color: var(--text); font-weight: 500; }
 .welcome-step.is-on::after { content: ""; position: absolute; left: 0; bottom: 0; width: 20px; height: 2px; border-radius: 1px; background: var(--light); }
-.welcome-body h2 { font: 400 56px/60px var(--font-display); letter-spacing: -0.015em; margin-bottom: var(--s6); max-width: 16ch; }
-.welcome-body h2.small { font: 400 40px/44px var(--font-display); letter-spacing: -0.01em; max-width: none; }
-.welcome-body > p { font: 400 18px/28px var(--font-sans); color: var(--text-secondary); max-width: 60ch; margin-bottom: var(--s6); }
+.welcome-body h2 { font: 400 40px/44px var(--font-display); letter-spacing: -0.01em; margin-bottom: var(--s5); max-width: 18ch; }
+.welcome-body h2.small { font: 400 36px/40px var(--font-display); letter-spacing: -0.005em; max-width: none; }
+.welcome-body > p { font: 400 16px/24px var(--font-sans); color: var(--text-secondary); max-width: 60ch; margin-bottom: var(--s5); }
 .welcome-body .field-stack { margin-bottom: var(--s6); max-width: 680px; }
 .welcome-body .key-row { grid-template-columns: 200px minmax(0, 1fr); }
-.welcome-actions { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; margin-top: var(--s9); padding-top: var(--s6); border-top: 1px solid var(--line-hair); }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; margin-top: var(--s7); padding-top: var(--s5); border-top: 1px solid var(--line-hair); }
 details.settings-section > summary { cursor: pointer; font: 500 17px/24px var(--font-sans); }
 details.settings-section[open] > summary { margin-bottom: var(--s5); }
 .welcome-actions .skip { margin-right: auto; }

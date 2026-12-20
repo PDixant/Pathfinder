@@ -131,10 +131,13 @@ a.menu-item:hover { text-decoration: none; }
    (1440 px on the table and board screens), with the margins growing evenly on both sides */
 .page { width: 100%; max-width: var(--page-max, none); margin: 0 auto; padding: var(--bonnet) var(--margin) var(--s8); box-sizing: border-box; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s5) var(--s7); padding-bottom: var(--s6); }
-.page-head h1 { font: 400 32px/38px var(--font-display); letter-spacing: -0.005em; }
+.page-head h1 { font: 400 36px/40px var(--font-display); letter-spacing: -0.005em; }
 .page-head .lede { flex: 0 0 100%; max-width: none; padding-right: max(0px, calc(100% - 68ch)); margin-top: calc(-1 * var(--s3)); color: var(--text-secondary); }
 .page-head .tabs { flex-basis: 100%; margin-bottom: calc(-1 * var(--s6)); }
 .page-head .head-actions { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; }
+/* R2-18 page-head rule: a description goes under the title (.lede); short status meta sits right of the title
+   (.page-meta), as R2 02 and R2 05 draw it. Counts that change with filters stay beside those filters. */
+.page-head .page-meta { margin-left: auto; font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .page-head + .character { margin-bottom: var(--s7); }
 .page-head.with-tabs { padding-bottom: var(--s6); }
 .page-head.with-tabs .tabs { margin: 0 0 calc(-1 * var(--s6)); }

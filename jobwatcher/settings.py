@@ -115,7 +115,7 @@ FIELDS = {
     ],
     "ai": [
         ("active_ai", "choice:anthropic,gemini,openai,ollama",
-         "Which AI is active for Convert and fit scores. Prefer Set active under Keys — that also sets Model. "
+         "Which AI is active for Convert and fit scores. Prefer Set active under Keys, which also sets Model. "
          "Or pick Ollama here for a free local model (no key)."),
         ("score_new_matches", "bool", "Ask the active AI for a fit score on each new match (needs that provider's key; Ollama needs none)"),
         ("monthly_limit", "number", "Never use more AI requests than this in a month (fit scores and tailored resumes)"),
@@ -124,7 +124,7 @@ FIELDS = {
          "pulled in Ollama). You can still type another tag. Retired Claude/Gemini ids are upgraded automatically."),
         ("ollama_base", "text",
          "Ollama OpenAI-compatible base URL (default http://127.0.0.1:11434/v1). Install free from "
-         "https://ollama.com/download — docs https://github.com/ollama/ollama/blob/main/docs/README.md . "
+         "https://ollama.com/download (docs: https://github.com/ollama/ollama/blob/main/docs/README.md). "
          "Only used when Ollama is active."),
         ("resume_tex", "text", "Your base LaTeX resume, in the Pathfinder folder"),
         ("resume_rules", "text", "Your rules for tailoring it (a text file; built-in rules if missing)"),

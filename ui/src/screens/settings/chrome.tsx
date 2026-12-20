@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Button } from "../../components/ui/button";
 import { Tabs, TabsList, TabsTab } from "../../components/ui/tabs";
 import { send } from "../../api";
@@ -46,11 +47,21 @@ export function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
   tab: TabId; querying: boolean; hitsByTab: Record<TabId, number>;
   changedIn: (t: (typeof TABS)[number]) => number;
 }) {
+  // R2-05: below 1180 px the tab row scrolls sideways; keep the current tab in view
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = scroller.current;
+    const active = box?.querySelector<HTMLElement>('[data-slot="tabs-tab"][aria-selected="true"]');
+    if (!box || !active || box.scrollWidth <= box.clientWidth) return;
+    const b = box.getBoundingClientRect();
+    const r = active.getBoundingClientRect();
+    if (r.left < b.left || r.right > b.right) box.scrollTo({ left: Math.max(0, box.scrollLeft + r.left - b.left - 16) });
+  }, [tab]);
   return (
     <div className="settings-tabs">
       <nav aria-label="Settings">
         <Tabs value={tab} onValueChange={(next) => go("settings", { tab: String(next) })}>
-          <div className="settings-tab-scroll">
+          <div className="settings-tab-scroll" ref={scroller}>
           <TabsList variant="underline" className="settings-tab-list tabs">
             {TABS.map((t) => {
               const count = querying
@@ -73,7 +84,8 @@ export function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
 /** The settings file, by name. The folder path stays on the tooltip of Open folder. */
 export function SettingsTools({ onCopy, copying }: { onCopy: () => void; copying: boolean }) {
   const meta = useMeta();
-  const folder = meta.data?.folder;
+  // R2-24: the tooltip shows the home folder as ~, so a screenshot does not carry the account name
+  const folder = meta.data?.folder?.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/, "~");
   async function open() {
     try {
       await send("folder/open", "POST");

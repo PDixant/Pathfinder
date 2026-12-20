@@ -83,6 +83,17 @@ type Props<T extends RowData> = {
 
 /** Numbers right-aligned in tabular figures: set meta: { num: true } on the column. */
 const isNum = (meta: unknown) => Boolean((meta as { num?: boolean } | undefined)?.num);
+/**
+ * Columns that step aside to keep a list readable:
+ * meta.panelHide true hides it while a details panel is open beside the table, "narrow" only when the window is
+ * 1100 px or narrower as well. meta.narrowHide hides it at 1100 px or narrower, panel or not.
+ */
+type Hide = { panelHide?: boolean | "narrow"; narrowHide?: boolean };
+const cellClass = (id: string, meta: unknown) => {
+  const hide = (meta ?? {}) as Hide;
+  return [`col-${id}`, isNum(meta) && "num-col", hide.panelHide === true && "panel-hide",
+    hide.panelHide === "narrow" && "panel-hide-narrow", hide.narrowHide && "narrow-hide"].filter(Boolean).join(" ");
+};
 
 /** A crisp, sortable table on the paper. A row opens its details (click, or Enter on a focused row). */
 const moveRow = (row: HTMLElement, delta: number) => {
@@ -144,7 +155,7 @@ export function Table<T extends RowData>({
                 const can = sortable && h.column.getCanSort();
                 const dir = h.column.getIsSorted();
                 return (
-                  <th key={h.id} className={`col-${h.column.id} ${isNum(h.column.columnDef.meta) ? "num-col" : ""}`}
+                  <th key={h.id} className={cellClass(h.column.id, h.column.columnDef.meta)}
                     style={{ width: h.column.id === flexColumn ? undefined : `${h.column.getSize()}px` }}
                     aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}>
                     {can ? (
@@ -199,7 +210,7 @@ export function Table<T extends RowData>({
                 }
               }}>
               {row.getVisibleCells().map((cell) => (
-                <td key={cell.id} className={`col-${cell.column.id} ${isNum(cell.column.columnDef.meta) ? "num-col" : ""}`}>
+                <td key={cell.id} className={cellClass(cell.column.id, cell.column.columnDef.meta)}>
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </td>
               ))}

@@ -1,5 +1,5 @@
 /* ================================================================ pipeline */
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(240px, 1.6fr); gap: var(--s6); align-items: end; margin-bottom: var(--s8); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(240px, 1.6fr); gap: var(--s4); align-items: stretch; margin-bottom: var(--s8); }
 .jobs-workspace.has-inspector .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
 .jobs-workspace.has-inspector .weeks { grid-column: 1 / -1; }
 .stat { display: flex; flex-direction: column; gap: var(--s3); }
@@ -34,7 +34,7 @@
 /* Empty lanes stay columns so the name, help, and drop target stay usable. */
 .board-col.is-empty { min-height: 200px; }
 .board-col.is-empty .cards { min-height: 72px; }
-/* dark */ :where([data-theme="dark"]) .board-col { background: var(--surface); }
+/* dark (R2-19): lanes sit a step below the cards so the cards keep their edge */ :where([data-theme="dark"]) .board-col { background: color-mix(in srgb, var(--canvas) 55%, var(--surface)); }
 .board-col.is-over { box-shadow: 0 0 0 2px var(--light); }
 .col-head { display: flex; justify-content: space-between; align-items: baseline; padding: var(--s1) var(--s2) 0; }
 .col-head h2 { font: 500 14px/20px var(--font-sans); }
@@ -46,7 +46,7 @@
   font: 400 14px/20px var(--font-sans); cursor: grab; transition: opacity var(--quick) var(--glide), box-shadow var(--quick) var(--glide);
 }
 /* dark: a clear step up from the column, raised with the edge highlight */
-/* dark */ :where([data-theme="dark"]) .pcard { background: var(--fill-highlight, var(--surface-highlight)); }
+/* dark */ :where([data-theme="dark"]) .pcard { background: var(--fill-highlight, var(--surface-highlight)); box-shadow: var(--edge), 0 0 0 1px var(--line-hair); }
 .pcard:hover { box-shadow: var(--edge), 0 0 0 1px var(--paint-text); }
 /* dark */ :where([data-theme="dark"]) .pcard:hover { box-shadow: var(--edge), 0 0 0 1px var(--stroke-control, var(--line-strong)); }
 .pcard:active { cursor: grabbing; }
@@ -74,3 +74,5 @@
 .bracketed::before { top: -1px; left: -1px; border-top-width: 1.5px; border-left-width: 1.5px; }
 .bracketed::after { bottom: -1px; right: -1px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
 
+/* With the job panel open beside the board, lanes may narrow to 112 px so all five fit at 1280 (5 × 112 + gaps = 596 px). */
+.jobs-workspace.has-inspector .board-col { min-width: 112px; }

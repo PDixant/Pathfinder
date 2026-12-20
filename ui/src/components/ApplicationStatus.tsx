@@ -98,10 +98,10 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
 
   const move = (
     <button ref={trigger} type="button" className="status-action"
-      aria-label={`Change status for ${title} (currently ${current})`}
+      aria-label={`Move: change status for ${title} (currently ${current})`}
       aria-expanded={open} aria-controls={open ? label : undefined} title="Move"
       onClick={() => setOpen(!open)}>
-      Move <Icon name="down" />
+      <span className="status-action-label">Move</span> <Icon name="down" />
     </button>
   );
 
@@ -124,10 +124,10 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
     <span className={`application-status status-triage ${current === "New" ? "is-new" : ""} ${open ? "is-open" : ""} ${reveal ? "is-revealed" : ""}`}>
       {appliedOn ? (
         <button type="button" className={`status-badge ${stage}`} title="Applied (A)" aria-pressed={appliedOn}
-          aria-label={`Applied, ${title}`} onClick={() => onChange("New")}>{current}</button>
+          aria-label={`${current}, ${title}`} onClick={() => onChange("New")}>{current}</button>
       ) : skippedOn ? (
         <button type="button" className={`status-badge ${stage}`} title="Skip (S)" aria-pressed={skippedOn}
-          aria-label={`Skip ${title}`} onClick={() => onChange("New")}>{current}</button>
+          aria-label={`${current}, skip ${title}`} onClick={() => onChange("New")}>{current}</button>
       ) : (
         <span className={`status-badge ${stage}`}>{current}</span>
       )}

@@ -52,7 +52,7 @@ export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => v
         onClick={onMessage}
       >
         <Icon name="people" size={16} />
-        Find recruiter
+        <span className="recruiter-label">Find recruiter</span>
       </BlockedAction>
     );
   }
@@ -61,7 +61,7 @@ export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => v
       aria-label={r ? `No recruiter found at ${job.company}: see other ways`
         : `Find recruiter at ${job.company}`}>
       <Icon name="people" size={16} />
-      {r ? "None found" : "Find recruiter"}
+      <span className="recruiter-label">{r ? "None found" : "Find recruiter"}</span>
     </button>
   );
 }

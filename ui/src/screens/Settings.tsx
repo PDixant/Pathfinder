@@ -130,7 +130,7 @@ export function Settings() {
     setSaveError(null);
     try {
       const fresh = await send<SettingsData>("settings", "PUT", { changes });
-      const filterChanged = ["resume", "jobs", "places", "ranking"].some((section) => changes[section]);
+      const filterChanged = refilters(changes);
       settingsRequest.current += 1;
       await client.cancelQueries({ queryKey: ["settings"], exact: true });
       client.setQueryData(["settings"], fresh);
@@ -343,6 +343,9 @@ export function Settings() {
     && value("search", settings.data.sections.find((s) => s.id === "search")!.fields.find((f) => f.key === "enabled")!));
   const searchKeyMissing = Boolean(summary.data && !summary.data.usage.search.key_set);
   const rail = railItems(tab, querying);
+  // R2-03: the section picked in the rail reads as current (the first one until you pick). Following the scroll is a
+  // separate product idea (Round 2 suggestion 6), not done here.
+  const [railPick, setRailPick] = useState<string | null>(null);
 
   return (
     <>
@@ -371,7 +374,8 @@ export function Settings() {
         )}
         <SettingsTabs tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn} />
       </header>
-      <hr className="character" style={{ marginBottom: 32 }} />
+      {/* the tab row's own hairline ends the header (R2 07), so no second rule here */}
+      <div className="settings-head-gap" />
       <ErrorNote error={settings.error} />
       {justSaved && !dirty && (
         <div className="notice info" role="status">
@@ -392,7 +396,8 @@ export function Settings() {
           <nav className="settings-rail" aria-label="Sections on this tab">
             {rail.map((item) => (
               <Button key={item.id} type="button" variant="ghost" size="sm" className="settings-rail-item"
-                onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                aria-current={(railPick && rail.some((r) => r.id === railPick) ? railPick : rail[0]?.id) === item.id ? "true" : undefined}
+                onClick={() => { setRailPick(item.id); document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
                 {item.label}
               </Button>
             ))}
@@ -517,11 +522,17 @@ export function Settings() {
           <span>Unsaved changes to <code>my_settings.toml</code> ({n(changeCount)} {changeCount === 1 ? "field" : "fields"})</span>
           <Button type="button" variant="ghost" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</Button>
           <Button type="button" onClick={save} disabled={saving || Boolean(previewError)} aria-keyshortcuts="Control+S Meta+S">
-            {saving ? "Saving" : "Save changes"}
+            {saving ? "Saving" : refilters(changes) ? "Save and re-filter" : "Save changes"}
             <Kbd className="save-kbd">{saveShortcut()}</Kbd>
           </Button>
         </div>
       )}
     </>
   );
+}
+
+/** Saving these sections re-filters saved postings against the new settings (R2 07 "Save and re-filter"). */
+const REFILTER_SECTIONS = ["resume", "jobs", "places", "ranking"];
+function refilters(changes: Record<string, unknown>): boolean {
+  return REFILTER_SECTIONS.some((section) => Boolean(changes[section]));
 }
