@@ -6,7 +6,7 @@ import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, 
 import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell } from "../../components/Recruiter";
-import { FitBadge, Flags, MatchCell, WORKPLACES } from "../../components/Fit";
+import { FitBadge, flagText, Flags, MatchCell, WORKPLACES } from "../../components/Fit";
 import { toast, useLatestRun } from "../../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
@@ -359,8 +359,8 @@ export function Matches({ applied }: { applied: boolean }) {
       ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
       missingAi: Boolean(ai.data && !ai.data.key_set),
-    }).filter((column) => !column.id || visibleCols.includes(column.id) || column.id === "pick" || column.id === "title"),
-    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, visibleCols],
+    }, order === "found").filter((column) => !column.id || visibleCols.includes(column.id) || column.id === "pick" || column.id === "title"),
+    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, visibleCols, order],
   );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
@@ -392,14 +392,15 @@ export function Matches({ applied }: { applied: boolean }) {
       <div className="toolbar jobs-toolbar" role="search">
         <span className="search-with-key">
           <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
-            placeholder="Title, company, place or stack" />
-          <Kbd>/</Kbd>
+            placeholder="Title, company, place or stack" kbd={<Kbd>/</Kbd>} />
         </span>
-        <PillSelect label="Found" value={filters.found} onChange={(found) => set({ found })} options={Object.keys(FOUND_CHOICES)}
-          labels={FOUND_CHOICES} any="Any time" />
-        <RegionFilter regions={meta.data?.regions.map((r) => r.name) ?? []} value={filters.regions} onChange={(regions) => set({ regions })} />
+        {!job && <>
+          <PillSelect label="Found" value={filters.found} onChange={(found) => set({ found })} options={Object.keys(FOUND_CHOICES)}
+            labels={FOUND_CHOICES} any="Any time" />
+          <RegionFilter regions={meta.data?.regions.map((r) => r.name) ?? []} value={filters.regions} onChange={(regions) => set({ regions })} />
+        </>}
         <MoreFilters filters={filters} set={set} applied={applied} statuses={meta.data?.statuses ?? APPLICATION_STATUSES}
-          outreach={meta.data?.outreach ?? []} />
+          outreach={meta.data?.outreach ?? []} compact={job ? { regions: meta.data?.regions.map((r) => r.name) ?? [], active: chips.length } : null} />
         <span className="toolbar-end">
           <SegmentedControl aria-label="Order" className="jobs-order">
             <SegmentedControlItem aria-pressed={order === "found"} data-pressed={order === "found" ? "" : undefined} onClick={() => orderBy("found")}>Newest</SegmentedControlItem>
@@ -407,9 +408,6 @@ export function Matches({ applied }: { applied: boolean }) {
             {withFit && <SegmentedControlItem aria-pressed={order === "fit"} data-pressed={order === "fit" ? "" : undefined} onClick={() => orderBy("fit")}>Fit</SegmentedControlItem>}
           </SegmentedControl>
           <ColumnsMenu visible={visibleCols} withFit={withFit} onChange={setVisibleCols} />
-          {jobs.data && <span className="num jobs-count">{filters.found === "recent"
-            ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
-            : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>}
         </span>
       </div>
       <ActiveFilterStrip chips={chips} onClear={() => setFilters(defaults)} />
@@ -420,6 +418,11 @@ export function Matches({ applied }: { applied: boolean }) {
         </p>
       ) : null}
       {jobs.data && <LookingUp jobs={jobs.data} />}
+      {jobs.data && <div className="jobs-meta">
+        <span className="num jobs-count">{filters.found === "recent"
+          ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
+          : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>
+      </div>}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
         onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
         missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}
@@ -505,15 +508,39 @@ function RegionFilter({ regions, value, onChange }: { regions: string[]; value: 
   );
 }
 
-function MoreFilters({ filters, set, applied, statuses, outreach }: {
+function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
   filters: Filters; set: (p: Partial<Filters>) => void; applied: boolean; statuses: string[]; outreach: string[];
+  /** With the job panel open the toolbar is narrow: Found and Region move in here and the button reads "Filters (n)". */
+  compact?: { regions: string[]; active: number } | null;
 }) {
   const [open, setOpen] = useState(false);
+  const label = compact ? `Filters${compact.active ? ` (${compact.active})` : ""}` : "More filters";
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="button small jobs-filter" aria-label="More filters">More filters</PopoverTrigger>
+      <PopoverTrigger className={`button small jobs-filter ${compact?.active ? "is-set" : ""}`}
+        aria-label={compact ? `Filters, ${compact.active} set` : "More filters"}>{label}</PopoverTrigger>
       <PopoverPopup align="start">
-        <div className="more-filters" role="group" aria-label="More filters">
+        <div className="more-filters" role="group" aria-label={compact ? "Filters" : "More filters"}>
+          {compact && <>
+            <label className="field-stack">Found
+              <select aria-label="Found" value={filters.found} onChange={(e) => set({ found: e.target.value })}>
+                <option value="">Any time</option>
+                {Object.entries(FOUND_CHOICES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {compact.regions.length > 0 && (
+              <fieldset className="field-stack more-filters-regions">
+                <legend>Region</legend>
+                {compact.regions.map((r) => (
+                  <label key={r} className="check">
+                    <input type="checkbox" checked={filters.regions.includes(r)}
+                      onChange={(e) => set({ regions: e.target.checked ? [...filters.regions, r] : filters.regions.filter((x) => x !== r) })} />
+                    {r}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>}
           <label className="field-stack">Fit
             <select aria-label="Fit" value={filters.fit} onChange={(e) => set({ fit: e.target.value })}>
               <option value="">Any</option>
@@ -625,7 +652,7 @@ type ConvertResume = {
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
   onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void,
-  convert: ConvertResume): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+  convert: ConvertResume, byDay = false): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
@@ -663,11 +690,12 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               {latest && <span className="jewel" aria-label="From your last run" />}
               <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); convert.onPeek(job.key); }}>{job.title}</button>
             </span>
-            <span className="cell-sub">
+            <span className="cell-sub job-sub" title={[job.company, place, pay ? `${pay.range}${pay.unit ? ` ${pay.unit}` : ""}` : "", flagText(job)].filter(Boolean).join(" · ")}>
               <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>
               {pay && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
+              <Flags job={job} part="info" />
             </span>
-            <Flags job={job} />
+            <Flags job={job} part="warn" />
           </span>
         );
       },
@@ -682,7 +710,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       ),
     },
     {
-      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 168, sortDescFirst: true,
+      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 88, sortDescFirst: true,
       cell: (c) => <MatchCell job={c.row.original} />,
     },
     ...(withFit ? [{
@@ -690,14 +718,16 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c: { row: { original: Job } }) => <FitBadge fit={c.row.original.fit} />,
     }] : []),
     {
-      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 136,
+      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 120,
       cell: (c) => {
         const latest = fromRun(c.row.original.found, lastRun);
         const found = c.row.original.found;
-        const stamp = found && foundAt(found) === "Yesterday" ? `Yesterday ${when(found).replace(/^yesterday /, "")}` : foundAt(found);
+        // Sorted by Newest, the day header above the rows already names the day, so the cell shows the time only (R2 02).
+        const stamp = found && byDay ? foundShort(found)
+          : found && foundAt(found) === "Yesterday" ? `Yesterday ${when(found).replace(/^yesterday /, "")}` : foundAt(found);
         return (
           <span className={`found-cell cell-stack ${latest ? "is-latest" : ""}`} title={`${latest ? "From your last run. " : ""}Found ${when(found)}`}>
-            <span className="cell-main num found-full">{found ? `Found ${stamp}` : ""}</span>
+            <span className="cell-main num found-full">{found ? stamp : ""}</span>
             <span className="cell-main num found-short">{found ? foundShort(found) : ""}</span>
             <span className="cell-sub found-posted">{postedAge(c.row.original.posted)}</span>
           </span>
@@ -718,7 +748,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "decide", header: "Decide", size: 168, enableSorting: false,
+      id: "decide", header: "Decide", size: 214, enableSorting: false,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
@@ -730,7 +760,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => <OutreachSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
-      id: "do", header: "Do", size: 220, enableSorting: false,
+      id: "do", header: () => <><span className="th-long">Resume · Recruiter</span><span className="th-short" aria-hidden="true">Do</span></>, size: 224, enableSorting: false,
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;

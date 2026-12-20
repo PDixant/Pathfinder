@@ -170,7 +170,7 @@
 .jobs-tabs .button.small .num { margin-left: var(--s3); font-weight: 400; opacity: 0.8; }
 .page-head.with-tabs .jobs-tabs { margin: 0 0 calc(-1 * var(--s6)); flex-basis: 100%; }
 .jobs-toolbar { align-items: center; }
-.jobs-toolbar .search-with-key { flex: 1 1 280px; min-width: min(100%, 280px); max-width: 420px; }
+.jobs-toolbar .search-with-key { flex: 0 1 280px; min-width: 0; }
 .jobs-toolbar .search-input { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; }
 .jobs-toolbar .search-input input { min-width: 0; }
 .jobs-toolbar .pill-select,
@@ -185,7 +185,7 @@
 }
 .jobs-count { white-space: nowrap; }
 .jobs-toolbar .toolbar-end { flex-wrap: wrap; max-width: 100%; min-width: 0; }
-.jobs-workspace.has-inspector .jobs-toolbar .search-with-key { flex: 1 1 100%; max-width: none; }
+.jobs-workspace.has-inspector .jobs-toolbar .search-with-key { flex: 1 1 200px; }
 .jobs-workspace.has-inspector .jobs-toolbar .search-input { max-width: none; }
 .jobs-workspace.has-inspector .toolbar-end { margin-left: 0; flex-wrap: wrap; max-width: 100%; }
 .jobs-workspace.has-inspector .jobs-count { flex: 1 1 auto; }

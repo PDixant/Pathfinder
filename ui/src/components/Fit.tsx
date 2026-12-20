@@ -34,7 +34,7 @@ export function payText(pay: Pay | null | undefined): string {
 const WORKPLACE: Record<string, string> = { remote: "Remote", hybrid: "Hybrid", "on-site": "On-site" };
 
 /** Small facts read from the posting, as one quiet line under the title. Warnings carry an icon. */
-export function Flags({ job }: { job: Job }) {
+function flagParts(job: Job) {
   const plain: string[] = [];
   const good: string[] = [];
   const warn: { text: string; title?: string }[] = [];
@@ -53,11 +53,29 @@ export function Flags({ job }: { job: Job }) {
   if (job.tailored) good.push("Resume tailored");
   if (job.copies) plain.push(`Posted ${job.copies + 1} times`);
   if (job.opened && job.status === "New") plain.push(job.opened > 1 ? `Opened ${job.opened} times` : "Opened");
-  if (!plain.length && !good.length && !warn.length) return null;
+  return { info: [...plain, ...good], warn };
+}
+
+/** Every flag as plain text, for a tooltip. */
+export function flagText(job: Job) {
+  const { info, warn } = flagParts(job);
+  return [...warn.map((w) => w.text), ...info].join(" · ");
+}
+
+/**
+ * Flags on a job. part "info" renders the neutral and good flags inline (Jobs rows put them on the company line);
+ * part "warn" renders only the warnings on their own line; "all" (default) renders both on one line.
+ */
+export function Flags({ job, part = "all" }: { job: Job; part?: "all" | "info" | "warn" }) {
+  const { info, warn } = flagParts(job);
+  const showWarn = part !== "info" ? warn : [];
+  const showInfo = part !== "warn" ? info : [];
+  if (!showWarn.length && !showInfo.length) return null;
+  if (part === "info") return <span className="flags-inline">{showInfo.join(" · ")}</span>;
   return (
     <span className="flags-line">
-      {warn.map((w) => <span key={w.text} className="warn" title={w.title}><Icon name="alert" size={13} />{w.text}</span>)}
-      {[...plain, ...good].length > 0 && <span>{[...plain, ...good].join(" · ")}</span>}
+      {showWarn.map((w) => <span key={w.text} className="warn" title={w.title}><Icon name="alert" size={13} />{w.text}</span>)}
+      {showInfo.length > 0 && <span>{showInfo.join(" · ")}</span>}
     </span>
   );
 }

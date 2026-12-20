@@ -12,11 +12,19 @@
 }
 @media (max-width: 1000px) {
   .data .col-pay, .data .col-score, .data .col-where { display: none; }
+}
+/* Jobs at 1100 px and below (Match is hidden): compact Found, Decide and Do so Title keeps 240 px or more */
+@media (max-width: 1100px) {
   .jobs-main .col-found { display: table-cell; }
   .jobs-main th.col-pick, .jobs-main td.col-pick { width: 32px !important; }
-  .jobs-main th.col-found, .jobs-main td.col-found { width: 108px !important; }
-  .jobs-main th.col-decide, .jobs-main td.col-decide { width: 124px !important; }
-  .jobs-main th.col-do, .jobs-main td.col-do { width: 136px !important; }
+  .jobs-main th.col-found, .jobs-main td.col-found { width: 100px !important; }
+  .jobs-main th.col-decide, .jobs-main td.col-decide { width: 206px !important; }
+  .jobs-main th.col-do, .jobs-main td.col-do { width: 128px !important; }
+  .jobs-main .col-do .convert-resume .icon { display: none; }
+  .jobs-main th.col-do .th-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .jobs-main th.col-do .th-short { display: inline; }
+  /* Find recruiter keeps its icon and its accessible name; the word goes at the minimum window size */
+  .jobs-main .col-do .recruiter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .jobs-main .data th, .jobs-main .data td { padding-left: var(--s3); padding-right: var(--s3); }
   .jobs-main .do-cell { gap: var(--s2); }
 }

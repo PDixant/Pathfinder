@@ -12,7 +12,9 @@
 .data td.col-pay .cell-stack > * { overflow: visible; text-overflow: clip; white-space: nowrap; max-width: none; }
 .pay-range, .pay-unit { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pay-range.is-missing { color: var(--text-tertiary); font-weight: 400; }
-.data th.col-match, .data td.col-match { width: 168px; }
+.data th.col-match, .data td.col-match { width: 88px; }
+/* R2 02: the match column is the word only; the top reason is in the tooltip and the full list in the panel. */
+.data td.col-match .match-why { display: none; }
 .data td.col-match .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: normal; }
 .data td.col-match .match-why { white-space: normal; }
 
@@ -34,3 +36,17 @@
 .people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); font: 400 14px/20px var(--font-sans); }
 .turn-off-company { margin: 0 0 var(--s6); }
 
+
+/* ---- Jobs rows (R2 02): two lines, one-line Decide and Resume · Recruiter ---- */
+.data td.col-title .cell-sub.job-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.data td.col-title .job-sub > * { display: inline; }
+.data td.col-title .flags-inline::before { content: "·"; margin: 0 var(--s2); color: var(--text-tertiary); }
+.data td.col-title .job-sub .pay-inline::before { margin-left: var(--s2); }
+/* The "New" label stays (a deliberate, tested behaviour); it is set smaller so the row holds New, Applied, Skip and Move on one line. */
+.data td.col-decide .status-triage.is-new > .status-badge { padding-left: var(--s2); padding-right: var(--s2); }
+.data td.col-decide .application-status.status-triage, .data td.col-decide .status-triage .status-actions, .data td.col-decide .status-triage.is-revealed .status-actions { flex-wrap: nowrap; }
+.data td.col-decide .status-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.data td.col-do .do-cell { flex-wrap: nowrap; gap: var(--s2); }
+.data td.col-decide .application-status.status-triage, .data td.col-decide .status-triage .status-actions { gap: 4px; }
+.jobs-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); margin: 0 0 var(--s3); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+.th-short { display: none; }

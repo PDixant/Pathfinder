@@ -158,13 +158,16 @@ export function usePopSide(ref: RefObject<HTMLElement | null>, open: boolean, wi
 }
 
 /** Search box with its magnifier. */
-export function SearchInput({ value, onChange, placeholder, label, inputRef }: {
+export function SearchInput({ value, onChange, placeholder, label, inputRef, kbd }: {
   value: string; onChange: (v: string) => void; placeholder: string; label: string; inputRef?: Ref<HTMLInputElement>;
+  /** A keyboard hint shown inside the field, on the right (R2 02: "/"). */
+  kbd?: ReactNode;
 }) {
   return (
-    <span className="search-input">
+    <span className={`search-input${kbd ? " has-kbd" : ""}`}>
       <Icon name="search" />
       <input ref={inputRef} type="search" value={value} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      {kbd && <span className="search-kbd" aria-hidden="true">{kbd}</span>}
     </span>
   );
 }

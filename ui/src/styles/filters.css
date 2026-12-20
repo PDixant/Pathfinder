@@ -25,3 +25,9 @@
 }
 .filter-chip button:hover { color: var(--text); background: var(--fill-sunken, var(--surface-sunken)); }
 
+
+/* a keyboard hint inside the search field (R2 02) */
+.search-input.has-kbd input { padding-right: 36px; }
+.search-kbd { position: absolute; right: 10px; display: inline-flex; pointer-events: none; }
+.more-filters-regions { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.more-filters-regions legend { padding: 0; margin-bottom: var(--s2); }

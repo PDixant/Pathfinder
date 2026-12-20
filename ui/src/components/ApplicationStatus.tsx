@@ -101,7 +101,7 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
       aria-label={`Change status for ${title} (currently ${current})`}
       aria-expanded={open} aria-controls={open ? label : undefined} title="Move"
       onClick={() => setOpen(!open)}>
-      Move <Icon name="down" />
+      <span className="status-action-label">Move</span> <Icon name="down" />
     </button>
   );
 
