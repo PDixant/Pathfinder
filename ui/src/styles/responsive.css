@@ -37,7 +37,7 @@
   .stat .t-display-m { font-size: 28px; line-height: 32px; }
   .stat small { font-size: 12px; line-height: 16px; }
   .weeks { grid-column: auto; min-width: 0; }
-  .weeks figcaption { white-space: nowrap; }
+  .weeks figcaption { white-space: normal; } /* wraps rather than cutting off at 1000 px */
   .week-bars { height: 40px; }
   .add-row { grid-template-columns: minmax(0, 1fr); }
 }
