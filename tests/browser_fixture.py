@@ -203,7 +203,7 @@ def _serve(args):
     from jobwatcher import server
     from jobwatcher.base import CANCEL, emit, part_of_run
 
-    def offline_run(*_args, run_id=None, control=None, **_kwargs):
+    def offline_run(*_args, run_id=None, control=None, offline=False, **_kwargs):
         part_of_run(True, run_id)
         CANCEL.clear()
         if control:
@@ -212,6 +212,9 @@ def _serve(args):
             # POST /api/runs must reach the browser before board progress events; otherwise SSE
             # updates are dropped while state.run is still null (see ui/src/live.ts).
             time.sleep(0.25)
+            if offline:
+                emit("run_finished", status="finished", new=0, run_id=run_id)
+                return []
             emit("boards_started", total=2, run_id=run_id)
             emit("board_done", company="Fixture Company 000", done=1, total=2, outcome="read", run_id=run_id)
             # Wait for the real cancel endpoint to release the run, never for a provider response.

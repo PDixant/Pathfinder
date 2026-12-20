@@ -1456,6 +1456,8 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .welcome-body .field-stack { margin-bottom: var(--s6); max-width: 680px; }
 .welcome-body .key-row { grid-template-columns: 200px minmax(0, 1fr); }
 .welcome-actions { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; margin-top: var(--s9); padding-top: var(--s6); border-top: 1px solid var(--line-hair); }
+details.settings-section > summary { cursor: pointer; font: 500 17px/24px var(--font-sans); }
+details.settings-section[open] > summary { margin-bottom: var(--s5); }
 .welcome-actions .skip { margin-right: auto; }
 .welcome-body.enter > * { animation: reveal var(--considered) var(--launch) both; }
 .welcome-body.enter > *:nth-child(2) { animation-delay: 40ms; }

@@ -122,7 +122,7 @@ def test_first_launch_and_persisted_setup(apps, pages):
     expect(welcome).to_be_visible()
     expect(welcome.get_by_text("Find fresh jobs before everyone else")).to_be_visible()
     welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="Which jobs?")).to_be_visible()
+    expect(welcome.get_by_role("heading", name="Which jobs, and where?")).to_be_visible()
     welcome.get_by_role("button", name="Back").click()
     expect(welcome.get_by_role("heading", name="Find fresh jobs before everyone else")).to_be_visible()
     welcome.get_by_role("button", name="Skip setup").click()
@@ -153,10 +153,9 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     app.open(page)
     welcome = page.get_by_role("dialog", name="Set up Pathfinder")
     welcome.get_by_role("button", name="Get started").click()
-    for heading in ("Where?", "Your skills", "Keys, if you have them", "When should it check?"):
-        welcome.get_by_role("button", name="Next", exact=True).click()
-        expect(welcome.get_by_role("heading", name=heading, exact=True)).to_be_visible()
-    welcome.get_by_role("checkbox", name=re.compile("Open Pathfinder when I sign in")).uncheck()
+    expect(welcome.get_by_role("heading", name="Which jobs, and where?")).to_be_visible()
+    welcome.get_by_role("button", name="Next", exact=True).click()
+    expect(welcome.get_by_role("heading", name="Resume, if you have it")).to_be_visible()
     save = welcome.get_by_role("button", name="Save and run the first check")
     endpoint = f"{app.origin}/api/settings"
 
@@ -356,7 +355,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     with page.expect_response(_response("settings", "PUT")) as save:
         page.get_by_role("button", name=re.compile(r"^Save changes")).click()
     assert save.value.ok
-    expect(page.get_by_text("Saved. Your matches update on the next run", exact=False)).to_be_visible()
+    expect(page.get_by_text("Saved. Pathfinder is re-filtering saved postings", exact=False)).to_be_visible()
     page.reload()
     expect(page.get_by_role("button", name="Remove Fixture developer", exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
