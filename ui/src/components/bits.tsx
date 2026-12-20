@@ -226,6 +226,7 @@ export function QuickView({ open, onClose, title, sub, foot, children }: {
   open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode; children: ReactNode;
 }) {
   const close = useRef(onClose);
+  const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!open) return;
@@ -237,15 +238,37 @@ export function QuickView({ open, onClose, title, sub, foot, children }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = panel.current;
+    if (!el) return;
+    const fit = () => {
+      const bar = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) || 64;
+      const top = Math.max(el.getBoundingClientRect().top, bar);
+      el.style.maxHeight = `${Math.max(240, window.innerHeight - top - 12)}px`;
+    };
+    fit();
+    const scroller = document.querySelector(".content");
+    window.addEventListener("resize", fit);
+    scroller?.addEventListener("scroll", fit, { passive: true });
+    const watch = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    watch?.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", fit);
+      scroller?.removeEventListener("scroll", fit);
+      watch?.disconnect();
+      el.style.maxHeight = "";
+    };
+  }, [open, title]);
   if (!open) return null;
   return (
-    <aside className="quick-view" aria-label="Details">
+    <aside className="quick-view" aria-label="Details" ref={panel}>
       <header className="sheet-head">
         <div>
           <h2>{title}</h2>
           {sub && <p className="sheet-sub">{sub}</p>}
         </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close details"><Icon name="close" size={20} /></button>
+        <button type="button" className="button small quick-view-close" onClick={onClose} aria-label="Close details">Close</button>
       </header>
       <div className="sheet-body">{children}</div>
       {foot && <footer className="sheet-foot">{foot}</footer>}

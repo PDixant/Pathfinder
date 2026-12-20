@@ -105,10 +105,13 @@ export function MatchReasons({ job }: { job: Job }) {
   const { label } = matchWord(job.rank.score);
   return (
     <div className="match-reasons">
-      <span className="eyebrow">How it ranks: {label.toLowerCase()} match, {job.rank.score} points</span>
+      <span className="eyebrow rank-head">
+        <span>How it ranks</span>
+        <span className="rank-head-detail">{label.toLowerCase()} match, {job.rank.score} points</span>
+      </span>
       <ul>
         {job.rank.reasons.map(([text, pts]) => (
-          <li key={text}><span className={`num ${pts > 0 ? "up" : "down"}`}>{pts > 0 ? "+" : "−"}{Math.abs(pts)}</span> {text}</li>
+          <li key={text}><span className={`num ${pts > 0 ? "up" : "down"}`}>{pts > 0 ? "+" : "−"}{Math.abs(pts)}</span><span>{text}</span></li>
         ))}
       </ul>
     </div>
@@ -145,24 +148,24 @@ export function GapList({ gaps }: { gaps: GapBrief | null | undefined }) {
       {showLists && (
         <ul>
           {gaps.missing.map((r) => (
-            <li key={`m-${r.skill}`}><span className="num down">missing</span> {r.skill}</li>
+            <li key={`m-${r.skill}`}><span className="num down">missing</span><span>{r.skill}</span></li>
           ))}
           {gaps.have.map((r) => (
-            <li key={`h-${r.skill}`}><span className="num up">have</span> {r.skill}</li>
+            <li key={`h-${r.skill}`}><span className="num up">have</span><span>{r.skill}</span></li>
           ))}
           {partial.map((r) => (
-            <li key={`p-${r.skill}`}><span className="num">partial</span> {r.skill}</li>
+            <li key={`p-${r.skill}`}><span className="num">partial</span><span>{r.skill}</span></li>
           ))}
           {gaps.wish.map((r) => (
             <li key={`w-${r.skill}`}>
-              <span className="num">{r.status === "have" || r.status === "partial" ? r.status : "wish"}</span> {r.skill}
-              {r.status !== "have" && r.status !== "partial" && <span className="quiet"> (optional)</span>}
+              <span className="num">{r.status === "have" || r.status === "partial" ? r.status : "wish"}</span>
+              <span>{r.skill}{r.status !== "have" && r.status !== "partial" ? <span className="quiet"> (optional)</span> : null}</span>
             </li>
           ))}
           {gaps.unknown.map((r) => (
             <li key={`u-${r.skill}`}>
-              <span className="num">unknown</span> {r.skill}
-              <span className="quiet"> (not in your skill list)</span>
+              <span className="num">unknown</span>
+              <span>{r.skill}<span className="quiet"> (not in your skill list)</span></span>
             </li>
           ))}
         </ul>

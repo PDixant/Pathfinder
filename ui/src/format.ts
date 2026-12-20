@@ -91,6 +91,20 @@ export function foundAt(iso: string | null | undefined): string {
   return dayFmt.format(d);
 }
 
+/** Compact Found stamp for a narrow list: a time today or yesterday, otherwise a date. */
+export function foundShort(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString() || d.toDateString() === yesterday.toDateString()) {
+    return timeFmt.format(d);
+  }
+  return dayFmt.format(d);
+}
+
 /** Posted age on a Your matches row. Missing dates stay named. */
 export function postedAge(iso: string | null | undefined): string {
   if (!iso) return "No date on the posting";

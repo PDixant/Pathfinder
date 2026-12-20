@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { api, logOpen, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Meta, type PostingPage,
   type SettingsData, type Tailored } from "../api";
 import { ActiveFilterStrip, type FilterChip } from "../components/ActiveFilterStrip";
-import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput, Tabs } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../components/bits";
 import { BlockedAction } from "../components/BlockedAction";
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
@@ -11,7 +11,7 @@ import { FitBadge, Flags, GapList, MatchCell, MatchReasons, payText, WORKPLACES,
 import { toast, useLatestRun } from "../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../convert";
 import { AppColumnDef, Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
-import { ago, day, formatCompactPay, foundAt, FOUND_GROUPS, foundGroup, fromRun, n, plural, postedAge, when, withinDay } from "../format";
+import { ago, day, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, plural, postedAge, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
 import { NAV, yourMatchesCount } from "../nav";
 import { go, useRoute } from "../router";
@@ -31,10 +31,8 @@ export function JobsScreen({ view }: { view: "jobs" | "close" }) {
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
         <PostedWindows />
-        <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
-          { id: "jobs", label: "Your matches", count: summary.data ? n(yourMatchesCount(summary.data) ?? 0) : "" },
-          { id: "close", label: "Close matches", count: close.data ? n(close.data.jobs.length) : "" },
-        ]} />
+        <JobsTabs view={view} yourMatches={summary.data ? n(yourMatchesCount(summary.data) ?? 0) : ""}
+          closeMatches={close.data ? n(close.data.jobs.length) : ""} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       {view === "close" ? <CloseMatches /> : <Matches applied={false} />}
@@ -62,6 +60,21 @@ type CloseMatch = {
   key: string; company: string; title: string; url: string; locations: string[]; region: string;
   why: string; kind: string; rank?: { score: number; reasons: [string, number][] } | null;
 };
+
+function JobsTabs({ view, yourMatches, closeMatches }: { view: "jobs" | "close"; yourMatches: string; closeMatches: string }) {
+  return (
+    <nav className="jobs-tabs" aria-label="Jobs views">
+      <button type="button" className={view === "jobs" ? "button small is-on" : "button small"}
+        aria-current={view === "jobs" ? "page" : undefined} onClick={() => go("jobs")}>
+        Your matches{yourMatches !== "" && <span className="num">{yourMatches}</span>}
+      </button>
+      <button type="button" className={view === "close" ? "button small is-on" : "button small"}
+        aria-current={view === "close" ? "page" : undefined} onClick={() => go("close")}>
+        Close matches{closeMatches !== "" && <span className="num">{closeMatches}</span>}
+      </button>
+    </nav>
+  );
+}
 
 function PostedWindows() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<SettingsData>("settings"), staleTime: 10_000 });
@@ -482,10 +495,10 @@ function Matches({ applied }: { applied: boolean }) {
   return (
     <>
       {consent.dialog}
-      {!applied && <ScoreUnscored />}
       <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
       <div className="jobs-main">
-      <div className="toolbar" role="search">
+      {!applied && <ScoreUnscored />}
+      <div className="toolbar jobs-toolbar" role="search">
         <span className="search-with-key">
           <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
             placeholder="Title, company, place or stack" />
@@ -497,13 +510,13 @@ function Matches({ applied }: { applied: boolean }) {
         <MoreFilters filters={filters} set={set} applied={applied} statuses={meta.data?.statuses ?? APPLICATION_STATUSES}
           outreach={meta.data?.outreach ?? []} />
         <span className="toolbar-end">
-          <SegmentedControl aria-label="Order">
+          <SegmentedControl aria-label="Order" className="jobs-order">
             <SegmentedControlItem aria-pressed={order === "found"} data-pressed={order === "found" ? "" : undefined} onClick={() => orderBy("found")}>Newest</SegmentedControlItem>
             <SegmentedControlItem aria-pressed={order === "match"} data-pressed={order === "match" ? "" : undefined} onClick={() => orderBy("match")}>Best match</SegmentedControlItem>
             {withFit && <SegmentedControlItem aria-pressed={order === "fit"} data-pressed={order === "fit" ? "" : undefined} onClick={() => orderBy("fit")}>Fit</SegmentedControlItem>}
           </SegmentedControl>
           <ColumnsMenu visible={visibleCols} withFit={withFit} onChange={setVisibleCols} />
-          {jobs.data && <span className="num">{filters.found === "recent"
+          {jobs.data && <span className="num jobs-count">{filters.found === "recent"
             ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
             : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>}
         </span>
@@ -581,8 +594,8 @@ function RegionFilter({ regions, value, onChange }: { regions: string[]; value: 
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={`pill-select ${value.length ? "is-set" : ""}`} aria-label="Region">
-        Region: <b>{value.length === 0 ? "Any" : value.length === 1 ? value[0] : `${value.length} regions`}</b>
+      <PopoverTrigger className={`button small jobs-filter ${value.length ? "is-set" : ""}`} aria-label="Region">
+        Region: {value.length === 0 ? "Any" : value.length === 1 ? value[0] : `${value.length} regions`}
       </PopoverTrigger>
       <PopoverPopup align="start">
         <div className="checks" role="group" aria-label="Regions">
@@ -606,7 +619,7 @@ function MoreFilters({ filters, set, applied, statuses, outreach }: {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="pill-select" aria-label="More filters">More filters</PopoverTrigger>
+      <PopoverTrigger className="button small jobs-filter" aria-label="More filters">More filters</PopoverTrigger>
       <PopoverPopup align="start">
         <div className="more-filters" role="group" aria-label="More filters">
           <label className="field-stack">Fit
@@ -759,8 +772,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); convert.onPeek(job.key); }}>{job.title}</button>
             </span>
             <span className="cell-sub">
-              {[job.company, place].filter(Boolean).join(" · ")}
-              {pay && <> · <span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</>}
+              <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>
+              {pay && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
             </span>
             <Flags job={job} />
           </span>
@@ -777,7 +790,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       ),
     },
     {
-      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 88, sortDescFirst: true,
+      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 168, sortDescFirst: true,
       cell: (c) => <MatchCell job={c.row.original} />,
     },
     ...(withFit ? [{
@@ -785,15 +798,16 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c: { row: { original: Job } }) => <FitBadge fit={c.row.original.fit} />,
     }] : []),
     {
-      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 128,
+      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 136,
       cell: (c) => {
         const latest = fromRun(c.row.original.found, lastRun);
         const found = c.row.original.found;
         const stamp = found && foundAt(found) === "Yesterday" ? `Yesterday ${when(found).replace(/^yesterday /, "")}` : foundAt(found);
         return (
           <span className={`found-cell cell-stack ${latest ? "is-latest" : ""}`} title={`${latest ? "From your last run. " : ""}Found ${when(found)}`}>
-            <span className="cell-main num">{found ? `Found ${stamp}` : ""}</span>
-            <span className="cell-sub">{postedAge(c.row.original.posted)}</span>
+            <span className="cell-main num found-full">{found ? `Found ${stamp}` : ""}</span>
+            <span className="cell-main num found-short">{found ? foundShort(found) : ""}</span>
+            <span className="cell-sub found-posted">{postedAge(c.row.original.posted)}</span>
           </span>
         );
       },
@@ -933,7 +947,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
       <section className="sheet-section" aria-label="About the job">
         <h3>About the job</h3>
         <dl className="facts">
-          {job.pay && <div><dt>Pay</dt><dd>{payText(job.pay)} <span className="quiet">({job.pay.text})</span></dd></div>}
+          {job.pay && <div><dt>Pay</dt><dd><span className="pay-inline">{payText(job.pay)}</span> <span className="quiet">({job.pay.text})</span></dd></div>}
           {job.workplace && <div><dt>Where you work</dt><dd>{WORKPLACES[job.workplace]}</dd></div>}
           {job.years != null && (
             <div><dt>Experience</dt><dd>Asks for {job.years}+ years{job.years_over ? ", more than you set in Settings" : ""}</dd></div>
@@ -961,7 +975,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
       <PeoplePanel job={job} />
       <section className="sheet-section" aria-labelledby="notes-title">
         <h3 id="notes-title">Your notes</h3>
-        <textarea value={notes} rows={3} aria-labelledby="notes-title" placeholder="Who referred you, the salary they mentioned, the next step"
+        <textarea value={notes} rows={4} aria-labelledby="notes-title" placeholder="Add a note"
           onChange={(e) => setNotes(e.target.value)} onBlur={() => notesChanged && onEdit({ notes })} />
         {notesChanged && <p className="hint" style={{ marginTop: 8 }}>Saved when you click outside the box.</p>}
       </section>
@@ -1024,8 +1038,8 @@ function ScoreUnscored() {
       <div>
         <span>{plural(a.unscored, "match has", "matches have")} no fit score yet.{" "}
           {count > 0 ? `Scoring the newest ${n(count)} uses ${n(count)} of your ${a.limit ? n(left) : "unlimited"} Claude requests left this month.`
-            : "This month's Claude limit is used up; raise it in Settings, AI and email."}</span>
-        {count > 0 && <button className="text-button" onClick={score} disabled={busy}>{busy ? "Starting" : `Score ${n(count)}`}</button>}
+            : "This month's Claude limit is used up; raise it in Settings, AI and email."}{" "}
+        {count > 0 && <button className="text-button" onClick={score} disabled={busy}>{busy ? "Starting" : `Score ${n(count)}`}</button>}</span>
       </div>
     </div>
   );
