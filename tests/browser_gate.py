@@ -490,7 +490,8 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
         older.get_by_role("button", name=f"Skip {OLDER}").click()
     assert unskip.value.ok
     _leave_row(page)
-    expect(older.get_by_text("New", exact=True)).to_be_visible()
+    # Unskip writes New, then the jobs refresh ages this 6-day-old match back to Old.
+    expect(older.get_by_text("Old", exact=True)).to_be_visible()
     expect(older.get_by_role("button", name=f"Skip {OLDER}")).to_be_visible()
 
     page.get_by_role("button", name="Clear all").click()
