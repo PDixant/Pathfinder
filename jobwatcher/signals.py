@@ -156,6 +156,26 @@ def _is_heading(line):
     return line.endswith(":") or (len(letters) > 3 and letters.isupper()) or bool(WISH_HEADING.search(line))
 
 
+def description_zones(text):
+    """Ask, wish, and body slices of a description, plus the first 35%."""
+    text = text or ""
+    ask, wish, body, mode = [], [], [], "body"
+    for line in re.split(r"\n+", text):
+        if _is_heading(line):
+            if WISH_HEADING.search(line.strip()):
+                mode = "wish"
+            elif ASK_HEADING.search(line.strip()):
+                mode = "ask"
+            else:
+                mode = "body"
+            continue
+        (ask if mode == "ask" else wish if mode == "wish" else body).append(line)
+    # Short descriptions keep the whole text; longer ones use the first 35%, at least 400 characters.
+    cut = len(text) if len(text) <= 400 else max(400, int(len(text) * 0.35))
+    head = text[:cut]
+    return {"ask": "\n".join(ask), "wish": "\n".join(wish), "body": "\n".join(body), "head": head, "all": text}
+
+
 def years_required(text):
     """The most years of experience the posting asks for (the low end of a range such as 3 to 5),
     or None. Only sentences about experience count, and not ones that call it preferred or a
@@ -241,4 +261,5 @@ def posting_history(db, jobs, now=None):
     return out
 
 
-__all__ = ["pay_range", "work_auth", "workplace", "relocation", "read", "posting_history", "norm_title"]
+__all__ = ["pay_range", "work_auth", "workplace", "relocation", "read", "posting_history", "norm_title",
+           "description_zones"]

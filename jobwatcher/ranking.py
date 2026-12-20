@@ -6,14 +6,18 @@ like the ones you skipped move down. No AI and no requests: it reads saved descr
 Every point comes with a reason, so the score can be checked and tuned."""
 from __future__ import annotations
 
+import hashlib
+import math
+
 from .base import *  # noqa: F401,F403
-from .signals import norm_title, regex_ascii_lower
+from .signals import description_zones, norm_title, regex_ascii_lower, work_auth, workplace
 from .skills import mentioned, patterns
 
 # Statuses that mean you wanted the job, and the one that means you didn't.
 WANTED = {"Applied", "Interviewing", "Offer", "Rejected"}
 NOT_WANTED = {"Skipped"}
-OPENED = 0.5  # opening a posting you haven't marked: half an application's worth of interest
+OPENED = 0  # unmarked opens stay neutral
+LEARN_DAYS = 90
 
 # A recruiting agency posting for an unnamed client, by its name or by its wording.
 AGENCY_NAME = re.compile(r"\b(staffing|recruit(ing|ment|ers)?|talent (solutions|partners|group)|search partners|"
@@ -27,10 +31,20 @@ PLAIN_WORDS = {"software", "engineer", "engineering", "developer", "development"
                "and", "for", "of", "with", "in", "at", "to", "i", "ii", "iii", "iv", "level", "remote", "hybrid",
                "new", "team", "a", "an", "or", "on", "us", "usa", "canada", "staff"}
 
-POINTS = {"good_title": 3.0, "poor_title": -3.0, "senior": -3.0, "mid": 0.5, "years_ok": 1.0, "years_close": -0.5,
-          "years_over": -2.0, "words_each": 0.75, "words_most": 3.0,
-          "resume_each": 0.5, "resume_most": 4.0, "region_best": 3.0, "agency": -2.0,
-          "pay": 0.5, "stale": -0.5, "learned_most": 2.5}
+POINTS = {"good_title": 1.75, "poor_title": -3.0, "senior": -3.0, "senior_some": -1.5, "mid": 0.5,
+          "years_ok": 1.0, "years_close": -0.5, "years_over": -2.0, "words_each": 0.75, "words_most": 3.0,
+          "resume_each": 1.0, "resume_most": 6.0, "region_best": 1.5, "agency": -2.0,
+          "pay": 0.5, "stale": -0.5, "learned_most": 2.5, "work_auth": -2.5,
+          "fit_apply": 1.5, "fit_skip": -5.0}
+ZONE = {"title": 2.2, "ask": 1.5, "body": 1.0, "wish": 0.35}
+IDF_MIN, IDF_MAX = 0.25, 1.50
+
+
+def _clip_tail(text):
+    m = re.search(r"(?im)^.*\b(equal opportunity|equal employment|eeo|accommodation)\b.*$", text or "")
+    if m and m.start() >= 200:
+        return text[: m.start()]
+    return text or ""
 
 
 class Ranker:
@@ -50,19 +64,33 @@ class Ranker:
         self.region_points = {n: round(POINTS["region_best"] - i * step, 2) for i, n in enumerate(names)}
         # What the description is checked for: when this changes, saved readings are read again.
         self.resume = patterns((cfg.get("resume") or {}).get("skills") or [])
-        self.signature = "|".join([t for t, _ in self.prefer] + ["resume"] + [t for t, _ in self.resume])
+        self.idf = dict(cfg.get("skill_idf") or {})
+        self.signature = "|".join([t for t, _ in self.prefer] + ["resume", "zones"] + [t for t, _ in self.resume])
         self._prefer_literals = [(t, p, t.lower() if t.isascii() else None) for t, p in self.prefer]
+        self.cfg = cfg
+
+    def _weight(self, skill):
+        return max(IDF_MIN, min(IDF_MAX, float(self.idf.get(skill, 1.0))))
 
     # ------------------------------------------------------------------ the description
-    def read_text(self, text):
+    def read_text(self, text, title=""):
         """What the score needs from a description, kept with the other signals."""
-        text = text or ""
+        text = _clip_tail(text or "")
+        title = title or ""
         low = regex_ascii_lower(text)
-        # Most preferred terms aren't mentioned. Search with the original whole-word
-        # patterns only when a literal could match; keep Unicode configured terms on regex.
         words = [t for t, p, literal in self._prefer_literals if (literal is None or literal in low) and p.search(text)]
-        return {"words": words, "skills": mentioned(self.resume, text),
-                "agency_text": bool(AGENCY_TEXT.search(text))}
+        zones = description_zones(text)
+        found = {}
+        for zone, blob in (("title", title), ("ask", zones["ask"]), ("body", zones["body"] or text),
+                           ("wish", zones["wish"])):
+            for skill in mentioned(self.resume, blob):
+                found[skill] = max(found.get(skill, 0), ZONE[zone])
+        skills = [skill for skill, _ in self.resume if skill in found]
+        prefer_title = [t for t, p, _ in self._prefer_literals if p.search(title)]
+        words = list(dict.fromkeys(prefer_title + words))
+        return {"words": words, "skills": skills, "skill_zones": found,
+                "agency_text": bool(AGENCY_TEXT.search(text)),
+                "work_auth": work_auth(text), "workplace": workplace(title, [], text)}
 
     # ------------------------------------------------------------------ learning
     def tokens(self, job, words):
@@ -73,16 +101,20 @@ class Ranker:
         out |= {f"word:{w.lower()}" for w in words}
         return out
 
-    def learned(self, jobs, words_of, opened=()):
+    def learned(self, jobs, words_of, opened=(), now=None):
         """Weights from your choices: a feature shared by jobs you applied to gains, one shared
-        by jobs you skipped loses. Opening a posting you haven't marked counts a little, as
-        interest. A feature needs two choices' worth before it counts."""
+        by jobs you skipped loses. Opening a posting you haven't marked stays neutral.
+        Choices older than 90 days fade. A feature needs two choices' worth before it counts."""
         if not self.learn:
             return {}
+        now = now or dt.datetime.now(dt.timezone.utc)
         yes, no = Counter(), Counter()
         for j in jobs:
             status = j.get("status") or "New"
-            weight = 1.0 if status in WANTED or status in NOT_WANTED else OPENED if j.get("key") in opened else 0
+            stamp = parse_date(j.get("status_changed") or j.get("applied") or j.get("found"))
+            age = (now - stamp).days if stamp else 0
+            decay = 0.5 ** (age / LEARN_DAYS) if age > 0 else 1.0
+            weight = decay if status in WANTED or status in NOT_WANTED else OPENED if j.get("key") in opened else 0
             if weight:
                 bucket = no if status in NOT_WANTED else yes
                 for t in self.tokens(j, words_of(j)):
@@ -93,6 +125,15 @@ class Ranker:
             if a + s >= 2:
                 weights[t] = 1.5 * (a - s) / (a + s + 2)
         return weights
+
+    def senior_penalty(self):
+        if not self.senior_lower:
+            return 0
+        if self.my_years >= 5:
+            return 0
+        if 1 <= self.my_years <= 4:
+            return POINTS["senior_some"]
+        return POINTS["senior"]
 
     # ------------------------------------------------------------------ the score
     def score(self, job, sig, history=None, weights=None):
@@ -109,26 +150,34 @@ class Ranker:
         if poor:
             add(f"{poor} in the title", POINTS["poor_title"])
         level = job.get("level") or ""
-        if level == "Senior/Lead" and self.senior_lower:
-            add("Senior or Lead role", POINTS["senior"])
+        penalty = self.senior_penalty()
+        if level == "Senior/Lead" and penalty:
+            add("Senior or Lead role", penalty)
         elif level == "Mid":
             add("Mid-level role", POINTS["mid"])
         years = sig.get("years")
-        if years and self.my_years:
-            if years <= self.my_years:
+        if self.my_years:
+            if not years:
+                reasons.append(["Years unspecified", 0])
+            elif years <= self.my_years:
                 add(f"asks {years}+ years", POINTS["years_ok"])
             elif years <= self.my_years + self.years_over:
                 add(f"asks {years}+ years", POINTS["years_close"])
             else:
                 add(f"asks {years}+ years", POINTS["years_over"])
-        words = (sig.get("rank") or {}).get("words") or []
-        skills = (sig.get("rank") or {}).get("skills") or []
+        rank = sig.get("rank") or {}
+        words = rank.get("words") or []
+        skills = rank.get("skills") or []
+        zones = rank.get("skill_zones") or {}
         if skills:
+            raw = 0.0
+            for skill in skills:
+                raw += POINTS["resume_each"] * zones.get(skill, 1.0) * self._weight(skill)
             add(f"{len(skills)} of your {'skill' if len(skills) == 1 else 'skills'}: "
                 + ", ".join(skills[:4]) + (" and more" if len(skills) > 4 else ""),
-                min(POINTS["resume_most"], POINTS["resume_each"] * len(skills)))
+                min(POINTS["resume_most"], raw))
             counted = {s.lower() for s in skills}
-            extra = [w for w in words if w.lower() not in counted]  # each skill counts once
+            extra = [w for w in words if w.lower() not in counted]
         else:
             extra = words
         if extra:
@@ -137,21 +186,34 @@ class Ranker:
         region = job.get("region") or ""
         if self.region_points.get(region):
             add(f"in {region}", self.region_points[region])
-        if AGENCY_NAME.search(job.get("company") or "") or (sig.get("rank") or {}).get("agency_text"):
+        if AGENCY_NAME.search(job.get("company") or "") or rank.get("agency_text"):
             add("posted by a recruiting agency", POINTS["agency"])
+        flags = sig.get("work_auth") or rank.get("work_auth") or []
+        place = sig.get("workplace") or rank.get("workplace") or ""
+        if flags or place == "on-site":
+            add("work authorization or on-site limit", POINTS["work_auth"])
         if sig.get("pay"):
             add("pay range listed", POINTS["pay"])
         if history and (history.get("reposted") or history.get("long_open")):
             add("reposted or open a long time", POINTS["stale"])
         if weights:
             hits = sorted(((weights[t], t) for t in self.tokens(job, words) if t in weights), key=lambda x: -abs(x[0]))
-            total = max(-POINTS["learned_most"], min(POINTS["learned_most"], sum(w for w, _ in hits)))
+            company = sum(w * 0.35 for w, t in hits if t.startswith("company:"))
+            rest = sum(w for w, t in hits if not t.startswith("company:"))
+            total = max(-POINTS["learned_most"], min(POINTS["learned_most"], rest + company))
             if abs(total) >= 0.2:
                 top = [t.split(":", 1)[1] for w, t in hits[:2] if (w > 0) == (total > 0)]
                 like = "applied to" if total > 0 else "skipped"
                 add(f"like jobs you {like}" + (f" ({', '.join(top)})" if top else ""), total)
+        fit = (job.get("fit") or {}) if isinstance(job.get("fit"), dict) else {}
+        verdict = fit.get("verdict")
+        if verdict == "APPLY":
+            add("Fit says Apply", POINTS["fit_apply"])
+        elif verdict == "SKIP":
+            add("Fit says Skip", POINTS["fit_skip"])
         reasons.sort(key=lambda r: -abs(r[1]))
-        return {"score": round(sum(r[1] for r in reasons), 1), "reasons": reasons}
+        return {"score": round(sum(r[1] for r in reasons), 1), "reasons": reasons,
+                "top": next((t for t, p in reasons if p), reasons[0][0] if reasons else "")}
 
 
 _REQUISITION_BOARDS = {"adp", "amazon", "ashby", "bamboohr", "breezy", "eightfold", "gem", "greenhouse",
@@ -175,20 +237,94 @@ def requisition_identity(key):
     return (provider, slug.strip().lower()) if provider == "amazon" and slug.strip() else None
 
 
-def same_job_groups(jobs, ranks):
+def _norm_company(name):
+    return re.sub(r"[^a-z0-9]+", "", (name or "").lower())
+
+
+def _norm_url(url):
+    parsed = urlparse(url or "")
+    return (parsed.netloc.lower(), parsed.path.rstrip("/").lower())
+
+
+def simhash(text, bits=64):
+    """A 64-bit SimHash of the description, for near-duplicate copies across boards."""
+    text = re.sub(r"\s+", " ", (text or "").lower())
+    tokens = re.findall(r"[a-z0-9+#.]{2,}", text)
+    if not tokens:
+        return 0
+    vec = [0] * bits
+    for token in tokens:
+        h = int(hashlib.md5(token.encode()).hexdigest(), 16)
+        for i in range(bits):
+            vec[i] += 1 if (h >> i) & 1 else -1
+    out = 0
+    for i, value in enumerate(vec):
+        if value > 0:
+            out |= 1 << i
+    return out
+
+
+def _hamming(a, b):
+    return (a ^ b).bit_count()
+
+
+def _locations_compatible(a, b):
+    left = {x.lower() for x in (a or []) if x}
+    right = {x.lower() for x in (b or []) if x}
+    if not left or not right:
+        return True
+    return bool(left & right) or any("remote" in x for x in left | right)
+
+
+def _same_copy(a, b, texts):
+    """Cross-ATS copies of one job: same company, title, compatible place, and a close description or URL."""
+    if _norm_company(a.get("company")) != _norm_company(b.get("company")):
+        return False
+    if norm_title(a.get("title")) != norm_title(b.get("title")):
+        return False
+    if not _locations_compatible(a.get("locations"), b.get("locations")):
+        return False
+    id_a, id_b = requisition_identity(a.get("key")), requisition_identity(b.get("key"))
+    if id_a and id_b and id_a[0] == id_b[0] and id_a != id_b:
+        return False
+    url_a, url_b = _norm_url(a.get("url")), _norm_url(b.get("url"))
+    if url_a[1] and url_a == url_b:
+        return True
+    ha, hb = simhash(texts.get(a["key"]) or ""), simhash(texts.get(b["key"]) or "")
+    return bool(ha and hb and _hamming(ha, hb) <= 8)
+
+
+def same_job_groups(jobs, ranks, texts=None):
     """Open postings of the same job in one group. The same ATS requisition stays together, including a
-    Workday repost, but two requisitions with the same title stay separate. Postings with no requisition
-    id still group by company and title. Returns {key: (first key, copies)}: the first is the one you
-    acted on, or the best scored, or the newest."""
+    Workday repost, but two requisitions with the same title stay separate. Cross-ATS copies merge
+    only when company, title, location, and description SimHash agree. Returns {key: (first key, copies)}:
+    the first is the one you acted on, or the best scored, or the newest."""
+    texts = texts or {}
     groups = defaultdict(list)
     for j in jobs:
         if not j.get("open"):
             continue
         company = (j.get("company") or "").lower()
         identity = requisition_identity(j.get("key"))
-        groups[(company, identity or norm_title(j.get("title")))].append(j)
+        if identity:
+            groups[(company, identity)].append(j)
+        else:
+            groups[(company, norm_title(j.get("title")))].append(j)
+    clusters = [list(group) for group in groups.values()]
+    changed = True
+    while changed:
+        changed = False
+        for i, left in enumerate(clusters):
+            if not left:
+                continue
+            for k in range(i + 1, len(clusters)):
+                right = clusters[k]
+                if right and _same_copy(left[0], right[0], texts):
+                    left.extend(right)
+                    clusters[k] = []
+                    changed = True
     out = {}
-    for group in groups.values():
+    for group in clusters:
         if len(group) < 2:
             continue
         group.sort(key=lambda j: ((j.get("status") or "New") != "New",
@@ -197,3 +333,23 @@ def same_job_groups(jobs, ranks):
         for j in group:
             out[j["key"]] = (first, len(group) - 1)
     return out
+
+
+def skill_idf_table(texts, skills, now=None):
+    """Local IDF multipliers from recent descriptions. Common skills shrink toward 0.25."""
+    compiled = patterns(skills)
+    docs = [t for t in texts if t]
+    n = max(1, len(docs))
+    counts = Counter()
+    for text in docs:
+        for skill in mentioned(compiled, text):
+            counts[skill] += 1
+    table = {}
+    for skill, _ in compiled:
+        df = counts.get(skill, 0)
+        idf = math.log((n + 1) / (df + 1)) + 1
+        table[skill] = round(max(IDF_MIN, min(IDF_MAX, idf / 2)), 3)
+    return {"built": (now or dt.datetime.now(dt.timezone.utc)).isoformat(), "docs": n, "weights": table}
+
+
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

@@ -70,7 +70,7 @@ export function ResumeUpload() {
     setBusy(kind);
     setProblem(null);
     try {
-      const got = await upload<Resume & { kind: Kind; found: string[]; readable: boolean }>(
+      const got = await upload<Resume & { kind: Kind; found: string[]; readable: boolean; years_offer?: number | null }>(
         `resume?filename=${encodeURIComponent(file.name)}`, file);
       client.setQueryData(["resume"], got);
       for (const key of ["settings", "ai", "jobs", "found-on-google", "summary"]) {
@@ -79,6 +79,10 @@ export function ResumeUpload() {
       if (got.kind === "pdf" && got.found.length) {
         toast(`PDF saved, and ${n(got.found.length)} skills read from it.`, "good",
           { label: "Re-filter now", run: () => { start("refilter"); } });
+      }
+      if (got.years_offer) {
+        toast(`Your resume looks like about ${n(got.years_offer)} years of experience. Set that under Which jobs if it is right.`, "info",
+          { label: "Open years", run: () => { window.location.hash = "#/settings?tab=jobs"; } });
       } else if (got.kind === "pdf" && !got.readable) {
         setProblem("PDF saved, but no skills could be read from it. If it's a scan or a picture, export it again as text, or add your skills below.");
       } else if (got.kind === "tex") {

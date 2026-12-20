@@ -1698,6 +1698,10 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .match-word.positive { color: var(--positive); }
 .match-word.info { color: var(--info); }
 .match-word.quiet { color: var(--text-tertiary); }
+.match-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.match-why { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; font-size: 12px; }
+.close-list { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
+.close-list li { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line, #ddd); }
 .match-reasons { display: grid; gap: var(--s2); margin: 0 0 var(--s6); }
 .match-reasons ul { display: grid; gap: var(--s1); margin: 0; padding: 0; list-style: none; font: 400 14px/22px var(--font-sans); color: var(--text-secondary); }
 .match-reasons .num { display: inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; }

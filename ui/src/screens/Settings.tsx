@@ -40,6 +40,8 @@ const LABELS: Record<string, string> = {
   prefer_words: "Skills that move a job up", senior: "Senior and Lead roles", learn_from_choices: "Learn from Applied and Skipped",
   skills: "Your skills", min_skills: "Skills a job must mention", gap_list_beta: "Resume gap list (beta)",
   years_experience: "Your years of experience", years_over_ok: "Stretch allowance (years)", too_many_years: "Jobs asking for more",
+  title_aliases: "Title aliases", reject_clearance: "Skip clearance jobs", reject_no_sponsorship: "Skip no-sponsorship jobs",
+  reject_on_site: "Skip on-site jobs",
 };
 const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
 

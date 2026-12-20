@@ -18,14 +18,16 @@ import { FoundOnGoogle } from "./FoundOnGoogle";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
 
 /** Jobs: your matches, or every saved posting. The tabs share one header so the line can slide. */
-export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "google" }) {
+export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "google" | "close" }) {
   const summary = useSummary();
+  const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
   return (
     <>
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
           { id: "jobs", label: "Your matches", count: summary.data ? n(summary.data.jobs.matches ?? summary.data.jobs.open) : "" },
+          { id: "close", label: "Close matches", count: close.data ? n(close.data.jobs.length) : "" },
           { id: "applied", label: "Applied", count: summary.data?.jobs.applications != null ? n(summary.data.jobs.applications) : "" },
           { id: "postings", label: "All saved postings", count: summary.data ? n(summary.data.postings.open) : "" },
           { id: "google", label: "Found on Google", count: "" },
@@ -33,8 +35,54 @@ export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       {view === "jobs" || view === "applied" ? <Matches key={view} applied={view === "applied"} />
-        : view === "google" ? <FoundOnGoogle /> : <Postings />}
+        : view === "google" ? <FoundOnGoogle /> : view === "close" ? <CloseMatches /> : <Postings />}
     </>
+  );
+}
+
+type CloseMatch = {
+  key: string; company: string; title: string; url: string; locations: string[]; region: string;
+  why: string; kind: string; rank?: { score: number; reasons: [string, number][] } | null;
+};
+
+function CloseMatches() {
+  const client = useQueryClient();
+  const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
+  const jobs = close.data?.jobs ?? [];
+  async function add(job: CloseMatch) {
+    await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
+    await client.invalidateQueries({ queryKey: ["close-matches"] });
+    await client.invalidateQueries({ queryKey: ["jobs"] });
+    await client.invalidateQueries({ queryKey: ["summary"] });
+    toast("Added to Your matches.", "good");
+  }
+  async function skip(job: CloseMatch) {
+    await send("close-matches/skip", "POST", { key: job.key });
+    await client.invalidateQueries({ queryKey: ["close-matches"] });
+  }
+  if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
+  if (!jobs.length) {
+    return <Empty title="No close matches">Jobs from the last 7 days that miss by one check, and would score Good or Strong, show up here. At most 30.</Empty>;
+  }
+  return (
+    <div className="close-matches">
+      <p className="hint">These missed Your matches by one check. Add one to keep it, or mark Not for me.</p>
+      <ul className="close-list">
+        {jobs.map((job) => (
+          <li key={job.key}>
+            <div>
+              <External href={job.url} log={{ key: job.key, place: "close matches" }}>{job.title}</External>
+              <span className="quiet"> {job.company} · {job.region || job.locations.join("; ")}</span>
+              <p className="quiet">{job.why}</p>
+            </div>
+            <span>
+              <button className="button" onClick={() => void add(job)}>Add to Your matches</button>
+              <button className="text-button" onClick={() => void skip(job)}>Not for me</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -177,8 +225,11 @@ function Matches({ applied }: { applied: boolean }) {
   useEffect(() => savePrefs(preferences, filters), [preferences, filters]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   // Newest first unless you pick Best match, which is remembered.
-  const [order, setOrder] = useState<"match" | "found">(() => (loadPrefs("jobOrder", { by: "found" }).by === "match" ? "match" : "found"));
-  const orderBy = (by: "match" | "found") => { setOrder(by); savePrefs("jobOrder", { by }); };
+  const [order, setOrder] = useState<"match" | "found" | "fit">(() => {
+    const by = loadPrefs("jobOrder", { by: "found" }).by;
+    return by === "match" || by === "fit" ? by : "found";
+  });
+  const orderBy = (by: "match" | "found" | "fit") => { setOrder(by); savePrefs("jobOrder", { by }); };
   const { start, busy } = useRunActions();
 
   const cohort = useMemo(() => {
@@ -343,6 +394,14 @@ function Matches({ applied }: { applied: boolean }) {
   const job = jobs.data?.find((j) => j.key === selected) ?? null;
   const about = jobs.data?.find((j) => j.key === writing) ?? null;
   const chips = filterChips(filters, defaults, set);
+  const prune = useQuery({ queryKey: ["prune"], queryFn: () => api<{ count: number }>("jobs/prune") });
+  async function undoPrune() {
+    await send("jobs/undo-prune", "POST", {});
+    await client.invalidateQueries({ queryKey: ["jobs"] });
+    await client.invalidateQueries({ queryKey: ["summary"] });
+    await client.invalidateQueries({ queryKey: ["prune"] });
+    toast("Those matches are back.", "good");
+  }
   const closeMessage = useCallback(() => setWriting(null), []);
   const close = () => {
     setSelected(null);
@@ -371,11 +430,20 @@ function Matches({ applied }: { applied: boolean }) {
           <span className="segmented" role="group" aria-label="Order">
             <button aria-pressed={order === "found"} onClick={() => orderBy("found")}>Newest</button>
             <button aria-pressed={order === "match"} onClick={() => orderBy("match")}>Best match</button>
+            {withFit && <button aria-pressed={order === "fit"} onClick={() => orderBy("fit")}>Fit</button>}
           </span>
-          {jobs.data && <span className="num">{n(shown.length)} of {n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}</span>}
+          {jobs.data && <span className="num">{filters.found === "recent"
+            ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
+            : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>}
         </span>
       </div>
       <ActiveFilterStrip chips={chips} onClear={() => setFilters(defaults)} />
+      {!applied && prune.data?.count ? (
+        <p className="notice info" role="status">
+          Re-filter removed {n(prune.data.count)} unacted {prune.data.count === 1 ? "match" : "matches"} that no longer pass your settings.{" "}
+          <button className="text-button" onClick={() => void undoPrune()}>Undo</button>
+        </p>
+      ) : null}
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
         onConvertPicked={convertPicked} converting={Boolean(converting)} />}
@@ -411,7 +479,7 @@ function Matches({ applied }: { applied: boolean }) {
         )
       ) : (
         <Table key={order} label={applied ? "Applied jobs" : "Your matches"} data={shown} columns={columns} rowKey={(j) => j.key} selected={selected}
-          onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order, desc: true }]} paged keys="page"
+          onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => (j.open ? "" : "is-closed")} />
       )}
       </div>

@@ -19,7 +19,9 @@ DEFAULTS = {
     "stack_keywords": ["React", "React Native", "JavaScript", "TypeScript", "Node.js", "NodeJS",
                        "Next.js"],
     "require_stack_match": True,
-    "max_posted_age_hours": 24,
+    "max_posted_age_hours": 48,
+    "title_aliases": True,
+    "reject_clearance": False, "reject_no_sponsorship": False, "reject_on_site": False,
     "years_experience": 0, "years_over_ok": 1, "too_many_years": "skip",
     # 2. Where
     "locations_exclude": ["India", "Bengaluru", "Bangalore", "Hyderabad", "Pune", "Chennai",
@@ -121,7 +123,9 @@ CONFIG_LAYOUT = {
     "jobs": {"titles": "titles_include", "skip_titles": "titles_exclude",
              "must_mention": "stack_keywords", "max_age_hours": "max_posted_age_hours",
              "years_experience": "years_experience", "years_over_ok": "years_over_ok",
-             "too_many_years": "too_many_years"},
+             "too_many_years": "too_many_years", "title_aliases": "title_aliases",
+             "reject_clearance": "reject_clearance", "reject_no_sponsorship": "reject_no_sponsorship",
+             "reject_on_site": "reject_on_site"},
     "places": {"skip": "locations_exclude", "region": "regions"},
     "search": {k: ("search", k) for k in DEFAULTS["search"]},
     "explore": {k: ("explore", k) for k in DEFAULTS["explore"]},
@@ -629,6 +633,8 @@ def describe_config(cfg):
     s, c = cfg["search"], cfg["career_sites"]
     lines = ["A posting is added to your tracker when ALL of these are true:",
              f"  - the title contains one of: {', '.join(cfg['titles_include'])}"]
+    if cfg.get("title_aliases", True):
+        lines.append("    (SWE, SDE, Web Engineer, UI Developer and Front-End count as those titles)")
     if cfg["titles_exclude"]:
         lines.append(f"  - the title does not contain: {', '.join(cfg['titles_exclude'])}")
     if not any(t.lower() in ("senior", "sr", "sr.", "lead") for t in cfg["titles_exclude"]):
@@ -695,7 +701,9 @@ def _times(count):
 def summarize_config(cfg):
     """The same summary as describe_config, as data the app lays out: the checks a posting must pass,
     how new companies are found, and the extras that are on or off."""
-    checks = [{"id": "titles", "label": "Title has one of", "words": list(cfg["titles_include"])}]
+    checks = [{"id": "titles", "label": "Title has one of", "words": list(cfg["titles_include"]),
+               "note": "SWE, SDE, Web Engineer, UI Developer and Front-End count as those titles."
+               if cfg.get("title_aliases", True) else ""}]
     keeps_senior = not any(t.lower() in ("senior", "sr", "sr.", "lead") for t in cfg["titles_exclude"])
     if cfg["titles_exclude"]:
         checks.append({"id": "skip_titles", "label": "Title doesn't have", "words": list(cfg["titles_exclude"]),

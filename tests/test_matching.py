@@ -1,0 +1,158 @@
+"""Matching gates, ranking, Close matches, counts, and the offline eval."""
+import datetime as dt
+import json
+import jobwatcher as jw
+from jobwatcher.counts import match_counts
+from jobwatcher.eval import diagnose
+from jobwatcher.filters import Rules, check_posting, expand_title, find_close_matches, prune_unacted
+from jobwatcher.ranking import Ranker, same_job_groups, simhash
+from jobwatcher.store import PostingStore
+
+
+NOW = dt.datetime(2026, 12, 20, 12, tzinfo=dt.timezone.utc)
+
+
+def _cfg(**extra):
+    cfg = json.loads(json.dumps(jw.DEFAULTS))
+    cfg.update(extra)
+    return cfg
+
+
+def _row(**fields):
+    base = {"key": "greenhouse:acme:1", "company": "Acme", "provider": "greenhouse",
+            "title": "Frontend Developer", "locations": json.dumps(["Toronto, ON"]),
+            "url": "https://example.com/1", "posted": NOW.isoformat(), "first_seen": NOW.isoformat(),
+            "baseline": 0, "has_text": 1}
+    base.update(fields)
+    return base
+
+
+def test_title_aliases_and_hyphen_normalisation():
+    rules = Rules(_cfg())
+    assert rules.title_ok("SWE")
+    assert rules.title_ok("Web Engineer")
+    assert rules.title_ok("UI Developer")
+    assert rules.title_ok("Front-End Developer")
+    assert "Software Engineer" in expand_title("SWE")
+    assert not rules.title_ok("Sales Manager")
+
+
+def test_ca_disambiguation_and_skip_places_keep_other_cities():
+    rules = Rules(_cfg())
+    assert rules.region_for(["Toronto, CA"]) == "Canada - Ontario"
+    assert rules.region_for(["Remote, CA"]) is None
+    assert rules.region_for(["San Francisco, CA"]) == "California"
+    assert rules.region_for(["Toronto; Bengaluru"]) == "Canada - Ontario"
+    assert rules.region_for(["Remote"]) is None
+
+
+def test_pending_description_is_not_a_stack_fail():
+    rules = Rules(_cfg())
+    row = _row(has_text=0)
+    code, _, match = check_posting(row, lambda key: None, rules, NOW, rules.max_age)
+    assert code == "no_text" and match is None
+    assert "still being read" in jw.filters.why_not(code, None, rules, rules.max_age)
+
+
+def test_generic_title_needs_skills_in_the_ask():
+    rules = Rules(_cfg())
+    row = _row(title="Software Engineer")
+    weak = ("Compiler internals and LLVM passes. " * 40) + "The office kitchen has a React poster."
+    strong = "Requirements:\nReact and TypeScript for the product UI.\n"
+    assert check_posting(row, lambda key: weak, rules, NOW, rules.max_age)[0] in ("generic", "stack")
+    assert check_posting(row, lambda key: strong, rules, NOW, rules.max_age)[2]
+
+
+def test_refilter_prune_keeps_applications_and_close_matches(tmp_path):
+    store = PostingStore(tmp_path / "p.db")
+    rules = Rules(_cfg(stack_keywords=["React"]))
+    store.save_board("greenhouse:acme", "Acme", "greenhouse", [{
+        "key": "new", "title": "Frontend Developer", "url": "u", "locations": ["Toronto"],
+        "posted": NOW, "text": "We use Python only.",
+    }, {
+        "key": "applied", "title": "Frontend Developer", "url": "u", "locations": ["Toronto"],
+        "posted": NOW, "text": "We use Python only.",
+    }, {
+        "key": "close", "title": "Frontend Developer", "url": "u", "locations": ["Toronto"],
+        "posted": NOW, "text": "We use Python only.",
+    }], NOW, complete=True, first_time=False)
+    jobs = {
+        "new": {"key": "new", "status": "New", "open": True, "notes": "", "title": "Frontend Developer"},
+        "applied": {"key": "applied", "status": "Applied", "open": True, "notes": "", "title": "Frontend Developer"},
+        "close": {"key": "close", "status": "New", "open": True, "notes": "", "title": "Frontend Developer",
+                  "match_origin": "close_match", "nominated": "stack: Mentions none"},
+    }
+    removed = prune_unacted(store, jobs, rules, NOW, rules.max_age)
+    assert "new" in removed and "new" not in jobs
+    assert "applied" in jobs and "close" in jobs
+    store.close()
+
+
+def test_canonical_counts_use_open_unacted_new_or_old():
+    jobs = {
+        "a": {"key": "a", "open": True, "status": "New", "company": "A", "title": "Frontend"},
+        "b": {"key": "b", "open": True, "status": "Applied", "company": "D", "title": "Frontend"},
+        "c": {"key": "c", "open": True, "status": "Skipped", "company": "B", "title": "Backend"},
+        "d": {"key": "d", "open": True, "status": "Old", "company": "C", "title": "Web"},
+    }
+    counts = match_counts(jobs)
+    assert counts["matches"] == counts["open"] == 2
+    assert counts["applications"] == 1
+
+
+def test_ranking_prefers_skills_over_favourite_region_title():
+    cfg = _cfg()
+    cfg["years_experience"] = 5
+    cfg["resume"] = {"skills": ["React", "TypeScript", "JavaScript"], "min_skills": 0}
+    ranker = Ranker(cfg)
+    ontario = cfg["regions"][1]["name"]
+    favourite = cfg["regions"][0]["name"]
+    strong = {"title": "Software Engineer", "level": "Unlabelled", "region": ontario, "company": "Acme"}
+    thin = {"title": "Frontend Developer", "level": "Unlabelled", "region": favourite, "company": "Beta"}
+    a = ranker.score(strong, {"years": 3, "rank": ranker.read_text(
+        "Requirements:\nReact, TypeScript and JavaScript.\n", "Software Engineer")})
+    b = ranker.score(thin, {"years": 3, "rank": ranker.read_text("A little CSS.", "Frontend Developer")})
+    assert a["score"] > b["score"]
+    skip = ranker.score({**thin, "fit": {"verdict": "SKIP"}}, {"rank": ranker.read_text("React", "Frontend Developer")})
+    assert skip["score"] < b["score"]
+
+
+def test_close_matches_cap_and_one_soft_miss(tmp_path):
+    store = PostingStore(tmp_path / "p.db")
+    cfg = _cfg()
+    cfg["resume"] = {"skills": ["React", "TypeScript"], "min_skills": 2}
+    rules = Rules(cfg)
+    jobs = []
+    for i in range(3):
+        jobs.append({"key": f"k{i}", "title": "Frontend Developer", "url": f"https://x/{i}",
+                     "locations": ["Remote"], "posted": NOW, "text": "Requirements:\nReact and TypeScript.\n"})
+    store.save_board("greenhouse:acme", "Acme", "greenhouse", jobs, NOW, complete=True, first_time=False)
+    ranker = Ranker(cfg)
+    found = find_close_matches(store, {}, rules, NOW, ranker=ranker)
+    assert found and all(row["kind"] == "region" for row in found)
+    assert len(found) <= 30
+    store.close()
+
+
+def test_cross_ats_dedup_keeps_two_requisitions_apart():
+    text = "Requirements: React and TypeScript for the web app. " * 20
+    jobs = [
+        {"key": "greenhouse:acme:1", "company": "Acme", "title": "Frontend Developer",
+         "locations": ["Toronto"], "url": "https://boards.greenhouse.io/acme/1", "open": True, "status": "New"},
+        {"key": "greenhouse:acme:2", "company": "Acme", "title": "Frontend Developer",
+         "locations": ["Toronto"], "url": "https://boards.greenhouse.io/acme/2", "open": True, "status": "New"},
+        {"key": "lever:acme:abc", "company": "Acme", "title": "Frontend Developer",
+         "locations": ["Toronto"], "url": "https://jobs.lever.co/acme/abc", "open": True, "status": "New"},
+    ]
+    texts = {j["key"]: text for j in jobs}
+    groups = same_job_groups(jobs, {}, texts)
+    assert groups["greenhouse:acme:1"][0] != "greenhouse:acme:2" or "greenhouse:acme:2" not in groups
+    # Two Greenhouse requisitions stay separate even with the same title.
+    assert not (groups.get("greenhouse:acme:1") and groups.get("greenhouse:acme:2")
+                and groups["greenhouse:acme:1"][0] == groups["greenhouse:acme:2"][0])
+    assert simhash(text) == simhash(text)
+
+
+def test_eval_without_database_does_not_invent_counts(tmp_path):
+    report = diagnose(_cfg(), tmp_path / "missing.db")
+    assert report["ok"] is False and report["reason"] == "no_database"

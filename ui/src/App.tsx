@@ -25,9 +25,9 @@ import { Analytics } from "./screens/Analytics";
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
 const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", outreach: "nori", settings: "sumi" };
 // Every working screen uses the window. Margins shrink with it; the grids stack when it gets narrow.
-const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "pipeline", "companies", "analytics", "activity", "settings"]);
+const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "companies", "analytics", "activity", "settings"]);
 const TITLES: Record<Screen, string> = {
-  dashboard: "Today", jobs: "Jobs", applied: "Jobs", postings: "Jobs", google: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
+  dashboard: "Today", jobs: "Jobs", applied: "Jobs", postings: "Jobs", google: "Jobs", close: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
   companies: "Companies", analytics: "Analytics", activity: "Activity", settings: "Settings",
 };
 
@@ -130,7 +130,7 @@ export function App() {
   const groups: { label: string; items: NavItem[] }[] = [
     { label: "Find", items: [
       { screen: "dashboard", label: "Today" },
-      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open, also: ["applied", "postings", "google"] },
+      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.matches ?? summary.data?.jobs.open, also: ["applied", "postings", "google", "close"] },
       { screen: "companies", label: "Companies", count: companies.data?.length },
     ] },
     { label: "Apply", items: [
@@ -203,7 +203,7 @@ export function App() {
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
           {route.screen === "dashboard" && <Dashboard />}
-          {(route.screen === "jobs" || route.screen === "applied" || route.screen === "postings" || route.screen === "google") && <JobsScreen view={route.screen} />}
+          {(route.screen === "jobs" || route.screen === "applied" || route.screen === "postings" || route.screen === "google" || route.screen === "close") && <JobsScreen view={route.screen} />}
           {route.screen === "analytics" && <Analytics />}
           {route.screen === "companies" && <Companies />}
           {route.screen === "settings" && <Settings />}

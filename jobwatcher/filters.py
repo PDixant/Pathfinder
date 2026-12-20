@@ -2,14 +2,95 @@
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
-from .signals import years_required
+from .signals import description_zones, work_auth, workplace, years_required
 from .skills import mentioned, patterns
+
+
+# Title aliases: a posting title is expanded before the include list is applied.
+TITLE_ALIASES = (
+    (re.compile(r"(?<![A-Za-z0-9])SWE(?![A-Za-z0-9])", re.I), "Software Engineer"),
+    (re.compile(r"(?<![A-Za-z0-9])SDE(?![A-Za-z0-9])", re.I), "Software Engineer"),
+    (re.compile(r"(?<![A-Za-z0-9])MTS(?![A-Za-z0-9])", re.I), "Software Engineer"),
+    (re.compile(r"\bMember of Technical Staff\b", re.I), "Software Engineer"),
+    (re.compile(r"\bWeb Engineer\b", re.I), "Frontend"),
+    (re.compile(r"\bUI Developer\b", re.I), "Frontend"),
+    (re.compile(r"\bClient Engineer\b", re.I), "Frontend"),
+    (re.compile(r"\bFull[\s\-]?Stack Developer\b", re.I), "Fullstack"),
+)
+_COMPOUNDS = (("front end", "Frontend"), ("full stack", "Fullstack"), ("back end", "Backend"))
+GENERIC_TITLES = re.compile(
+    r"\b(software engineer|software developer|software engineering)\b", re.I)
+SPECIFIC_TITLE = re.compile(
+    r"\b(front[\s\-]?end|full[\s\-]?stack|web|ui|ux|react|product engineer)\b", re.I)
+_REMOTE = re.compile(r"(?<![A-Za-z])(remote|anywhere|flexible|distributed|work from home)(?![A-Za-z])", re.I)
+_CANADA = re.compile(
+    r"\b(canada|canadian|toronto|vancouver|ontario|montreal|montr[eé]al|ottawa|calgary|"
+    r"edmonton|winnipeg|halifax|quebec|waterloo|kitchener|mississauga|burnaby|victoria|"
+    r"british columbia|alberta)\b", re.I)
+_US = re.compile(
+    r"\b(united states|usa|u\.s\.a?|california|san francisco|los angeles|san jose|"
+    r"seattle|new york|washington|texas|bay area)\b", re.I)
+CLOSE_DAYS = 7
+CLOSE_CAP = 30
+EXTRA_YEARS = 2
+
+
+def plain_title(text):
+    """Hyphens and extra spaces become ordinary spaces, so Front-End and Front End match."""
+    return " ".join(re.sub(r"[-_/]+", " ", str(text or "")).split())
+
+
+def expand_title(title):
+    """The title plus alias and compound forms used for include matching."""
+    raw = str(title or "")
+    plain = plain_title(raw)
+    extra = []
+    for rx, canon in TITLE_ALIASES:
+        if rx.search(raw) or rx.search(plain):
+            extra.append(canon)
+    low = plain.lower()
+    for spaced, compact in _COMPOUNDS:
+        if spaced in low:
+            extra.append(compact)
+        if compact.lower() in low.replace(" ", ""):
+            extra.append(spaced)
+    return " ".join([plain, *extra]).strip()
+
+
+def generic_title(title):
+    """Software Engineer / Developer with no frontend, full-stack, or web wording."""
+    text = expand_title(title)
+    return bool(GENERIC_TITLES.search(text)) and not SPECIFIC_TITLE.search(text)
 
 
 # ----------------------------------------------------------------- filtering
 def _plain_place(text):
     """A place with its punctuation as spaces: "Remote - US", "Remote (US)" and "Remote, US" are the same."""
     return " ".join(re.sub(r"[\s\-\u2013\u2014/,()|:;]+", " ", str(text)).split())
+
+
+def split_locations(locations):
+    """Boards sometimes join cities with a semicolon. Skip places apply to each city, not the whole string."""
+    out = []
+    for loc in locations or []:
+        out.extend(part.strip() for part in re.split(r"[;|]", str(loc or "")) if part.strip())
+    return out
+
+
+def disambiguate_ca(places):
+    """CA is Canada next to a Canadian city, and is not California on a bare Remote, CA."""
+    joined = " ".join(places)
+    canada, us = bool(_CANADA.search(joined)), bool(_US.search(joined))
+    out = []
+    for place in places:
+        if re.search(r"(?<![A-Za-z])CA(?![A-Za-z])", place):
+            if canada and not us:
+                place = re.sub(r"(?<![A-Za-z])CA(?![A-Za-z])", "Canada", place)
+            elif not us:
+                place = " ".join(re.sub(r"(?<![A-Za-z])CA(?![A-Za-z])", " ", place).split())
+        if place:
+            out.append(place)
+    return out
 
 
 class Places:
@@ -26,10 +107,15 @@ class Places:
             self.whole and places and all(p.lower() in self.whole for p in places))
 
 
+def compile_titles(terms):
+    """Whole-word title matchers after hyphen and space normalisation."""
+    return compile_terms([plain_title(t) for t in terms])
+
+
 class Rules:
     def __init__(self, cfg):
-        self.title_in = compile_terms(cfg["titles_include"])
-        self.title_out = compile_terms(cfg["titles_exclude"])
+        self.title_in = compile_titles(cfg["titles_include"])
+        self.title_out = compile_titles(cfg["titles_exclude"])
         self.stack = compile_terms(cfg["stack_keywords"])
         self.loc_out = compile_terms(cfg.get("locations_exclude", []))
         self.regions = [(r["name"], Places(r["match"])) for r in cfg["regions"]]
@@ -43,18 +129,31 @@ class Rules:
         hours = cfg.get("max_posted_age_hours")
         if hours is None and cfg.get("max_posted_age_days"):
             hours = cfg["max_posted_age_days"] * 24
-        self.max_age = dt.timedelta(hours=hours if hours is not None else 24)
+        self.max_age = dt.timedelta(hours=hours if hours is not None else 48)
+        self.reject_clearance = bool(cfg.get("reject_clearance"))
+        self.reject_no_sponsorship = bool(cfg.get("reject_no_sponsorship"))
+        self.reject_on_site = bool(cfg.get("reject_on_site"))
+        self.title_aliases = cfg.get("title_aliases", True)
+
+    def _title_text(self, title):
+        return expand_title(title) if self.title_aliases else plain_title(title)
 
     def title_word(self, title):
         """The first of your job titles found in this title: why it counted."""
-        return next((t for t, p in self.title_in if p.search(title or "")), "")
+        text = self._title_text(title)
+        return next((t for t, p in self.title_in if p.search(text)), "")
 
     def title_ok(self, title):
-        return any_match(self.title_in, title) and not any_match(self.title_out, title)
+        text = self._title_text(title)
+        return any_match(self.title_in, text) and not any_match(self.title_out, text)
+
+    def skipped_title(self, title):
+        text = self._title_text(title)
+        return next((t for t, p in self.title_out if p.search(text)), None)
 
     def region_for(self, locations):
-        kept = [l for l in locations if l and not any_match(self.loc_out, l)]
-        places = [p for p in map(_plain_place, kept) if p]
+        kept = [l for l in split_locations(locations) if l and not any_match(self.loc_out, l)]
+        places = disambiguate_ca([p for p in map(_plain_place, kept) if p])
         # Some boards list "Remote" and the country apart: read together they say "Remote United States".
         others = [p for p in places if p.lower() != "remote"]
         if len(others) < len(places):
@@ -71,6 +170,10 @@ class Rules:
         """True when a posting asks for more years than yours plus the allowance."""
         return bool(self.my_years and years and years > self.my_years + self.years_over)
 
+    def years_hard(self, years):
+        """More than two years past the allowance is a hard reject."""
+        return bool(self.my_years and years and years > self.my_years + self.years_over + EXTRA_YEARS)
+
 
 def level_for(title):
     if re.search(r"(?<![A-Za-z])(Senior|Sr\.?|Lead)(?![A-Za-z])", title, re.I):
@@ -80,47 +183,114 @@ def level_for(title):
     return "Unlabelled"
 
 
+def stack_in_evidence(rules, title, text):
+    """Stack keywords in the title, the first 35%, or under an ask heading."""
+    zones = description_zones(text)
+    blob = f"{title}\n{zones['head']}\n{zones['ask']}"
+    return all_matches(rules.stack, blob)
+
+
+def generic_bar_ok(rules, title, text):
+    """Generic titles need stack evidence in the ask, or stronger resume overlap."""
+    if not generic_title(title):
+        return True
+    if rules.require_stack and stack_in_evidence(rules, title, text):
+        return True
+    if rules.min_skills > 0:
+        skills = mentioned(rules.resume, f"{title}\n{text or ''}")
+        if len(skills) >= rules.min_skills + 1:
+            return True
+    if not rules.require_stack and rules.min_skills <= 0:
+        return True
+    return False
+
+
+def _work_reject(rules, title, locations, text):
+    if not text:
+        return None
+    flags = {f["id"] for f in work_auth(text)}
+    if rules.reject_clearance and ("clearance" in flags or "citizens_only" in flags):
+        return "clearance", "Security clearance or citizenship is required"
+    if rules.reject_no_sponsorship and "no_sponsorship" in flags:
+        return "no_sponsorship", "The posting says it will not sponsor a visa"
+    if rules.reject_on_site and workplace(title, locations, text) == "on-site":
+        return "on_site", "The posting is on-site"
+    return None
+
+
+def inspect_posting(r, text_of, rules, now, max_age, window_start=None):
+    """Every check for one posting: first fail, all misses, pending text, and a match if it fits."""
+    misses = []
+    title = r["title"]
+    if not rules.title_ok(title):
+        return {"code": "title", "detail": title, "match": None, "misses": [("title", title)],
+                "pending": False, "hard": True}
+    posted = parse_date(r["posted"])
+    appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
+    if appeared is None:
+        return {"code": "undated", "detail": None, "match": None, "misses": [("undated", None)],
+                "pending": False, "hard": True}
+    if now - appeared > max_age or (window_start and appeared < window_start):
+        return {"code": "old", "detail": appeared, "match": None, "misses": [("old", appeared)],
+                "pending": False, "hard": True}
+    locations = json.loads(r["locations"] or "[]")
+    kept = [l for l in split_locations(locations) if l and not any_match(rules.loc_out, l)]
+    if locations and not kept:
+        return {"code": "region", "detail": locations, "match": None, "misses": [("region", locations)],
+                "pending": False, "hard": True}
+    region = rules.region_for(locations)
+    text = text_of(r["key"]) if r["has_text"] else None
+    pending = text is None and (rules.require_stack or rules.min_skills > 0)
+    if not region:
+        remote = (not kept) or any(_REMOTE.search(l) for l in kept)
+        misses.append(("region", locations))
+        if not remote:
+            return {"code": "region", "detail": locations, "match": None, "misses": misses,
+                    "pending": pending, "hard": True}
+    if pending:
+        return {"code": "no_text", "detail": None, "match": None, "misses": misses + [("no_text", None)],
+                "pending": True, "hard": False}
+    stack = rules.stack_for(title, text)
+    if rules.require_stack and not stack:
+        misses.append(("stack", None))
+    elif rules.require_stack and not generic_bar_ok(rules, title, text):
+        misses.append(("generic", None))
+        stack = []
+    skills = mentioned(rules.resume, f"{title}\n{text}") if rules.min_skills > 0 else []
+    if rules.min_skills > 0 and len(skills) < rules.min_skills:
+        misses.append(("resume", skills))
+    years = years_required(text)
+    if rules.skip_too_many_years and rules.years_hard(years):
+        return {"code": "years", "detail": years, "match": None, "misses": misses + [("years", years)],
+                "pending": False, "hard": True}
+    if rules.skip_too_many_years and rules.too_many_years(years):
+        misses.append(("years", years))
+    blocked = _work_reject(rules, title, locations, text)
+    if blocked:
+        return {"code": blocked[0], "detail": blocked[1], "match": None, "misses": misses + [blocked],
+                "pending": False, "hard": True}
+    if misses:
+        code, detail = misses[0]
+        return {"code": code, "detail": detail, "match": None, "misses": misses,
+                "pending": False, "hard": False}
+    match = {"key": r["key"], "company": r["company"], "provider": r["provider"], "title": title,
+             "locations": locations, "region": region, "stack": stack, "url": r["url"],
+             "posted": posted}
+    return {"code": None, "detail": None, "match": match, "misses": [], "pending": False, "hard": False}
+
 
 def check_posting(r, text_of, rules, now, max_age, window_start=None):
     """One saved posting against your rules, as (why not, what decided it, match). "why not" is
     None when it fits. The one place these rules are applied, so what Found on Google says
     about a job is what a run really did with it."""
-    if not rules.title_ok(r["title"]):
-        return "title", r["title"], None
-    posted = parse_date(r["posted"])
-    # Undated postings count from when they first appeared, unless they were already
-    # up the first time their board was read.
-    appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
-    if appeared is None:
-        return "undated", None, None
-    if now - appeared > max_age or (window_start and appeared < window_start):
-        return "old", appeared, None
-    locations = json.loads(r["locations"] or "[]")
-    region = rules.region_for(locations)
-    if not region:
-        return "region", locations, None
-    text = text_of(r["key"]) if r["has_text"] else None
-    if text is None and (rules.require_stack or rules.min_skills > 0):
-        return "no_text", None, None  # description not downloaded yet; it is fetched on the next run
-    stack = rules.stack_for(r["title"], text)
-    if rules.require_stack and not stack:
-        return "stack", None, None
-    if rules.min_skills > 0:
-        skills = mentioned(rules.resume, f"{r['title']}\n{text}")
-        if len(skills) < rules.min_skills:
-            return "resume", skills, None
-    years = years_required(text)
-    if rules.skip_too_many_years and rules.too_many_years(years):
-        return "years", years, None  # asks for more experience than you have
-    return None, None, {"key": r["key"], "company": r["company"], "provider": r["provider"], "title": r["title"],
-                        "locations": locations, "region": region, "stack": stack, "url": r["url"],
-                        "posted": posted}
+    seen = inspect_posting(r, text_of, rules, now, max_age, window_start)
+    return seen["code"], seen["detail"], seen["match"]
 
 
 def why_not(code, detail, rules, max_age):
     """check_posting's answer as a sentence."""
     if code == "title":
-        skipped = next((t for t, p in rules.title_out if p.search(detail or "")), None)
+        skipped = rules.skipped_title(detail)
         return f'Its title has "{skipped}", which you skip' if skipped else "Its title has none of your job titles"
     if code == "undated":
         return "It has no posting date and was already up when Pathfinder first read this company"
@@ -134,14 +304,22 @@ def why_not(code, detail, rules, max_age):
         more = f" and {len(places) - 3} more" if len(places) > 3 else ""
         return f"Not in your regions: {'; '.join(places[:3])}{more}"
     if code == "no_text":
-        return "Its description hasn't been read yet"
+        return "Its description is still being read"
     if code == "stack":
         return "Its description mentions none of the skills you need it to"
+    if code == "generic":
+        return "A general software title needs the skills in the requirements, not only a passing mention"
     if code == "resume":
         named = f"only {len(detail)} of your resume's skills ({', '.join(detail)})" if detail else "none of your resume's skills"
         return f"Its description mentions {named}, and you ask for {rules.min_skills}"
     if code == "years":
         return f"Asks for {detail:g} years and you set {rules.my_years:g}"
+    if code == "clearance":
+        return "It requires a security clearance or citizenship, and you asked to skip those"
+    if code == "no_sponsorship":
+        return "It says it will not sponsor a visa, and you asked to skip those"
+    if code == "on_site":
+        return "It is on-site, and you asked to skip those"
     return ""
 
 
@@ -155,6 +333,116 @@ def find_new_matches(store, state, rules, now, max_age, window_start, boards=Non
         if match:
             matches.append(match)
     return matches
+
+
+def location_unclear(locations, rules):
+    kept = [l for l in split_locations(locations) if l and not any_match(rules.loc_out, l)]
+    if not kept:
+        return not locations
+    return any(_REMOTE.search(l) for l in kept) and not rules.region_for(locations)
+
+
+def close_miss(rules, title, locations, text):
+    """Exactly one soft miss, or None. Hard rejects never qualify."""
+    if not rules.title_ok(title):
+        return None
+    kept = [l for l in split_locations(locations) if l and not any_match(rules.loc_out, l)]
+    if locations and not kept:
+        return None
+    misses = []
+    region = rules.region_for(locations)
+    if not region:
+        if locations and not location_unclear(locations, rules) and kept:
+            return None
+        misses.append(("region", f"Listed as {'; '.join(kept[:3])}" if kept else "No place given"))
+    if text is None:
+        return misses[0] if misses == [("region", misses[0][1])] and location_unclear(locations, rules) else None
+    stack = rules.stack_for(title, text)
+    skills = mentioned(rules.resume, f"{title}\n{text}") if rules.resume else []
+    if rules.require_stack and not stack:
+        strong = rules.min_skills > 0 and len(skills) >= max(1, rules.min_skills)
+        if strong:
+            misses.append(("stack", "Mentions none of your stack keywords, but several resume skills"))
+        else:
+            return None
+    elif rules.require_stack and not generic_bar_ok(rules, title, text):
+        misses.append(("generic", "A general title with skills only in passing"))
+    if rules.min_skills > 0 and len(skills) == rules.min_skills - 1:
+        misses.append(("resume", f"Mentions {len(skills)} of your resume's skills, and you ask for {rules.min_skills}"))
+    elif rules.min_skills > 0 and len(skills) < rules.min_skills - 1:
+        return None
+    years = years_required(text)
+    if rules.too_many_years(years):
+        if rules.years_hard(years):
+            return None
+        misses.append(("years", f"Asks for {years:g}+ years; you set {rules.my_years:g}"))
+    return misses[0] if len(misses) == 1 else None
+
+
+def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ranker=None, cap=CLOSE_CAP):
+    """Open, untracked jobs from the last `days` days that miss Your matches by one soft check
+    and would score Good or Strong if that check passed. Newest or highest counterfactual first.
+    Capped. Nothing is downloaded."""
+    from .ranking import Ranker
+    ranker = ranker or Ranker({"ranking": {"enabled": True}, "regions": [], "resume": {}})
+    skip = set(skip)
+    window = dt.timedelta(days=days)
+    out = []
+    for r in store.open_postings():
+        key = r["key"]
+        if key in tracked or key in skip or not rules.title_ok(r["title"]):
+            continue
+        posted = parse_date(r["posted"])
+        appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
+        if appeared is None or now - appeared > window:
+            continue
+        locations = json.loads(r["locations"] or "[]")
+        text = store.text_of(key) if r["has_text"] else None
+        miss = close_miss(rules, r["title"], locations, text)
+        if not miss:
+            continue
+        region = rules.region_for(locations) or ("Remote / Unlisted" if miss[0] == "region" else "")
+        job = {"key": key, "company": r["company"], "provider": r["provider"], "title": r["title"],
+               "locations": locations, "url": r["url"], "region": region, "level": level_for(r["title"]),
+               "stack": rules.stack_for(r["title"], text) if text else []}
+        sig = {"years": years_required(text) if text else None,
+               "rank": ranker.read_text(text or "", r["title"])}
+        rank = ranker.score(job, sig) or {"score": 0, "reasons": []}
+        if (rank.get("score") or 0) < 4.5:
+            continue
+        out.append({**job, "posted": posted.isoformat() if posted else None,
+                    "appeared": appeared.isoformat(), "kind": miss[0], "why": miss[1],
+                    "rank": rank, "described": text is not None})
+    out.sort(key=lambda n: ((n.get("rank") or {}).get("score") or 0, n["appeared"]), reverse=True)
+    return out[:cap]
+
+
+def unacted(job):
+    """A tracked job the person has not acted on: New or Old, with no notes, outreach, or tailored resume."""
+    status = job.get("status") or "New"
+    if status not in ("New", "Old"):
+        return False
+    if job.get("notes") or job.get("outreach") or job.get("tailored"):
+        return False
+    if job.get("match_origin") == "close_match" or job.get("nominated"):
+        return False
+    return True
+
+
+def prune_unacted(store, jobs, rules, now, max_age):
+    """Drop unacted New/Old tracked jobs that now fail the filters. Returns the removed jobs."""
+    removed = {}
+    rows = {r["key"]: r for r in store.open_postings()}
+    for key, job in list(jobs.items()):
+        if not unacted(job) or not job.get("open"):
+            continue
+        row = rows.get(key)
+        if row is None:
+            continue
+        if check_posting(row, store.text_of, rules, now, max_age)[0]:
+            removed[key] = job
+            del jobs[key]
+    return removed
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

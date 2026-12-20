@@ -19,7 +19,8 @@ from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
 
 USER_FIELDS = ("status", "notes", "outreach", "outreach_sent", "applied", "outreach_prepared", "outreach_followup",
-               "fit", "tailored", "status_changed", "application_recorded", "presented_new_at")
+               "fit", "tailored", "status_changed", "application_recorded", "presented_new_at",
+               "nominated", "match_origin")
 BACKUP_NAME = "job_watcher_state.before-database.json"
 
 
@@ -402,7 +403,7 @@ def update_job(cfg, key, fields):
 
 
 def add_job(cfg, key, job):
-    """Put one job in your tracker from the app (a nomination you chose). Counts as an app edit, so a
+    """Put one job in your tracker from the app (a Close match you chose). Counts as an app edit, so a
     run that is going keeps it. Returns False if it's already there."""
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     db = connect(cfg)

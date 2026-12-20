@@ -38,7 +38,9 @@ from . import searchbuilder
 from . import skills as skills_module
 from .filters import Rules
 from .found import found_on_google
-from .ranking import Ranker, same_job_groups
+from .ranking import Ranker, same_job_groups, skill_idf_table
+from .counts import match_counts
+from .filters import find_close_matches, prune_unacted, level_for
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
@@ -212,6 +214,92 @@ def postings_db(cfg):
     if not db_path(cfg).exists():
         return None
     return connect(cfg)
+
+
+def _skill_idf(cfg):
+    """Local skill IDF from recent open descriptions, refreshed at most daily."""
+    db = postings_db(cfg)
+    if db is None:
+        return {}
+    try:
+        raw = get_meta(db, "skill_idf", "")
+        saved = json.loads(raw) if raw else {}
+        built = parse_date(saved.get("built"))
+        now = dt.datetime.now(dt.timezone.utc)
+        if built and now - built < dt.timedelta(days=1) and saved.get("weights"):
+            return saved["weights"]
+        skills = (cfg.get("resume") or {}).get("skills") or []
+        if not skills:
+            return {}
+        texts = []
+        since = (now - dt.timedelta(days=7)).isoformat()
+        titles = Rules(cfg)
+        for row in db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL AND first_seen >= ?", (since,)):
+            if not titles.title_ok(row["title"] or ""):
+                continue
+            try:
+                texts.append(zlib.decompress(row["text"]).decode("utf-8", "replace"))
+            except Exception:
+                continue
+        table = skill_idf_table(texts, skills, now)
+        set_meta(db, "skill_idf", json.dumps(table))
+        return table["weights"]
+    except (sqlite3.Error, ValueError, TypeError):
+        return {}
+    finally:
+        db.close()
+
+
+def _job_texts(cfg, keys):
+    db = postings_db(cfg)
+    if db is None:
+        return {}
+    try:
+        out = {}
+        keys = list(keys)
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            for row in db.execute(f"SELECT key, text FROM postings WHERE key IN ({marks})", chunk):
+                out[row["key"]] = zlib.decompress(row["text"]).decode("utf-8", "replace") if row["text"] else ""
+        return out
+    finally:
+        db.close()
+
+
+def _migrate_nominations(cfg):
+    db = postings_db(cfg)
+    if db is None:
+        return
+    try:
+        old = get_meta(db, "nominations_skipped", "")
+        if old and not get_meta(db, "close_matches_skipped", ""):
+            set_meta(db, "close_matches_skipped", old)
+    finally:
+        db.close()
+
+
+def _prune_after_settings(cfg):
+    from .store import PostingStore
+    path = db_path(cfg)
+    if not path.exists():
+        return 0
+    store = PostingStore(path, cfg.get("keep_postings_days", 5))
+    try:
+        jobs = load_jobs(cfg)
+        removed = prune_unacted(store, jobs, Rules(cfg), dt.datetime.now(dt.timezone.utc), Rules(cfg).max_age)
+        if not removed:
+            return 0
+        db = connect(cfg)
+        try:
+            with db:
+                db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in removed])
+            set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+        finally:
+            db.close()
+        return len(removed)
+    finally:
+        store.close()
 
 
 class CompaniesFile:
@@ -603,7 +691,7 @@ class Signals:
                     text = zlib.decompress(blob).decode("utf-8", "replace") if blob is not None else ""
                     value = signals.read(job, text)
                     if ranker:
-                        value["rank"] = ranker.read_text(text)
+                        value["rank"] = ranker.read_text(text, job.get("title") or "")
                     fresh.append((key, stamp, json.dumps(value)))
                 with self._lock:
                     self._cache[key] = (stamp, value)
@@ -943,9 +1031,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         run_times = clocks(cfg, state)
         return {
             "last_run": state.get("last_run"), **{name: run_times[name] for name in CLOCKS}, "edits_in": edits_in(cfg),
-            "jobs": {"tracked": len(jobs), "open": sum(1 for j in jobs.values() if j.get("open")),
-                     "matches": sum(1 for j in jobs.values() if j.get("open") and not is_application(j)),
-                     "applications": sum(1 for j in jobs.values() if is_application(j)),
+            "jobs": {**match_counts(jobs, texts=_job_texts(cfg, jobs)),
                      "new_24h": sum(1 for j in jobs.values()
                                     if (parse_date(j.get("found")) or now) > now - dt.timedelta(hours=24))},
             "companies": {"listed": len(rows), "enabled": enabled, "results": dict(results)},
@@ -966,6 +1052,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
 
     def ranked(cfg, tracked):
         """Signals, history, how many times each was opened, and the Match score, for tracked jobs."""
+        cfg = dict(cfg)
+        cfg["skill_idf"] = _skill_idf(cfg)
         ranker = Ranker(cfg)
         found, history = job_signals.for_jobs(cfg, tracked, ranker)
         opened = open_counts(cfg)
@@ -990,7 +1078,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             if db is not None:
                 db.close()
         return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
-                               files.state().get("companies") or {}, files.company_rows(cfg), days=days)
+                               files.state().get("companies") or {}, files.company_rows(cfg), days=days,
+                               texts=_job_texts(cfg, tracked))
 
     @app.get("/api/jobs/today")
     def jobs_today():
@@ -1015,7 +1104,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         years_rules = Rules(cfg)
         found, history, opened, ranks = ranked(cfg, tracked)
         known = referrals.counts(cfg, {j.get("company", "") for j in tracked.values()})
-        same = same_job_groups(tracked.values(), ranks)
+        same = same_job_groups(tracked.values(), ranks, _job_texts(cfg, tracked))
         asked, mine, posted = outreach_app.looked_up(cfg), outreach_app.my_contacts(cfg), {}
         for j in tracked.values():
             by_company = posted.setdefault(j.get("company", ""), {})
@@ -1060,6 +1149,109 @@ def create_app(token, dev=False, schedule=False, events_token=None):
                 "copies": same[j["key"]][1] if j["key"] in same and same[j["key"]][0] == j["key"] else 0})
         out.sort(key=lambda j: (j["open"], j["found"] or "", j["posted"] or ""), reverse=True)
         return jobs_response(request, out)
+
+    @app.get("/api/close-matches")
+    def close_matches():
+        """Jobs from the last 7 days that missed Your matches by one check."""
+        cfg = config_or_fail()
+        _migrate_nominations(cfg)
+        from .store import PostingStore
+        path = db_path(cfg)
+        if not path.exists():
+            return {"jobs": []}
+        store = PostingStore(path, cfg.get("keep_postings_days", 5))
+        try:
+            skipped = []
+            db = connect(cfg)
+            try:
+                raw = get_meta(db, "close_matches_skipped", "[]")
+                skipped = json.loads(raw) if raw else []
+            except ValueError:
+                skipped = []
+            finally:
+                db.close()
+            ranker = Ranker({**cfg, "skill_idf": _skill_idf(cfg)})
+            rows = find_close_matches(store, files.jobs(cfg), Rules(cfg), dt.datetime.now(dt.timezone.utc),
+                                      skip=skipped, ranker=ranker)
+            return {"jobs": rows}
+        finally:
+            store.close()
+
+    @app.post("/api/close-matches/add")
+    def close_match_add(body: dict = Body(...)):
+        cfg = config_or_fail()
+        key = str(body.get("key") or "")
+        if not key:
+            raise HTTPException(400, "Send the posting's key.")
+        from .store import PostingStore
+        store = PostingStore(db_path(cfg), cfg.get("keep_postings_days", 5))
+        try:
+            row = next((r for r in store.open_postings() if r["key"] == key), None)
+            if row is None:
+                raise HTTPException(404, "That posting is no longer saved.")
+            locations = json.loads(row["locations"] or "[]")
+            region = Rules(cfg).region_for(locations) or "Remote / Unlisted"
+            why = str(body.get("why") or body.get("kind") or "one check")
+            now = dt.datetime.now(dt.timezone.utc)
+            job = {"key": key, "company": row["company"], "provider": row["provider"], "title": row["title"],
+                   "locations": locations, "region": region, "stack": Rules(cfg).stack_for(row["title"], store.text_of(key)),
+                   "url": row["url"], "posted": row["posted"], "found": now.isoformat(), "status": "New",
+                   "notes": "", "open": True, "level": level_for(row["title"]),
+                   "nominated": why, "match_origin": "close_match"}
+            if not add_job(cfg, key, job):
+                raise HTTPException(409, "That job is already in your matches.")
+            hub.publish("job_changed", {})
+            return {"ok": True}
+        finally:
+            store.close()
+
+    @app.post("/api/close-matches/skip")
+    def close_match_skip(body: dict = Body(...)):
+        cfg = config_or_fail()
+        key = str(body.get("key") or "")
+        if not key:
+            raise HTTPException(400, "Send the posting's key.")
+        db = connect(cfg)
+        try:
+            raw = get_meta(db, "close_matches_skipped", "[]")
+            skipped = json.loads(raw) if raw else []
+            if key not in skipped:
+                skipped.append(key)
+            set_meta(db, "close_matches_skipped", json.dumps(skipped[-3000:]))
+        finally:
+            db.close()
+        return {"ok": True}
+
+    @app.get("/api/jobs/prune")
+    def prune_status():
+        cfg = config_or_fail()
+        db = postings_db(cfg)
+        if db is None:
+            return {"count": 0}
+        try:
+            raw = get_meta(db, "refilter_prune", "")
+            removed = json.loads(raw) if raw else {}
+            return {"count": len(removed)}
+        finally:
+            db.close()
+
+    @app.post("/api/jobs/undo-prune")
+    def undo_prune():
+        cfg = config_or_fail()
+        db = connect(cfg)
+        try:
+            raw = get_meta(db, "refilter_prune", "")
+            removed = json.loads(raw) if raw else {}
+            if not removed:
+                return {"ok": True, "restored": 0}
+            with db:
+                db.executemany("INSERT OR IGNORE INTO jobs (key, data) VALUES (?, ?)",
+                               [(k, json.dumps(j, default=str)) for k, j in removed.items()])
+            set_meta(db, "refilter_prune", "")
+        finally:
+            db.close()
+        hub.publish("job_changed", {})
+        return {"ok": True, "restored": len(removed)}
 
     @app.post("/api/opened")
     def opened_posting(body: dict = Body(...)):
@@ -1578,7 +1770,14 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             raise HTTPException(400, str(exc)) from None
         files.forget("config")
         hub.publish("job_changed", {})
-        return {**resume_status(cfg), "kind": kind, "found": found if "resume" in changes else [], "readable": bool(found)}
+        years_offer = None
+        if not cfg.get("years_experience"):
+            from .signals import years_required
+            guess = years_required(text)
+            if guess:
+                years_offer = guess
+        return {**resume_status(cfg), "kind": kind, "found": found if "resume" in changes else [],
+                "readable": bool(found), "years_offer": years_offer}
 
     def _search_cost(cfg):
         s = cfg["search"]
@@ -1683,8 +1882,12 @@ def create_app(token, dev=False, schedule=False, events_token=None):
                 telemetry.record(cfg, "beta_flag_toggled", {
                     "flag_name": flag, "state": "on" if new_val else "off",
                 })
+        pruned = 0
+        if any(section in changes for section in ("jobs", "resume", "places", "ranking")):
+            pruned = _prune_after_settings(cfg)
         hub.publish("settings_changed", {})
-        return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg)}
+        return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg),
+                "pruned": pruned}
 
     @app.get("/api/keys")
     def get_keys():
