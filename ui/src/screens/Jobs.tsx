@@ -1,22 +1,27 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, logOpen, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Meta, type PostingPage,
-  type Tailored } from "../api";
+  type SettingsData, type Tailored } from "../api";
 import { ActiveFilterStrip, type FilterChip } from "../components/ActiveFilterStrip";
-import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput, Tabs, useDismiss, usePopSide } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput, Tabs } from "../components/bits";
+import { BlockedAction } from "../components/BlockedAction";
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell, RecruiterPanel } from "../components/Recruiter";
 import { FitBadge, Flags, GapList, MatchCell, MatchReasons, payText, WORKPLACES, type GapBrief } from "../components/Fit";
 import { toast, useLatestRun } from "../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../convert";
 import { AppColumnDef, Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
-import { ago, day, formatCompactPay, foundAt, fromRun, n, plural, when, withinDay } from "../format";
+import { ago, day, formatCompactPay, foundAt, FOUND_GROUPS, foundGroup, fromRun, n, plural, postedAge, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
 import { NAV, yourMatchesCount } from "../nav";
 import { go, useRoute } from "../router";
 import { useRunActions } from "../components/RunControls";
 import { FoundOnGoogle } from "./FoundOnGoogle";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
+import { Kbd } from "../components/ui/kbd";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
 
 /** Jobs: your matches and close matches. Tracking and diagnostics live elsewhere. */
 export function JobsScreen({ view }: { view: "jobs" | "close" }) {
@@ -26,6 +31,7 @@ export function JobsScreen({ view }: { view: "jobs" | "close" }) {
     <>
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
+        <PostedWindows />
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
           { id: "jobs", label: "Your matches", count: summary.data ? n(yourMatchesCount(summary.data) ?? 0) : "" },
           { id: "close", label: "Close matches", count: close.data ? n(close.data.jobs.length) : "" },
@@ -63,21 +69,32 @@ type CloseMatch = {
   why: string; kind: string; rank?: { score: number; reasons: [string, number][] } | null;
 };
 
+function PostedWindows() {
+  const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<SettingsData>("settings"), staleTime: 10_000 });
+  const hours = settings.data?.sections.flatMap((section) => section.fields).find((field) => field.key === "max_age_hours")?.value;
+  const posted = typeof hours === "number" ? hours : 48;
+  return <p className="jobs-windows">Posted window: {posted} hours · Found filter: days</p>;
+}
+
 function CloseMatches() {
   const client = useQueryClient();
   const summary = useSummary();
   const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
   const jobs = close.data?.jobs ?? [];
+  const [selected, setSelected] = useState<string | null>(null);
+  const job = jobs.find((item) => item.key === selected) ?? null;
   async function add(job: CloseMatch) {
     await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
     await client.invalidateQueries({ queryKey: ["close-matches"] });
     await client.invalidateQueries({ queryKey: ["jobs"] });
     await client.invalidateQueries({ queryKey: ["summary"] });
     toast("Added to Your matches.", "good");
+    setSelected(null);
   }
   async function skip(job: CloseMatch) {
     await send("close-matches/skip", "POST", { key: job.key });
     await client.invalidateQueries({ queryKey: ["close-matches"] });
+    setSelected(null);
   }
   if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
   if (!jobs.length) {
@@ -90,23 +107,71 @@ function CloseMatches() {
     </Empty>;
   }
   return (
-    <div className="close-matches">
-      <p className="hint">These missed Your matches by one check. Add one to keep it, or mark Not for me.</p>
-      <ul className="close-list">
-        {jobs.map((job) => (
-          <li key={job.key}>
-            <div>
-              <External href={job.url} log={{ key: job.key, place: "close matches" }}>{job.title}</External>
-              <span className="quiet"> {job.company} · {job.region || job.locations.join("; ")}</span>
-              <p className="quiet">{job.why}</p>
-            </div>
-            <span>
-              <button className="button" onClick={() => void add(job)}>Add to Your matches</button>
-              <button className="text-button" onClick={() => void skip(job)}>Not for me</button>
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
+      <div className="jobs-main close-matches">
+        <p className="hint">These missed Your matches by one check. Add one to keep it, or mark Not for me.</p>
+        <ul className="close-list">
+          {jobs.map((item) => (
+            <li key={item.key} className={item.key === selected ? "is-selected" : ""}>
+              <div>
+                <button type="button" className="job-title" onClick={() => setSelected(item.key)}>{item.title}</button>
+                <span className="quiet"> {item.company} · {item.region || item.locations.join("; ")}</span>
+                <p className="quiet">{item.why}</p>
+              </div>
+              <span>
+                <button className="button" onClick={() => void add(item)}>Add to Your matches</button>
+                <button className="text-button" onClick={() => void skip(item)}>Not for me</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <QuickView open={Boolean(job)} onClose={() => setSelected(null)} title={job?.title ?? ""}
+        sub={job ? [job.company, job.region || job.locations.join("; ")].filter(Boolean).join(" · ") : null}
+        foot={job && <>
+          <External href={job.url} className="button primary" log={{ key: job.key, place: "close matches" }}>Open the posting <Icon name="external" /></External>
+          <button className="button" onClick={() => void add(job)}>Add to Your matches</button>
+          <button className="text-button" onClick={() => void skip(job)}>Not for me</button>
+        </>}>
+        {job && <CloseDetails job={job} />}
+      </QuickView>
+    </div>
+  );
+}
+
+function CloseDetails({ job }: { job: CloseMatch }) {
+  const description = useQuery({
+    queryKey: ["description", job.key],
+    queryFn: () => api<{ text: string | null }>(`description?key=${encodeURIComponent(job.key)}`),
+    staleTime: Infinity,
+  });
+  return (
+    <div className="details details-split">
+      <section className="sheet-section">
+        <p className="eyebrow">Why it's here</p>
+        <p>{job.kind}: {job.why}</p>
+      </section>
+      {job.rank && (
+        <section className="sheet-section">
+          <p className="eyebrow">Match</p>
+          <p>{job.rank.score}</p>
+        </section>
+      )}
+      <section className="sheet-section">
+        <h3>About the job</h3>
+        <dl className="facts">
+          <div><dt>Location</dt><dd>{job.locations.join("; ") || "Not listed"}</dd></div>
+          <div><dt>Region</dt><dd>{job.region || "Not listed"}</dd></div>
+        </dl>
+      </section>
+      <section className="sheet-section">
+        <h3>Description</h3>
+        {description.isLoading && <p className="hint">Loading the description</p>}
+        <ErrorNote error={description.error} />
+        {description.data && (description.data.text
+          ? <div className="reading">{tidy(description.data.text)}</div>
+          : <p className="hint">The description wasn't downloaded. Open the posting to read it.</p>)}
+      </section>
     </div>
   );
 }
@@ -313,25 +378,8 @@ function Matches({ applied }: { applied: boolean }) {
   const converting = convertState.key;
   const ai = useAi();
   const consent = useClaudeConsent();
-  const warnConvertSetup = useCallback(() => {
-    if (ai.data && !ai.data.resume_tex_found) {
-      toast("Upload a LaTeX resume (.tex) under Settings → Which jobs before converting.", "bad", {
-        label: "Open Settings",
-        run: () => go("settings", { tab: "jobs" }),
-        persist: true,
-      });
-      return true;
-    }
-    if (ai.data && !ai.data.key_set) {
-      toast("Set active an AI under Settings → Keys — Ollama is free locally (ollama.com), or use a cloud key.", "bad", {
-        label: "Open Keys",
-        run: () => go("settings", { tab: "keys" }),
-        persist: true,
-      });
-      return true;
-    }
-    return false;
-  }, [ai.data]);
+  const convertBlocked = Boolean(ai.data && (!ai.data.resume_tex_found || !ai.data.key_set));
+  const warnConvertSetup = useCallback(() => convertBlocked, [convertBlocked]);
   const openSavedResume = useCallback((saved: Pick<Tailored, "tex" | "pdf">, folder = false) => {
     const path = folder ? saved.tex : (saved.pdf || saved.tex);
     send("files/open", "POST", { path, folder })
@@ -401,16 +449,20 @@ function Matches({ applied }: { applied: boolean }) {
       toast(e instanceof Error ? e.message : "That folder didn't open.", "bad");
     }
   }, [openSavedResume]);
+  const [visibleCols, setVisibleCols] = useState<string[]>(() => loadPrefs("jobColumns", { cols: DEFAULT_JOB_COLUMNS }).cols);
+  useEffect(() => savePrefs("jobColumns", { cols: visibleCols }), [visibleCols]);
   const columns = useMemo(
     () => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), setWriting, withFit, picks, setPicks, {
       onConvert: convertResume,
       onOpen: openTailoredResume,
+      onPeek: openJob,
       convertingKey: converting,
       queuedKeys: convertState.queuedKeys,
       ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
-    }),
-    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, converting, convertState.queuedKeys, ai.data],
+      missingAi: Boolean(ai.data && !ai.data.key_set),
+    }).filter((column) => !column.id || visibleCols.includes(column.id) || column.id === "pick" || column.id === "title"),
+    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, visibleCols],
   );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
@@ -440,23 +492,23 @@ function Matches({ applied }: { applied: boolean }) {
       <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
       <div className="jobs-main">
       <div className="toolbar" role="search">
-        <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
-          placeholder="Title, company, place or stack" />
+        <span className="search-with-key">
+          <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
+            placeholder="Title, company, place or stack" />
+          <Kbd>/</Kbd>
+        </span>
         <PillSelect label="Found" value={filters.found} onChange={(found) => set({ found })} options={Object.keys(FOUND_CHOICES)}
           labels={FOUND_CHOICES} any="Any time" />
         <RegionFilter regions={meta.data?.regions.map((r) => r.name) ?? []} value={filters.regions} onChange={(regions) => set({ regions })} />
-        <PillSelect label="Fit" value={filters.fit} onChange={(fit) => set({ fit })} options={Object.keys(FIT_CHOICES)} labels={FIT_CHOICES} />
-        <PillSelect label="Status" value={filters.status} onChange={(status) => set({ status })}
-          options={(meta.data?.statuses ?? APPLICATION_STATUSES).filter((status) => status === "Skipped" || isApplication(status) === applied)} />
-        <PillSelect label="Outreach" value={filters.outreach} onChange={(outreach) => set({ outreach })}
-          options={["None", ...(meta.data?.outreach ?? [])]} />
-        <MoreFilters filters={filters} set={set} />
+        <MoreFilters filters={filters} set={set} applied={applied} statuses={meta.data?.statuses ?? APPLICATION_STATUSES}
+          outreach={meta.data?.outreach ?? []} />
         <span className="toolbar-end">
-          <span className="segmented" role="group" aria-label="Order">
-            <button aria-pressed={order === "found"} onClick={() => orderBy("found")}>Newest</button>
-            <button aria-pressed={order === "match"} onClick={() => orderBy("match")}>Best match</button>
-            {withFit && <button aria-pressed={order === "fit"} onClick={() => orderBy("fit")}>Fit</button>}
-          </span>
+          <SegmentedControl aria-label="Order">
+            <SegmentedControlItem aria-pressed={order === "found"} data-pressed={order === "found" ? "" : undefined} onClick={() => orderBy("found")}>Newest</SegmentedControlItem>
+            <SegmentedControlItem aria-pressed={order === "match"} data-pressed={order === "match" ? "" : undefined} onClick={() => orderBy("match")}>Best match</SegmentedControlItem>
+            {withFit && <SegmentedControlItem aria-pressed={order === "fit"} data-pressed={order === "fit" ? "" : undefined} onClick={() => orderBy("fit")}>Fit</SegmentedControlItem>}
+          </SegmentedControl>
+          <ColumnsMenu visible={visibleCols} withFit={withFit} onChange={setVisibleCols} />
           {jobs.data && <span className="num">{filters.found === "recent"
             ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
             : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>}
@@ -471,7 +523,8 @@ function Matches({ applied }: { applied: boolean }) {
       ) : null}
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
-        onConvertPicked={convertPicked} converting={Boolean(converting)} />}
+        onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
+        missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}
       {converting && convertProgressLabelText && (
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
@@ -507,12 +560,20 @@ function Matches({ applied }: { applied: boolean }) {
       ) : (
         <Table key={order} label={applied ? "Applied jobs" : "Your matches"} data={shown} columns={columns} rowKey={(j) => j.key} selected={selected}
           onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
-          rowClass={(j) => (j.open ? "" : "is-closed")} />
+          rowClass={(j) => (j.open ? "" : "is-closed")}
+          groupOf={order === "found" ? (j) => {
+            const id = foundGroup(j.found, lastRun);
+            const group = FOUND_GROUPS.find((item) => item.id === id)!;
+            const count = shown.filter((row) => foundGroup(row.found, lastRun) === id).length;
+            return { id, label: group.label, jewel: id === "run", detail: `${n(count)} ${count === 1 ? "job" : "jobs"}` };
+          } : undefined} />
       )}
       </div>
       <QuickView open={Boolean(job)} onClose={close} title={job?.title ?? ""}
         sub={job ? [job.company, job.region, job.posted ? `posted ${ago(job.posted)}` : `found ${ago(job.found)}`].join(" · ") : null}
-        foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => onEdit({ key: job.key, changes })} />}>
+        foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => onEdit({ key: job.key, changes })}
+          onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}
+          missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}>
         {job && <JobDetails job={job} onEdit={(changes) => onEdit({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
       </QuickView>
       </div>
@@ -524,48 +585,58 @@ function Matches({ applied }: { applied: boolean }) {
 /** Regions are several at once, so they get their own small menu of checkboxes. */
 function RegionFilter({ regions, value, onChange }: { regions: string[]; value: string[]; onChange: (v: string[]) => void }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useDismiss(box, open, () => setOpen(false));
-  const side = usePopSide(box, open);
   return (
-    <div className={`filter-pop ${side}`} ref={box}>
-      <span className={`pill-select ${value.length ? "is-set" : ""}`}>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className={`pill-select ${value.length ? "is-set" : ""}`} aria-label="Region">
         Region: <b>{value.length === 0 ? "Any" : value.length === 1 ? value[0] : `${value.length} regions`}</b>
-        <button className="pill-hit" aria-expanded={open} aria-label="Region" onClick={() => setOpen((o) => !o)} />
-      </span>
-      {open && (
-        <div className="popover" role="group" aria-label="Regions">
-          <div className="checks">
-            {regions.map((r) => (
-              <label key={r} className="check">
-                <input type="checkbox" checked={value.includes(r)}
-                  onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))} />
-                {r}
-              </label>
-            ))}
-          </div>
-          {value.length > 0 && <button className="text-button" style={{ alignSelf: "flex-start" }} onClick={() => onChange([])}>Any region</button>}
+      </PopoverTrigger>
+      <PopoverPopup align="start">
+        <div className="checks" role="group" aria-label="Regions">
+          {regions.map((r) => (
+            <label key={r} className="check">
+              <input type="checkbox" checked={value.includes(r)}
+                onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))} />
+              {r}
+            </label>
+          ))}
         </div>
-      )}
-    </div>
+        {value.length > 0 && <button className="text-button" onClick={() => onChange([])}>Any region</button>}
+      </PopoverPopup>
+    </Popover>
   );
 }
 
-function MoreFilters({ filters, set }: { filters: Filters; set: (p: Partial<Filters>) => void }) {
+function MoreFilters({ filters, set, applied, statuses, outreach }: {
+  filters: Filters; set: (p: Partial<Filters>) => void; applied: boolean; statuses: string[]; outreach: string[];
+}) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useDismiss(box, open, () => setOpen(false));
-  const side = usePopSide(box, open);
   return (
-    <div className={`filter-pop ${side}`} ref={box}>
-      <span className="pill-select">
-        More
-        <button className="pill-hit" aria-expanded={open} aria-label="More filters" onClick={() => setOpen((o) => !o)} />
-      </span>
-      {open && (
-        <div className="popover" role="group" aria-label="More filters">
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className="pill-select" aria-label="More filters">More filters</PopoverTrigger>
+      <PopoverPopup align="start">
+        <div className="more-filters" role="group" aria-label="More filters">
+          <label className="field-stack">Fit
+            <select aria-label="Fit" value={filters.fit} onChange={(e) => set({ fit: e.target.value })}>
+              <option value="">Any</option>
+              {Object.entries(FIT_CHOICES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label className="field-stack">Status
+            <select aria-label="Status" value={filters.status} onChange={(e) => set({ status: e.target.value })}>
+              <option value="">Any</option>
+              {statuses.filter((status) => status === "Skipped" || isApplication(status) === applied).map((status) => (
+                <option key={status}>{status}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field-stack">Outreach
+            <select aria-label="Outreach" value={filters.outreach} onChange={(e) => set({ outreach: e.target.value })}>
+              <option value="">Any</option>
+              {["None", ...outreach].map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
           <label className="field-stack">Level
-            <select value={filters.level} onChange={(e) => set({ level: e.target.value })}>
+            <select aria-label="Level" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
               <option value="">Any</option>
               {["Senior/Lead", "Mid", "Unlabelled"].map((o) => <option key={o}>{o}</option>)}
             </select>
@@ -591,12 +662,41 @@ function MoreFilters({ filters, set }: { filters: Filters; set: (p: Partial<Filt
             Show every posting of the same job
           </label>
         </div>
-      )}
-    </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
-function StatusSelect({ job, meta, onEdit, reveal = false }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; reveal?: boolean }) {
+const DEFAULT_JOB_COLUMNS = ["pick", "title", "match", "found", "decide", "do"];
+const COLUMN_CHOICES: { id: string; label: string; fitOnly?: boolean }[] = [
+  { id: "match", label: "Match" },
+  { id: "fit", label: "Fit", fitOnly: true },
+  { id: "found", label: "Found" },
+  { id: "company", label: "Company" },
+  { id: "pay", label: "Pay" },
+  { id: "decide", label: "Decide" },
+  { id: "status", label: "Status" },
+  { id: "outreach", label: "Outreach" },
+  { id: "do", label: "Convert and recruiter" },
+];
+
+function ColumnsMenu({ visible, withFit, onChange }: { visible: string[]; withFit: boolean; onChange: (cols: string[]) => void }) {
+  return (
+    <Menu>
+      <MenuTrigger className="button small">Columns</MenuTrigger>
+      <MenuPopup align="end">
+        {COLUMN_CHOICES.filter((item) => withFit || !item.fitOnly).map((item) => (
+          <MenuCheckboxItem key={item.id} checked={visible.includes(item.id)}
+            onCheckedChange={(checked) => onChange(checked ? [...visible, item.id] : visible.filter((id) => id !== item.id))}>
+            {item.label}
+          </MenuCheckboxItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function StatusSelect({ job, meta, onEdit, reveal = true }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; reveal?: boolean }) {
   return (
     <ApplicationStatus variant="triage" reveal={reveal} title={job.title} status={job.status} choices={meta?.statuses}
       onChange={(status) => onEdit({ status })} />
@@ -616,10 +716,12 @@ function OutreachSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; o
 type ConvertResume = {
   onConvert: (job: Job) => void;
   onOpen: (job: Job) => void;
+  onPeek: (key: string) => void;
   convertingKey: string | null;
   queuedKeys: string[];
   ready: boolean;
   missingTex: boolean;
+  missingAi: boolean;
 };
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
@@ -650,25 +752,26 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 112,
+      id: "title", header: "Title", accessorFn: (j) => j.title.toLowerCase(), size: 280,
       cell: (c) => {
-        const latest = fromRun(c.row.original.found, lastRun);
+        const job = c.row.original;
+        const latest = fromRun(job.found, lastRun);
+        const pay = job.pay ? formatCompactPay(job.pay) : null;
+        const place = job.locations[0] || job.region;
         return (
-          <span className={`found-cell num ${latest ? "is-latest" : ""}`} title={`${latest ? "From your last run. " : ""}Found ${when(c.row.original.found)}`}>
-            {latest && <span className="jewel" aria-label="From your last run" />}
-            {foundAt(c.row.original.found)}
+          <span className="cell-stack">
+            <span className="cell-main wraps">
+              {latest && <span className="jewel" aria-label="From your last run" />}
+              <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); convert.onPeek(job.key); }}>{job.title}</button>
+            </span>
+            <span className="cell-sub">
+              {[job.company, place].filter(Boolean).join(" · ")}
+              {pay && <> · <span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</>}
+            </span>
+            <Flags job={job} />
           </span>
         );
       },
-    },
-    {
-      id: "title", header: "Title", accessorFn: (j) => j.title.toLowerCase(), size: 280,
-      cell: (c) => (
-        <span className="cell-stack">
-          <span className="cell-main wraps"><External href={c.row.original.url} log={{ key: c.row.original.key, place: "matches" }}>{c.row.original.title}</External></span>
-          <Flags job={c.row.original} />
-        </span>
-      ),
     },
     {
       id: "company", header: "Company", accessorFn: (j) => j.company.toLowerCase(), size: 152,
@@ -680,13 +783,27 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       ),
     },
     {
-      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 128, sortDescFirst: true,
+      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 88, sortDescFirst: true,
       cell: (c) => <MatchCell job={c.row.original} />,
     },
     ...(withFit ? [{
       id: "fit", header: "Fit", accessorFn: (j: Job) => j.fit?.score ?? -1, size: 124, sortDescFirst: true,
       cell: (c: { row: { original: Job } }) => <FitBadge fit={c.row.original.fit} />,
     }] : []),
+    {
+      id: "found", header: "Found", accessorFn: (j) => j.found ?? "", size: 128,
+      cell: (c) => {
+        const latest = fromRun(c.row.original.found, lastRun);
+        const found = c.row.original.found;
+        const stamp = found && foundAt(found) === "Yesterday" ? `Yesterday ${when(found).replace(/^yesterday /, "")}` : foundAt(found);
+        return (
+          <span className={`found-cell cell-stack ${latest ? "is-latest" : ""}`} title={`${latest ? "From your last run. " : ""}Found ${when(found)}`}>
+            <span className="cell-main num">{found ? `Found ${stamp}` : ""}</span>
+            <span className="cell-sub">{postedAge(c.row.original.posted)}</span>
+          </span>
+        );
+      },
+    },
     {
       id: "pay", header: "Pay", accessorFn: (j) => j.pay?.max ?? -1, size: 148, sortDescFirst: true, meta: { num: true },
       cell: (c) => {
@@ -701,6 +818,10 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
+      id: "decide", header: "Decide", size: 168, enableSorting: false,
+      cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
+    },
+    {
       id: "status", header: "Status", accessorKey: "status", size: 188,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
@@ -709,70 +830,67 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => <OutreachSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
-      id: "convert", header: "Resume", size: 168, enableSorting: false,
+      id: "do", header: "Do", size: 220, enableSorting: false,
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;
         const queued = convert.queuedKeys.includes(job.key);
+        const blocked = convert.missingTex || convert.missingAi;
+        const convertLabel = busy ? "Converting" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Convert";
         return (
-          <span className="resume-cell">
-            {job.tailored && !busy && (
-              <>
-                <button
-                  type="button"
-                  className="text-button convert-resume"
-                  title="Open the folder with the converted resume"
-                  aria-label={`Open folder with converted resume for ${job.title}`}
-                  onClick={(e) => { e.stopPropagation(); convert.onOpen(job); }}
-                >
-                  Open
-                </button>
-                <span className="resume-cell-sep" aria-hidden="true" />
-              </>
+          <span className="do-cell">
+            {job.tailored && !busy && !blocked ? (
+              <button type="button" className="text-button convert-resume"
+                aria-label={`Ready: Open PDF for ${job.title}`}
+                onClick={(e) => { e.stopPropagation(); convert.onOpen(job); }}>
+                Ready: Open PDF
+              </button>
+            ) : (
+              <BlockedAction
+                blocked={blocked && !busy && !queued}
+                className={`button small convert-resume ${blocked ? "needs-tex" : ""}`}
+                label={convert.missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+                reason={convert.missingTex
+                  ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+                  : "Convert needs an active AI. Set one under Settings, Keys."}
+                actionLabel={convert.missingTex ? "Add resume" : "Add key"}
+                onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
+                onClick={() => convert.onConvert(job)}
+              >
+                <Icon name="folder" size={16} />
+                {convertLabel}
+              </BlockedAction>
             )}
-            <button
-              type="button"
-              className={`text-button convert-resume ${convert.missingTex ? "needs-tex" : ""}`}
-              disabled={busy || queued}
-              title={convert.missingTex
-                ? "Needs a LaTeX resume (.tex) under Settings → Which jobs"
-                : queued
-                  ? "Waiting in the Convert queue"
-                  : job.tailored
-                    ? "Convert your resume again for this posting"
-                    : convert.convertingKey
-                      ? "Add this posting to the Convert queue"
-                      : "Rewrite your LaTeX resume for this posting"}
-              aria-label={convert.missingTex
-                ? `Convert resume for ${job.title} (needs a .tex upload)`
-                : queued
-                  ? `Convert queued for ${job.title}`
-                  : `${job.tailored ? "Convert resume again" : "Convert resume"} for ${job.title}`}
-              onClick={(e) => { e.stopPropagation(); convert.onConvert(job); }}
-            >
-              {busy ? "Converting…" : queued ? "Queued" : convert.missingTex ? (
-                <><Icon name="alert" size={13} /> Convert</>
-              ) : job.tailored ? "Convert again" : "Convert"}
-            </button>
+            <RecruiterCell job={job} onMessage={() => onMessage(job.key)} />
           </span>
         );
       },
-    },
-    {
-      id: "recruiter", header: "Recruiter", size: 104, sortDescFirst: true,
-      accessorFn: (j) => (j.recruiter?.state === "found" ? 2 : j.recruiter ? 0 : 1),
-      cell: (c) => <RecruiterCell job={c.row.original} onMessage={() => onMessage(c.row.original.key)} />,
     },
   ];
 }
 
 /** The sheet's foot: the one thing to do next, anchored low, and where the application stands. */
-function JobFoot({ job, meta, onEdit }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void }) {
+function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
+  job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
+}) {
   return (
     <>
       <External href={job.url} className="button primary" log={{ key: job.key, place: "job details" }}>Open the posting <Icon name="external" /></External>
       <StatusSelect reveal job={job} meta={meta} onEdit={onEdit} />
       <OutreachSelect job={job} meta={meta} onEdit={onEdit} />
+      <BlockedAction
+        blocked={convertBlocked}
+        className="button small"
+        label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+        reason={missingTex
+          ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+          : "Convert needs an active AI. Set one under Settings, Keys."}
+        actionLabel={missingTex ? "Add resume" : "Add key"}
+        onAction={() => go("settings", { tab: missingTex ? "jobs" : "keys" })}
+        onClick={onConvert}
+      >
+        Convert
+      </BlockedAction>
     </>
   );
 }
@@ -812,12 +930,14 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
     staleTime: Infinity,
   });
   return (
-    <div className="details">
-      <FitPanel job={job} />
+    <div className="details details-split">
+      <div className="details-col">
       <WhyMatched job={job} />
+      <FitPanel job={job} />
       <MatchReasons job={job} />
       <GapList gaps={description.data?.gaps} />
       <section className="sheet-section" aria-label="About the job">
+        <h3>About the job</h3>
         <dl className="facts">
           {job.pay && <div><dt>Pay</dt><dd>{payText(job.pay)} <span className="quiet">({job.pay.text})</span></dd></div>}
           {job.workplace && <div><dt>Where you work</dt><dd>{WORKPLACES[job.workplace]}</dd></div>}
@@ -825,7 +945,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
             <div><dt>Experience</dt><dd>Asks for {job.years}+ years{job.years_over ? ", more than you set in Settings" : ""}</dd></div>
           )}
           {job.relocation != null && <div><dt>Relocation</dt><dd>{job.relocation ? "Help offered" : "Not offered"}</dd></div>}
-          {(job.work_auth ?? []).length > 0 && <div><dt>Work permit</dt><dd>{job.work_auth!.map((a) => a.label).join(", ")}</dd></div>}
+          <div><dt>Work permit</dt><dd>{(job.work_auth ?? []).length ? job.work_auth!.map((a) => a.label).join(", ") : "Not stated"}</dd></div>
           {(job.reposted || job.long_open) && (
             <div><dt>History</dt><dd>{[job.reposted && "Posted here before under the same title",
               job.long_open && `Open for ${job.open_days} days`].filter(Boolean).join(". ")}</dd></div>
@@ -837,18 +957,20 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
           <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
           {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
           <div><dt>Board</dt><dd>{job.provider}</dd></div>
-          {!job.open && <div><dt>Closed</dt><dd>{day(job.closed)}</dd></div>}
+          <div><dt>Closed</dt><dd>{job.open ? "Still open" : (day(job.closed) || "Closed")}</dd></div>
         </dl>
       </section>
+      </div>
+      <div className="details-col">
+      <ResumePanel job={job} />
+      <RecruiterPanel job={job} onMessage={onMessage} />
+      <PeoplePanel job={job} />
       <section className="sheet-section" aria-labelledby="notes-title">
         <h3 id="notes-title">Your notes</h3>
         <textarea value={notes} rows={3} aria-labelledby="notes-title" placeholder="Who referred you, the salary they mentioned, the next step"
           onChange={(e) => setNotes(e.target.value)} onBlur={() => notesChanged && onEdit({ notes })} />
         {notesChanged && <p className="hint" style={{ marginTop: 8 }}>Saved when you click outside the box.</p>}
       </section>
-      <ResumePanel job={job} />
-      <RecruiterPanel job={job} onMessage={onMessage} />
-      <PeoplePanel job={job} />
       <section className="sheet-section" aria-labelledby="desc-title">
         <h3 id="desc-title">Description</h3>
         {description.isLoading && <p className="hint">Loading the description</p>}
@@ -857,6 +979,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
           ? <div className="reading">{tidy(description.data.text)}</div>
           : <p className="hint">The description wasn't downloaded. Open the posting to read it.</p>)}
       </section>
+      </div>
     </div>
   );
 }
@@ -1063,12 +1186,19 @@ function ResumePanel({ job }: { job: Job }) {
         </p>
       )}
       <div className="file-actions convert-actions">
-        <button className="button small" onClick={() => void run()} disabled={!ready || converting || queued}
-          title={ai.data && !ai.data.resume_tex_found ? "Upload a LaTeX resume (.tex) under Settings → Which jobs first"
-            : queued ? "Waiting in the Convert queue"
-            : convertState.busy && !converting ? "Add this posting to the Convert queue" : undefined}>
-          {converting ? "Writing your resume, about a minute" : queued ? "Queued" : t ? "Convert again" : "Convert resume"}
-        </button>
+        <BlockedAction
+          blocked={Boolean(ai.data && !ready)}
+          className="button small"
+          label={ai.data && !ai.data.resume_tex_found ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+          reason={ai.data && !ai.data.resume_tex_found
+            ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+            : "Convert needs an active AI. Set one under Settings, Keys."}
+          actionLabel={ai.data && !ai.data.resume_tex_found ? "Add resume" : "Add key"}
+          onAction={() => go("settings", { tab: ai.data && !ai.data.resume_tex_found ? "jobs" : "keys" })}
+          onClick={() => { if (!converting && !queued) void run(); }}
+        >
+          {converting ? "Converting" : queued ? "Queued" : t ? "Convert again" : "Convert resume"}
+        </BlockedAction>
         {converting && <LineProgress share={null} label="Writing your resume" />}
       </div>
     </section>

@@ -39,7 +39,7 @@ from . import skills as skills_module
 from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups, skill_idf_table
-from .counts import match_counts
+from .counts import match_counts, your_matches_count
 from .filters import find_close_matches, prune_unacted, level_for
 from .spreadsheet import csv_text
 from . import analytics
@@ -1030,9 +1030,13 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         provider = s.get("provider", "serper")
         key_names = {"serper": "SERPER_API_KEY", "brave": "BRAVE_API_KEY", "serpapi": "SERPAPI_API_KEY"}
         run_times = clocks(cfg, state)
+        texts = _job_texts(cfg, jobs)
+        counts = match_counts(jobs, texts=texts)
+        # Same first copy as GET /api/jobs, so the badge matches the default Your matches table.
+        counts["your_matches"] = your_matches_count(jobs, ranked(cfg, jobs)[3], texts, now)
         return {
             "last_run": state.get("last_run"), **{name: run_times[name] for name in CLOCKS}, "edits_in": edits_in(cfg),
-            "jobs": {**match_counts(jobs, texts=_job_texts(cfg, jobs)),
+            "jobs": {**counts,
                      "new_24h": sum(1 for j in jobs.values()
                                     if (parse_date(j.get("found")) or now) > now - dt.timedelta(hours=24))},
             "companies": {"listed": len(rows), "enabled": enabled, "results": dict(results)},

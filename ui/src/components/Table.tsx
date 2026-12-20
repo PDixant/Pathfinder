@@ -77,6 +77,8 @@ type Props<T extends RowData> = {
   paged?: boolean; // show the rows a page at a time, with a pager below
   /** row: J/K/Enter while a row is focused. page: the screen owns J/K and the shortcuts, so a click is not required first. */
   keys?: "row" | "page";
+  /** When set, insert a header before each run of rows that share a group. */
+  groupOf?: (row: T) => { id: string; label: string; detail?: string; jewel?: boolean } | null;
 };
 
 /** Numbers right-aligned in tabular figures: set meta: { num: true } on the column. */
@@ -91,7 +93,7 @@ const moveRow = (row: HTMLElement, delta: number) => {
 
 export function Table<T extends RowData>({
   data, columns, rowKey, selected, onOpen, initialSort = [], rowClass, sortable = true, flexColumn = "title", label, paged = false,
-  keys = "row",
+  keys = "row", groupOf,
 }: Props<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [size, setSize] = usePageSize();
@@ -160,7 +162,19 @@ export function Table<T extends RowData>({
           ))}
         </thead>
         <tbody>
-          {table.getRowModel().rows.map((row) => (
+          {table.getRowModel().rows.flatMap((row, index, rows) => {
+            const group = groupOf?.(row.original) ?? null;
+            const prev = index > 0 ? groupOf?.(rows[index - 1].original) ?? null : null;
+            const header = group && group.id !== prev?.id ? (
+              <tr key={`group-${group.id}`} className="job-group">
+                <td colSpan={columns.length}>
+                  {group.jewel && <span className="jewel" aria-label="From your last run" />}
+                  <span className="job-group-label">{group.label}</span>
+                  {group.detail && <span className="quiet">{group.detail}</span>}
+                </td>
+              </tr>
+            ) : null;
+            const body = (
             <tr key={row.id} data-key={row.id} className={`${row.id === selected ? "is-selected" : ""} ${rowClass ? rowClass(row.original) : ""}`}
               tabIndex={onOpen ? 0 : undefined}
               aria-selected={onOpen ? row.id === selected : undefined}
@@ -190,7 +204,9 @@ export function Table<T extends RowData>({
                 </td>
               ))}
             </tr>
-          ))}
+            );
+            return header ? [header, body] : [body];
+          })}
         </tbody>
       </table>
     </div>

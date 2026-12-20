@@ -90,3 +90,35 @@ export function foundAt(iso: string | null | undefined): string {
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
   return dayFmt.format(d);
 }
+
+/** Posted age on a Your matches row. Missing dates stay named. */
+export function postedAge(iso: string | null | undefined): string {
+  if (!iso) return "No date on the posting";
+  const text = ago(iso);
+  return text ? `Posted ${text}` : "No date on the posting";
+}
+
+export type FoundGroupId = "run" | "today" | "yesterday" | "week" | "older";
+
+export const FOUND_GROUPS: { id: FoundGroupId; label: string }[] = [
+  { id: "run", label: "New this run" },
+  { id: "today", label: "Earlier today" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "week", label: "This week" },
+  { id: "older", label: "Older" },
+];
+
+/** Newest-sort buckets for Your matches. Last-run jobs stay in New this run. */
+export function foundGroup(found: string | null | undefined, lastRun: string | null | undefined): FoundGroupId {
+  if (fromRun(found, lastRun)) return "run";
+  if (!found) return "older";
+  const d = new Date(found);
+  if (Number.isNaN(d.getTime())) return "older";
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "today";
+  if (d.toDateString() === yesterday.toDateString()) return "yesterday";
+  if (Date.now() - d.getTime() <= 7 * 86_400_000) return "week";
+  return "older";
+}

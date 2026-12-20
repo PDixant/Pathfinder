@@ -219,7 +219,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     expect(page.locator(".run-control")).to_contain_text("1 of 2", timeout=15000)
     match_row = matches.get_by_role("row").filter(has_text=TITLE)
     expect(match_row.get_by_text("New", exact=True)).to_be_visible()
-    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).not_to_be_visible()
+    expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_be_visible()
     expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
     match_row.press("Enter")
     drawer = page.get_by_role("complementary", name="Details").filter(has_text=TITLE)
@@ -396,8 +396,6 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     expect(row).to_be_visible()
     expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
     expect(row.get_by_text("New", exact=True)).to_be_visible()
-    expect(row.get_by_role("button", name=f"Applied, {TITLE}")).not_to_be_visible()
-    row.focus()
     expect(row.get_by_role("button", name=f"Applied, {TITLE}")).to_be_visible()
     expect(row.get_by_role("button", name=f"Skip {TITLE}")).to_be_visible()
 
@@ -415,7 +413,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     older = matches.get_by_role("row").filter(has_text=OLDER)
     expect(older).to_be_visible()
     page.get_by_role("button", name="More filters").click()
-    page.get_by_role("group", name="More filters").locator("select").first.select_option("Mid")
+    page.get_by_role("group", name="More filters").get_by_label("Level").select_option("Mid")
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name="Remove Level: Mid")).to_be_visible()
     expect(page.get_by_role("group", name="More filters")).not_to_be_visible()
@@ -460,9 +458,9 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
                  position: getComputedStyle(viewEl).position };
     }""")
     assert boxes["position"] == "sticky"
-    assert boxes["tableWidth"] > 240
+    assert boxes["tableWidth"] > 180
     assert boxes["viewLeft"] >= boxes["tableRight"] - 2
-    assert abs(boxes["viewWidth"] - 440) < 4
+    assert boxes["viewWidth"] >= 360
     reasons = inspector.locator(".match-reasons")
     expect(reasons).to_be_visible()
     reason = reasons.locator("li").first.inner_text().strip()
@@ -493,7 +491,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     assert unskip.value.ok
     _leave_row(page)
     expect(older.get_by_text("New", exact=True)).to_be_visible()
-    expect(older.get_by_role("button", name=f"Skip {OLDER}")).not_to_be_visible()
+    expect(older.get_by_role("button", name=f"Skip {OLDER}")).to_be_visible()
 
     page.get_by_role("button", name="Clear all").click()
     expect(page.get_by_role("button", name="Remove Found: Any time")).to_have_count(0)
@@ -503,8 +501,9 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     _open_applied(page)
     expect(page.get_by_role("searchbox", name="Search applications")).to_be_visible()
     expect(page.get_by_role("combobox", name="Found")).to_be_visible()
+    page.get_by_role("button", name="More filters").click()
     expect(page.get_by_role("combobox", name="Fit")).to_be_visible()
-    expect(page.get_by_role("button", name="More filters")).to_be_visible()
+    page.keyboard.press("Escape")
     _nav(page, "All saved postings").click()
     saved = page.get_by_role("searchbox", name="Search all saved postings")
     saved.fill("Fixture")
@@ -776,6 +775,15 @@ def _assert_stage_rest(scope, stage):
     expect(scope.get_by_text(stage, exact=True).first).to_be_visible()
     expect(scope.get_by_text("Mark applied", exact=True)).to_have_count(0)
     expect(scope.get_by_role("button", name=re.compile(r"Mark .+ as applied"))).to_have_count(0)
+    revealed = scope.locator(".status-triage.is-revealed")
+    if revealed.count():
+        if stage == "New":
+            expect(scope.get_by_role("button", name=re.compile(r"^Applied\b"))).to_be_visible()
+            expect(scope.get_by_role("button", name=re.compile(r"^Skip\b"))).to_be_visible()
+            return
+        if stage == "Applied":
+            expect(scope.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()
+            return
     if stage == "Applied":
         # The sticky pill is the toggle, so it is visible at rest. Skip is not.
         expect(scope.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()

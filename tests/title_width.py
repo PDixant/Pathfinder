@@ -62,7 +62,7 @@ def measure() -> list[dict]:
                         page.set_viewport_size({"width": width, "height": HEIGHT})
                         page.wait_for_timeout(150)
                         closed = _title_width(page)
-                        page.get_by_role("row").filter(has_text=TITLE).click()
+                        page.get_by_role("row").filter(has_text=TITLE).locator("button.job-title").click()
                         page.locator(".quick-view").wait_for()
                         opened = _title_width(page)
                         page.keyboard.press("Escape")

@@ -550,15 +550,16 @@ button.status-badge.is-skipped:focus-visible {
 }
 .status-triage { position: relative; }
 .status-actions { display: none; align-items: center; gap: 4px; }
+.status-triage.is-revealed .status-actions { flex-wrap: wrap; max-width: 100%; }
 .status-triage.is-revealed .status-actions,
 .status-triage.is-open .status-actions,
 tr:hover .status-triage .status-actions,
 tr:focus .status-triage .status-actions,
 tr:focus-within .status-triage .status-actions { display: inline-flex; }
-tr:hover .status-triage.is-new .status-badge,
-tr:focus .status-triage.is-new .status-badge,
-tr:focus-within .status-triage.is-new .status-badge,
-.status-triage.is-new.is-open .status-badge {
+tr:hover .status-triage.is-new:not(.is-revealed) .status-badge,
+tr:focus .status-triage.is-new:not(.is-revealed) .status-badge,
+tr:focus-within .status-triage.is-new:not(.is-revealed) .status-badge,
+.status-triage.is-new.is-open:not(.is-revealed) .status-badge {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
@@ -829,7 +830,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .cell-stack { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-stack > .cell-main.wraps { white-space: normal; overflow-wrap: break-word; word-break: normal; }
-.data th.col-title, .data td.col-title { min-width: 220px; width: 32%; }
+.data th.col-title, .data td.col-title { min-width: 240px; width: 36%; }
 #finding-title { scroll-margin-top: calc(var(--bar) + 16px); }
 .cell-main { font: 500 14px/20px var(--font-sans); color: var(--text); }
 .cell-sub { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
@@ -901,13 +902,17 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .quick-view .sheet-head h2 { font: 400 24px/30px var(--font-display); }
 .quick-view .sheet-body { padding: 0 var(--s5) var(--s5); }
 .quick-view .sheet-foot { padding: var(--s4) var(--s5); }
-.jobs-workspace.has-inspector .col-found,
-.jobs-workspace.has-inspector .col-recruiter,
+.jobs-workspace.has-inspector .col-match,
+.jobs-workspace.has-inspector .col-fit,
 .jobs-workspace.has-inspector .col-pay,
 .jobs-workspace.has-inspector .col-outreach,
-.jobs-workspace.has-inspector .col-convert { display: none; }
-.jobs-workspace.has-inspector .col-title { min-width: 200px; width: 46%; }
-.jobs-workspace.has-inspector .col-company { min-width: 120px; }
+.jobs-workspace.has-inspector .col-status,
+.jobs-workspace.has-inspector .col-decide,
+.jobs-workspace.has-inspector .col-do,
+.jobs-workspace.has-inspector .col-pick { display: none; }
+.jobs-workspace.has-inspector .col-title { min-width: 180px; width: 58%; }
+.jobs-workspace.has-inspector .col-company { min-width: 100px; }
+.jobs-workspace.has-inspector .col-found { display: table-cell; min-width: 88px; }
 .resume-cell { display: inline-flex; align-items: center; gap: var(--s3); white-space: nowrap; }
 .resume-cell-sep {
   display: inline-block; width: 1px; height: 14px; flex: 0 0 auto;
@@ -922,10 +927,9 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .convert-actions .line-progress { width: 100%; }
 .saved-path { margin-top: var(--s3); overflow-wrap: anywhere; }
 .saved-path code { font: 400 12px/18px var(--font-mono); color: var(--text); }
-@media (max-width: 1500px) {
-  .jobs-workspace.has-inspector .col-match,
-  .jobs-workspace.has-inspector .col-fit,
-  .jobs-workspace.has-inspector .col-status { display: none; }
+@media (min-width: 1280px) {
+  .jobs-workspace.has-inspector .quick-view { flex-basis: min(640px, 52%); width: min(640px, 52%); }
+  .details-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
 }
 @media (max-width: 1280px) {
   .jobs-workspace.has-inspector .quick-view { flex-basis: 360px; width: 360px; }
@@ -1499,14 +1503,15 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
   .data .col-outreach { display: none; } /* still in each job's details */
 }
 @media (max-width: 1280px) {
-  .data .col-found, .data .col-outreach, .data .col-posted { display: none; }
-  .jobs-main .col-pay, .jobs-main .col-convert, .jobs-main .col-recruiter { display: none; }
+  .data .col-outreach, .data .col-posted { display: none; }
+  .jobs-main .col-pay { display: none; }
 }
 @media (max-width: 1100px) {
   .jobs-main .col-match, .jobs-main .col-fit { display: none; }
 }
 @media (max-width: 1000px) {
   .data .col-pay, .data .col-score, .data .col-where { display: none; }
+  .jobs-main .col-found { display: none; }
 }
 @media (max-width: 1180px) {
   .dash-grid, .settings-layout { grid-template-columns: minmax(0, 1fr); }
@@ -1881,3 +1886,32 @@ table.data[aria-label="Found on Google"] { min-width: 780px; } /* on a phone it 
 :root[data-paint-choice="utthana"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
 :root[data-paint-choice="utthana"] :is(.eyebrow, .badge) { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
 :root[data-paint-choice="utthana"]:not([data-theme="dark"]) .shell :is(.segmented, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected) { --text-secondary: #5E5C62; --text-tertiary: #5E5C62; }
+
+/* Phase 2 Jobs */
+.page-head.with-tabs { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s4) var(--s6); }
+.jobs-windows { margin-left: auto; font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+.search-with-key { display: inline-flex; align-items: center; gap: var(--s2); }
+.job-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.job-title:hover { text-decoration: underline; text-decoration-color: var(--light); }
+.job-group td { height: 36px; background: var(--fill-sunken, var(--surface-sunken)); font: 500 13px/18px var(--font-sans); }
+.job-group-label { margin-right: var(--s3); }
+.do-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); width: 100%; min-width: 0; white-space: normal; }
+.do-cell > * { flex: 0 0 auto; }
+.data td.col-do { height: auto; min-height: var(--row-h, 52px); overflow: visible; }
+.convert-resume.is-blocked, .recruiter-find.is-blocked, .button.is-blocked {
+  border-style: dashed; border-color: var(--caution); color: var(--caution-text, var(--text-secondary));
+  background: var(--surface);
+}
+.blocked-card { max-width: 300px; }
+.blocked-title { font: 500 14px/20px var(--font-sans); color: var(--text); margin: 0 0 var(--s2); }
+.blocked-actions { display: flex; gap: var(--s3); align-items: center; margin-top: var(--s4); }
+.more-filters { display: grid; gap: var(--s4); min-width: 220px; }
+.data td.col-title .cell-sub { overflow: visible; white-space: normal; }
+.data td.col-title .pay-range, .data td.col-title .pay-unit { white-space: nowrap; }
+.data td.col-do { overflow: visible; }
+.data td.col-decide { overflow: hidden; }
+.data td.col-decide .status-triage,
+.data td.col-decide .status-actions { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 4px; }
+@media (max-width: 1000px) {
+  .jobs-workspace.has-inspector .jobs-main .col-found { display: table-cell; }
+}

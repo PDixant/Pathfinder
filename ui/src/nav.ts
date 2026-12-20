@@ -20,12 +20,11 @@ export const NAV = {
   closeMatches: "Close matches",
 } as const;
 
-/** Jobs badge and Your matches tab. Applied rows stay on that table, so this uses
- *  open_including_applications. The default table also keeps Last 5 days and folds
- *  repeats, and no summary field is that filtered row count. */
+/** Jobs badge and Your matches tab. Same default table rows: Applied stays,
+ *  closed and folded repeats stay out, Found is the last 5 days. */
 export function yourMatchesCount(summary: Summary | undefined): number | undefined {
   if (!summary) return undefined;
-  return summary.jobs.open_including_applications ?? summary.jobs.matches ?? summary.jobs.open;
+  return summary.jobs.your_matches ?? summary.jobs.open_including_applications ?? summary.jobs.matches ?? summary.jobs.open;
 }
 
 export function crumbFor(screen: Screen, params: URLSearchParams): string {

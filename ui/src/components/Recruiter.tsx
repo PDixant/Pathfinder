@@ -7,6 +7,7 @@ import { toast } from "../live";
 import { go } from "../router";
 import { attempt, DraftForm, ExecutiveNote, useRefresh } from "../screens/Outreach";
 import { ErrorNote, External, Icon, Skeleton, Spinner } from "./bits";
+import { BlockedAction } from "./BlockedAction";
 import { useClaudeConsent } from "./ClaudeConsent";
 
 const copyEmail = (email: string) =>
@@ -39,11 +40,28 @@ export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => v
   if (r?.state === "looking") {
     return <button className="recruiter-looking" onClick={onMessage} aria-label={`Looking for a recruiter at ${job.company}`}><Spinner />Looking</button>;
   }
+  if (missingKey && !r) {
+    return (
+      <BlockedAction
+        blocked
+        className="text-button recruiter-find"
+        label={`Find recruiter needs a Hunter key for ${job.company}`}
+        reason="Find recruiter needs a Hunter key"
+        actionLabel="Add key"
+        onAction={() => go("settings", { tab: "keys" })}
+        onClick={onMessage}
+      >
+        <Icon name="people" size={16} />
+        Find recruiter
+      </BlockedAction>
+    );
+  }
   return (
     <button className="text-button recruiter-find" onClick={onMessage}
       aria-label={r ? `No recruiter found at ${job.company}: see other ways`
-        : missingKey ? `Hunter key missing for ${job.company}` : `Find a recruiter at ${job.company}`}>
-      {r ? "None found" : missingKey ? "No Hunter key" : "Find"}
+        : `Find recruiter at ${job.company}`}>
+      <Icon name="people" size={16} />
+      {r ? "None found" : "Find recruiter"}
     </button>
   );
 }
@@ -58,16 +76,17 @@ export function LookingUp({ jobs }: { jobs: Job[] }) {
   );
 }
 
-const SUGGEST_DAYS = 3;
 const companiesOf = (jobs: Job[]) => [...new Set(jobs.map((j) => j.company))];
 
 /** Choosing who to look up: what's ticked, what it costs, and what to do next. With nothing ticked,
  *  it offers to tick the best recent matches, as many as fits today's share of the month's credits. */
-export function PickBar({ shown, picked, setPicked, onConvertPicked, converting }: {
+export function PickBar({ shown, picked, setPicked, onConvertPicked, converting, convertBlocked, missingTex }: {
   shown: Job[]; picked: Job[]; setPicked: (keys: string[]) => void;
   /** Convert a LaTeX resume for each ticked job. Optional so other screens can omit it. */
   onConvertPicked?: (jobs: Job[]) => Promise<void>;
   converting?: boolean;
+  convertBlocked?: boolean;
+  missingTex?: boolean;
 }) {
   const credits = useQuery({ queryKey: ["hunter-credits"], queryFn: () => api<HunterCredits>("outreach/credits") });
   const refresh = useRefresh();
@@ -75,20 +94,16 @@ export function PickBar({ shown, picked, setPicked, onConvertPicked, converting 
   const c = credits.data;
   const byMatch = (a: Job, b: Job) => (b.rank?.score ?? 0) - (a.rank?.score ?? 0);
   const working = busy || Boolean(converting);
-  if (!c && !picked.length) return null;
-
   if (!picked.length) {
-    if (!c) return null;
-    const recent = shown.filter((j) => j.open && !j.recruiter && !j.outreach && j.status === "New" && j.found
-      && Date.now() - new Date(j.found).getTime() < SUGGEST_DAYS * 86_400_000).sort(byMatch);
-    const companies = companiesOf(recent);
-    const count = Math.min(c.today, companies.length);
-    if (!c.key_set || c.auto || !count || shown.some((j) => j.recruiter?.state === "looking")) return null;
+    const newest = [...shown].filter((j) => j.open).sort((a, b) => (b.found || "").localeCompare(a.found || ""));
+    const companies = companiesOf(newest);
+    const count = Math.min(c?.today || companies.length, companies.length);
+    if (!count) return null;
     return (
       <p className="pick-hint">
-        {plural(companies.length, "recent company has", "recent companies have")} no recruiter yet. Tick the jobs you want, or{" "}
-        <button className="text-button" onClick={() => setPicked(companies.slice(0, count).map((name) => recent.find((j) => j.company === name)!.key))}>
-          tick your best {count === 1 ? "match" : `${n(count)} matches`}
+        Nothing ticked?{" "}
+        <button className="text-button" onClick={() => setPicked(companies.slice(0, count).map((name) => newest.find((j) => j.company === name)!.key))}>
+          Pick the newest job at each of the top {n(count)} companies
         </button>
       </p>
     );
@@ -117,23 +132,41 @@ export function PickBar({ shown, picked, setPicked, onConvertPicked, converting 
   }
   return (
     <div className="pick-bar" role="region" aria-label="Picked jobs">
-      <span><strong>{plural(picked.length, "job")}</strong> at {plural(companiesOf(picked).length, "company", "companies")}</span>
+      <span><strong>{n(picked.length)} picked</strong></span>
       {onConvertPicked && (
-        <button className="button small primary" type="button" disabled={busy}
-          onClick={() => void onConvertPicked(best)}
-          title={converting
-            ? "Add the ticked postings to the Convert queue (one AI request each)"
-            : "Rewrite your LaTeX resume for each ticked posting (uses one AI request each)"}>
-          {converting ? `Queue ${plural(picked.length, "resume")}` : `Convert ${plural(picked.length, "resume")}`}
-        </button>
+        <BlockedAction
+          blocked={Boolean(convertBlocked)}
+          className="button small primary"
+          label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+          reason={missingTex
+            ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+            : "Convert needs an active AI. Set one under Settings, Keys."}
+          actionLabel={missingTex ? "Add resume" : "Add key"}
+          onAction={() => go("settings", { tab: missingTex ? "jobs" : "keys" })}
+          onClick={() => { if (!busy) void onConvertPicked(best); }}
+        >
+          {converting ? "Queue resumes" : "Convert resumes"}
+        </BlockedAction>
       )}
       {c && toFind.length > 0 && (c.key_set ? (
         <>
-          <button className={`button small ${onConvertPicked ? "" : "primary"}`} onClick={find} disabled={working || toFind.length > c.left}>Find {plural(toFind.length, "recruiter")}</button>
+          <button className={`button small ${onConvertPicked ? "" : "primary"}`} onClick={find} disabled={working || toFind.length > c.left}>Find recruiters</button>
           <span className="hint">{toFind.length > c.left ? `You have ${n(c.left)} Hunter credits left this month. Pick fewer.`
             : `Up to ${n(toFind.length)} of your ${n(c.left)} credits left this month, one for each company.`}</span>
         </>
-      ) : <button className="text-button" onClick={() => go("settings", { tab: "keys" })}>Add a Hunter key to find recruiters</button>)}
+      ) : (
+        <BlockedAction
+          blocked
+          className="button small"
+          label="Find recruiters needs a Hunter key"
+          reason="Find recruiters needs a Hunter key"
+          actionLabel="Add key"
+          onAction={() => go("settings", { tab: "keys" })}
+          onClick={() => undefined}
+        >
+          Find recruiters
+        </BlockedAction>
+      ))}
       {c && ready.length > 0 && <button className={`button small ${toFind.length || onConvertPicked ? "" : "primary"}`} onClick={draft} disabled={working}>Draft {plural(ready.length, "email")}</button>}
       <button className="text-button pick-clear" onClick={() => setPicked([])} disabled={busy}>Clear</button>
     </div>
@@ -147,7 +180,7 @@ export function RecruiterPanel({ job, onMessage }: { job: Job; onMessage: () => 
   const missingKey = Boolean(credits.data && !credits.data.key_set);
   return (
     <section className="sheet-section" aria-labelledby="recruiter-title">
-      <h3 id="recruiter-title">Who to write to</h3>
+      <h3 id="recruiter-title">Recruiter</h3>
       {r?.state === "found" ? (
         <>
           <p><strong>{r.name}</strong> <span className="quiet">{roleOf(r)}</span></p>
@@ -164,7 +197,23 @@ export function RecruiterPanel({ job, onMessage }: { job: Job; onMessage: () => 
           <p className="hint">{missingKey
             ? "The Hunter key is missing, so Pathfinder cannot look people up. You can still add someone yourself."
             : r ? `Hunter found no recruiter or engineering lead at ${job.company}.` : `Nobody has been looked up at ${job.company} yet.`}</p>
-          <div className="file-actions"><button className="button small" onClick={onMessage}>{missingKey || r ? "Other ways to reach them" : "Find a recruiter"}</button></div>
+          <div className="file-actions">
+            {missingKey && !r ? (
+              <BlockedAction
+                blocked
+                className="button small"
+                label="Find recruiter needs a Hunter key"
+                reason="Find recruiter needs a Hunter key"
+                actionLabel="Add key"
+                onAction={() => go("settings", { tab: "keys" })}
+                onClick={onMessage}
+              >
+                Find recruiter
+              </BlockedAction>
+            ) : (
+              <button className="button small" onClick={onMessage}>{r ? "Other ways to reach them" : "Find recruiter"}</button>
+            )}
+          </div>
         </>
       )}
     </section>
