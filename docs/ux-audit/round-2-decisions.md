@@ -37,3 +37,25 @@ Figma file `pAKEhK31knYYaItu8u07Ag`, page "Round 2" (`9:1316`), is the visual re
 ## Test changes
 
 - `tests/browser_gate.py`: the Settings save step accepts "Save changes" or "Save and re-filter" (P-04). No other test changed.
+
+## Count glossary (R2-02, Round 2)
+
+Every number below was traced to its source on the demo data (90 tracked postings). "Folded" means a job posted several times counts once (`same_job_groups`), the rule `counts.py` states for every screen.
+
+| Name on screen | Where | Kind | Definition (source) | Demo |
+|---|---|---|---|---|
+| **Your matches** (sidebar Jobs, Jobs tab) | Sidebar, Jobs | Snapshot, 5-day window | Open, folded, Found in the last 5 days unless notes, outreach or a tailored resume keep it; applications included (`counts.your_matches_count`) | 32 |
+| **New matches** | Today | Time-windowed | Open, still New, folded, found since the last check (or the last day, or the latest few when nothing is new) (`Dashboard.tsx`, P-01) | 11 |
+| **Still New** | Applications board link | Snapshot, any date | Open, status New, folded (`Pipeline.tsx`) | 14 (was 40 before folding) |
+| **Open matches** | Stats tile | Snapshot, any date | Open, status New or Old, not an application, folded (`analytics.build`; same as `counts.match_counts["open"]`) | 25 |
+| **Shortlisted** | Applications board | Snapshot | Open jobs whose AI fit verdict is Apply (`pipeline_stats.fit.APPLY`); 0 without an AI key | 0 |
+| **Applied** | Applications board | Lifetime | Every posting with an application status (Applied, Interviewing, Offer, Rejected) or an application date (`tracked.is_application`), not folded | 18 |
+| **Applied** | Stats tile and funnel | Lifetime | Postings with status Applied, Interviewing, Offer or Rejected, **folded** (`analytics.build`) | 16 |
+| **Heard back** | Applications board, Stats | Lifetime | Applications now Interviewing, Offer or Rejected (`pipeline_stats`) | 6 |
+
+Why they disagreed:
+- 32 vs 25 vs 14 vs 11 are different questions: the 5-day window plus applications, unacted at any date, New only, and since the last check. Each is now named for what it counts.
+- The board's "40 still New" counted repeat postings; that was a defect against the folding rule and is fixed (14).
+- "Shortlisted 0" is the AI Apply verdict, not the Shortlisted status. The name is kept (an earlier tested decision); its note now reads "open, AI fit says Apply".
+
+**Open decision for Dox (P-09, not changed):** Applied is 18 on the board and 16 on Stats because Stats folds repeat postings and the board does not. An application is an action on a posting, so the recommendation is to count every posting applied to (18) in both places, which means changing `analytics.build`. Left as is until Dox agrees.

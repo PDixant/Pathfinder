@@ -313,8 +313,10 @@ export function SkillField({ value, onChange }: { value: string[]; onChange: (v:
       <div className="skill-search">
         <input
           aria-label="Find or add a skill"
+          role="combobox"
           aria-autocomplete="list"
           aria-expanded={Boolean(q)}
+          aria-controls={q ? "skill-matches" : undefined}
           placeholder="Type or paste, separated by commas"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -327,7 +329,7 @@ export function SkillField({ value, onChange }: { value: string[]; onChange: (v:
           }}
         />
         {q && (
-          <ul className="skill-suggest" role="listbox" aria-label="Skill matches">
+          <ul id="skill-matches" className="skill-suggest" role="listbox" aria-label="Skill matches">
             {suggestions.map((skill, i) => (
               <li key={skill} role="option" aria-selected={i === hi}>
                 <button type="button" aria-selected={i === hi} onMouseDown={(e) => e.preventDefault()} onClick={() => toggle(skill)}>

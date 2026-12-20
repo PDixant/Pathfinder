@@ -106,7 +106,9 @@ export function Pipeline() {
   const p = stats.data;
   const dueCount = p?.follow_up_count ?? p?.follow_ups.length ?? 0;
   const due = new Map((p?.follow_ups ?? []).map((f) => [f.key, f]));
-  const fresh = columns.New?.length ?? 0;
+  // R2-02: a job posted several times counts once, as on Jobs, Today and Stats (counts.py). The New lane kept repeats,
+  // so the board said 40 where the folded number is 14.
+  const fresh = (columns.New ?? []).filter((j) => !j.same_as).length;
   const moveChoices = ["New", ...lanes];
   const job = jobs.data?.find((j) => j.key === picked) ?? null;
   const about = jobs.data?.find((j) => j.key === writing) ?? null;
@@ -171,7 +173,7 @@ export function Pipeline() {
                 const limit = openLanes[status] ? Infinity : cap;
                 const empty = list.length === 0;
                 return (
-                  <section key={status} role="listitem" aria-labelledby={`col-${status}`}
+                  <div key={status} role="listitem" aria-labelledby={`col-${status}`}
                     className={`board-col${empty ? " is-empty" : ""}${over === status ? " is-over" : ""}`}
                     onDragOver={(e) => { e.preventDefault(); setOver(status); }}
                     onDragLeave={() => setOver((o) => (o === status ? null : o))}
@@ -217,7 +219,7 @@ export function Pipeline() {
                         Show all {n(list.length)}
                       </button>
                     )}
-                  </section>
+                  </div>
                 );
               })}
             </div>
@@ -248,7 +250,7 @@ function MoveTo({ title, status, choices, onChange }: {
   return (
     <span className="move-to">
       <Menu>
-        <MenuTrigger className="text-button" draggable={false} aria-label={`Move ${title} from ${status}`}>
+        <MenuTrigger className="text-button" draggable={false} aria-label={`Move to: ${title}, now ${status}`}>
           Move to
         </MenuTrigger>
         <MenuPopup align="start" aria-label={`Move ${title} to`}>
@@ -270,7 +272,8 @@ function Stats({ p }: { p: PipelineData }) {
   const shortlisted = p.fit.APPLY ?? 0;
   return (
     <section className="stats" aria-label="Your numbers">
-      <Stat label="Shortlisted" value={n(shortlisted)} note="open matches" quiet={shortlisted === 0} />
+      {/* R2-02: "Shortlisted" is the earlier, tested name for open matches whose AI fit verdict is Apply; the note now says so */}
+      <Stat label="Shortlisted" value={n(shortlisted)} note="open, AI fit says Apply" quiet={shortlisted === 0} />
       <Stat label="Applied" value={n(p.applied_total)} quiet={p.applied_total === 0}
         note={p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "in total"} />
       <Stat label="Heard back" value={p.response_rate == null ? "None" : `${p.response_rate}%`} quiet={!p.response_rate}

@@ -70,5 +70,7 @@ function PostedWindows() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<SettingsData>("settings"), staleTime: 10_000 });
   const hours = settings.data?.sections.flatMap((section) => section.fields).find((field) => field.key === "max_age_hours")?.value;
   const posted = typeof hours === "number" ? hours : 48;
-  return <p className="jobs-windows">Posted window: {posted} hours · Found filter: days</p>;
+  // R2-04: the old line ended "Found filter: days" with no number. The Found filter is the toolbar chip; this line
+  // names only the Settings rule (Posted within), in the same words Settings uses.
+  return <p className="jobs-windows">Posted within {posted} hours</p>;
 }

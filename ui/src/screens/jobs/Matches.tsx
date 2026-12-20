@@ -489,7 +489,7 @@ function RegionFilter({ regions, value, onChange }: { regions: string[]; value: 
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={`button small jobs-filter ${value.length ? "is-set" : ""}`} aria-label="Region">
+      <PopoverTrigger className={`button small jobs-filter ${value.length ? "is-set" : ""}`}>
         Region: {value.length === 0 ? "Any" : value.length === 1 ? value[0] : `${value.length} regions`}
       </PopoverTrigger>
       <PopoverPopup align="start">

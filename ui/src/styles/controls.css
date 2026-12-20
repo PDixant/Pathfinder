@@ -180,3 +180,10 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .line-progress.is-sweep > span { width: 30%; animation: sweep 1200ms var(--glide) infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
+
+/* R2-09 contrast. coss segmented items draw unselected labels at 72% of muted (2.9:1 on canvas); use the tertiary
+   text token (about 5:1 light, 7:1 dark). Dark selected items sat on a mid grey indicator (3.1:1); the indicator uses the highlight surface. */
+[data-slot="segmented-control-item"]:not([data-pressed]):not([data-checked]):not([aria-current="page"]) { color: var(--text-tertiary); }
+[data-slot="segmented-control-item"]:not([data-pressed]):not([data-checked]):not([aria-current="page"]):hover { color: var(--text-secondary); }
+:root[data-theme="dark"] [data-slot="segmented-control-indicator"] { background: var(--surface-highlight); }
+:root[data-theme="dark"] [data-slot="segmented-control-item"]:is([data-pressed], [data-checked], [aria-current="page"]) { color: var(--text); }

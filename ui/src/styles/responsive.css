@@ -273,6 +273,7 @@
 .score-unscored { margin-bottom: var(--s5); }
 /* Pipeline: a card whose follow-up is due */
 .pcard-due { justify-self: start; padding: 2px 8px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--caution) 18%, transparent); color: var(--caution-text); font: 500 12px/18px var(--font-sans); }
+:root[data-theme="dark"] .pcard-due { color: var(--text); } /* R2-09: 3.7:1 on the tinted card in dark */
 @media (max-width: 760px) {
   .finding-last table.search-scores { min-width: 760px; }
   .finding-head { flex-direction: column; }

@@ -51,6 +51,19 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
   const [saving, setSaving] = useState(false);
 
   useEffect(() => { overlay.current?.scrollTo(0, 0); }, [step]);
+  // R2-01: a real modal. Everything else in the shell is inert while Welcome is open (no Tab, no clicks, hidden from
+  // screen readers); toasts stay live. Focus starts in the dialog and is not left behind on the page when it closes.
+  useEffect(() => {
+    const dialog = overlay.current;
+    const shell = dialog?.parentElement;
+    if (!dialog || !shell) return;
+    const others = [...shell.children].filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el !== dialog && !el.classList.contains("toasts") && !el.inert);
+    others.forEach((el) => { el.inert = true; });
+    const first = dialog.querySelector<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
+    first?.focus({ preventScroll: true });
+    return () => { others.forEach((el) => { el.inert = false; }); };
+  }, [draft !== null]); // the dialog renders once the settings draft is ready
 
   if (settings.data && !draft) {
     const v = (section: string, key: string) =>

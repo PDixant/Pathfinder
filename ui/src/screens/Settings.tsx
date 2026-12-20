@@ -343,6 +343,9 @@ export function Settings() {
     && value("search", settings.data.sections.find((s) => s.id === "search")!.fields.find((f) => f.key === "enabled")!));
   const searchKeyMissing = Boolean(summary.data && !summary.data.usage.search.key_set);
   const rail = railItems(tab, querying);
+  // R2-03: the section picked in the rail reads as current (the first one until you pick). Following the scroll is a
+  // separate product idea (Round 2 suggestion 6), not done here.
+  const [railPick, setRailPick] = useState<string | null>(null);
 
   return (
     <>
@@ -393,7 +396,8 @@ export function Settings() {
           <nav className="settings-rail" aria-label="Sections on this tab">
             {rail.map((item) => (
               <Button key={item.id} type="button" variant="ghost" size="sm" className="settings-rail-item"
-                onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                aria-current={(railPick && rail.some((r) => r.id === railPick) ? railPick : rail[0]?.id) === item.id ? "true" : undefined}
+                onClick={() => { setRailPick(item.id); document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
                 {item.label}
               </Button>
             ))}

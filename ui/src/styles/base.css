@@ -14,6 +14,9 @@ button:not([data-slot]), input:not([data-slot]), select:not([data-slot]), textar
    browser default face (Arial). Inherit the family only, in the base layer, so size and weight utilities still win. */
 @layer base {
   :where(button, input, select, textarea, optgroup)[data-slot] { font-family: inherit; font-feature-settings: inherit; font-variation-settings: inherit; }
+  /* R2-03: the same missing preflight left coss buttons with the browser's grey button face and its border.
+     Reset only the paint, in the base layer, so every variant's own background and border utilities still win. */
+  :where(button)[data-slot] { background-color: transparent; background-image: none; border-color: transparent; border-style: solid; border-width: 0; }
 }
 b, strong { font-weight: 500; }
 p { margin: 0; }
