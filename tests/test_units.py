@@ -1783,6 +1783,14 @@ def test_saved_google_checks_are_not_run_and_bad_urls_are_refused():
     assert fallback["checks"][0]["title"] == 'site:jobs.lever.co "React"'
     assert fallback["checks"][0]["url"] == jw.google_search_url('site:jobs.lever.co "React"', cfg["search"]["look_back"])
     assert jw.google_checks({**cfg, "search": {**cfg["search"], "manual_checks": []}})["source"] == "searches"
+    group, label = jw.readable_google_check(
+        'site:greenhouse.io (intitle:"Frontend Engineer") ("British Columbia")')
+    assert group == "Frontend Engineer" and label == "Greenhouse jobs for Frontend Engineer in British Columbia"
+    group, label = jw.readable_google_check(
+        'site:greenhouse.io (intitle:"Frontend Engineer" OR intitle:"UI Engineer" OR intitle:"React") ("Toronto" OR "Canada")')
+    assert group == "Frontend Engineer" and label == "Greenhouse jobs for Frontend Engineer or 2 more titles in Toronto or Canada"
+    group, label = jw.readable_google_check('site:jobs.lever.co "React"')
+    assert group == "" and label == "Lever jobs mentioning React"
     for bad in ("http://www.google.com/search?q=a", "https://evil.google.com/search?q=a",
                 "https://www.google.com/search", "https://www.google.com@evil.com/search?q=a",
                 "https://google.com.evil.io/search?q=a", "javascript:alert(1)", ""):

@@ -67,7 +67,9 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     nav = page.get_by_role("navigation", name="Screens")
     google = nav.get_by_role("button", name="Found on Google")
     expect(google).to_be_visible()
-    assert google.inner_text().strip() == "Found on Google", google.inner_text()
+    google_text = google.inner_text()
+    assert "Found on Google" in google_text, google_text
+    assert "new" not in google_text.lower(), google_text
     expect(nav.get_by_role("button", name="All saved postings")).to_be_visible()
     expect(nav.get_by_role("button", name="Stats")).to_be_visible()
     expect(nav.get_by_role("button", name="Report a problem", exact=True)).to_have_count(0)
@@ -129,7 +131,9 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             expect(page.get_by_role("table", name="All saved postings")).to_be_visible()
             check_width("All saved postings")
             _nav(page, "Found on Google").click()
-            expect(page.get_by_text("No Google results yet", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Found on Google")).to_be_visible()
+            expect(page.get_by_role("heading", name="Check on Google")).to_be_visible()
+            expect(page.get_by_text("Add a search key", exact=True).first).to_be_visible()
             check_width("Found on Google")
         check_width(screen)
 
@@ -613,7 +617,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     leave = page.get_by_role("alertdialog", name="Leave without saving?")
     expect(leave).to_be_visible()
     leave.get_by_role("button", name="Leave without saving").click()
-    expect(page.get_by_role("region", name="Your matches")).to_be_visible()
+    expect(page.get_by_role("region", name="New matches")).to_be_visible()
     _nav(page, "Settings").click()
     page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
     expect(page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday")).to_be_checked()

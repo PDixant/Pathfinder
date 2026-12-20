@@ -16,7 +16,9 @@ import { go, useRoute, type Screen } from "./router";
 import { Companies } from "./screens/Companies";
 import { Dashboard } from "./screens/Dashboard";
 import { HowPathfinderWorks } from "./screens/HowPathfinderWorks";
-import { JobsScreen, SourcesScreen } from "./screens/Jobs";
+import { JobsScreen, PostingsScreen } from "./screens/Jobs";
+import { FoundOnGoogle } from "./screens/FoundOnGoogle";
+import type { GoogleChecksData } from "./googleChecks";
 import { Settings } from "./screens/Settings";
 import { StatsScreen } from "./screens/Stats";
 import { Outreach, useOutreach } from "./screens/Outreach";
@@ -29,7 +31,7 @@ const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", applied: "nor
 const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "companies", "analytics", "activity", "settings", "how"]);
 
 type NavItem = {
-  screen: Screen; label: string; count?: number; due?: number; also?: Screen[]; quiet?: boolean;
+  screen: Screen; label: string; count?: number; due?: number; saved?: number; also?: Screen[]; quiet?: boolean;
 };
 
 export function App() {
@@ -42,6 +44,7 @@ export function App() {
   const meta = useMeta();
   const outreach = useOutreach();
   const pipeline = usePipeline();
+  const googleChecks = useQuery({ queryKey: ["google-checks"], queryFn: () => api<GoogleChecksData>("search/checks"), staleTime: 30_000 });
   const setup = useQuery({ queryKey: ["setup"], queryFn: () => api<{ needed: boolean; companies: number }>("setup") });
   const [welcomed, setWelcomed] = useState(false);
   const content = useRef<HTMLElement>(null);
@@ -96,7 +99,7 @@ export function App() {
       : kind === "changed" ? [["jobs"], ["summary"], ["pipeline"], ["outreach"]]
       : kind === "schedule" ? [["schedule"], ["summary"]]
       : [["jobs"], ["summary"], ["pipeline"], ["outreach"], ["companies"], ["runs"], ["discovery"],
-        ["analytics"], ["found-on-google"], ["postings"], ["companies-missing"], ["log"], ["schedule"]];
+        ["analytics"], ["found-on-google"], ["google-checks"], ["postings"], ["companies-missing"], ["log"], ["schedule"]];
     for (const queryKey of keys) queued.current.set(queryKey.join("\0"), queryKey);
     window.clearTimeout(refreshTimer.current);
     // Events from one edit or one reconnect land together, and a short run of edits counts as one burst.
@@ -130,7 +133,7 @@ export function App() {
     { label: "", items: [
       { screen: "dashboard", label: NAV.today },
       { screen: "jobs", label: NAV.jobs, count: yourMatchesCount(summary.data), also: ["close"] },
-      { screen: "google", label: NAV.google },
+      { screen: "google", label: NAV.google, saved: googleChecks.data?.checks.length },
       { screen: "pipeline", label: NAV.applications, due: due || undefined, also: ["applied"] },
       { screen: "outreach", label: NAV.outreach,
         count: outreach.data?.companies.filter((c) => ["to_write", "follow_up", "drafts"].includes(c.stage)).length || undefined },
@@ -207,7 +210,8 @@ export function App() {
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
           {route.screen === "dashboard" && <Dashboard />}
           {(route.screen === "jobs" || route.screen === "close") && <JobsScreen view={route.screen} />}
-          {(route.screen === "postings" || route.screen === "google") && <SourcesScreen view={route.screen} />}
+          {route.screen === "postings" && <PostingsScreen />}
+          {route.screen === "google" && <FoundOnGoogle />}
           {(route.screen === "analytics" || route.screen === "activity") && <StatsScreen view={route.screen} />}
           {route.screen === "companies" && <Companies />}
           {route.screen === "settings" && <Settings />}
@@ -268,7 +272,10 @@ function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[]
                 onClick={() => go(item.screen)}>
                 <span>{item.label}</span>
                 {item.due != null && <span className="nav-due">{n(item.due)} due</span>}
-                {item.due == null && item.count != null && <span className="num">{n(item.count)}</span>}
+                {item.due == null && item.saved != null && item.saved > 0 && (
+                  <span className="nav-saved" title="saved searches">{n(item.saved)} saved</span>
+                )}
+                {item.due == null && item.saved == null && item.count != null && <span className="num">{n(item.count)}</span>}
               </button>
             );
           })}

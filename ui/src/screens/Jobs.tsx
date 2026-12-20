@@ -16,7 +16,6 @@ import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "
 import { NAV, yourMatchesCount } from "../nav";
 import { go, useRoute } from "../router";
 import { useRunActions } from "../components/RunControls";
-import { FoundOnGoogle } from "./FoundOnGoogle";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
 import { Kbd } from "../components/ui/kbd";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -47,19 +46,14 @@ export function AppliedJobs() {
   return <Matches applied />;
 }
 
-export function SourcesScreen({ view }: { view: "postings" | "google" }) {
-  const summary = useSummary();
+export function PostingsScreen() {
   return (
     <>
-      <header className="page-head with-tabs">
-        <h1>Sources</h1>
-        <Tabs label="Sources views" active={view} onPick={(v) => go(v)} items={[
-          { id: "postings", label: NAV.postings, count: summary.data ? n(summary.data.postings.open) : "" },
-          { id: "google", label: NAV.google, count: "" },
-        ]} />
+      <header className="page-head">
+        <h1>{NAV.postings}</h1>
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
-      {view === "google" ? <FoundOnGoogle /> : <Postings />}
+      <Postings />
     </>
   );
 }

@@ -151,6 +151,7 @@ export function Settings() {
   const route = useRoute();
   const tabParam = route.params.get("tab") ?? route.params.get("section");
   const tab: TabId = TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : "jobs";
+  const focusBuilder = route.params.get("focus") === "builder";
   const settingsRequest = useRef(0);
   const settings = useQuery({
     queryKey: ["settings"],
@@ -386,6 +387,11 @@ export function Settings() {
     if (first) go("settings", { tab: first.id });
   }, [querying, query, tab, hitsByTab, settings.data]);
 
+  useEffect(() => {
+    if (!focusBuilder || tab !== "search" || !settings.data) return;
+    document.getElementById("search-builder")?.scrollIntoView({ block: "start" });
+  }, [focusBuilder, tab, settings.data]);
+
   const sectionTitleHit = (s: SettingsData["sections"][number]) =>
     querying && matchesWords(`${s.title} ${current.label}`.toLowerCase(), query);
 
@@ -482,6 +488,7 @@ export function Settings() {
                       start={() => ({ sites: listValue(s, "sites"), places: listValue(s, "places"),
                         titles: listValue(s, "titles") })}
                       own={listValue(s, "my_queries")}
+                      defaultOpen={focusBuilder}
                       onAdd={(added) => set("search", "my_queries", [...listValue(s, "my_queries"), ...added])} />
                   )}
                 </Fragment>

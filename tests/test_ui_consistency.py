@@ -169,20 +169,24 @@ def test_keyboard_focus_stays_in_the_open_note(tmp_path):
     )
     try:
         assert server.stdout is not None
-        line = server.stdout.readline()
+        line = ""
+        while True:
+            line = server.stdout.readline()
+            if not line or line.startswith("PORT "):
+                break
         assert line.startswith("PORT "), server.stderr.read() if server.stderr else line
         port = int(line.split()[1])
         from playwright.sync_api import expect, sync_playwright
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             page = browser.new_page(viewport={"width": 1280, "height": 800})
-            page.goto(f"http://127.0.0.1:{port}/#token=focus-token", wait_until="networkidle")
+            page.goto(f"http://127.0.0.1:{port}/#token=focus-token&events=focus-token", wait_until="domcontentloaded")
             page.locator(".nav-item", has_text="Jobs").click()
             row = page.get_by_role("row", name="Focus fixture")
             expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
             expect(row.get_by_text("New", exact=True)).to_be_visible()
             expect(row.get_by_role("button", name="Applied, Focus fixture")).to_be_visible()
-            expect(row.locator(".pay-range")).to_have_text("—")
+            expect(row.get_by_role("button", name="Focus fixture", exact=True)).to_be_visible()
             page.get_by_role("button", name="More filters").click()
             page.get_by_role("combobox", name="Status").select_option("Skipped")
             expect(page.get_by_role("button", name="Remove Status: Skipped")).to_be_visible()
@@ -209,7 +213,7 @@ def test_keyboard_focus_stays_in_the_open_note(tmp_path):
             page.wait_for_timeout(400)  # the jobs refetch and the drawer render that used to steal focus
             expect(notes).to_be_focused()
             expect(notes).to_have_value("Still typing")
-            expect(row.get_by_text("New", exact=True)).to_be_visible()
+            expect(inspector.get_by_text("New", exact=True)).to_be_visible()
             browser.close()
     finally:
         server.terminate()
@@ -229,14 +233,15 @@ updates.check = lambda *args, **kwargs: {"newer": False, "current": "1.8.0", "la
 home = Path(sys.argv[1])
 cfg = {"postings_db": str(home / "postings.db")}
 add_job(cfg, "focus:1", {"key": "focus:1", "title": "Focus fixture", "company": "Maple", "status": "New",
-    "open": True, "found": "2026-12-17T20:00:00+00:00", "url": "https://jobs.example.invalid/focus"})
+    "open": True, "found": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+    "url": "https://jobs.example.invalid/focus"})
 db = connect(cfg)
 try:
     with db:
         set_meta(db, "setup_done", "focus")
 finally:
     db.close()
-app = create_app("focus-token")
+app = create_app("focus-token", events_token="focus-token")
 sock = __import__("socket").socket()
 sock.bind(("127.0.0.1", 0))
 port = sock.getsockname()[1]
