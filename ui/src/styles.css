@@ -2037,6 +2037,7 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
   background-color: color-mix(in srgb, var(--positive) 16%, var(--surface));
 }
 .jobs-count { white-space: nowrap; }
+.jobs-toolbar .toolbar-end { flex-wrap: wrap; max-width: 100%; min-width: 0; }
 .jobs-workspace.has-inspector .jobs-toolbar .search-with-key { flex: 1 1 100%; max-width: none; }
 .jobs-workspace.has-inspector .jobs-toolbar .search-input { max-width: none; }
 .jobs-workspace.has-inspector .toolbar-end { margin-left: 0; flex-wrap: wrap; max-width: 100%; }
@@ -2058,6 +2059,10 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
   .jobs-workspace.has-inspector .jobs-main th.col-found,
   .jobs-workspace.has-inspector .jobs-main td.col-found { width: 88px !important; min-width: 80px; }
   .jobs-toolbar .search-with-key { flex: 1 1 100%; max-width: none; min-width: min(100%, 280px); }
+}
+@media (max-width: 640px) {
+  .jobs-toolbar .toolbar-end { margin-left: 0; flex: 1 1 100%; }
+  .jobs-count { white-space: normal; }
 }
 
 /* Phase 4 Settings: coss controls, list fields, rails, tab overflow */
