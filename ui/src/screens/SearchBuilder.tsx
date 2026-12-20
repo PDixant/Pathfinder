@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { send } from "../api";
 import { External, Icon } from "../components/bits";
+import { ListField } from "../components/ListField";
+import { Button } from "../components/ui/button";
+import { Card, CardPanel } from "../components/ui/card";
+import { Fieldset, FieldsetLegend } from "../components/ui/fieldset";
 import { n } from "../format";
 import { toast } from "../live";
-import { Chips, SITE_IDS, SiteGrid } from "./Settings";
+import { SITE_IDS, SiteGrid } from "./Settings";
 
 // The search builder: pick job boards, titles and places, and get searches that fit Google's limit,
 // with what they cost and what would waste them. The server writes them, so they match the built ones.
@@ -45,30 +49,32 @@ export function SearchBuilder({ start, own, onAdd, defaultOpen = false }: {
   }
 
   return (
-    <details className="query-help search-builder" id="search-builder" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <Card className="search-builder" id="search-builder">
+      <CardPanel>
+      <details className="query-help search-builder-body" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Search builder</summary>
       <p>Pick what you want and Pathfinder writes the searches, split so Google reads every word.</p>
       <div className="builder-start">
-        <button type="button" className="button small" onClick={() => change(start())}>Fill in from my settings</button>
-        <button type="button" className="text-button" onClick={() => setWant(EMPTY)}>Clear</button>
+        <Button type="button" variant="outline" size="sm" onClick={() => change(start())}>Fill in from my settings</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setWant(EMPTY)}>Clear</Button>
       </div>
 
-      <fieldset className="builder-field">
-        <legend>Job boards</legend>
+      <Fieldset className="builder-field">
+        <FieldsetLegend>Job boards</FieldsetLegend>
         <SiteGrid options={SITE_IDS} value={want.sites} onChange={(sites) => change({ sites })} label="Job boards" />
-      </fieldset>
+      </Fieldset>
       <Part title="Job titles" note="Any of these, in the title. Whole titles work best: Software Engineer, UX Engineer.">
-        <Chips value={want.titles} onChange={(titles) => change({ titles })} label="job titles" /></Part>
+        <ListField value={want.titles} onChange={(titles) => change({ titles })} label="job titles" /></Part>
       <Part title="Places" note="Any of these, anywhere in the posting. Canada covers most Canadian cities.">
-        <Chips value={want.places} onChange={(places) => change({ places })} label="places" /></Part>
+        <ListField value={want.places} onChange={(places) => change({ places })} label="places" /></Part>
       <details className="builder-more">
         <summary>Narrow it down</summary>
         <Part title="Must mention" note="Any of these words. Leave it empty unless you get too many results.">
-          <Chips value={want.mention} onChange={(mention) => change({ mention })} label="words to mention" /></Part>
+          <ListField value={want.mention} onChange={(mention) => change({ mention })} label="words to mention" /></Part>
         <Part title="Leave out of titles" note="Staff, Principal, Intern. Your settings already skip these, so this only saves room in the results.">
-          <Chips value={want.skip_titles} onChange={(skip_titles) => change({ skip_titles })} label="words to leave out of titles" /></Part>
+          <ListField value={want.skip_titles} onChange={(skip_titles) => change({ skip_titles })} label="words to leave out of titles" /></Part>
         <Part title="Leave out everywhere" note="Hides any page that mentions the word at all. Rarely worth it.">
-          <Chips value={want.skip_words} onChange={(skip_words) => change({ skip_words })} label="words to leave out everywhere" /></Part>
+          <ListField value={want.skip_words} onChange={(skip_words) => change({ skip_words })} label="words to leave out everywhere" /></Part>
       </details>
 
       <div className="builder-result" aria-live="polite">
@@ -94,15 +100,17 @@ export function SearchBuilder({ start, own, onAdd, defaultOpen = false }: {
                     </li>
                   ))}
                 </ol>
-                <button type="button" className="button primary" disabled={blocked || !fresh.length} onClick={add}>
+                <Button type="button" disabled={blocked || !fresh.length} onClick={add}>
                   {fresh.length || blocked ? "Add to your own searches" : "Already added"}
-                </button>
+                </Button>
               </>
             )}
           </>
         )}
       </div>
     </details>
+      </CardPanel>
+    </Card>
   );
 }
 

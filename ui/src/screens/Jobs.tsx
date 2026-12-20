@@ -387,7 +387,7 @@ function Matches({ applied }: { applied: boolean }) {
     if (!already && ai.data?.limit) {
       const left = Math.max(0, ai.data.limit - ai.data.used - pending);
       if (left < 1) {
-        toast("No AI requests left this month. Raise the limit under Settings → Claude and email → Model.", "bad");
+        toast("No AI requests left this month. Raise the limit under Settings → AI and email → Model.", "bad");
         return;
       }
     }
@@ -408,7 +408,7 @@ function Matches({ applied }: { applied: boolean }) {
     const fresh = jobs.filter((job) => job.key !== convertState.key && !convertState.queuedKeys.includes(job.key));
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? fresh.length : ai.data.limit - ai.data.used - pending) : fresh.length;
     if (ai.data?.limit && left < fresh.length) {
-      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Claude and email → Model.`, "bad");
+      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI and email → Model.`, "bad");
       return;
     }
     await convertMany(jobs, {
@@ -1024,7 +1024,7 @@ function ScoreUnscored() {
       <div>
         <span>{plural(a.unscored, "match has", "matches have")} no fit score yet.{" "}
           {count > 0 ? `Scoring the newest ${n(count)} uses ${n(count)} of your ${a.limit ? n(left) : "unlimited"} Claude requests left this month.`
-            : "This month's Claude limit is used up; raise it in Settings, Claude and email."}</span>
+            : "This month's Claude limit is used up; raise it in Settings, AI and email."}</span>
         {count > 0 && <button className="text-button" onClick={score} disabled={busy}>{busy ? "Starting" : `Score ${n(count)}`}</button>}
       </div>
     </div>

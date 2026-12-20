@@ -2,6 +2,7 @@ import { useRef, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, upload } from "../api";
 import { Icon } from "../components/bits";
+import { Button } from "../components/ui/button";
 import { useRunActions } from "../components/RunControls";
 import { n, when } from "../format";
 import { toast } from "../live";
@@ -138,14 +139,15 @@ export function ResumeUpload() {
           aria-label={s.input}
           onChange={(e) => choose(kind, e.target.files?.[0])}
         />
-        <button
+        <Button
           type="button"
-          className={file ? "button small" : "button primary"}
+          variant={file ? "outline" : "default"}
+          size={file ? "sm" : "default"}
           disabled={Boolean(busy)}
           onClick={() => input.current?.click()}
         >
           {waiting ? "Reading" : file ? s.replace : s.upload}
-        </button>
+        </Button>
       </div>
     );
   }

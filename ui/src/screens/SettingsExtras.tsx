@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, upload, type AiStatus } from "../api";
 import { Confirm, Icon, Meter } from "../components/bits";
+import { Button } from "../components/ui/button";
 import { useClaudeConsent } from "../components/ClaudeConsent";
 import { n } from "../format";
 import { toast } from "../live";
@@ -72,17 +73,17 @@ export function ClaudeHelp() {
           {!a.score_new_matches && " Your settings file also has automatic scoring disabled."}
         </p>
         {(a.key_set || a.automatic_consent) && (
-          <button className="button" disabled={savingAutomatic || (!a.score_new_matches && !a.automatic_consent)}
+          <Button type="button" variant="outline" disabled={savingAutomatic || (!a.score_new_matches && !a.automatic_consent)}
             onClick={() => setAutomatic(!a.automatic_consent)}>
             {a.automatic_consent ? "Withdraw automatic scoring permission" : "Allow automatic scoring"}
-          </button>
+          </Button>
         )}
       </div>
       {a.key_set && a.unscored > 0 && (
         <div className="card-foot">
-          <button className="button" onClick={score} disabled={a.scoring}>
+          <Button type="button" variant="outline" onClick={score} disabled={a.scoring}>
             {a.scoring ? "Scoring now" : `Score ${n(a.unscored)} open ${a.unscored === 1 ? "match" : "matches"}`}
-          </button>
+          </Button>
         </div>
       )}
     </section>
@@ -123,9 +124,9 @@ export function Connections() {
       </p>
       <div className="card-foot">
         <input ref={file} type="file" accept=".csv" hidden onChange={(e) => pick(e.target.files?.[0])} />
-        <button className="button" onClick={() => file.current?.click()} disabled={busy}>
+        <Button type="button" variant="outline" onClick={() => file.current?.click()} disabled={busy}>
           {data.data?.total ? "Import a newer Connections.csv" : "Import Connections.csv"}
-        </button>
+        </Button>
         {Boolean(data.data?.total) && (
           <Confirm label="Remove them" yes="Remove connections"
             question={`Remove all ${n(data.data?.total ?? 0)} connections from this computer? You'd import the file again to bring them back.`}
@@ -164,10 +165,10 @@ export function PhoneAlerts() {
       </div>
       {made && <p className="topic-made">Subscribe to this topic in the ntfy app: <code>{made}</code></p>}
       <div className="form-actions">
-        <button className="button small" onClick={suggest}>Make me a private topic</button>
-        <button className="button small" onClick={() => act(() => send("alerts/test", "POST"), "Test alert sent. Check your phone.")}>
+        <Button type="button" variant="outline" size="sm" onClick={suggest}>Make me a private topic</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => act(() => send("alerts/test", "POST"), "Test alert sent. Check your phone.")}>
           Send a test alert
-        </button>
+        </Button>
       </div>
     </div>
   );

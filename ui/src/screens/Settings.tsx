@@ -1,21 +1,52 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type KeysData, type KeyStatus, type PlainCheck, type PlainSummary, type RegionValue,
   type ScheduleStatus, type SettingField, type SettingsData,
 } from "../api";
 import { useRunActions } from "../components/RunControls";
-import { Confirm, Empty, ErrorNote, External, Icon, SearchInput, Skeleton, Tabs } from "../components/bits";
+import { Confirm, ErrorNote, External, Icon } from "../components/bits";
+import { ListField } from "../components/ListField";
+import {
+  AlertDialog, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle,
+} from "../components/ui/alert-dialog";
+import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import { Badge } from "../components/ui/badge";
+import { Card, CardPanel } from "../components/ui/card";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
+import { Checkbox } from "../components/ui/checkbox";
+import { CheckboxGroup } from "../components/ui/checkbox-group";
+import {
+  Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxPopup,
+} from "../components/ui/combobox";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { Field as UiField, FieldDescription, FieldLabel } from "../components/ui/field";
+import { Fieldset, FieldsetLegend } from "../components/ui/fieldset";
+import { Input } from "../components/ui/input";
+import { Kbd } from "../components/ui/kbd";
+import {
+  NumberField, NumberFieldDecrement, NumberFieldGroup, NumberFieldIncrement, NumberFieldInput,
+} from "../components/ui/number-field";
+import { Radio, RadioGroup } from "../components/ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../components/ui/select";
+import { Skeleton } from "../components/ui/skeleton";
+import { Switch } from "../components/ui/switch";
+import { Tabs, TabsList, TabsTab } from "../components/ui/tabs";
+import { Toggle } from "../components/ui/toggle";
+import { Textarea } from "../components/ui/textarea";
+import { asCsv, searchSentence } from "../lib/listParse";
 import { toast } from "../live";
 import { hex, n } from "../format";
 import { go, setLeaveGuard, useRoute, type Route } from "../router";
-import { useMeta } from "../queries";
+import { useMeta, useSummary } from "../queries";
 import { applyDensity, applyPaint, applyTheme, currentChoice, currentDensity, currentPaint, type DensityChoice, type PaintChoice, type ThemeChoice } from "../theme";
 import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
 import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
 import { UpdatesPanel } from "../components/Update";
+
+export { asCsv } from "../lib/listParse";
 
 const LABELS: Record<string, string> = {
   titles: "Job titles", skip_titles: "Skip titles with", must_mention: "Stack keywords", max_age_hours: "Posted within (hours)",
@@ -50,7 +81,7 @@ const TABS: { id: TabId; label: string; sections: string[] }[] = [
   { id: "jobs", label: "Which jobs", sections: ["resume", "jobs", "places", "ranking"] },
   { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
   { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts"] },
-  { id: "claude", label: "Claude and email", sections: ["ai", "outreach"] },
+  { id: "claude", label: "AI and email", sections: ["ai", "outreach"] },
   { id: "keys", label: "Keys", sections: [] },
   { id: "appearance", label: "Appearance", sections: [] },
   { id: "privacy", label: "Privacy & Usage", sections: [] },
@@ -117,32 +148,20 @@ function removedSkillNote(names: string[]): string {
 
 /** Replaces the browser confirm. Stay is the safe choice; leaving drops the draft. */
 function LeaveDialog({ onStay, onLeave, onSave }: { onStay: () => void; onLeave: () => void; onSave: () => void }) {
-  const stay = useRef<HTMLButtonElement>(null);
-  const onStayRef = useRef(onStay);
-  onStayRef.current = onStay;
-  useEffect(() => {
-    stay.current?.focus();
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      onStayRef.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  return createPortal(
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
-      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text">
-        <h2 id="leave-title">Leave without saving?</h2>
-        <p id="leave-text">Changes to my_settings.toml are still on this page. Save them, or leave and drop them.</p>
-        <div className="card-foot" style={{ marginTop: 28 }}>
-          <button ref={stay} type="button" className="button" onClick={onStay}>Keep editing</button>
-          <button type="button" className="button primary" onClick={onSave}>Save and leave</button>
-          <button type="button" className="text-button danger" onClick={onLeave}>Leave without saving</button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <AlertDialog open onOpenChange={(open) => { if (!open) onStay(); }}>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+          <AlertDialogDescription>Changes to my_settings.toml are still on this page. Save them, or leave and drop them.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button type="button" variant="outline" onClick={onStay}>Keep editing</Button>
+          <Button type="button" onClick={onSave}>Save and leave</Button>
+          <Button type="button" variant="destructive-outline" onClick={onLeave}>Leave without saving</Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 
@@ -165,6 +184,8 @@ export function Settings() {
   const [draft, setDraft] = useState<Record<string, { value: unknown }>>({});
   const [previewResult, setPreviewResult] = useState<{ key: string; data?: SettingsPreview; error?: string }>();
   const [query, setQuery] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
+  const summary = useSummary();
   const saved = useQuery({ queryKey: ["search-queries"], queryFn: () => api<SearchPreview>("search/queries"), enabled: tab === "search" });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -344,7 +365,12 @@ export function Settings() {
   }
 
   const current = TABS.find((t) => t.id === tab)!;
-  const sections = settings.data?.sections.filter((s) => current.sections.includes(s.id)) ?? [];
+  const sections = useMemo(() => {
+    const found = settings.data?.sections.filter((s) => current.sections.includes(s.id)) ?? [];
+    if (tab !== "runs") return found;
+    const order = ["schedule", "tracker", "alerts"];
+    return [...found].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }, [settings.data, current.sections, tab]);
   const showSearches = () => {
     go("settings", { tab: "search" });
     window.setTimeout(() => document.getElementById("search-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
@@ -392,6 +418,24 @@ export function Settings() {
     document.getElementById("search-builder")?.scrollIntoView({ block: "start" });
   }, [focusBuilder, tab, settings.data]);
 
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      e.preventDefault();
+      searchBox.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!querying) return;
+    const first = document.querySelector<HTMLElement>(".settings-forms [data-setting-hit='true']");
+    first?.scrollIntoView({ block: "nearest" });
+  }, [query, querying, tab]);
+
   const sectionTitleHit = (s: SettingsData["sections"][number]) =>
     querying && matchesWords(`${s.title} ${current.label}`.toLowerCase(), query);
 
@@ -424,34 +468,40 @@ export function Settings() {
   };
 
   const visibleSections = sections.filter(sectionShown);
+  const showPlain = tab === "jobs" || tab === "search";
+  const searchOn = Boolean(settings.data?.sections.find((s) => s.id === "search")?.fields.find((f) => f.key === "enabled")
+    && value("search", settings.data.sections.find((s) => s.id === "search")!.fields.find((f) => f.key === "enabled")!));
+  const searchKeyMissing = Boolean(summary.data && !summary.data.usage.search.key_set);
+  const rail = railItems(tab, querying);
 
   return (
     <>
       <header className="page-head with-tabs">
         <div className="settings-title">
           <h1>Settings</h1>
-          <SettingsTools onCopy={copyToml} copying={copying} />
+          <div className="settings-head-tools">
+            <label className="settings-search">
+              <Icon name="search" />
+              <Input
+                ref={searchBox}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search every setting"
+                aria-label="Search settings"
+              />
+              <Kbd>/</Kbd>
+            </label>
+            <SettingsTools onCopy={copyToml} copying={copying} />
+          </div>
         </div>
         <p className="lede">Saved in my_settings.toml, which is yours alone: updates to Pathfinder never change it. Runs use your changes from their next start.</p>
-        <Tabs label="Settings" active={tab} onPick={(t) => go("settings", { tab: t })}
-          items={TABS.map((t) => ({
-            id: t.id,
-            label: t.label,
-            count: querying
-              ? (hitsByTab[t.id] ? n(hitsByTab[t.id]) : undefined)
-              : (changedIn(t) ? `${changedIn(t)} changed` : undefined),
-          }))} />
+        {querying && (
+          <p className="hint settings-match-count">{n(matchCount)} matching</p>
+        )}
+        <SettingsTabs tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
-      <div className="toolbar" role="search">
-        <SearchInput value={query} onChange={setQuery} label="Search settings"
-          placeholder="Setting name, section, or help text" />
-        {querying && (
-          <span className="toolbar-end">
-            <span className="num">{n(matchCount)} matching</span>
-          </span>
-        )}
-      </div>
       <ErrorNote error={settings.error} />
       {justSaved && !dirty && (
         <div className="notice info" role="status">
@@ -460,18 +510,36 @@ export function Settings() {
             <span>{savedFilters
               ? "Saved. Pathfinder is re-filtering saved postings so your matches match these settings."
               : "Saved. Your matches update on the next run, or right now without making any requests."}</span>
-            <button className="button small" onClick={() => { start("refilter"); setJustSaved(false); }}>
+            <Button type="button" variant="outline" size="sm" onClick={() => { start("refilter"); setJustSaved(false); }}>
               {savedFilters ? "Re-filter again" : "Re-filter saved postings"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
       {leaving && <LeaveDialog onStay={() => setLeaving(null)} onLeave={discardAndLeave} onSave={() => void saveAndLeave()} />}
-      <div className="settings-layout">
+      <div className={`settings-layout ${showPlain ? "" : "no-plain"}`}>
+        {!querying && rail.length > 0 && (
+          <nav className="settings-rail" aria-label="Sections on this tab">
+            {rail.map((item) => (
+              <Button key={item.id} type="button" variant="ghost" size="sm" className="settings-rail-item"
+                onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                {item.label}
+              </Button>
+            ))}
+          </nav>
+        )}
         <div className="settings-forms">
-          {!settings.data && current.sections.length > 0 && <Skeleton height={400} style={{ borderRadius: 12 }} />}
+          {!settings.data && current.sections.length > 0 && <Skeleton className="h-[400px] rounded-xl" />}
           {querying && matchCount === 0 ? (
-            <Empty small title="No settings fit this search">Try part of a setting name or section, or clear the search.</Empty>
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No settings fit this search</EmptyTitle>
+                <EmptyDescription>Try part of a setting name or section, or clear the search.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button type="button" variant="outline" onClick={() => setQuery("")}>Clear search</Button>
+              </EmptyContent>
+            </Empty>
           ) : (
             <>
           {tab === "claude" && panelShown("claude_help") && <ClaudeHelp />}
@@ -482,13 +550,32 @@ export function Settings() {
               {s.fields.filter((f) => fieldShown(s, f)).map((f) => (
                 <Fragment key={f.key}>
                   <Field field={f} value={value(s.id, f)} changed={Boolean(changes[s.id] && f.key in changes[s.id])}
-                    onChange={(v) => set(s.id, f.key, v)} />
+                    onChange={(v) => set(s.id, f.key, v)} hit={querying && fieldShown(s, f)} />
+                  {s.id === "search" && f.key === "enabled" && searchOn && searchKeyMissing && (
+                    <Alert variant="warning" className="settings-key-alert">
+                      <AlertDescription>
+                        On, but no search key: nothing is searched until you add one. Check on Google still works.
+                      </AlertDescription>
+                      <AlertAction>
+                        <Button type="button" size="sm" onClick={() => go("settings", { tab: "keys" })}>Add search key</Button>
+                      </AlertAction>
+                    </Alert>
+                  )}
                   {s.id === "search" && f.key === "my_queries" && (
                     <SearchBuilder
-                      start={() => ({ sites: listValue(s, "sites"), places: listValue(s, "places"),
-                        titles: listValue(s, "titles") })}
+                      start={() => {
+                        const same = Boolean(s.fields.find((x) => x.key === "same_titles_as_jobs")
+                          && value("search", s.fields.find((x) => x.key === "same_titles_as_jobs")!));
+                        const jobs = settings.data?.sections.find((sec) => sec.id === "jobs");
+                        const jobTitles = jobs ? listValue(jobs, "titles") : [];
+                        return {
+                          sites: listValue(s, "sites"),
+                          places: listValue(s, "places"),
+                          titles: same ? jobTitles : listValue(s, "titles"),
+                        };
+                      }}
                       own={listValue(s, "my_queries")}
-                      defaultOpen={focusBuilder}
+                      defaultOpen
                       onAdd={(added) => set("search", "my_queries", [...listValue(s, "my_queries"), ...added])} />
                   )}
                 </Fragment>
@@ -527,7 +614,7 @@ export function Settings() {
             </section>
           ))}
           {tab === "jobs" && !querying && settings.data && (
-            <details className="card settings-section">
+            <details className="card settings-section" id="order-extras">
               <summary>Order and extras</summary>
               <p className="hint">Years, ranking, and other match extras. The daily filters stay above.</p>
               {settings.data.sections.filter((s) => ["resume", "jobs", "ranking"].includes(s.id)).map((s) => (
@@ -550,20 +637,107 @@ export function Settings() {
             </>
           )}
         </div>
-        <PlainWords summary={preview?.summary ?? settings.data?.summary} saved={settings.data?.summary} dirty={dirty}
-          problem={previewError ?? saveError} onSearches={showSearches} />
+        {showPlain && (
+          <PlainWords summary={preview?.summary ?? settings.data?.summary} saved={settings.data?.summary} dirty={dirty}
+            problem={previewError ?? saveError} onSearches={showSearches} />
+        )}
       </div>
       {dirty && (
         <div className="save-bar" role="region" aria-label="Unsaved changes">
           <span>Unsaved changes to <code>my_settings.toml</code> ({n(changeCount)} {changeCount === 1 ? "field" : "fields"})</span>
-          <button type="button" className="text-button" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</button>
-          <button type="button" className="button primary" onClick={save} disabled={saving || Boolean(previewError)} aria-keyshortcuts="Control+S Meta+S">
+          <Button type="button" variant="ghost" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</Button>
+          <Button type="button" onClick={save} disabled={saving || Boolean(previewError)} aria-keyshortcuts="Control+S Meta+S">
             {saving ? "Saving" : "Save changes"}
-            <kbd className="save-kbd">{saveShortcut()}</kbd>
-          </button>
+            <Kbd className="save-kbd">{saveShortcut()}</Kbd>
+          </Button>
         </div>
       )}
     </>
+  );
+}
+
+function railItems(tab: TabId, querying: boolean): { id: string; label: string }[] {
+  if (querying) return [];
+  if (tab === "jobs") return [
+    { id: "sec-resume", label: "Titles and skills" },
+    { id: "sec-jobs", label: "Job titles" },
+    { id: "sec-places", label: "Places" },
+    { id: "f-max_age_hours", label: "Posted within" },
+    { id: "order-extras", label: "Order and extras" },
+  ];
+  if (tab === "search") return [
+    { id: "sec-search", label: "Web search" },
+    { id: "search-builder", label: "Search builder" },
+    { id: "search-list", label: "Your searches" },
+    { id: "sec-explore", label: "Open company lists" },
+    { id: "sec-career_sites", label: "Careers websites" },
+  ];
+  if (tab === "runs") return [
+    { id: "sec-schedule", label: "Automatic runs" },
+    { id: "sec-tracker", label: "Runs and alerts" },
+    { id: "sec-background", label: "Background" },
+    { id: "sec-alerts", label: "Phone alerts" },
+  ];
+  if (tab === "claude") return [
+    { id: "sec-claude", label: "AI help" },
+    { id: "sec-ai", label: "Models" },
+    { id: "sec-outreach", label: "Recruiter emails" },
+    { id: "sec-connections", label: "People you know" },
+  ];
+  if (tab === "keys") return [{ id: "sec-keys", label: "Keys and accounts" }];
+  if (tab === "appearance") return [{ id: "sec-appearance", label: "Appearance" }];
+  if (tab === "privacy") return [{ id: "sec-privacy", label: "Privacy" }];
+  if (tab === "updates") return [{ id: "sec-updates", label: "Updates" }];
+  return [];
+}
+
+function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
+  tab: TabId; querying: boolean; hitsByTab: Record<TabId, number>;
+  changedIn: (t: (typeof TABS)[number]) => number;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const measure = () => setOverflow(el.scrollWidth > el.clientWidth + 2);
+    measure();
+    const watch = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    watch?.observe(el);
+    const active = el.querySelector<HTMLElement>("[data-active], [aria-selected='true']");
+    if (active) {
+      const pad = 56;
+      const box = el.getBoundingClientRect();
+      const tabBox = active.getBoundingClientRect();
+      const left = tabBox.left - box.left + el.scrollLeft;
+      const right = left + tabBox.width;
+      if (left < el.scrollLeft + pad) el.scrollLeft = Math.max(0, left - pad);
+      else if (right > el.scrollLeft + el.clientWidth - pad) el.scrollLeft = right - el.clientWidth + pad;
+    }
+    return () => watch?.disconnect();
+  }, [tab, querying, hitsByTab]);
+  return (
+    <div className={`settings-tabs ${overflow ? "is-overflow" : ""}`}>
+      <nav aria-label="Settings">
+        <Tabs value={tab} onValueChange={(next) => go("settings", { tab: String(next) })}>
+          <div ref={list} className="settings-tab-scroll">
+          <TabsList variant="underline" className="settings-tab-list tabs">
+            {TABS.map((t) => {
+              const count = querying
+                ? (hitsByTab[t.id] ? n(hitsByTab[t.id]) : undefined)
+                : (changedIn(t) ? `${changedIn(t)} changed` : undefined);
+              return (
+                <TabsTab key={t.id} value={t.id} className="tab">
+                  {t.label}{count != null && count !== "" && <span className="num">{count}</span>}
+                </TabsTab>
+              );
+            })}
+          </TabsList>
+          </div>
+        </Tabs>
+      </nav>
+      {overflow && <span className="settings-tabs-cue" aria-hidden="true">More</span>}
+    </div>
   );
 }
 
@@ -580,9 +754,9 @@ function Words({ words, empty = "None" }: { words: string[]; empty?: string }) {
     <>
       {shown.join(", ")}
       {words.length > SHOWN && (
-        <button className="text-button more" onClick={() => setAll(!all)}>
+        <Button type="button" variant="link" size="sm" className="more" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `and ${n(words.length - SHOWN)} more`}
-        </button>
+        </Button>
       )}
     </>
   );
@@ -596,7 +770,7 @@ function CheckValue({ c }: { c: PlainCheck }) {
         <p className="plain-value">
           {c.groups.map((g) => g.name).join(", ") || <span className="quiet">No regions, so nothing matches</span>}
           {c.groups.length > 0 && (
-            <button className="text-button more" onClick={() => setPlaces(!places)}>{places ? "Hide places" : "Show places"}</button>
+            <Button type="button" variant="link" size="sm" className="more" onClick={() => setPlaces(!places)}>{places ? "Hide places" : "Show places"}</Button>
           )}
         </p>
         {places && c.groups.map((g) => (
@@ -628,7 +802,7 @@ function OnOff({ on, children, bad }: { on: boolean; children: ReactNode; bad?: 
 function PlainWords({ summary, saved, dirty, problem, onSearches }: {
   summary?: PlainSummary; saved?: PlainSummary; dirty: boolean; problem: string | null; onSearches: () => void;
 }) {
-  if (!summary) return <aside className="card plain"><Skeleton height={320} /></aside>;
+  if (!summary) return <aside className="card plain"><Skeleton className="h-80 w-full" /></aside>;
   const moved = (a: unknown, b: unknown) => dirty && !same(a, b);
   const was = (cid: string) => saved?.checks.find((c) => c.id === cid);
   const s = summary.search;
@@ -665,7 +839,7 @@ function PlainWords({ summary, saved, dirty, problem, onSearches }: {
               At most {n(s.monthly_limit)} a month, each looking back over {s.look_back}.{" "}
               New companies are {s.watch_new ? "watched right away" : "added turned off, for you to review"}.
             </p>
-            {s.searches > 0 && <button className="text-button" style={{ marginTop: 8 }} onClick={onSearches}>See every search</button>}
+            {s.searches > 0 && <Button type="button" variant="link" size="sm" style={{ marginTop: 8 }} onClick={onSearches}>See every search</Button>}
           </>
         ) : (
           <p className="plain-value"><OnOff on={false}>Off. Turn it on under Finding companies.</OnOff></p>
@@ -687,55 +861,72 @@ function PlainWords({ summary, saved, dirty, problem, onSearches }: {
 
 // ------------------------------------------------------------------ fields
 
-function Field({ field, value, changed, onChange }: {
-  field: SettingField; value: unknown; changed: boolean; onChange: (v: unknown) => void;
+function Field({ field, value, changed, onChange, hit }: {
+  field: SettingField; value: unknown; changed: boolean; onChange: (v: unknown) => void; hit?: boolean;
 }) {
   const label = LABELS[field.key] ?? field.key;
   const [kind, options] = field.kind.split(":");
   const inputId = `f-${field.key}`;
-  const wide = kind === "regions" || kind === "lines" || field.key === "skills" || field.key === "sites";
+  const wide = kind === "regions" || kind === "lines" || kind === "list" || field.key === "skills" || field.key === "sites";
+  const listLike = kind === "list" || field.key === "skills";
   let control;
   if (field.key === "skills") control = <SkillField value={(value as string[]) ?? []} onChange={onChange} />;
-  else if (kind === "list") control = <Chips value={(value as string[]) ?? []} onChange={onChange} label={label} />;
+  else if (kind === "list") control = <ListField id={inputId} value={(value as string[]) ?? []} onChange={onChange} label={label} />;
   else if (kind === "lines") control = <Lines id={inputId} value={(value as string[]) ?? []} onChange={onChange} label={label} />;
   else if (kind === "number")
-    control = <input id={inputId} type="number" min={0} value={String(value ?? "")}
-      onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />;
+    control = (
+      <NumberField id={inputId} min={0} value={value === "" || value == null ? null : Number(value)}
+        onValueChange={(next) => onChange(next == null ? "" : next)}>
+        <NumberFieldGroup>
+          <NumberFieldDecrement />
+          <NumberFieldInput />
+          <NumberFieldIncrement />
+        </NumberFieldGroup>
+      </NumberField>
+    );
   else if (kind === "bool")
-    control = <label className="switch"><input id={inputId} type="checkbox" role="switch" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /></label>;
+    control = <Switch id={inputId} checked={Boolean(value)} onCheckedChange={(checked) => onChange(Boolean(checked))}
+      aria-label={label} />;
   else if (kind === "choice")
-    control = <select id={inputId} value={String(value)} onChange={(e) => onChange(e.target.value)}>
-      {options.split(",").map((o) => <option key={o} value={o}>{o}</option>)}</select>;
+    control = (
+      <Select value={String(value)} onValueChange={(next) => next != null && onChange(String(next))}>
+        <SelectTrigger id={inputId} aria-label={label}><SelectValue /></SelectTrigger>
+        <SelectPopup>
+          {options.split(",").map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+        </SelectPopup>
+      </Select>
+    );
   else if (field.key === "sites")
     control = <SiteGrid options={options.split(",")} value={(value as string[]) ?? []} onChange={onChange} label={label} />;
   else if (kind === "choices") {
     const chosen = (value as string[]) ?? [];
-    control = <div className="choice-group" role="group" aria-label={label}>{options.split(",").map((o) => (
-      <label key={o} className="check"><input type="checkbox" checked={chosen.includes(o)}
-        onChange={(e) => onChange(e.target.checked ? [...chosen, o] : chosen.filter((x) => x !== o))} />{o}</label>))}</div>;
+    control = (
+      <Fieldset>
+        <FieldsetLegend className="sr-only">{label}</FieldsetLegend>
+        <CheckboxGroup aria-label={label} value={chosen} onValueChange={(next) => onChange(next)} className="choice-group">
+          {options.split(",").map((o) => (
+            <label key={o} className="check">
+              <Checkbox value={o} />
+              {o}
+            </label>
+          ))}
+        </CheckboxGroup>
+      </Fieldset>
+    );
   } else if (kind === "regions") control = <Regions value={(value as RegionValue[]) ?? []} onChange={onChange} />;
-  else control = <input id={inputId} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
+  else control = <Input id={inputId} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
   return (
-    <div className={`field ${changed ? "is-changed" : ""} ${wide ? "wide" : ""}`}>
+    <UiField className={`field ${changed ? "is-changed" : ""} ${wide ? "wide" : ""}`} data-setting-hit={hit ? "true" : undefined}>
       <div className="field-label">
         <span className="field-name">
-          <label htmlFor={inputId}>{label}</label>
-          {kind !== "bool" && <CopyField kind={kind} value={value} label={label} />}
+          <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
+          {kind !== "bool" && !listLike && <CopyField kind={kind} value={value} label={label} />}
         </span>
-        <small>{field.help}</small>
+        <FieldDescription>{field.help}</FieldDescription>
       </div>
       <div className="field-control">{control}</div>
-    </div>
+    </UiField>
   );
-}
-
-/** A setting's whole value as one CSV line: items split by commas, and an item with a comma, quote or
- *  line break in it wrapped in quotes (its quotes doubled), so it pastes cleanly into a spreadsheet. */
-export function asCsv(items: unknown[]) {
-  return items.map((item) => {
-    const text = String(item ?? "");
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  }).join(", ");
 }
 
 function fieldText(kind: string, value: unknown): string {
@@ -775,10 +966,10 @@ function CopyField({ kind, value, label }: { kind: string; value: unknown; label
     }
   }
   return (
-    <button type="button" className="text-button copy-field" onClick={copy} disabled={!text}
+    <Button type="button" variant="ghost" size="sm" className="copy-field" onClick={copy} disabled={!text}
       aria-label={`Copy ${label}`} title={Array.isArray(value) ? "Copy all of it as one comma-separated (CSV) line" : "Copy"}>
-      <Icon name="copy" size={14} /> Copy
-    </button>
+      Copy
+    </Button>
   );
 }
 
@@ -795,7 +986,7 @@ function Lines({ id, value, onChange, label }: { id?: string; value: string[]; o
     setText((t) => (same(t.split("\n").map((x) => x.trim()).filter(Boolean), value) ? t : value.join("\n")));
   }, [value]);
   return (
-    <textarea id={id} className="lines-input" value={text} aria-label={label} spellCheck={false}
+    <Textarea id={id} className="lines-input" value={text} aria-label={label} spellCheck={false}
       rows={Math.min(8, Math.max(3, text.split("\n").length + 1))}
       placeholder={'site:jobs.ashbyhq.com intitle:"Frontend" ("Vancouver" OR "Remote")'}
       onChange={(e) => {
@@ -847,9 +1038,27 @@ function SearchList({ data, unsaved, onEdit, onRemove, onRestore, onBringBack }:
   const at = (Math.min(page, pages) - 1) * SEARCHES_PER_PAGE;
   const shown = running.slice(at, at + SEARCHES_PER_PAGE);
   return (
-    <div className="search-list" id="search-list">
-      <h3>{unsaved ? "Searches with your unsaved changes" : "Searches each run sends"}</h3>
-      {count > 0 && <p className="hint"><button type="button" className="text-button" onClick={() => go("google")}>Check them on Google</button></p>}
+    <Card className="search-list" id="search-list">
+      <CardPanel>
+      <div className="search-list-head">
+        <h3>{unsaved ? "Searches with your unsaved changes" : "Your searches"}</h3>
+        <span className="hint">{n(running.filter((q) => !q.mine).length)} built · {n(running.filter((q) => q.mine).length)} yours · {n(retired.length)} taken out</span>
+        <Button type="button" variant="ghost" size="sm" disabled={!count} onClick={async () => {
+          try {
+            await copyText(running.map((q) => q.query).join("\n"));
+            toast("Copied every search.", "good");
+          } catch {
+            toast("Couldn't reach the clipboard. Select the text and press Ctrl+C instead.", "bad");
+          }
+        }}>Copy all</Button>
+        {(removed.length > 0 || retired.length > 0) && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => {
+            if (removed.length) onRestore(null);
+            retired.forEach((q) => onBringBack(q.query));
+          }}>Bring all back</Button>
+        )}
+      </div>
+      {count > 0 && <p className="hint"><Button type="button" variant="link" size="sm" onClick={() => go("google")}>Check them on Google</Button></p>}
       <p className="hint">
         {count
           ? `${count} ${count === 1 ? "search" : "searches"}, each reading ${data.all_results ? "pages until nothing new turns up" : `up to ${data.pages_per_query} result ${data.pages_per_query === 1 ? "page" : "pages"}`}: up to ${data.queries} queries a run.`
@@ -858,27 +1067,28 @@ function SearchList({ data, unsaved, onEdit, onRemove, onRestore, onBringBack }:
       <ol>
         {shown.map((q) => (
           <li key={q.query}>
-            <code>{q.query}</code>
+            <span className="search-sentence" title={q.query}>{searchSentence(q.query)}</span>
+            <details className="search-exact"><summary>Exact query</summary><code>{q.query}</code></details>
             {data.too_long.includes(q.query) && <span className="hint" style={{ flexBasis: "100%", order: 1 }}>Too long: the search service ignores the end of it.</span>}
             <span className="search-actions">
-              {q.mine && <span className="search-yours">Yours</span>}
-              <button type="button" className="text-button" onClick={() => onEdit(q.query, q.mine)}
+              <Badge variant={q.mine ? "secondary" : "outline"}>{q.mine ? "yours" : "built"}</Badge>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(q.query, q.mine)}
                 title={q.mine ? "Change it in Your own searches" : "Copies it into Your own searches to change, and takes the built one out so it doesn't run twice"}>
                 Edit
-              </button>
-              <button type="button" className="text-button" onClick={() => onRemove(q.query, q.mine)}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onRemove(q.query, q.mine)}
                 aria-label={`Remove search: ${q.query}`}>
                 Remove
-              </button>
+              </Button>
             </span>
           </li>
         ))}
       </ol>
       {pages > 1 && (
         <div className="pager search-pager">
-          <button type="button" className="button small" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
           <span className="num">{n(at + 1)}–{n(at + shown.length)} of {n(count)}</span>
-          <button type="button" className="button small" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+          <Button type="button" variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>
         </div>
       )}
       {removed.length > 0 && (
@@ -888,27 +1098,27 @@ function SearchList({ data, unsaved, onEdit, onRemove, onRestore, onBringBack }:
           <ol>
             {removed.map((q) => (
               <li key={q.query}>
-                <code>{q.query}</code>
+                <span className="search-sentence" title={q.query}>{searchSentence(q.query)}</span>
                 <span className="search-actions">
-                  <button type="button" className="text-button" onClick={() => onRestore(q.query)}>Bring back</button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => onRestore(q.query)}>Bring back</Button>
                 </span>
               </li>
             ))}
           </ol>
-          {removed.length > 1 && <button type="button" className="text-button" onClick={() => onRestore(null)}>Bring all back</button>}
+          {removed.length > 1 && <Button type="button" variant="ghost" size="sm" onClick={() => onRestore(null)}>Bring all back</Button>}
         </details>
       )}
       {retired.length > 0 && (
-        <details className="removed-searches">
+        <details className="removed-searches" open>
           <summary>Taken out for not paying off ({retired.length})</summary>
           <p className="hint">Pathfinder took these out because they stopped finding companies with jobs for you. Bringing one back runs it again right away, with a fresh start.</p>
           <ol>
             {retired.map((q) => (
               <li key={q.query}>
-                <code>{q.query}</code>
+                <span className="search-sentence" title={q.query}>{searchSentence(q.query)}</span>
                 <span className="hint retired-why">{q.retired}.</span>
                 <span className="search-actions">
-                  <button type="button" className="text-button" onClick={() => onBringBack(q.query)}>Bring back</button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => onBringBack(q.query)}>Bring back</Button>
                 </span>
               </li>
             ))}
@@ -916,7 +1126,8 @@ function SearchList({ data, unsaved, onEdit, onRemove, onRestore, onBringBack }:
         </details>
       )}
       <p className="hint">Removing or editing a search takes effect when you save.</p>
-    </div>
+      </CardPanel>
+    </Card>
   );
 }
 
@@ -976,19 +1187,21 @@ export function SiteGrid({ options, value, onChange, label }: {
     <div className="site-grid-wrap">
       <div className="site-grid-head">
         <span className="hint">{n(selected)} of {n(options.length)} selected</span>
-        <button type="button" className="text-button" onClick={() => onChange(all ? [] : [...options])}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => onChange(all ? [] : [...options])}>
           {all ? "Clear" : "Select all"}
-        </button>
+        </Button>
       </div>
-      <div className="site-grid" role="group" aria-label={label}>
-        {options.map((o) => (
-          <label key={o} className="check">
-            <input type="checkbox" checked={value.includes(o)}
-              onChange={(e) => onChange(e.target.checked ? [...value, o] : value.filter((x) => x !== o))} />
-            {SITE_NAME[o] ?? o}
-          </label>
-        ))}
-      </div>
+      <Fieldset>
+        <FieldsetLegend className="sr-only">{label}</FieldsetLegend>
+        <CheckboxGroup className="site-grid" aria-label={label} value={value} onValueChange={(next) => onChange(next)}>
+          {options.map((o) => (
+            <label key={o} className="check">
+              <Checkbox value={o} aria-label={SITE_NAME[o] ?? o} />
+              {SITE_NAME[o] ?? o}
+            </label>
+          ))}
+        </CheckboxGroup>
+      </Fieldset>
     </div>
   );
 }
@@ -1079,23 +1292,29 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
   const groups = yours.length ? [...SKILL_GROUPS, { id: "yours", label: "Also yours", skills: yours }] : SKILL_GROUPS;
   return (
     <div className="skill-field" ref={box}>
+      <ListField value={value} onChange={onChange} label="Your skills" showChips={false} />
       <p className="hint">{n(value.length)} {value.length === 1 ? "skill" : "skills"}. Core stack stays open. Search finds the rest, or open a group.</p>
       <div className="skill-search">
-        <input role="combobox" aria-expanded={suggestions.length > 0} aria-controls="skill-suggestions" aria-autocomplete="list"
-          aria-label="Find or add a skill" placeholder="Filter or type a skill, then press Enter" value={query}
-          onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} />
-        {suggestions.length > 0 && (
-          <ul id="skill-suggestions" className="skill-suggest" role="listbox">
-            {suggestions.map((skill, i) => (
-              <li key={skill} role="presentation">
-                <button type="button" role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => toggle(skill)}>
-                  <span>{skill}</span>
-                  {chosen.has(skill) && <span className="quiet">Added</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Combobox items={suggestions} value={null} onValueChange={(skill) => { if (skill) toggle(String(skill)); setQuery(""); }}>
+          <ComboboxInput
+            showTrigger={false}
+            aria-label="Find or add a skill"
+            placeholder="Type or paste, separated by commas"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKey}
+          />
+          <ComboboxPopup>
+            <ComboboxEmpty>No matching skill. Press Enter to add it.</ComboboxEmpty>
+            <ComboboxList>
+              {suggestions.map((skill) => (
+                <ComboboxItem key={skill} value={skill}>
+                  {skill}{chosen.has(skill) ? " · Added" : ""}
+                </ComboboxItem>
+              ))}
+            </ComboboxList>
+          </ComboboxPopup>
+        </Combobox>
       </div>
       {groups.map((g) => {
         const count = g.skills.filter((s) => chosen.has(s)).length;
@@ -1106,21 +1325,36 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
             {isCore ? (
               <p className="skill-group-label">Core stack <span className="num">{n(count)}</span></p>
             ) : (
-              <button type="button" className="skill-group" aria-expanded={opened}
-                onClick={() => setOpenGroups((s) => ({ ...s, [g.id]: !s[g.id] }))}>
-                <Icon name={opened ? "down" : "right"} size={14} />
-                {g.label}
-                <span className="num">{n(count)}</span>
-              </button>
+              <Collapsible open={opened} onOpenChange={(next) => setOpenGroups((s) => ({ ...s, [g.id]: Boolean(next) }))}>
+                <CollapsibleTrigger className="skill-group">
+                  <Icon name={opened ? "down" : "right"} size={14} />
+                  {g.label}
+                  <span className="num">{n(count)}</span>
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <div className="skill-pills">
+                    {g.skills.map((skill) => {
+                      const on = chosen.has(skill);
+                      return (
+                        <Toggle key={skill} pressed={on} onPressedChange={() => toggle(skill)}
+                          className={`skill-pill ${on ? "is-on" : ""}`} aria-label={skill}>
+                          {skill}
+                        </Toggle>
+                      );
+                    })}
+                  </div>
+                </CollapsiblePanel>
+              </Collapsible>
             )}
-            {opened && (
+            {isCore && opened && (
               <div className="skill-pills">
                 {g.skills.map((skill) => {
                   const on = chosen.has(skill);
                   return (
-                    <button key={skill} type="button" className={`skill-pill ${on ? "is-on" : ""}`} aria-pressed={on} onClick={() => toggle(skill)}>
+                    <Toggle key={skill} pressed={on} onPressedChange={() => toggle(skill)}
+                      className={`skill-pill ${on ? "is-on" : ""}`} aria-label={skill}>
                       {skill}
-                    </button>
+                    </Toggle>
                   );
                 })}
               </div>
@@ -1128,36 +1362,6 @@ function SkillField({ value, onChange }: { value: string[]; onChange: (v: string
           </div>
         );
       })}
-    </div>
-  );
-}
-
-/** A list of words: type and press Enter (or a comma) to add; a word's x removes it. */
-export function Chips({ value, onChange, label }: { value: string[]; onChange: (v: string[]) => void; label: string }) {
-  const [text, setText] = useState("");
-  function add(raw: string) {
-    const words = raw.split(",").map((w) => w.trim()).filter((w) => w && !value.includes(w));
-    if (words.length) onChange([...value, ...words]);
-    setText("");
-  }
-  function key(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      add(text);
-    } else if (e.key === "Backspace" && !text && value.length) {
-      onChange(value.slice(0, -1));
-    }
-  }
-  return (
-    <div className="chips-input" onClick={(e) => (e.currentTarget.querySelector("input") as HTMLInputElement | null)?.focus()}>
-      {value.map((w) => (
-        <span key={w} className="word">
-          {w}
-          <button type="button" aria-label={`Remove ${w}`} onClick={() => onChange(value.filter((x) => x !== w))}><Icon name="close" size={14} /></button>
-        </span>
-      ))}
-      <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={key} onBlur={() => text && add(text)}
-        placeholder={value.length ? "Add another" : "Type, then press Enter"} aria-label={`Add to ${label}`} />
     </div>
   );
 }
@@ -1174,7 +1378,7 @@ export function Regions({ value, onChange }: { value: RegionValue[]; onChange: (
       {value.map((r, i) => (
         <div key={i} className="region-card">
           <div className="region-top">
-            <input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
+            <Input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
               aria-label="Region name" placeholder="Region name" />
             <div className="swatches" role="group" aria-label={`Colour for ${r.name} in your tracker`}>
               <span className="eyebrow">In your tracker</span>
@@ -1184,18 +1388,18 @@ export function Regions({ value, onChange }: { value: RegionValue[]; onChange: (
               ))}
             </div>
             <div className="region-actions">
-              <button type="button" className="text-button" disabled={i === 0} onClick={() => move(i, -1)}>Up</button>
-              <button type="button" className="text-button" disabled={i === value.length - 1} onClick={() => move(i, 1)}>Down</button>
-              <button type="button" className="text-button danger" onClick={() => onChange(value.filter((_, j) => j !== i))}>Remove</button>
+              <Button type="button" variant="ghost" size="sm" disabled={i === 0} onClick={() => move(i, -1)}>Up</Button>
+              <Button type="button" variant="ghost" size="sm" disabled={i === value.length - 1} onClick={() => move(i, 1)}>Down</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onChange(value.filter((_, j) => j !== i))}>Remove</Button>
             </div>
           </div>
-          <Chips value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name}`} />
+          <ListField value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name}`} />
         </div>
       ))}
-      <button type="button" className="button small" style={{ alignSelf: "flex-start" }}
+      <Button type="button" variant="outline" size="sm" style={{ alignSelf: "flex-start" }}
         onClick={() => onChange([...value, { name: "", color: "", match: [] }])}>
         Add a region
-      </button>
+      </Button>
       <p className="hint">Short codes such as BC, ON and CA must match exactly. The first region that matches wins. Removing a region takes effect when you save.</p>
     </div>
   );
@@ -1300,11 +1504,8 @@ function PrivacyUsage() {
           <small>On by default. Powers in-app Analytics. Stays on this computer.</small>
         </div>
         <div className="field-control">
-          <label className="switch">
-            <input type="checkbox" role="switch" aria-label="Keep a local usage log"
-              checked={data?.local_logging !== false} disabled={busy || !data}
-              onChange={(e) => save({ local_logging: e.target.checked })} />
-          </label>
+          <Switch aria-label="Keep a local usage log" checked={data?.local_logging !== false} disabled={busy || !data}
+            onCheckedChange={(checked) => save({ local_logging: Boolean(checked) })} />
         </div>
       </div>
 
@@ -1314,11 +1515,8 @@ function PrivacyUsage() {
           <small>Off by default. When cloud sharing lands, only allowlisted counts and enums leave — never résumé or job text. Preview the JSON first.</small>
         </div>
         <div className="field-control">
-          <label className="switch">
-            <input type="checkbox" role="switch" aria-label="Share weekly summary"
-              checked={Boolean(data?.share_weekly)} disabled={busy || !data}
-              onChange={(e) => save({ share_weekly: e.target.checked })} />
-          </label>
+          <Switch aria-label="Share weekly summary" checked={Boolean(data?.share_weekly)} disabled={busy || !data}
+            onCheckedChange={(checked) => save({ share_weekly: Boolean(checked) })} />
         </div>
       </div>
 
@@ -1332,9 +1530,9 @@ function PrivacyUsage() {
           </small>
         </div>
         <div className="field-control">
-          <button type="button" className="button small" onClick={resetId} disabled={busy || !data?.install_id_set}>
+          <Button type="button" variant="outline" size="sm" onClick={resetId} disabled={busy || !data?.install_id_set}>
             Reset install id
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -1344,9 +1542,9 @@ function PrivacyUsage() {
           <small>Inspect or copy the exact JSON. Nothing is uploaded from these buttons.</small>
         </div>
         <div className="field-control" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <button type="button" className="button small" onClick={showPreview} disabled={busy}>Preview</button>
-          <button type="button" className="button small" onClick={exportJson} disabled={busy}>Export / copy</button>
-          <button type="button" className="text-button" onClick={clearHistory} disabled={busy}>Clear history</button>
+          <Button type="button" variant="outline" size="sm" onClick={showPreview} disabled={busy}>Preview</Button>
+          <Button type="button" variant="outline" size="sm" onClick={exportJson} disabled={busy}>Export / copy</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={clearHistory} disabled={busy}>Clear history</Button>
         </div>
       </div>
 
@@ -1388,10 +1586,11 @@ function Appearance() {
       <p className="hint">Saved on this computer, and used every time Pathfinder opens.</p>
 
       <h3 className="theme-group" id="appearance-mode">Light or dark</h3>
-      <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-mode">
+      <RadioGroup className="theme-choices" aria-labelledby="appearance-mode" value={theme}
+        onValueChange={(next) => next && save({ theme: next as ThemeChoice })}>
         {THEME_CHOICES.map((c) => (
           <label key={c.id} className={`theme-choice ${theme === c.id ? "is-on" : ""}`}>
-            <input type="radio" name="theme" value={c.id} checked={theme === c.id} onChange={() => save({ theme: c.id })} />
+            <Radio value={c.id} />
             <span className={`theme-swatch is-${c.id}`} aria-hidden="true" />
             <span className="theme-text">
               <span className="theme-label">{c.label}</span>
@@ -1399,7 +1598,7 @@ function Appearance() {
             </span>
           </label>
         ))}
-      </div>
+      </RadioGroup>
 
       <h3 className="theme-group" id="appearance-density">Density</h3>
       <p className="hint">Comfortable is the desktop workbench. Compact shortens rows and the space above titles so more of a long list stays on screen. Reading screens keep a calm measure either way.</p>
@@ -1407,10 +1606,11 @@ function Appearance() {
 
       <h3 className="theme-group" id="appearance-paint">Theme</h3>
       <p className="hint">The whole look: page, cards, text and accent. Each has a light and a dark version. Sandhyā and Utthāna are design languages of their own; the rest come from Kanso.</p>
-      <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-paint">
+      <RadioGroup className="theme-choices" aria-labelledby="appearance-paint" value={paint}
+        onValueChange={(next) => next && save({ paint: next as PaintChoice })}>
         {PAINT_CHOICES.map((c) => (
           <label key={c.id} className={`theme-choice ${paint === c.id ? "is-on" : ""}`}>
-            <input type="radio" name="paint" value={c.id} checked={paint === c.id} onChange={() => save({ paint: c.id })} />
+            <Radio value={c.id} />
             <span className={`theme-preview is-${c.id}`} aria-hidden="true" />
             <span className="theme-text">
               <span className="theme-label">{c.label}</span>
@@ -1418,7 +1618,7 @@ function Appearance() {
             </span>
           </label>
         ))}
-      </div>
+      </RadioGroup>
     </section>
   );
 }
@@ -1438,17 +1638,18 @@ function DensityChoices() {
     { id: "compact", label: "Compact", note: "Shorter rows for triage on a large monitor." },
   ];
   return (
-    <div className="theme-choices" role="radiogroup" aria-labelledby="appearance-density">
+    <RadioGroup className="theme-choices" aria-labelledby="appearance-density" value={density}
+      onValueChange={(next) => { if (!next) return; applyDensity(next as DensityChoice); setDensity(next as DensityChoice); }}>
       {choices.map((c) => (
         <label key={c.id} className={`theme-choice ${density === c.id ? "is-on" : ""}`}>
-          <input type="radio" name="density" value={c.id} checked={density === c.id} onChange={() => { applyDensity(c.id); setDensity(c.id); }} />
+          <Radio value={c.id} />
           <span className="theme-text">
             <span className="theme-label">{c.label}</span>
             <span className="hint">{c.note}</span>
           </span>
         </label>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 
@@ -1467,13 +1668,13 @@ function SettingsTools({ onCopy, copying }: { onCopy: () => void; copying: boole
     <div className="head-actions">
       <span className="file-pill" title={folder}>my_settings.toml</span>
       {folder && (
-        <button type="button" className="text-button" title={folder} onClick={open}>
-          <Icon name="folder" size={14} /> Open folder
-        </button>
+        <Button type="button" variant="ghost" size="sm" title={folder} onClick={open}>
+          Open folder
+        </Button>
       )}
-      <button type="button" className="button small" onClick={onCopy} disabled={copying}>
-        <Icon name="copy" size={14} /> {copying ? "Copying" : "Copy TOML"}
-      </button>
+      <Button type="button" variant="outline" size="sm" onClick={onCopy} disabled={copying}>
+        {copying ? "Copying" : "Copy TOML"}
+      </Button>
     </div>
   );
 }
@@ -1484,7 +1685,7 @@ const KEY_NOTES: Record<string, string> = {
   BRAVE_API_KEY: "Finds new companies with Brave's web search. About 1,000 free searches a month.",
   SERPAPI_API_KEY: "Finds new companies with Google results. 250 free searches a month.",
   HUNTER_API_KEY: "Finds recruiters' email addresses for Outreach. 50 free credits a month at hunter.io.",
-  ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; your monthly limit is in Claude and email.",
+  ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; your monthly limit is in AI and email.",
   GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it, then Set active to use Gemini for Convert and fit scores (free tier available).",
   OPENAI_API_KEY: "OpenAI or OpenAI-compatible (OpenRouter, Groq, …). Save it, then Set active to use that provider for Convert and fit scores.",
   GMAIL_ADDRESS: "Only for saving email drafts straight into Gmail. Nothing is ever sent for you.",
@@ -1627,7 +1828,7 @@ function Keys() {
               {" · "}
               <External href="https://github.com/ollama/ollama/blob/main/docs/api.md">API docs</External>
               . Set active picks a tag you already pulled and writes it under{" "}
-              <strong>Claude and email → Model</strong>. Or choose one below after Test. Default base URL{" "}
+              <strong>AI and email → Model</strong>. Or choose one below after Test. Default base URL{" "}
               <code>http://127.0.0.1:11434/v1</code>.
             </small>
             <small className="key-state on">
@@ -1638,29 +1839,28 @@ function Keys() {
           <div className="field-control" style={{ width: "100%" }}>
             <div className="key-controls" style={{ width: "100%" }}>
               <External href="https://ollama.com/download" className="button">Install</External>
-              <button className="button" type="button" onClick={testOllama} disabled={ollamaBusy || busyActive}>
+              <Button type="button" variant="outline" onClick={testOllama} disabled={ollamaBusy || busyActive}>
                 Test
-              </button>
+              </Button>
               {active !== "ollama" && (
-                <button className="button primary" type="button" onClick={() => setActive("ollama")} disabled={busyActive}>
+                <Button type="button" onClick={() => setActive("ollama")} disabled={busyActive}>
                   Set active (Ollama)
-                </button>
+                </Button>
               )}
             </div>
             {ollamaModels.length > 0 && (
               <label className="field" style={{ marginTop: 10, width: "100%" }}>
                 <span className="field-label"><span>Pulled models</span></span>
-                <select
-                  className="select"
+                <Select
                   value={ollamaModel && ollamaModels.includes(ollamaModel) ? ollamaModel : ollamaModels[0]}
-                  onChange={(e) => pickOllamaModel(e.target.value)}
+                  onValueChange={(tag) => tag && pickOllamaModel(String(tag))}
                   disabled={ollamaBusy || busyActive}
-                  aria-label="Ollama model for Convert"
                 >
-                  {ollamaModels.map((tag) => (
-                    <option key={tag} value={tag}>{tag}</option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Ollama model for Convert"><SelectValue /></SelectTrigger>
+                  <SelectPopup>
+                    {ollamaModels.map((tag) => <SelectItem key={tag} value={tag}>{tag}</SelectItem>)}
+                  </SelectPopup>
+                </Select>
               </label>
             )}
             {ollamaTest && (
@@ -1751,14 +1951,14 @@ export function KeyRow({ k, active, selected, onSetActive, setActiveBusy, setAct
       </div>
       <div className="field-control" style={{ width: "100%" }}>
         <form className="key-controls" style={{ width: "100%" }} onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <input type={secret ? "password" : "email"} value={value} onChange={(e) => setValue(e.target.value)}
+          <Input type={secret ? "password" : "email"} value={value} onChange={(e) => setValue(e.target.value)}
             placeholder={k.set ? "Paste a new value to replace it" : "Paste it here"} autoComplete="off" aria-label={k.label} />
-          <button className="button" type="submit" disabled={!value.trim() || busy}>Save</button>
-          {k.set && k.name !== "GMAIL_ADDRESS" && <button className="button" type="button" onClick={test} disabled={busy}>Test</button>}
+          <Button type="submit" variant="outline" disabled={!value.trim() || busy}>Save</Button>
+          {k.set && k.name !== "GMAIL_ADDRESS" && <Button type="button" variant="outline" onClick={test} disabled={busy}>Test</Button>}
           {k.set && onSetActive && !active && (
-            <button className="button primary" type="button" onClick={onSetActive} disabled={busy || setActiveBusy}>
+            <Button type="button" onClick={onSetActive} disabled={busy || setActiveBusy}>
               {setActiveLabel || "Set active"}
-            </button>
+            </Button>
           )}
           {k.set && (
             <Confirm
@@ -1777,8 +1977,8 @@ export function KeyRow({ k, active, selected, onSetActive, setActiveBusy, setAct
       {askPlain && (
         <div className="confirm" role="group" aria-label="Save in a plain file?" style={{ marginTop: 12, gridColumn: "1 / -1" }}>
           <p>This computer has no password store, so the key would go in <code>.env</code>, a plain text file only your account can read. It's never shared in git. Save it there?</p>
-          <button type="button" className="button small" onClick={() => save(true)} disabled={busy}>Save in .env</button>
-          <button type="button" className="text-button" onClick={() => setAskPlain(false)}>Don't save</button>
+          <Button type="button" variant="outline" size="sm" onClick={() => save(true)} disabled={busy}>Save in .env</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setAskPlain(false)}>Don't save</Button>
         </div>
       )}
       {result && (
@@ -1820,16 +2020,16 @@ function Background() {
           <div className="field-label"><span>Start when you sign in</span>
             <small>Opens a window at sign-in, or starts in the Windows tray when enabled and available.</small></div>
           <div className="field-control">
-            <label className="switch"><input type="checkbox" role="switch" aria-label="Start when you sign in" checked={s.startup}
-              onChange={(e) => act(() => send("startup", "POST", { on: e.target.checked }), e.target.checked ? "Pathfinder starts when you sign in." : "Pathfinder no longer starts on its own.")} /></label>
+            <Switch aria-label="Start when you sign in" checked={s.startup}
+              onCheckedChange={(checked) => act(() => send("startup", "POST", { on: Boolean(checked) }), checked ? "Pathfinder starts when you sign in." : "Pathfinder no longer starts on its own.")} />
           </div>
         </div>
       )}
       <div className="field">
         <div className="field-label"><span>Pause automatic runs</span><small>Until you turn this off again</small></div>
         <div className="field-control">
-          <label className="switch"><input type="checkbox" role="switch" aria-label="Pause automatic runs" checked={s.paused}
-            onChange={(e) => act(() => send("schedule/pause", "POST", { paused: e.target.checked }), e.target.checked ? "Automatic runs paused." : "Automatic runs are back on.")} /></label>
+          <Switch aria-label="Pause automatic runs" checked={s.paused}
+            onCheckedChange={(checked) => act(() => send("schedule/pause", "POST", { paused: Boolean(checked) }), checked ? "Automatic runs paused." : "Automatic runs are back on.")} />
         </div>
       </div>
       {live.length > 0 && (
@@ -1839,7 +2039,7 @@ function Background() {
           {live.map((t) => (
             <div key={t.path + t.name} className="old-task">
               <span>{t.name} <span className="quiet">({t.state})</span></span>
-              <button className="button small" onClick={() => act(() => send("system/old-tasks/disable", "POST", { name: t.name, path: t.path }), `Turned off ${t.name}.`)}>Turn it off</button>
+              <Button type="button" variant="outline" size="sm" onClick={() => act(() => send("system/old-tasks/disable", "POST", { name: t.name, path: t.path }), `Turned off ${t.name}.`)}>Turn it off</Button>
             </div>
           ))}
         </div>
