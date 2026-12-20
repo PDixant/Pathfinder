@@ -279,7 +279,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button:not([data-slot]), input:not([data-slot]), select:not([data-slot]), textarea:not([data-slot]) { font: inherit; color: inherit; letter-spacing: inherit; }
+[data-slot] { letter-spacing: inherit; }
 b, strong { font-weight: 500; }
 p { margin: 0; }
 a.button { text-decoration: none; }
@@ -1984,4 +1985,71 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .data td.col-decide .status-actions { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 4px; }
 @media (max-width: 1000px) {
   .jobs-workspace.has-inspector .jobs-main .col-found { display: table-cell; }
+}
+
+/* Phase 4 Settings: coss controls, list fields, rails, tab overflow */
+.settings-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
+.settings-search {
+  display: flex; align-items: center; gap: var(--s3); min-width: min(100%, 280px); flex: 1 1 280px;
+  padding: 0 var(--s3); border: 1px solid var(--stroke-control, var(--line-strong)); border-radius: var(--r-s);
+  background: var(--surface);
+}
+.settings-search .icon { color: var(--text-tertiary); }
+.settings-search [data-slot="input-control"] { border: 0; box-shadow: none; background: transparent; }
+.settings-tabs { position: relative; display: flex; align-items: stretch; gap: var(--s3); width: 100%; max-width: 100%; min-width: 0; }
+.settings-tabs > nav { min-width: 0; flex: 1 1 auto; max-width: 100%; }
+.settings-tabs [data-slot="tabs"] { min-width: 0; max-width: 100%; }
+.settings-tab-scroll { min-width: 0; flex: 1 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.settings-tab-scroll::-webkit-scrollbar { display: none; }
+.settings-tab-list { width: max-content; min-width: 100%; }
+.settings-tabs.is-overflow .settings-tab-scroll { mask-image: linear-gradient(to right, #000 92%, transparent); }
+.settings-tabs-cue {
+  flex: none; align-self: center; font: 500 12px/16px var(--font-sans); color: var(--text-tertiary);
+}
+.settings-layout { grid-template-columns: 148px minmax(0, 1fr) 300px; }
+.settings-layout.no-plain { grid-template-columns: 148px minmax(0, 1fr); }
+.settings-rail { display: flex; flex-direction: column; align-items: stretch; gap: 2px; position: sticky; top: var(--s6); }
+.settings-rail-item { justify-content: flex-start; }
+.field[data-slot="field"] {
+  display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--s3) var(--s6);
+}
+.field.wide[data-slot="field"] { grid-template-columns: minmax(0, 1fr); }
+.list-field { width: 100%; display: flex; flex-direction: column; gap: var(--s3); }
+.list-field-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
+.list-paste-note { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--positive); }
+.settings-key-alert { margin: var(--s3) 0 var(--s4); }
+.search-list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s3) var(--s4); }
+.search-sentence { font: 500 14px/20px var(--font-sans); }
+.search-exact { margin-top: var(--s2); }
+.search-exact code { font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
+.theme-choices[data-slot="radio-group"] { display: grid; gap: var(--s3); }
+.theme-choice [data-slot="radio"] { margin: 0; }
+
+/* Coss inner fields already have a wrapper border. Drop the global input chrome so they don't double up. */
+:where(
+  [data-slot="input"],
+  [data-slot="textarea"] textarea,
+  [data-slot="combobox-chips-input"],
+  [data-slot="combobox-input"],
+  [data-slot="number-field-input"]
+) {
+  height: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; outline: none;
+}
+:where([data-slot="input"], [data-slot="combobox-chips-input"], [data-slot="number-field-input"]):focus-visible,
+:where([data-slot="textarea"] textarea):focus-visible { outline: 0; border: 0; }
+[data-slot="combobox-chips"] [data-slot="combobox-chips-input"] { height: 30px; }
+[data-slot="textarea-control"] { width: 100%; }
+.lines-input[data-slot="textarea-control"] textarea { min-height: 96px; font: 400 12px/20px var(--font-mono); }
+
+@media (max-width: 1500px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+  .settings-layout.no-plain { grid-template-columns: minmax(0, 1fr); }
+  .settings-rail { grid-column: 1 / -1; position: static; flex-direction: row; flex-wrap: wrap; }
+}
+@media (max-width: 1180px) {
+  .settings-layout, .settings-layout.no-plain { grid-template-columns: minmax(0, 1fr); }
+  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
+}
+@media (max-width: 900px) {
+  .field[data-slot="field"] { grid-template-columns: minmax(0, 1fr); }
 }

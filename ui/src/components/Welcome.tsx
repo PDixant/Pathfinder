@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type RegionValue, type SettingsData } from "../api";
-import { Chips } from "../screens/Settings";
+import { ListField } from "./ListField";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import { ResumeUpload } from "../screens/ResumeUpload";
 import { useRunActions } from "./RunControls";
 import { External, Logo, Mesh } from "./bits";
@@ -22,17 +24,17 @@ function SimplePlaces({ value, onChange }: { value: RegionValue[]; onChange: (v:
       {value.map((r, i) => (
         <div key={i} className="region-card">
           <div className="region-top">
-            <input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
+            <Input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
               aria-label="Place group name" placeholder="Place group, such as Vancouver" />
-            <button type="button" className="text-button danger" onClick={() => onChange(value.filter((_, j) => j !== i))}>Remove</button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(value.filter((_, j) => j !== i))}>Remove</Button>
           </div>
-          <Chips value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name || "this group"}`} />
+          <ListField value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name || "this group"}`} />
         </div>
       ))}
-      <button type="button" className="button small" style={{ alignSelf: "flex-start" }}
+      <Button type="button" variant="outline" size="sm" style={{ alignSelf: "flex-start" }}
         onClick={() => onChange([...value, { name: "", color: "", match: [] }])}>
         Add a place
-      </button>
+      </Button>
       <p className="hint">Name the cities, regions, or countries you want. Remote jobs also count. Colours and exact-code rules stay in Settings.</p>
     </div>
   );
@@ -112,13 +114,13 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
       <p>A job title has to contain one of your titles, none of the words you skip, and sit in one of your places.
         Stack keywords are optional.</p>
       <div className="field-stack">Job titles
-        <Chips value={draft.titles} onChange={(titles) => set({ titles })} label="job titles" /></div>
+        <ListField value={draft.titles} onChange={(titles) => set({ titles })} label="job titles" /></div>
       <div className="field-stack">Skip titles with
-        <Chips value={draft.skip_titles} onChange={(skip_titles) => set({ skip_titles })} label="skip titles" /></div>
+        <ListField value={draft.skip_titles} onChange={(skip_titles) => set({ skip_titles })} label="skip titles" /></div>
       <div className="field-stack">Places
         <SimplePlaces value={draft.region} onChange={(region) => set({ region })} /></div>
       <div className="field-stack">Stack keywords
-        <Chips value={draft.must_mention} onChange={(must_mention) => set({ must_mention })} label="skills" /></div>
+        <ListField value={draft.must_mention} onChange={(must_mention) => set({ must_mention })} label="skills" /></div>
     </>,
     <>
       <h2 className="small">Resume, if you have it</h2>
@@ -145,16 +147,16 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
         </ol>
         <div className="welcome-body enter" key={step}>{page[step]}</div>
         <div className="welcome-actions">
-          <button className="text-button skip" disabled={saving} onClick={() => void skip()}>Skip setup</button>
-          {step > 0 && <button className="button" onClick={() => setStep(step - 1)}>Back</button>}
+          <Button type="button" variant="ghost" className="skip" disabled={saving} onClick={() => void skip()}>Skip setup</Button>
+          {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>Back</Button>}
           {step < STEPS.length - 1 ? (
-            <button className="button primary" onClick={() => setStep(step + 1)}>{step === 0 ? "Get started" : "Next"}</button>
+            <Button type="button" onClick={() => setStep(step + 1)}>{step === 0 ? "Get started" : "Next"}</Button>
           ) : (
             <>
-              <button className="button" onClick={() => void finish(false)} disabled={saving || !canSave}>Save</button>
-              <button className="button paint" onClick={() => void finish(true)} disabled={saving || !canSave}>
+              <Button type="button" variant="outline" onClick={() => void finish(false)} disabled={saving || !canSave}>Save</Button>
+              <Button type="button" onClick={() => void finish(true)} disabled={saving || !canSave}>
                 Save and run the first check
-              </button>
+              </Button>
             </>
           )}
         </div>

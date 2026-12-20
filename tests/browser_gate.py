@@ -96,7 +96,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         "Applications": page.get_by_role("navigation", name="Applications views"),
         "Outreach": page.get_by_text("Nothing to write yet", exact=True),
         "Stats": page.get_by_role("heading", name="What you did", exact=True),
-        "Settings": page.get_by_role("textbox", name="Add to Job titles", exact=True),
+        "Settings": page.get_by_role("combobox", name="Job titles", exact=True),
     }
 
     def check_width(label):
@@ -104,7 +104,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return [...document.querySelectorAll('.page *')].filter(e => {
-                if (e.closest('.board, .table-wrap, .tabs, pre, .week-bars')) return false;
+                if (e.closest('.board, .table-wrap, .tabs, .settings-tabs, pre, .week-bars')) return false;
                 const r = e.getBoundingClientRect();
                 return r.width > 0 && r.right > innerWidth + 1;
             }).map(e => `${e.tagName}.${e.className}`).slice(0, 5);
@@ -374,7 +374,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert imported.value.ok
     expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
     expect(page.get_by_role("button", name="Replace .tex")).to_be_visible()
-    titles = page.get_by_role("textbox", name="Add to Job titles", exact=True)
+    titles = page.get_by_role("combobox", name="Job titles", exact=True)
     with page.expect_response(_response("settings/preview", "POST")) as preview:
         titles.fill("Fixture developer")
         titles.press("Enter")
@@ -539,7 +539,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(page.get_by_role("button", name="Copy TOML")).to_be_visible()
     expect(page.get_by_role("button", name="Copy Job titles")).to_be_visible()
     assert page.get_by_role("button", name=re.compile(r"^Copy ")).count() > 1
-    for switch in page.locator(".settings-forms .switch").all():
+    for switch in page.locator(".settings-forms [role='switch']").all():
         assert switch.inner_text().strip() == ""
 
     typescript = page.get_by_role("button", name="TypeScript", exact=True)
@@ -577,7 +577,6 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     assert uploaded.value.ok
     replace = page.get_by_role("button", name="Replace PDF")
     expect(replace).to_be_visible()
-    assert "primary" not in (replace.get_attribute("class") or "")
     expect(page.get_by_role("button", name="Upload .tex")).to_be_visible()
 
     with page.expect_response(_response("settings/preview", "POST")) as copied:
@@ -585,14 +584,14 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     assert copied.value.ok and "skills" in copied.value.json()["toml"]
     expect(page.get_by_text("Copied settings as TOML.")).to_be_visible()
 
-    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
     sites = page.locator(".site-grid-wrap").first
     expect(sites.get_by_role("checkbox", name="Ashby")).to_be_checked()
     expect(sites.get_by_role("checkbox", name="Workday")).not_to_be_checked()
     sites.get_by_role("button", name="Select all").click()
     expect(sites.get_by_role("checkbox", name="Workday")).to_be_checked()
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
-    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Appearance").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Appearance").click()
     expect(page.get_by_role("heading", name="Appearance")).to_be_visible()
     expect(page.locator(".skill-pill")).to_have_count(0)
 
@@ -610,7 +609,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
 
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
     page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday").click()
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
     _nav(page, "Today").click()
@@ -619,7 +618,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     leave.get_by_role("button", name="Leave without saving").click()
     expect(page.get_by_role("region", name="New matches")).to_be_visible()
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("button", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
     expect(page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday")).to_be_checked()
 
 

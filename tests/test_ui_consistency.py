@@ -150,7 +150,7 @@ def test_settings_sources_keep_one_copy_and_a_quiet_switch():
     assert "setLeaveGuard" in settings and "Control+S" in settings
     assert "window.confirm" not in settings
     assert "Leave without saving?" in settings
-    assert 'file ? "button small" : "button primary"' in resume
+    assert 'variant={file ? "outline" : "default"}' in resume
     assert "Replace PDF" in resume and "Replace .tex" in resume
     assert "Replace resume" not in resume
     assert "export function toastDurationMs" in live
