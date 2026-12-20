@@ -286,3 +286,10 @@
 @media (max-width: 900px) {
   .field[data-slot="field"] { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Settings header (R2 07): title left; search 260 px, the file pill, Open folder and Copy TOML in one row on the right.
+   Below about 1060 px the tool row moves under the title as one group. Tabs start at the left edge. */
+@media (min-width: 761px) { .settings-head-tools, .settings-head-tools .head-actions { flex-wrap: nowrap; } }
+.settings-search { flex: 0 1 260px; min-width: 200px; }
+.settings-tab-list { justify-content: flex-start; }
+.settings-head-gap { height: var(--s7); }

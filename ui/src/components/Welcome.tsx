@@ -6,7 +6,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { ResumeUpload } from "../screens/ResumeUpload";
 import { useRunActions } from "./RunControls";
-import { External, Logo, Mesh } from "./bits";
+import { External, Logo } from "./bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "../brand";
 import { n } from "../format";
 import { toast } from "../live";
@@ -131,7 +131,8 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
 
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-label="Set up Pathfinder" ref={overlay}>
-      <div className="welcome-band"><Mesh /></div>
+      {/* R2 19: a 760 px dialog over Today on a scrim, not a full page */}
+      <div className="welcome-card">
       <div className="welcome-inner">
         <p className="welcome-brand">
           <Logo size={40} />
@@ -160,6 +161,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
             </>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

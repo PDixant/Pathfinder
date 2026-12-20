@@ -411,7 +411,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert preview.value.ok
     expect(page.get_by_role("heading", name="In plain words")).to_be_visible()
     with page.expect_response(_response("settings", "PUT")) as save:
-        page.get_by_role("button", name=re.compile(r"^Save changes")).click()
+        page.get_by_role("button", name=re.compile(r"^Save (changes|and re-filter)")).click()
     assert save.value.ok
     expect(page.get_by_text("Saved. Pathfinder is re-filtering saved postings", exact=False)).to_be_visible()
     page.reload()

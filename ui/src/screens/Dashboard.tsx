@@ -46,13 +46,16 @@ export function Dashboard() {
   const during = Boolean(lastRun) && lastRun !== s?.last_run;
   const byKey = useMemo(() => new Map((full.data ?? []).map((job) => [job.key, job])), [full.data]);
   const { latestRun, earlier, latest } = useMemo(() => {
-    const open = (jobs.data ?? []).filter((j) => j.open && (j.status || "New") !== "Old");
+    // One definition of a new match on Today (UI-014): open, still New, and not a repeat of a job already listed
+    // (the same folding Your matches uses). The same list feeds the intro, the step count and "N more".
+    const open = (jobs.data ?? []).filter((j) => j.open && (j.status || "New") === "New" && !byKey.get(j.key)?.same_as);
     const byFound = [...open].sort((a, b) => (b.found ?? "").localeCompare(a.found ?? ""));
     const latestRun = lastRun ? byFound.filter((j) => fromRun(j.found, lastRun)) : [];
     const earlier = byFound.filter((j) => withinDay(j.found) && !latestRun.includes(j));
     return { latestRun, earlier, latest: byFound.slice(0, 8) };
-  }, [jobs.data, lastRun]);
+  }, [jobs.data, lastRun, byKey]);
   const newMatches = latestRun.length ? latestRun : earlier.length ? earlier : latest;
+  const fresh = latestRun.length || earlier.length;
   const discovery = useQuery({ queryKey: ["discovery"], queryFn: () => api<{ last_skip: { at: string; reason: string } | null }>("discovery"), staleTime: 60_000 });
   const quiet = lastRun && !latestRun.length ? quietReason(lastRun, companies.data ?? [], discovery.data?.last_skip ?? null) : "";
   const due = pipeline.data?.follow_ups ?? [];
@@ -68,7 +71,7 @@ export function Dashboard() {
   ) : <Skeleton height={180} style={{ borderRadius: 12 }} />;
 
   const lede = [
-    `decide on ${plural(latestRun.length || newMatches.length, "new match", "new matches")}`,
+    fresh ? `decide on ${plural(newMatches.length, "new match", "new matches")}` : "review your latest matches",
     "check Google",
     due.length ? `send ${plural(due.length, "follow-up")}` : "follow up",
   ].join(", ");
@@ -89,6 +92,7 @@ export function Dashboard() {
       <div className="dash-grid today-grid">
         <div className="today-steps">
           <NewMatchesStep jobs={newMatches} earlier={latestRun.length ? earlier : []} byKey={byKey}
+            scope={latestRun.length ? "run" : earlier.length ? "day" : "latest"}
             loading={!jobs.data && !jobs.error} error={jobs.error} lastRun={lastRun} during={during}
             total={yourMatchesCount(s) ?? newMatches.length} />
           <GoogleStep checks={checks.data?.checks ?? []} saved={savedSearches} loading={checks.isPending} />
@@ -120,9 +124,11 @@ function quietReason(lastRun: string, companies: { enabled: boolean; result: str
   return reasons.filter(Boolean).join(" ");
 }
 
-function NewMatchesStep({ jobs, earlier, byKey, loading, error, lastRun, during, total }: {
+function NewMatchesStep({ jobs, earlier, byKey, loading, error, lastRun, during, total, scope }: {
   jobs: TodayJob[]; earlier: TodayJob[]; byKey: Map<string, Job>; loading: boolean; error: unknown;
   lastRun: string | null; during: boolean; total: number;
+  /** Where the list comes from: the latest run, the last day, or (nothing new) the latest matches. */
+  scope: "run" | "day" | "latest";
 }) {
   const shown = jobs.slice(0, 6);
   return (
@@ -130,7 +136,8 @@ function NewMatchesStep({ jobs, earlier, byKey, loading, error, lastRun, during,
       <header className="today-step-head">
         <span className="today-step-num" aria-hidden="true">1</span>
         <h2 id="today-step-1">New matches</h2>
-        {lastRun && <span className="quiet">{n(jobs.length)} since {clock(lastRun)}</span>}
+        {jobs.length > 0 && <span className="quiet">{scope === "run" && lastRun ? `${n(jobs.length)} since ${clock(lastRun)}`
+          : scope === "day" ? `${n(jobs.length)} in the last day` : `Latest ${n(jobs.length)}`}</span>}
         <button type="button" className="text-button" onClick={() => go("jobs")}>All {n(total)} in Jobs</button>
       </header>
       {loading ? <Skeleton height={120} /> : error ? <ErrorNote error={error} /> : shown.length ? (
@@ -143,7 +150,7 @@ function NewMatchesStep({ jobs, earlier, byKey, loading, error, lastRun, during,
       )}
       {jobs.length > shown.length && (
         <button type="button" className="text-button today-more" onClick={() => go("jobs", { found: during ? "run" : "day" })}>
-          {plural(jobs.length - shown.length, "more")} in Jobs
+          {n(jobs.length - shown.length)} more in Jobs
         </button>
       )}
       {earlier.length > 0 && (

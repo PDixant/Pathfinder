@@ -130,7 +130,7 @@ export function Settings() {
     setSaveError(null);
     try {
       const fresh = await send<SettingsData>("settings", "PUT", { changes });
-      const filterChanged = ["resume", "jobs", "places", "ranking"].some((section) => changes[section]);
+      const filterChanged = refilters(changes);
       settingsRequest.current += 1;
       await client.cancelQueries({ queryKey: ["settings"], exact: true });
       client.setQueryData(["settings"], fresh);
@@ -371,7 +371,8 @@ export function Settings() {
         )}
         <SettingsTabs tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn} />
       </header>
-      <hr className="character" style={{ marginBottom: 32 }} />
+      {/* the tab row's own hairline ends the header (R2 07), so no second rule here */}
+      <div className="settings-head-gap" />
       <ErrorNote error={settings.error} />
       {justSaved && !dirty && (
         <div className="notice info" role="status">
@@ -517,11 +518,17 @@ export function Settings() {
           <span>Unsaved changes to <code>my_settings.toml</code> ({n(changeCount)} {changeCount === 1 ? "field" : "fields"})</span>
           <Button type="button" variant="ghost" disabled={saving} onClick={() => { setDraft({}); setSaveError(null); }}>Discard</Button>
           <Button type="button" onClick={save} disabled={saving || Boolean(previewError)} aria-keyshortcuts="Control+S Meta+S">
-            {saving ? "Saving" : "Save changes"}
+            {saving ? "Saving" : refilters(changes) ? "Save and re-filter" : "Save changes"}
             <Kbd className="save-kbd">{saveShortcut()}</Kbd>
           </Button>
         </div>
       )}
     </>
   );
+}
+
+/** Saving these sections re-filters saved postings against the new settings (R2 07 "Save and re-filter"). */
+const REFILTER_SECTIONS = ["resume", "jobs", "places", "ranking"];
+function refilters(changes: Record<string, unknown>): boolean {
+  return REFILTER_SECTIONS.some((section) => Boolean(changes[section]));
 }

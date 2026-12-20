@@ -74,7 +74,7 @@
   .page { padding-top: var(--s8); }
   .toasts, .save-bar { left: var(--s5); right: var(--s5); }
   .toolbar .search-input { flex-basis: 100%; }
-  .welcome-body h2 { font-size: 40px; line-height: 44px; }
+  .welcome-body h2 { font-size: 32px; line-height: 36px; }
   .tabs { gap: var(--s5); }
   .board { scroll-snap-type: x mandatory; }
   .board-col { scroll-snap-align: start; flex-basis: min(220px, 80vw); min-width: min(220px, 80vw); }
