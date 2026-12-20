@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { api, type Run, type RunMode } from "../api";
 import { setRun, toast, useLive } from "../live";
 import { n, plural, when } from "../format";
-import { Icon, Jewels, useDismiss } from "./bits";
+import { Icon, Jewels } from "./bits";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
+import { Progress, ProgressIndicator, ProgressTrack } from "./ui/progress";
 import { go } from "../router";
 import { useSummary } from "../queries";
 
@@ -105,10 +108,14 @@ export function useRunActions() {
   return { start, cancel, busy, checking: false };
 }
 
-const OTHER_RUNS: { mode: RunMode; label: string; what: string }[] = [
-  { mode: "refilter", label: "Re-filter saved postings", what: "Applies your current settings to postings already saved. Makes no requests." },
+const SEARCH_KEY_REASON = "Needs a search key. Add one under Settings, Keys.";
+
+const RUN_MENU: { mode: RunMode | "last"; label: string; what: string }[] = [
+  { mode: "full", label: "Run now", what: "Read every watched board, then find matches" },
+  { mode: "since", label: "Run and list what's new", what: "Same run, then a list of only the new jobs" },
   { mode: "search", label: "Search the web, then run", what: "Looks for companies you don't watch yet, then reads every board." },
-  { mode: "since", label: "Run and list what's new", what: "Reads every board, then lists what appeared since your last check." },
+  { mode: "refilter", label: "Re-filter saved postings", what: "Apply changed settings to what is saved, no board reads" },
+  { mode: "last", label: "See the last run", what: "Steps, boards read, problems" },
 ];
 
 /** Paint a 2px sweep or fill along the top bar while a run is going. Not window chrome. */
@@ -127,15 +134,60 @@ function useTopbarSweep(ref: RefObject<HTMLElement | null>, active: boolean, sha
   }, [ref, active, share]);
 }
 
+function RunMenu({ lastRun, busy, checking, searchKey, running, start }: {
+  lastRun: string | null; busy: boolean; checking: boolean; searchKey: boolean; running: boolean;
+  start: (mode: RunMode) => void;
+}) {
+  return (
+    <Menu>
+      <div className={`run-split ${running ? "is-running" : ""}`}>
+        {running ? (
+          <span className="button small run-go" aria-hidden="true">Running…</span>
+        ) : (
+          <button type="button" className="button small run-go" onClick={() => start("full")} disabled={busy}
+            title={lastRun ? `Last run ${when(lastRun)}` : "No runs yet"}>
+            {checking ? "Checking for updates" : "Run now"}
+          </button>
+        )}
+        <MenuTrigger className="button small run-more-btn" aria-label="Other ways to run" disabled={busy && !running}>
+          <Icon name="down" size={16} />
+        </MenuTrigger>
+      </div>
+      <MenuPopup align="end" className="shell-menu" aria-label="Other ways to run">
+        {RUN_MENU.map((item) => {
+          if (item.mode === "last") {
+            return (
+              <div key={item.mode}>
+                <MenuSeparator />
+                <MenuItem className="shell-menu-item" onClick={() => go("activity")}>
+                  <span>{item.label}</span>
+                  <small>{item.what}</small>
+                </MenuItem>
+              </div>
+            );
+          }
+          const blocked = item.mode === "search" && !searchKey;
+          const locked = running || busy || blocked || (item.mode === "full" && checking);
+          return (
+            <MenuItem key={item.mode} className="shell-menu-item" disabled={locked}
+              onClick={() => { if (!locked && item.mode !== "last") start(item.mode); }}>
+              <span>{item.label}</span>
+              <small>{blocked ? SEARCH_KEY_REASON : item.what}</small>
+            </MenuItem>
+          );
+        })}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 /** Compact run control in the top bar: start one, pick another way, or stop the one that's going. */
 export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null; busyElsewhere: boolean }) {
   const { run, boardsStartedAt, phases, step, work } = useLive();
   const { start, cancel, busy, checking } = useRunActions();
   const summary = useSummary();
   const searchKey = Boolean(summary.data?.usage.search.key_set);
-  const [menu, setMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useDismiss(box, menu, () => setMenu(false));
   const running = run?.status === "running";
   const boards = running && run?.phase === "boards" && run.total ? run.total : 0;
   const runShare = !running || !run ? null
@@ -171,19 +223,33 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
       : step && step.name === run.phase && step.total ? `${n(step.done)} of ${n(step.total)}` : null;
     const left = boards ? timeLeft(run.done, boards, boardsStartedAt) : "";
     const fresh = run.new.length;
+    const failed = run.failed_boards;
     return (
       <div className="run-control is-running" ref={box} role="status" aria-live="polite">
-        <button type="button" className="run-chip" onClick={() => go("dashboard")}
+        <button type="button" className="run-progress" onClick={() => go("dashboard")}
           title={["See this run on Today", left].filter(Boolean).join(". ")}>
-          <span className="run-dot" aria-hidden="true" />
-          <span className="run-chip-text">
+          <span className="run-progress-text">
             {phaseText(run)}
-            {counts && <span className="num quiet"> {counts}</span>}
-            {fresh > 0 && (
-              <span className="num quiet"> · +{n(fresh)}</span>
-            )}
+            {counts && <span className="num quiet"> · {counts}</span>}
+            {fresh > 0 && <span className="num quiet"> · +{n(fresh)}</span>}
           </span>
+          <Progress value={runShare == null ? null : Math.round(Math.min(1, runShare) * 100)} className="run-progress-bar">
+            <ProgressTrack className="run-progress-track">
+              <ProgressIndicator className="run-progress-fill" />
+            </ProgressTrack>
+          </Progress>
         </button>
+        <Popover>
+          <PopoverTrigger className="button small">Steps</PopoverTrigger>
+          <PopoverPopup align="end" className="shell-steps" aria-label="Steps of this run">
+            <RunSteps steps={steps} />
+            {counts && (
+              <p className="run-steps-note">
+                {counts}{failed ? ` · ${n(failed)} could not be read` : ""}
+              </p>
+            )}
+          </PopoverPopup>
+        </Popover>
         {fresh > 0 && (
           <button type="button" className="text-button run-fresh" onClick={() => go("jobs", { found: "run" })}>
             {plural(fresh, "new match", "new matches")}
@@ -194,10 +260,11 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
             ? "Stopped. Saving what was found so far."
             : "The boards are read. Finishing up, which can't be stopped now."}>Finishing up</span>
         ) : (
-          <button type="button" className="button small run-stop" onClick={cancel} disabled={busy || run.cancelled}>
+          <button type="button" className="text-button run-stop" onClick={cancel} disabled={busy || run.cancelled}>
             {run.cancelled ? "Stopping" : "Cancel run"}
           </button>
         )}
+        <RunMenu lastRun={lastRun} busy={busy} checking={checking} searchKey={searchKey} running start={start} />
       </div>
     );
   }
@@ -227,29 +294,7 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
 
   return (
     <div className="run-control" ref={box}>
-      <div className="run-split">
-        <button type="button" className="button small run-go" onClick={() => start("full")} disabled={busy}
-          title={lastRun ? `Last run ${when(lastRun)}` : "No runs yet"}>
-          {checking ? "Checking for updates" : "Run now"}
-        </button>
-        <button type="button" className="button small run-more-btn" aria-label="Other ways to run" aria-haspopup="menu"
-          aria-expanded={menu} onClick={() => setMenu((m) => !m)} disabled={busy}>
-          <Icon name="down" size={16} />
-        </button>
-      </div>
-      {menu && (
-        <div className="popover" role="menu" aria-label="Other ways to run">
-          {OTHER_RUNS.map((r) => {
-            const blocked = r.mode === "search" && !searchKey;
-            return (
-            <button key={r.mode} className="menu-item" role="menuitem" disabled={busy || blocked}
-              onClick={() => { if (blocked) return; setMenu(false); start(r.mode); }}>
-              {r.label}<small>{blocked ? "Needs a search key. Add one under Settings, Keys." : r.what}</small>
-            </button>
-            );
-          })}
-        </div>
-      )}
+      <RunMenu lastRun={lastRun} busy={busy} checking={checking} searchKey={searchKey} running={false} start={start} />
     </div>
   );
 }

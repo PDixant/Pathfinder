@@ -12,6 +12,7 @@ import { convertMany, convertOne, convertProgressLabel, useConvert } from "../co
 import { AppColumnDef, Pager, Table, TableSkeleton, usePageSize } from "../components/Table";
 import { ago, day, formatCompactPay, foundAt, fromRun, n, plural, when, withinDay } from "../format";
 import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../queries";
+import { NAV, yourMatchesCount } from "../nav";
 import { go, useRoute } from "../router";
 import { useRunActions } from "../components/RunControls";
 import { FoundOnGoogle } from "./FoundOnGoogle";
@@ -26,7 +27,7 @@ export function JobsScreen({ view }: { view: "jobs" | "close" }) {
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
-          { id: "jobs", label: "Your matches", count: summary.data ? n(summary.data.jobs.open_including_applications ?? summary.data.jobs.matches ?? summary.data.jobs.open) : "" },
+          { id: "jobs", label: "Your matches", count: summary.data ? n(yourMatchesCount(summary.data) ?? 0) : "" },
           { id: "close", label: "Close matches", count: close.data ? n(close.data.jobs.length) : "" },
         ]} />
       </header>
@@ -47,8 +48,8 @@ export function SourcesScreen({ view }: { view: "postings" | "google" }) {
       <header className="page-head with-tabs">
         <h1>Sources</h1>
         <Tabs label="Sources views" active={view} onPick={(v) => go(v)} items={[
-          { id: "postings", label: "All saved postings", count: summary.data ? n(summary.data.postings.open) : "" },
-          { id: "google", label: "Found on Google", count: "" },
+          { id: "postings", label: NAV.postings, count: summary.data ? n(summary.data.postings.open) : "" },
+          { id: "google", label: NAV.google, count: "" },
         ]} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />

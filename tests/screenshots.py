@@ -29,8 +29,8 @@ SCREENS = (
     ("outreach", "Outreach", None),
     ("all-saved-postings", "All saved postings", None),
     ("found-on-google", "Found on Google", None),
-    ("analytics", "Analytics", None),
-    ("activity", "Activity", None),
+    ("analytics", "Stats", "Analytics"),
+    ("activity", "Stats", "Activity"),
     ("settings", "Settings", None),
 )
 
@@ -63,7 +63,8 @@ def capture(out: Path) -> list[Path]:
                         for slug, nav, tab in SCREENS:
                             _nav(page, nav).click()
                             if tab:
-                                page.get_by_role("navigation", name="Jobs views").get_by_role("button", name=tab).click()
+                                views = "Stats views" if nav == "Stats" else "Jobs views"
+                                page.get_by_role("navigation", name=views).get_by_role("button", name=tab).click()
                             page.wait_for_timeout(250)
                             path = out / f"{slug}-{width}x{height}.png"
                             page.screenshot(path=str(path), full_page=False)

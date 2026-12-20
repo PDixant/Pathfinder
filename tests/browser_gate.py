@@ -10,7 +10,7 @@ from browser_fixture import CLOSED, KEY, OLDER, TITLE
 from ui_gates import contrast_ratio, filter_contract, status_contract
 pytest_plugins = ("browser_fixture",)
 SIZES = {"phone": (390, 844), "desktop": (1366, 800)}
-SCREENS = ("Today", "Jobs", "Companies", "Applications", "Outreach", "Analytics", "Activity", "Settings")
+SCREENS = ("Today", "Jobs", "Companies", "Applications", "Outreach", "Stats", "Settings")
 
 
 def _nav(page, name):
@@ -39,15 +39,19 @@ def test_today_settings_and_activity_fill_the_window(apps, pages):
     app = apps()
     page = pages(app, (1800, 1000))
     app.open(page)
-    for name in ("Today", "Activity", "Settings"):
+    for name in ("Today", "Stats", "Settings"):
         _nav(page, name).click()
+        if name == "Stats":
+            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Activity").click()
         box = page.locator(".page").bounding_box()
         assert box and box["width"] > 1400, (name, box)
         overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 1, (name, overflow)
     page.set_viewport_size({"width": 900, "height": 800})
-    for name in ("Today", "Activity", "Settings"):
+    for name in ("Today", "Stats", "Settings"):
         _nav(page, name).click()
+        if name == "Stats":
+            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Activity").click()
         overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 1, (name, overflow)
 
@@ -61,21 +65,27 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     app.open(page)
     expect(page.get_by_text("No runs yet. Check Which jobs and your resume, then press Run now. The first check reads every watched company.", exact=True)).to_be_visible()
     nav = page.get_by_role("navigation", name="Screens")
-    expect(nav.get_by_role("button", name="Report a problem", exact=True)).to_be_visible()
-    expect(nav.get_by_role("button", name="Suggest a feature", exact=True)).to_be_visible()
-    expect(nav.get_by_role("link", name="Support Pathfinder", exact=True)).to_be_visible()
-    nav.get_by_role("button", name="Report a problem", exact=True).click()
-    report = page.get_by_role("dialog", name="Report a problem")
-    expect(report).to_be_visible()
-    report.get_by_role("button", name="Cancel").click()
-    expect(report).not_to_be_visible()
+    google = nav.get_by_role("button", name="Found on Google")
+    expect(google).to_be_visible()
+    assert google.inner_text().strip() == "Found on Google", google.inner_text()
+    expect(nav.get_by_role("button", name="All saved postings")).to_be_visible()
+    expect(nav.get_by_role("button", name="Stats")).to_be_visible()
+    expect(nav.get_by_role("button", name="Report a problem", exact=True)).to_have_count(0)
     help = page.get_by_role("button", name="Help")
     expect(help).to_be_visible()
     help.click()
     menu = page.get_by_role("menu", name="Help")
+    expect(menu.get_by_role("menuitem", name="How Pathfinder works")).to_be_visible()
     expect(menu.get_by_role("menuitem", name="Report a problem")).to_be_visible()
     expect(menu.get_by_role("menuitem", name="Suggest a feature")).to_be_visible()
     expect(menu.get_by_role("menuitem", name="Support Pathfinder")).to_be_visible()
+    menu.get_by_role("menuitem", name="Report a problem").click()
+    report = page.get_by_role("dialog", name="Report a problem")
+    expect(report).to_be_visible()
+    report.get_by_role("button", name="Cancel").click()
+    expect(report).not_to_be_visible()
+    help.click()
+    expect(menu).to_be_visible()
     page.keyboard.press("Escape")
     expect(menu).not_to_be_visible()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
@@ -83,8 +93,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
         "Outreach": page.get_by_text("Nothing to write yet", exact=True),
-        "Analytics": page.get_by_role("heading", name="What you did", exact=True),
-        "Activity": page.get_by_role("main").get_by_text("No runs yet", exact=True),
+        "Stats": page.get_by_role("heading", name="What you did", exact=True),
         "Settings": page.get_by_role("textbox", name="Add to Job titles", exact=True),
     }
 
@@ -104,7 +113,9 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         nav = _nav(page, screen)
         nav.click()
         expect(nav).to_have_attribute("aria-current", "page")
-        if screen != "Today":
+        if screen == "Stats":
+            expect(page.get_by_role("heading", level=1, name="Analytics")).to_be_visible()
+        elif screen != "Today":
             expect(page.get_by_role("heading", level=1, name=screen)).to_be_visible()
         if screen in loaded:
             expect(loaded[screen]).to_be_visible()
@@ -320,7 +331,7 @@ def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     app.api("appearance", "PUT", json={"theme": "dark"})
     page = pages(app)
     app.open(page)
-    _nav(page, "Analytics").click()
+    _nav(page, "Stats").click()
     expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
     expect(page.get_by_text("of open")).to_be_visible()
     levels = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by level", exact=True))
