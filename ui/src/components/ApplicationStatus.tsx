@@ -127,7 +127,7 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
           aria-label={`${current}, ${title}`} onClick={() => onChange("New")}>{current}</button>
       ) : skippedOn ? (
         <button type="button" className={`status-badge ${stage}`} title="Skip (S)" aria-pressed={skippedOn}
-          aria-label={`${current}, ${title}`} onClick={() => onChange("New")}>{current}</button>
+          aria-label={`${current}, skip ${title}`} onClick={() => onChange("New")}>{current}</button>
       ) : (
         <span className={`status-badge ${stage}`}>{current}</span>
       )}
