@@ -224,7 +224,11 @@ export function UpdatesPanel() {
           <p className="hint">{have}. Made by <External href={REPO_URL}>{AUTHOR}</External>; the code is on GitHub.</p>
         </div>
       </div>
-      <p style={{ marginTop: 16 }}>{u.newer ? `${newVersion(u)} is ready. Here's what's new since yours.` : "You have the latest version."}</p>
+      <p style={{ marginTop: 16 }}>{u.newer
+        ? `${newVersion(u)} is ready. Here's what's new since yours.`
+        : u.problem
+          ? "Pathfinder could not confirm whether this is the latest version."
+          : "You have the latest version."}</p>
       {u.problem && <p className="hint" style={{ marginTop: 8 }}>{u.problem}</p>}
       {u.newer && <WhatChanged u={u} />}
       <div className="card-foot">

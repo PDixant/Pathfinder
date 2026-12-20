@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { api, type Run, type RunMode } from "../api";
 import { setRun, toast, useLive } from "../live";
 import { n, plural, when } from "../format";
 import { Icon, Jewels, useDismiss } from "./bits";
-import { checkBeforeRun } from "./Update";
 import { go } from "../router";
+import { useSummary } from "../queries";
 
 export const PHASES: Record<string, string> = {
   starting: "Starting",
@@ -81,27 +80,15 @@ export function timeLeft(done: number, total: number, since: number | null): str
   return mins < 1 ? "under a minute left" : `about ${mins} min left`;
 }
 
-// Runs that read every board first ask whether a newer Pathfinder is out (see checkBeforeRun).
-const CHECK_FIRST: RunMode[] = ["full", "since", "search"];
-
 export function useRunActions() {
-  const client = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
   async function start(mode: RunMode, company?: string) {
     setBusy(true);
     try {
-      if (CHECK_FIRST.includes(mode)) {
-        setChecking(true);
-        const choice = await checkBeforeRun(client, mode);
-        setChecking(false);
-        if (choice !== "run") return;  // cancelled, or updating (the new version starts the run)
-      }
       setRun(await api<Run>("runs", { method: "POST", body: JSON.stringify({ mode, company }) }));
     } catch (e) {
       toast(e instanceof Error ? e.message : "The run didn't start.", "bad");
     } finally {
-      setChecking(false);
       setBusy(false);
     }
   }
@@ -115,7 +102,7 @@ export function useRunActions() {
       setBusy(false);
     }
   }
-  return { start, cancel, busy, checking };
+  return { start, cancel, busy, checking: false };
 }
 
 const OTHER_RUNS: { mode: RunMode; label: string; what: string }[] = [
@@ -144,6 +131,8 @@ function useTopbarSweep(ref: RefObject<HTMLElement | null>, active: boolean, sha
 export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null; busyElsewhere: boolean }) {
   const { run, boardsStartedAt, phases, step, work } = useLive();
   const { start, cancel, busy, checking } = useRunActions();
+  const summary = useSummary();
+  const searchKey = Boolean(summary.data?.usage.search.key_set);
   const [menu, setMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, menu, () => setMenu(false));
@@ -250,12 +239,15 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
       </div>
       {menu && (
         <div className="popover" role="menu" aria-label="Other ways to run">
-          {OTHER_RUNS.map((r) => (
-            <button key={r.mode} className="menu-item" role="menuitem" disabled={busy}
-              onClick={() => { setMenu(false); start(r.mode); }}>
-              {r.label}<small>{r.what}</small>
+          {OTHER_RUNS.map((r) => {
+            const blocked = r.mode === "search" && !searchKey;
+            return (
+            <button key={r.mode} className="menu-item" role="menuitem" disabled={busy || blocked}
+              onClick={() => { if (blocked) return; setMenu(false); start(r.mode); }}>
+              {r.label}<small>{blocked ? "Needs a search key. Add one under Settings, Keys." : r.what}</small>
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

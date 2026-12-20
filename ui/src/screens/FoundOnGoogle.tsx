@@ -6,6 +6,7 @@ import { AppColumnDef, Table, TableSkeleton } from "../components/Table";
 import { ago, n, plural, when } from "../format";
 import { toast } from "../live";
 import { go } from "../router";
+import { useSummary } from "../queries";
 
 // Every job the latest web searches returned, and why each one is or isn't in your matches. Web search
 // only finds companies; your settings decide which of their jobs you see, and this shows that decision.
@@ -112,6 +113,8 @@ export function FoundOnGoogle() {
   const [text, setText] = useState("");
   const [kind, setKind] = useState<Kind | null>(null);
   const found = useQuery({ queryKey: ["found-on-google"], queryFn: () => api<Found>("found-on-google"), staleTime: 60_000 });
+  const summary = useSummary();
+  const searchKey = Boolean(summary.data?.usage.search.key_set);
   const all = found.data?.jobs ?? [];
   const rows = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -147,8 +150,11 @@ export function FoundOnGoogle() {
   else if (!all.length) {
     body = (
       <Empty title="No Google results yet"
-        action={<button className="button" onClick={() => go("settings", { tab: "search" })}>Search settings</button>}>
-        {found.data.enabled ? "Choose Search the web, then run. Every job it finds is listed here."
+        action={<button className="button" onClick={() => go("settings", { tab: searchKey ? "search" : "keys" })}>
+          {searchKey ? "Search settings" : "Add a search key"}
+        </button>}>
+        {!searchKey ? "No search key is saved, so web search cannot run. Add one under Settings, Keys."
+          : found.data.enabled ? "Choose Search the web, then run. Every job it finds is listed here."
           : "Web search is off. Turn it on in Settings, Finding companies."}
       </Empty>
     );

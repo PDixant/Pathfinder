@@ -72,7 +72,7 @@ export function Dashboard() {
   const running = live.run?.status === "running";
   const status = companies.data ? (
     <div className="dash-companies">
-      <CompanyStatus companies={companies.data}
+      <CompanyStatus companies={companies.data} lastRun={s?.last_run ?? null}
         onPickResult={(r) => go("companies", { result: r })}
         onPickCompany={(c) => go("companies", { c })} />
     </div>
@@ -85,7 +85,7 @@ export function Dashboard() {
           {s ? <span className="t-figure">{n(openCount ?? s.jobs.matches ?? s.jobs.open)}</span> : <Skeleton width={180} height={64} />}
           <p className="hero-change">
             {!jobs.data || !s ? !(jobs.error || summary.error) && <Skeleton width={360} height={24} />
-              : !lastRun ? "No runs yet. Press Run now to check every company."
+              : !lastRun ? "No runs yet. Check Which jobs and your resume, then press Run now. The first check reads every watched company."
               : <>
                   {latestRun.length ? during ? <><span className="up">▲ +{n(latestRun.length)}</span> so far in this run.</>
                     : <><span className="up">▲ +{n(latestRun.length)}</span> from your last run, {when(lastRun).replace(/\.$/, "")}.</>
@@ -178,7 +178,7 @@ function NextUp({ jobs }: { jobs: TodayJob[] }) {
       <ul className="rows">
         {due.length > 0 && (
           <li>
-            <button className="row" onClick={() => go("pipeline")}>
+            <button className="row" onClick={() => go("pipeline", { view: "followups" })}>
               <span className="row-main"><span className="row-title">{plural(due.length, "follow-up")} due</span>
                 <span className="row-sub">Applications and emails waiting on you</span></span>
               <Icon name="right" />

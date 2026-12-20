@@ -7,7 +7,7 @@ import { FitBadge } from "../components/Fit";
 import { day, n, plural } from "../format";
 import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
-import { go } from "../router";
+import { go, useRoute } from "../router";
 
 function matchesQuery(job: { title: string; company: string; region?: string; level?: string; status?: string }, text: string) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -41,10 +41,18 @@ export function Pipeline() {
   const meta = useMeta();
   const stats = usePipeline();
   const edit = useEditJob();
-  const [view, setView] = useState<"board" | "followups">("board");
+  const route = useRoute();
+  const [view, setView] = useState<"board" | "followups">(route.params.get("view") === "followups" ? "followups" : "board");
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    setView(route.params.get("view") === "followups" ? "followups" : "board");
+  }, [route.params]);
+  const pickView = (next: "board" | "followups") => {
+    setView(next);
+    go("pipeline", next === "followups" ? { view: "followups" } : {});
+  };
   const lanes = useMemo(
     () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New" && status !== "Old"),
     [meta.data?.statuses],
@@ -91,7 +99,7 @@ export function Pipeline() {
       <header className="page-head with-tabs">
         <h1>Pipeline</h1>
         <p className="lede">Where each application stands. Drag a card to another column, or use Move to.</p>
-        <Tabs label="Pipeline views" active={view} onPick={setView} items={[
+        <Tabs label="Pipeline views" active={view} onPick={pickView} items={[
           { id: "board", label: "Board" },
           { id: "followups", label: "Follow-ups", count: p ? n(p.follow_ups.length) : "" },
         ]} />
@@ -120,6 +128,11 @@ export function Pipeline() {
           )}
           {jobs.data && text.trim() && boardCount === 0 ? (
             <Empty small title="No applications fit this search">Try part of a title or company, or clear the search.</Empty>
+          ) : jobs.data && boardCount === 0 && !text.trim() ? (
+            <Empty title="No applications on the board yet"
+              action={<button className="button primary" onClick={() => go("jobs")}>See matches</button>}>
+              Mark a match Applied and it lands here. Follow-ups appear after an application or email has waited with no reply.
+            </Empty>
           ) : (
             <div className="board" role="list" aria-label="Applications by status">
               {lanes.map((status) => {
@@ -179,7 +192,7 @@ export function Pipeline() {
             </div>
           )}
           {p && p.follow_ups.length > 0 && !text.trim() && (
-            <FollowUps p={p} mode="preview" onShowAll={() => setView("followups")} />
+            <FollowUps p={p} mode="preview" onShowAll={() => pickView("followups")} />
           )}
         </>
       ) : p ? <FollowUps p={p} mode="all" query={text} /> : stats.isPending ? <Skeleton height={160} /> : null}
@@ -325,11 +338,23 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
   const done = (key: string) => send(`jobs/followed-up?key=${encodeURIComponent(key)}`, "POST")
     .then(() => client.invalidateQueries({ queryKey: ["pipeline"] }))
     .catch((e) => toast(e instanceof Error ? e.message : "That didn't save.", "bad"));
-  if (p.follow_ups.length === 0) return <p className="hint">Nothing is due a follow-up.</p>;
+  if (p.follow_ups.length === 0) {
+    return (
+      <Empty title="Nothing is due a follow-up"
+        action={<button className="button" onClick={() => go("applied")}>See Applied</button>}>
+        A follow-up shows here after an application or email has waited with no reply. Mark a match Applied, or send outreach, and this list fills in when the wait is up.
+      </Empty>
+    );
+  }
   if (shown.length === 0) {
     return query.trim()
       ? <Empty small title="No follow-ups fit this search">Try part of a title or company, or clear the search.</Empty>
-      : <p className="hint">Nothing is due a follow-up.</p>;
+      : (
+        <Empty title="Nothing is due a follow-up"
+          action={<button className="button" onClick={() => go("applied")}>See Applied</button>}>
+          A follow-up shows here after an application or email has waited with no reply.
+        </Empty>
+      );
   }
   return (
     <section className={`card follow-ups${mode === "preview" ? " is-preview" : ""}`} aria-labelledby="follow-title">
@@ -352,7 +377,7 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
               </span>
             </span>
             <span className="follow-actions">
-              <button type="button" className="button small primary" onClick={() => go("outreach")}>Draft follow-up</button>
+              <button type="button" className="button small primary" onClick={() => go("outreach", { c: f.company })}>Draft follow-up</button>
               {f.kind === "application" && (
                 <button type="button" className="text-button" onClick={() => done(f.key)}>Check done</button>
               )}
