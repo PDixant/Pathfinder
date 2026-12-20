@@ -173,7 +173,7 @@ export function UpdateNotice() {
   return (
     <div ref={box} style={{ position: "relative" }}>
       <button className="update-pill" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="dot" aria-hidden="true" />New version ready
+        <span className="dot" aria-hidden="true" />Update ready
       </button>
       {open && (
         <div className="popover" role="dialog" aria-label="New version">

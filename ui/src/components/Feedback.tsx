@@ -4,7 +4,11 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { toast } from "../live";
-import { External, Icon, useDismiss } from "./bits";
+import { External, Icon } from "./bits";
+import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
+import { go } from "../router";
+import { NAV } from "../nav";
+import { useUpdate } from "./Update";
 
 // Report a problem or suggest a feature. Pathfinder holds no GitHub key and posts nothing itself: it
 // opens a new GitHub issue in your browser with everything already written in it, and you press Submit.
@@ -92,44 +96,46 @@ function useFeedbackForm() {
   return { setOpen, dialog };
 }
 
-/** Help, in the side menu: three separate items, matching the menu that lived here before. */
-export function FeedbackNav() {
-  const { setOpen, dialog } = useFeedbackForm();
-  return (
-    <>
-      <p className="nav-label eyebrow">Help</p>
-      <button type="button" className="nav-item" onClick={() => setOpen("problem")}><span>Report a problem</span></button>
-      <button type="button" className="nav-item" onClick={() => setOpen("idea")}><span>Suggest a feature</span></button>
-      {SUPPORT_URL && <a className="nav-item" href={SUPPORT_URL} target="_blank" rel="noreferrer"><span>Support Pathfinder</span></a>}
-      {dialog}
-    </>
-  );
-}
-
-/** Help in the top bar. The ? opens the same report, idea, and support actions; the forms are unchanged. */
+/** Help in the top bar. Report, Suggest, and Support stay on the same forms and Sponsors link. */
 export function HelpButton() {
-  const [menu, setMenu] = useState(false);
   const { setOpen, dialog } = useFeedbackForm();
-  const box = useRef<HTMLDivElement>(null);
-  useDismiss(box, menu, () => setMenu(false));
+  const update = useUpdate();
+  const newer = Boolean(update.data?.newer);
+  const version = update.data?.version || update.data?.latest?.replace(/^v/, "") || "";
   return (
-    <div className="help-menu" ref={box}>
-      <button type="button" className="icon-button help-button" aria-label="Help" aria-haspopup="menu"
-        aria-expanded={menu} onClick={() => setMenu((m) => !m)}>?</button>
-      {menu && (
-        <div className="popover" role="menu" aria-label="Help">
-          <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenu(false); setOpen("problem"); }}>
-            Report a problem
-          </button>
-          <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenu(false); setOpen("idea"); }}>
-            Suggest a feature
-          </button>
+    <div className="help-menu">
+      <Menu>
+        <MenuTrigger className="button help-button" aria-label="Help">Help ▾</MenuTrigger>
+        <MenuPopup align="end" className="shell-menu" aria-label="Help">
+          <MenuItem className="shell-menu-item" onClick={() => go("how")}>
+            <span className="shell-menu-title">{NAV.how} <span className="nav-new">New</span></span>
+            <small>In-app guide</small>
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem className="shell-menu-item" onClick={() => setOpen("problem")}>
+            <span>Report a problem</span>
+            <small>A form; copy it or continue on GitHub</small>
+          </MenuItem>
+          <MenuItem className="shell-menu-item" onClick={() => setOpen("idea")}>
+            <span>Suggest a feature</span>
+            <small>A form; copy it or continue on GitHub</small>
+          </MenuItem>
           {SUPPORT_URL && (
-            <a className="menu-item" role="menuitem" href={SUPPORT_URL} target="_blank" rel="noreferrer"
-              onClick={() => setMenu(false)}>Support Pathfinder</a>
+            <>
+              <MenuSeparator />
+              <MenuLinkItem className="shell-menu-item" href={SUPPORT_URL} target="_blank" rel="noreferrer">
+                <span>Support Pathfinder ↗</span>
+                <small>GitHub Sponsors</small>
+              </MenuLinkItem>
+            </>
           )}
-        </div>
-      )}
+          <MenuSeparator />
+          <MenuItem className="shell-menu-item" onClick={() => go("settings", { tab: "updates" })}>
+            <span>{version ? `What's new in ${version}` : "What's new"}</span>
+            <small>{newer ? "Update ready" : "Release notes"}</small>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
       {dialog}
     </div>
   );

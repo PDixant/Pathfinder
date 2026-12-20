@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-export type Screen = "dashboard" | "jobs" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "companies" | "analytics" | "activity" | "settings";
-const SCREENS: Screen[] = ["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "outreach", "companies", "analytics", "activity", "settings"];
+export type Screen = "dashboard" | "jobs" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "companies" | "analytics" | "activity" | "settings" | "how";
+const SCREENS: Screen[] = ["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "outreach", "companies", "analytics", "activity", "settings", "how"];
 
 export type Route = { screen: Screen; params: URLSearchParams };
 
