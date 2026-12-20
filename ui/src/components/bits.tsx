@@ -246,6 +246,8 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
     const el = panel.current;
     const previous = document.activeElement;
     el?.focus({ preventScroll: true });
+    // Stacked under the list (narrow windows), the panel can start below the fold: bring its top into view.
+    if (el && el.getBoundingClientRect().top > window.innerHeight - 80) el.scrollIntoView({ block: "start", behavior: "smooth" });
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected &&
           (document.activeElement === document.body || el?.contains(document.activeElement))) {

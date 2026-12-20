@@ -136,6 +136,16 @@ export function Pipeline() {
       <ErrorNote error={jobs.error ?? stats.error} />
       {view === "list" ? <AppliedJobs /> : view === "board" ? (
         <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
+        {/* The panel comes first in the tab order so its Close and actions are reachable before 50+ cards (D3);
+            CSS order keeps it on the right. */}
+        <QuickView open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
+          sub={job ? [job.company, job.region].filter(Boolean).join(" · ") : null}
+          foot={job && <>
+            <External href={job.url} className="button primary" log={{ key: job.key, place: "pipeline" }}>Open the posting <Icon name="external" /></External>
+            <MoveTo title={job.title} status={job.status || "New"} choices={moveChoices} onChange={(next) => move(job.key, next)} />
+          </>}>
+          {job && <JobDetails job={job} onEdit={(changes) => edit.mutate({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
+        </QuickView>
         <div className="jobs-main">
           {p ? <Stats p={p} /> : stats.isPending ? <Skeleton height={96} style={{ marginBottom: 48 }} /> : null}
           {fresh > 0 && !text.trim() && (
@@ -216,14 +226,6 @@ export function Pipeline() {
             <FollowUps p={p} mode="preview" onShowAll={() => pickView("followups")} />
           )}
         </div>
-        <QuickView open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
-          sub={job ? [job.company, job.region].filter(Boolean).join(" · ") : null}
-          foot={job && <>
-            <External href={job.url} className="button primary" log={{ key: job.key, place: "pipeline" }}>Open the posting <Icon name="external" /></External>
-            <MoveTo title={job.title} status={job.status || "New"} choices={moveChoices} onChange={(next) => move(job.key, next)} />
-          </>}>
-          {job && <JobDetails job={job} onEdit={(changes) => edit.mutate({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
-        </QuickView>
         </div>
       ) : p ? <FollowUps p={p} mode="all" query={text} /> : stats.isPending ? <Skeleton height={160} /> : null}
       {about && <MessageDialog key={about.key} job={about} onClose={() => setWriting(null)} />}

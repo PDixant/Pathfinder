@@ -114,6 +114,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .quick-view .sheet-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s5) var(--s5); }
 .quick-view .sheet-foot { flex: none; padding: var(--s4) var(--s5); }
 .quick-view-close { flex: none; }
+.jobs-workspace > .quick-view { order: 2; }
 .quick-view-actions { display: flex; flex: none; align-items: center; gap: var(--s3); }
 .quick-view:focus { outline: none; }
 .quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--paint); }
