@@ -644,7 +644,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "title", header: "Title", accessorFn: (j) => j.title.toLowerCase(),
+      id: "title", header: "Title", accessorFn: (j) => j.title.toLowerCase(), size: 280,
       cell: (c) => (
         <span className="cell-stack">
           <span className="cell-main wraps"><External href={c.row.original.url} log={{ key: c.row.original.key, place: "matches" }}>{c.row.original.title}</External></span>
