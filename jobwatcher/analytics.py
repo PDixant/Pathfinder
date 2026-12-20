@@ -4,7 +4,8 @@ computer; nothing here asks a website for anything."""
 from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
-from .ranking import WANTED, same_job_groups
+from .counts import applications_count
+from .ranking import same_job_groups
 
 ADDED_BY_SEARCH, ADDED_BY_LIST = "Found by search", "From open company lists"
 QUALITY = [("Strong", 7.0), ("Good", 4.5), ("Fair", 1.5), ("Weak", float("-inf"))]
@@ -52,6 +53,8 @@ def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, da
     span = _days(now, days)
     score = lambda k: (ranks.get(k) or {}).get("score")  # noqa: E731
     good = lambda k: quality(score(k)) in ("Strong", "Good")  # noqa: E731
+    # Applied counts every application record before repeats fold, as on the Board (P-09).
+    applied = applications_count(jobs)
     # The same job posted several times counts once, as on the Jobs screen.
     repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks, texts).items() if first != k}
     jobs = {k: j for k, j in jobs.items() if k not in repeats}
@@ -91,7 +94,6 @@ def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, da
 
     # What you did with them
     status = Counter(j.get("status") or "New" for j in jobs.values())
-    applied = sum(status[s] for s in WANTED)
     funnel = [{"label": "Matches", "value": len(jobs)},
               {"label": "Opened", "value": sum(1 for k in jobs if k in opened_keys)},
               {"label": "Applied", "value": applied},

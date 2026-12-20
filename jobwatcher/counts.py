@@ -47,6 +47,15 @@ def your_matches_count(jobs, ranks=None, texts=None, now=None):
     )
 
 
+def applications_count(jobs):
+    """Applied, everywhere it is shown: every application record, repeat postings included.
+
+    Repeats fold for matches because they are the same opening seen twice, but each
+    application is something you did, so each one counts (P-09).
+    """
+    return sum(1 for j in jobs.values() if is_application(j))
+
+
 def match_counts(jobs, ranks=None, texts=None, now=None):
     """Canonical counts: open unacted matches (deduped), applications, and tracked totals."""
     ranks = ranks or {}
@@ -54,7 +63,7 @@ def match_counts(jobs, ranks=None, texts=None, now=None):
     if jobs:
         repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks, texts).items() if first != k}
     open_matches = sum(1 for k, j in jobs.items() if k not in repeats and open_unacted(j))
-    applications = sum(1 for j in jobs.values() if is_application(j))
+    applications = applications_count(jobs)
     return {
         "tracked": len(jobs),
         "open": open_matches,

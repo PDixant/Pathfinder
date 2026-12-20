@@ -2403,3 +2403,30 @@ def test_a_company_that_was_fine_and_is_now_slow_is_tried_next_run(monkeypatch):
         assert "too long to answer" in read("OK")["deferred"] and read("NOT FOUND")["missing"]
     finally:
         jw.base.LIMITER.reset()
+
+
+def test_applied_counts_every_application_the_same_on_board_and_stats():
+    """P-09: repeat postings fold for matches, but each application counts once per posting, everywhere."""
+    from jobwatcher import analytics
+    from jobwatcher.counts import applications_count, match_counts
+    from jobwatcher.ranking import same_job_groups
+    from jobwatcher.server import pipeline_stats
+    now = dt.datetime(2026, 12, 9, 18, tzinfo=dt.timezone.utc)
+    found = "2026-12-08T15:00:00+00:00"
+    jobs = {
+        "a": {"key": "a", "company": "Cog", "title": "Java Full Stack Engineer", "open": True, "found": found,
+              "status": "Applied", "applied": "2026-12-08"},
+        "b": {"key": "b", "company": "Cog", "title": "Java Full Stack Engineer (Toronto)", "open": True, "found": found,
+              "status": "Applied", "applied": "2026-12-09"},
+        "c": {"key": "c", "company": "Nimbus", "title": "UI Engineer", "open": True, "found": found, "status": "Interviewing"},
+        "d": {"key": "d", "company": "Nimbus", "title": "Data Engineer", "open": True, "found": found},
+        "e": {"key": "e", "company": "Nimbus", "title": "Product Engineer", "open": True, "found": found, "status": "Skipped"},
+    }
+    groups = same_job_groups(jobs.values(), {})
+    assert groups["a"][0] == groups["b"][0]  # a and b are one repeated posting
+    stats = analytics.build(jobs, {}, [], {}, [], {}, [], now=now, days=14)
+    board = pipeline_stats(jobs, now=now)
+    assert applications_count(jobs) == 3
+    assert stats["totals"]["applied"] == board["applied_total"] == match_counts(jobs, now=now)["applications"] == 3
+    assert next(b["value"] for b in stats["funnel"] if b["label"] == "Applied") == 3
+    assert next(b["value"] for b in stats["funnel"] if b["label"] == "Matches") == 4  # matches still fold the repeat

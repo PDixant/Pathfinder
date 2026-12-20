@@ -276,7 +276,7 @@ function Stats({ p }: { p: PipelineData }) {
       {/* R2-02: "Shortlisted" is the earlier, tested name for open matches whose AI fit verdict is Apply; the note now says so */}
       <Stat label="Shortlisted" value={n(shortlisted)} note="open, AI fit says Apply" quiet={shortlisted === 0} />
       <Stat label="Applied" value={n(p.applied_total)} quiet={p.applied_total === 0}
-        note={p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "in total"} />
+        note={p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "every posting you applied to"} />
       <Stat label="Heard back" value={p.response_rate == null ? "None" : `${p.response_rate}%`} quiet={!p.response_rate}
         note={`${plural(p.heard_back, "reply", "replies")} so far`} />
       <Stat label="Interviewing" value={n(interviewing)} note="right now" quiet={interviewing === 0} />
