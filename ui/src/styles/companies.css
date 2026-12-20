@@ -1,0 +1,17 @@
+/* ================================================================ companies */
+.result-cell { display: inline-flex; align-items: center; gap: var(--s3); }
+.result-callout { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s5); margin-bottom: var(--s5); border-radius: var(--r-m); background: var(--surface-sunken); font: 400 14px/20px var(--font-sans); }
+.result-callout .result-cell { font: 500 14px/20px var(--font-sans); }
+.company-form { display: grid; gap: var(--s5); }
+.company-form .form-row { display: grid; grid-template-columns: 1fr 120px; gap: var(--s4); }
+.form-actions { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; }
+.add-panel { margin-bottom: var(--s7); }
+.add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s7); align-items: end; }
+.add-link { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: flex-end; }
+.add-link .field-stack:first-child { flex: 1 1 320px; }
+.add-link .field-stack.narrow { flex: 0 1 200px; }
+.add-import { display: flex; flex-direction: column; gap: var(--s3); font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); }
+.import-preview { margin-top: var(--s6); padding-top: var(--s6); border-top: 1px solid var(--line-hair); font: 400 14px/20px var(--font-sans); }
+.preview-list { columns: 3 220px; margin: var(--s4) 0 var(--s5); padding-left: var(--s5); }
+.pending-mark { margin-left: var(--s3); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
+

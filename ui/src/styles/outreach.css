@@ -1,0 +1,82 @@
+/* ================================================================ outreach */
+.accounts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); align-items: baseline; margin-bottom: var(--s7); font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
+.outreach-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s7); align-items: start; }
+.outreach-list { position: sticky; top: calc(var(--bar) + var(--s5)); display: flex; flex-direction: column; gap: var(--s6); }
+.outreach-list h2 { margin: 0 0 var(--s3) var(--s5); }
+.outreach-item {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px;
+  padding: var(--s3) var(--s4) var(--s3) var(--s5); border: 0; border-radius: var(--r-s); background: none; cursor: pointer; text-align: left;
+  font: 500 14px/20px var(--font-sans); color: var(--text-secondary); transition: background-color var(--quick) var(--glide);
+}
+.outreach-item small { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
+.outreach-item:hover { background: var(--surface-sunken); color: var(--text); }
+.outreach-item.is-on { color: var(--text); background: var(--surface); }
+/* dark */ :where([data-theme="dark"]) .outreach-item.is-on { background: var(--surface-highlight); }
+.outreach-item.is-on::before { content: ""; position: absolute; left: 0; top: 50%; width: 2px; height: 20px; margin-top: -10px; border-radius: 1px; background: var(--light); }
+.workspace h2 { font: 400 32px/38px var(--font-display); }
+.workspace-section { padding-top: var(--s6); margin-top: var(--s6); border-top: 1px solid var(--line-hair); }
+.workspace-section > h3 { font: 500 17px/24px var(--font-sans); margin-bottom: var(--s4); }
+.job-lines { list-style: none; margin: var(--s5) 0 0; padding: 0; display: grid; gap: var(--s3); font: 400 14px/20px var(--font-sans); }
+.job-lines a { font-weight: 500; }
+.known-note { margin-top: var(--s5); padding: var(--s4) var(--s5); border-radius: var(--r-m); background: var(--surface-sunken); font: 400 14px/20px var(--font-sans); }
+.person-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.person-choice {
+  position: relative; display: flex; gap: var(--s4); align-items: flex-start; padding: var(--s4) var(--s5); border-radius: var(--r-m);
+  background: var(--surface-sunken); cursor: pointer; transition: background-color var(--quick) var(--glide);
+}
+.person-choice.is-on { background: color-mix(in srgb, var(--positive) 16%, var(--surface)); }
+.person-choice input { margin-top: 2px; }
+/* Choice boxes only. Jobs table checks keep the shared stroke so this pass does not restyle them.
+   --line-strong is the 3:1 edge; on dark paper it is lifted with the secondary text, not by rewriting the token. */
+.person-choice input[type="checkbox"] {
+  appearance: none; border-width: 1.5px; border-style: solid; border-color: var(--line-strong); background-color: var(--surface);
+}
+:where([data-theme="dark"]) .person-choice input[type="checkbox"] {
+  border-color: color-mix(in srgb, var(--text-secondary) 72%, var(--canvas));
+}
+.person-choice input[type="checkbox"]:checked {
+  background: var(--positive) var(--tick) center / 20px no-repeat; border-color: var(--positive);
+}
+.person { display: flex; flex-direction: column; gap: var(--s1); font: 400 14px/20px var(--font-sans); }
+.person-tags { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
+.contact-group { display: grid; gap: var(--s3); }
+.contact-group > h4 { margin: 0; }
+.other-contacts { margin-top: var(--s4); }
+.other-contacts summary { cursor: pointer; width: fit-content; font: 500 14px/20px var(--font-sans); color: var(--text-secondary); }
+.other-contacts summary:hover { color: var(--text); }
+.other-contacts .person-list { margin-top: var(--s3); }
+/* The workbench fills the window under the title, so Draft / Copy / Open in mail stay on screen. */
+.content:has(.outreach-layout) { display: flex; flex-direction: column; overflow: hidden; }
+.content:has(.outreach-layout) .topbar { flex: none; }
+.content:has(.outreach-layout) .page {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--s5);
+}
+.content:has(.outreach-layout) .page > * { flex: none; }
+.content:has(.outreach-layout) .outreach-layout { flex: 1; min-height: 0; align-items: stretch; }
+.outreach-list { min-height: 0; }
+.content:has(.outreach-layout) .outreach-list { position: static; overflow: auto; }
+.workspace { display: flex; flex-direction: column; min-height: 0; max-height: 100%; overflow: hidden; }
+.workspace-main { display: flex; flex-direction: column; overflow: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+.workspace-main > .workspace-section:has(.draft) { flex: 1 1 auto; min-height: 8rem; display: flex; flex-direction: column; }
+.outreach-pin {
+  flex: none; display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center;
+  margin: var(--s4) calc(-1 * var(--s2)) calc(-1 * var(--s2)); padding: var(--s4) var(--s2) 0;
+  background: var(--fill-chip, var(--surface)); box-shadow: 0 -1px 0 var(--stroke-soft, var(--line-hair));
+}
+.draft-body { display: grid; gap: var(--s4); min-width: 0; }
+.workspace .draft { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-height: min(22rem, 100%); overflow: hidden; }
+.workspace .draft-body { overflow: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+.workspace .draft .form-actions {
+  flex: none; margin-top: var(--s4); padding-top: var(--s4);
+  background: var(--fill-chip, var(--surface)); box-shadow: 0 -1px 0 var(--stroke-soft, var(--line-hair));
+}
+.linkedin-links { display: flex; flex-wrap: wrap; gap: var(--s5); margin-top: var(--s4); font: 400 14px/20px var(--font-sans); }
+.write-row { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; margin-top: var(--s5); }
+.draft { padding-top: var(--s6); margin-top: var(--s6); border-top: 1px solid var(--line-hair); display: grid; gap: var(--s4); }
+.draft:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.draft-to { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: baseline; font: 400 14px/20px var(--font-sans); }
+.draft textarea { font: 400 16px/24px var(--font-sans); }
+.linkedin-note { padding: var(--s4) var(--s5); border-radius: var(--r-m); background: var(--surface-sunken); font: 400 14px/20px var(--font-sans); }
+.sent-list summary { cursor: pointer; font: 500 14px/20px var(--font-sans); }
+.sent-list ul { margin: var(--s4) 0 0; padding-left: var(--s5); font: 400 14px/20px var(--font-sans); display: grid; gap: var(--s2); }
+

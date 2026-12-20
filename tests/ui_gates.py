@@ -12,7 +12,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "ui" / "src"
 STYLES = UI / "styles.css"
+STYLE_PARTS = (
+    "kanso.css", "base.css", "controls.css", "surfaces.css", "shell.css", "tables.css",
+    "dashboard.css", "filters.css", "jobs.css", "companies.css", "pipeline.css", "outreach.css",
+    "activity.css", "settings.css", "welcome.css", "responsive.css", "analytics.css", "today.css",
+)
 JOBS = UI / "screens" / "Jobs.tsx"
+JOBS_DIR = UI / "screens" / "jobs"
 
 LEGACY_STATUS = (
     'className="status-pill status-applied-toggle"',
@@ -30,7 +36,14 @@ PAINTS = ("structural", "tiger-eye", "infrared", "nori", "sandhya", "utthana")
 
 
 def styles_text():
-    return STYLES.read_text(encoding="utf-8")
+    folder = UI / "styles"
+    return "".join((folder / name).read_text(encoding="utf-8") for name in STYLE_PARTS)
+
+
+def jobs_text():
+    parts = [JOBS.read_text(encoding="utf-8")]
+    parts.extend(path.read_text(encoding="utf-8") for path in sorted(JOBS_DIR.glob("*.tsx")))
+    return "\n".join(parts)
 
 
 def rule_body(css, selector):
@@ -102,7 +115,7 @@ def status_contract():
         text = path.read_text(encoding="utf-8")
         if path.name == "ApplicationStatus.tsx" or any(marker in text for marker in P1_STATUS):
             units.append(text)
-    jobs = JOBS.read_text(encoding="utf-8")
+    jobs = jobs_text()
     if any(marker in jobs for marker in P1_STATUS):
         units.append(jobs)
     source = "\n".join(units)
@@ -112,7 +125,7 @@ def status_contract():
 
 
 def filter_contract():
-    jobs = JOBS.read_text(encoding="utf-8")
+    jobs = jobs_text()
     extras = []
     for path in sorted((UI / "components").glob("*.tsx")):
         text = path.read_text(encoding="utf-8")
