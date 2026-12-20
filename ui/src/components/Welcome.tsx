@@ -38,6 +38,23 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
   if (!draft) return null;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
 
+  async function skip() {
+    setSaving(true);
+    try {
+      await send("settings", "PUT", { changes: {
+        jobs: { titles: draft!.titles, skip_titles: draft!.skip_titles, must_mention: draft!.must_mention },
+        places: { region: draft!.region }, schedule: { times: draft!.times, enabled: true } } });
+      if (draft!.startup) await send("startup", "POST", { on: true });
+      await send("setup/done", "POST");
+      client.invalidateQueries();
+      onDone();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Your choices weren't saved. Try again.", "bad");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function finish() {
     setSaving(true);
     try {
@@ -121,7 +138,7 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
         </ol>
         <div className="welcome-body enter" key={step}>{page[step]}</div>
         <div className="welcome-actions">
-          <button className="text-button skip" onClick={async () => { await send("setup/done", "POST"); onDone(); }}>Skip setup</button>
+          <button className="text-button skip" disabled={saving} onClick={() => void skip()}>Skip setup</button>
           {step > 0 && <button className="button" onClick={() => setStep(step - 1)}>Back</button>}
           {step < STEPS.length - 1 ? (
             <button className="button primary" onClick={() => setStep(step + 1)}>{step === 0 ? "Get started" : "Next"}</button>

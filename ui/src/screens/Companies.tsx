@@ -121,9 +121,13 @@ export function Companies() {
             </button>
           ))}
         </div>
+        <span className="toolbar-end">
+          <button type="button" className="text-button" onClick={() => document.getElementById("finding-title")?.scrollIntoView({ block: "start" })}>
+            Finding new companies
+          </button>
+        </span>
       </div>
       {result !== null && <p className="hint" style={{ marginBottom: 16 }}>{resultInfo(result).explain}</p>}
-      <FindingCompanies />
       <ErrorNote error={companies.error} />
       {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
         <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
@@ -131,6 +135,7 @@ export function Companies() {
         <Table label="Companies" data={shown} columns={columns} rowKey={(c) => c.company} selected={selected}
           onOpen={(c) => setSelected(c.company)} initialSort={[{ id: "score", desc: true }]} flexColumn="board" />
       )}
+      <FindingCompanies />
       <Drawer open={Boolean(company)} onClose={() => setSelected(null)} title={company?.company ?? ""}
         sub={company ? [company.region, company.score ? `signal ${company.score}` : ""].filter(Boolean).join(", ") : null}
         foot={company && company.enabled && !company.from_config ? (

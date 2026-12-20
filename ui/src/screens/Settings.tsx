@@ -115,7 +115,7 @@ function removedSkillNote(names: string[]): string {
 }
 
 /** Replaces the browser confirm. Stay is the safe choice; leaving drops the draft. */
-function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+function LeaveDialog({ onStay, onLeave, onSave }: { onStay: () => void; onLeave: () => void; onSave: () => void }) {
   const stay = useRef<HTMLButtonElement>(null);
   const onStayRef = useRef(onStay);
   onStayRef.current = onStay;
@@ -135,7 +135,8 @@ function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => v
         <h2 id="leave-title">Leave without saving?</h2>
         <p id="leave-text">Changes to my_settings.toml are still on this page. Save them, or leave and drop them.</p>
         <div className="card-foot" style={{ marginTop: 28 }}>
-          <button ref={stay} type="button" className="button primary" onClick={onStay}>Keep editing</button>
+          <button ref={stay} type="button" className="button" onClick={onStay}>Keep editing</button>
+          <button type="button" className="button primary" onClick={onSave}>Save and leave</button>
           <button type="button" className="text-button danger" onClick={onLeave}>Leave without saving</button>
         </div>
       </div>
@@ -226,8 +227,8 @@ export function Settings() {
     setDraft((d) => ({ ...d, [id(section, key)]: { value: v } }));
   };
 
-  async function save() {
-    if (savingRef.current || !dirty || previewError) return;
+  async function save(): Promise<boolean> {
+    if (savingRef.current || !dirty || previewError) return false;
     const dropped = changes.resume && "skills" in changes.resume
       ? droppedSkills(original["resume.skills"], changes.resume.skills) : [];
     savingRef.current = true;
@@ -260,9 +261,11 @@ export function Settings() {
       client.invalidateQueries({ queryKey: ["meta"] });
       client.invalidateQueries({ queryKey: ["summary"] });
       client.invalidateQueries({ queryKey: ["search-queries"] });
+      return true;
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
       toast("Your settings weren't saved. The reason is in In plain words.", "bad");
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -306,6 +309,14 @@ export function Settings() {
     const next = leaving;
     setLeaving(null);
     if (!next) return;
+    setLeaveGuard(null);
+    go(next.screen, Object.fromEntries(next.params.entries()));
+  }
+  async function saveAndLeave() {
+    const next = leaving;
+    if (!next) return;
+    if (!(await save())) return;
+    setLeaving(null);
     setLeaveGuard(null);
     go(next.screen, Object.fromEntries(next.params.entries()));
   }
@@ -435,7 +446,7 @@ export function Settings() {
           </div>
         </div>
       )}
-      {leaving && <LeaveDialog onStay={() => setLeaving(null)} onLeave={discardAndLeave} />}
+      {leaving && <LeaveDialog onStay={() => setLeaving(null)} onLeave={discardAndLeave} onSave={() => void saveAndLeave()} />}
       <div className="settings-layout">
         <div className="settings-forms">
           {!settings.data && current.sections.length > 0 && <Skeleton height={400} style={{ borderRadius: 12 }} />}
@@ -1190,7 +1201,11 @@ function PrivacyUsage() {
   const status = useQuery({ queryKey: ["telemetry"], queryFn: () => api<TelemetryStatus>("telemetry") });
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const previewBox = useRef<HTMLElement>(null);
   const data = status.data;
+  useEffect(() => {
+    if (preview) previewBox.current?.scrollIntoView({ block: "nearest" });
+  }, [preview]);
 
   async function act(fn: () => Promise<unknown>, ok?: string) {
     setBusy(true);
@@ -1300,9 +1315,13 @@ function PrivacyUsage() {
       </div>
 
       {preview && (
-        <pre style={{ marginTop: 16, maxHeight: 320, overflow: "auto", fontSize: 12, fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}>
-          {preview}
-        </pre>
+        <section ref={previewBox} aria-labelledby="privacy-preview-title" style={{ marginTop: 16 }}>
+          <h3 id="privacy-preview-title">This week's JSON</h3>
+          <p className="hint">This is the exact summary. It does not include résumé or job text.</p>
+          <pre style={{ marginTop: 8, maxHeight: 320, overflow: "auto", fontSize: 12, fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}>
+            {preview}
+          </pre>
+        </section>
       )}
     </section>
   );
@@ -1548,7 +1567,8 @@ function Keys() {
             <KeyRow
               key={k.name}
               k={k}
-              active={active === slot.provider}
+              active={active === slot.provider && k.set}
+              selected={active === slot.provider && !k.set}
               onSetActive={k.set ? () => setActive(slot.provider) : undefined}
               setActiveBusy={busyActive}
               setActiveLabel={`Set active (${slot.short})`}
@@ -1622,9 +1642,10 @@ function Keys() {
   );
 }
 
-export function KeyRow({ k, active, onSetActive, setActiveBusy, setActiveLabel }: {
+export function KeyRow({ k, active, selected, onSetActive, setActiveBusy, setActiveLabel }: {
   k: KeyStatus;
   active?: boolean;
+  selected?: boolean;
   onSetActive?: () => void;
   setActiveBusy?: boolean;
   setActiveLabel?: string;
@@ -1684,6 +1705,7 @@ export function KeyRow({ k, active, onSetActive, setActiveBusy, setActiveLabel }
         <span>
           {k.label}
           {active ? <span className="ai-active-pill">Active</span> : null}
+          {selected ? <span className="quiet"> Selected, needs a key</span> : null}
         </span>
         {KEY_NOTES[k.name] && <small className="key-note">{KEY_NOTES[k.name]}</small>}
         <small className={k.set ? "key-state on" : "key-state"}>

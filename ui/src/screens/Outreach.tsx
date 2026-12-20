@@ -60,9 +60,9 @@ export function Outreach() {
           </div>
         )}
         <p className="lede">
-          Write to a recruiter and an engineering lead at companies you applied to. Claude drafts each email from your
-          about-me file, your resume and the job. You review it, send it from your own mail app, and mark it sent.
-          Nothing is sent for you.
+          Write to a recruiter and an engineering lead at companies in this queue. A company lands here after you
+          apply, or after you start outreach from a match. Drafts use your about-me file, your resume and the job.
+          You review each one, send it from your own mail app, and mark it sent. Nothing is sent for you.
         </p>
       </header>
       <hr className="character" style={{ marginBottom: 24 }} />
@@ -77,7 +77,7 @@ export function Outreach() {
         ) : (
           <Empty title="Nothing to write yet"
             action={<button className="button primary" onClick={() => go("jobs")}>Open Jobs</button>}>
-            In Jobs, press the envelope on a match to write to someone there, or set its Outreach to Email. They show up here.
+            Run a check, open a match, then write from that job or mark it Applied. Companies you write to or apply to show up here.
           </Empty>
         )
       ) : (

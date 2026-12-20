@@ -8,6 +8,7 @@ import { FINISHING, phaseText, RunSteps, runSteps, timeLeft } from "./RunControl
 
 type Props = {
   companies: Company[];
+  lastRun?: string | null;
   onPickResult: (result: string) => void;
   onPickCompany: (company: string) => void;
 };
@@ -16,7 +17,7 @@ const SKIPPED = ["MANUAL", "OFF"]; // never read on a run
 
 /** Your companies, simply: one bar of what happened on the last run, or how far this run has got.
  *  "Show every company" opens the full map, one square per company. */
-export function CompanyStatus({ companies, onPickResult, onPickCompany }: Props) {
+export function CompanyStatus({ companies, lastRun, onPickResult, onPickCompany }: Props) {
   const { run, boards, boardsStartedAt, phases } = useLive();
   const running = run?.status === "running";
   const reading = running && run.phase === "boards";
@@ -41,7 +42,9 @@ export function CompanyStatus({ companies, onPickResult, onPickCompany }: Props)
         <p className="status-sub">
           {running ? (FINISHING.includes(run.phase) ? "The job boards are read. Pathfinder is finishing up, step by step."
             : run.source === "schedule" ? "Your scheduled run" : run.label)
-            : `${plural(watched, "company", "companies")} watched. The last run read ${plural(read, "job board")}.`}
+            : lastRun
+              ? `${plural(watched, "company", "companies")} watched. The last run read ${plural(read, "job board")}.`
+              : `${plural(watched, "company", "companies")} watched. No run yet, so none of these boards have been read.`}
         </p>
       </header>
 

@@ -122,7 +122,7 @@ export function App() {
     return (
       <div className="no-token">
         <h1>Open {APP_NAME} from its window</h1>
-        <p>This page only works inside the window that <code>python app.py</code> opens.</p>
+        <p>Open {APP_NAME} from the Desktop or Start menu shortcut, or run <code>pathfinder</code>. From a source checkout, <code>python app.py</code> opens the same window. This page only works inside that window.</p>
       </div>
     );
   }
@@ -130,7 +130,7 @@ export function App() {
   const groups: { label: string; items: NavItem[] }[] = [
     { label: "Find", items: [
       { screen: "dashboard", label: "Today" },
-      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.matches ?? summary.data?.jobs.open, also: ["applied", "postings", "google", "close"] },
+      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open_including_applications ?? summary.data?.jobs.matches ?? summary.data?.jobs.open, also: ["applied", "postings", "google", "close"] },
       { screen: "companies", label: "Companies", count: companies.data?.length },
     ] },
     { label: "Apply", items: [
@@ -156,7 +156,7 @@ export function App() {
             <External href={REPO_URL} className="brand-by">by {AUTHOR}</External>
           </span>
         </div>
-        <SideNav groups={groups} screen={route.screen} />
+        <SideNav groups={groups} screen={route.screen} followUps={pipeline.data?.follow_ups.length ?? 0} />
         {!live.connected && <p className="offline-note"><Icon name="alert" />Reconnecting to the app</p>}
       </aside>
 
@@ -237,7 +237,7 @@ export function App() {
 }
 
 /** The side nav. The active line slides to the screen you pick before the screen changes. */
-function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[] }[]; screen: Screen }) {
+function SideNav({ groups, screen, followUps }: { groups: { label: string; items: NavItem[] }[]; screen: Screen; followUps: number }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [y, setY] = useState<number | null>(null);
   const active = groups.flatMap((g) => g.items).find((i) => i.screen === screen || i.also?.includes(screen))?.screen;
@@ -255,7 +255,7 @@ function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[]
             return (
               <button key={item.screen} ref={(el) => { refs.current[item.screen] = el; }}
                 className={on ? "nav-item is-active" : "nav-item"} aria-current={on ? "page" : undefined}
-                onClick={() => go(item.screen)}>
+                onClick={() => go(item.screen, item.screen === "pipeline" && followUps > 0 ? { view: "followups" } : {})}>
                 <span>{item.label}</span>
                 {item.count != null && <span className="num">{n(item.count)}</span>}
               </button>

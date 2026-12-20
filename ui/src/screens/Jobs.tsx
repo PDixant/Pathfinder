@@ -26,7 +26,7 @@ export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
-          { id: "jobs", label: "Your matches", count: summary.data ? n(summary.data.jobs.matches ?? summary.data.jobs.open) : "" },
+          { id: "jobs", label: "Your matches", count: summary.data ? n(summary.data.jobs.open_including_applications ?? summary.data.jobs.matches ?? summary.data.jobs.open) : "" },
           { id: "close", label: "Close matches", count: close.data ? n(close.data.jobs.length) : "" },
           { id: "applied", label: "Applied", count: summary.data?.jobs.applications != null ? n(summary.data.jobs.applications) : "" },
           { id: "postings", label: "All saved postings", count: summary.data ? n(summary.data.postings.open) : "" },
@@ -47,6 +47,7 @@ type CloseMatch = {
 
 function CloseMatches() {
   const client = useQueryClient();
+  const summary = useSummary();
   const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
   const jobs = close.data?.jobs ?? [];
   async function add(job: CloseMatch) {
@@ -62,7 +63,13 @@ function CloseMatches() {
   }
   if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
   if (!jobs.length) {
-    return <Empty title="No close matches">Jobs from the last 7 days that miss by one check, and would score Good or Strong, show up here. At most 30.</Empty>;
+    const ran = Boolean(summary.data?.last_run);
+    const saved = summary.data?.postings.open ?? 0;
+    return <Empty title="No close matches">
+      {ran
+        ? `The last run saved ${n(saved)} open ${saved === 1 ? "posting" : "postings"} and found no one-check misses from the last 7 days that would still score Good or Strong. Older misses stay out of this list. At most 30 show here.`
+        : "Jobs from the last 7 days that miss by one check, and would score Good or Strong, show up here after a run. At most 30."}
+    </Empty>;
   }
   return (
     <div className="close-matches">
@@ -472,9 +479,11 @@ function Matches({ applied }: { applied: boolean }) {
             Mark a match as applied and it appears here too; it stays on Your matches so nothing disappears.
           </Empty>
         ) : (
-          <Empty title="No matches yet"
+          <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
             action={<button className="button primary" onClick={() => start("full")} disabled={busy}>Run now</button>}>
-            Matches appear here after a run finds postings that fit your settings.
+            {summary.data?.last_run
+              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, and none fit your settings. Check Close matches, All saved postings, or Which jobs.`
+              : "Matches appear here after a run finds postings that fit your settings."}
           </Empty>
         )
       ) : (
@@ -1073,6 +1082,7 @@ const tidy = (text: string) => text.replace(/[ \t ]{2,}/g, " ").replace(/\n{3,}
 // ------------------------------------------------------------------ all postings
 
 function Postings() {
+  const summary = useSummary();
   const [q, setQ] = useState("");
   const [where, setWhere] = useState("");
   const [status, setStatus] = useState("open");
@@ -1140,7 +1150,15 @@ function Postings() {
       {!data ? <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
         <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false} />
       ) : (
-        <Empty small title="No saved postings fit this search">Try fewer words, or a nearby place.</Empty>
+        <Empty small title={!q && !where && status === "open" && span === "recent" && summary.data && !summary.data.postings.open
+          ? (summary.data.last_run ? "No open postings saved" : "No saved postings yet")
+          : "No saved postings fit this search"}>
+          {!q && !where && status === "open" && span === "recent" && summary.data && !summary.data.postings.open
+            ? (summary.data.last_run
+              ? "The last run did not keep any open postings. Run again, or check Companies for boards that could not be read."
+              : "Saved postings appear here after a run reads the company boards.")
+            : "Try fewer words, a nearby place, or Any time."}
+        </Empty>
       )}
       {data && (
         <Pager page={page} pages={pages} total={data.total} size={size} onPage={setPage}
