@@ -25,7 +25,9 @@ function trust(p: { source: ContactPerson["source"]; verification: string }) {
 
 /** The Jobs table: copy the address or write to them. Before anyone is looked up, one button opens the same window. */
 export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => void }) {
+  const credits = useQuery({ queryKey: ["hunter-credits"], queryFn: () => api<HunterCredits>("outreach/credits") });
   const r = job.recruiter;
+  const missingKey = Boolean(credits.data && !credits.data.key_set);
   if (r?.state === "found") {
     return (
       <span className="recruiter-cell" title={`${r.name}, ${roleOf(r)}\n${r.email}`}>
@@ -39,8 +41,9 @@ export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => v
   }
   return (
     <button className="text-button recruiter-find" onClick={onMessage}
-      aria-label={r ? `No recruiter found at ${job.company}: see other ways` : `Find a recruiter at ${job.company}`}>
-      {r ? "None found" : "Find"}
+      aria-label={r ? `No recruiter found at ${job.company}: see other ways`
+        : missingKey ? `Hunter key missing for ${job.company}` : `Find a recruiter at ${job.company}`}>
+      {r ? "None found" : missingKey ? "Hunter key missing" : "Find"}
     </button>
   );
 }
@@ -139,7 +142,9 @@ export function PickBar({ shown, picked, setPicked, onConvertPicked, converting 
 
 /** The same person in the job's details, with their name and address in full. */
 export function RecruiterPanel({ job, onMessage }: { job: Job; onMessage: () => void }) {
+  const credits = useQuery({ queryKey: ["hunter-credits"], queryFn: () => api<HunterCredits>("outreach/credits") });
   const r = job.recruiter;
+  const missingKey = Boolean(credits.data && !credits.data.key_set);
   return (
     <section className="sheet-section" aria-labelledby="recruiter-title">
       <h3 id="recruiter-title">Who to write to</h3>
@@ -156,8 +161,10 @@ export function RecruiterPanel({ job, onMessage }: { job: Job; onMessage: () => 
         <p className="looking-up"><Spinner />Looking for a recruiter at {job.company}</p>
       ) : (
         <>
-          <p className="hint">{r ? `Hunter found no recruiter or engineering lead at ${job.company}.` : `Nobody has been looked up at ${job.company} yet.`}</p>
-          <div className="file-actions"><button className="button small" onClick={onMessage}>{r ? "Other ways to reach them" : "Find a recruiter"}</button></div>
+          <p className="hint">{missingKey
+            ? "The Hunter key is missing, so Pathfinder cannot look people up. You can still add someone yourself."
+            : r ? `Hunter found no recruiter or engineering lead at ${job.company}.` : `Nobody has been looked up at ${job.company} yet.`}</p>
+          <div className="file-actions"><button className="button small" onClick={onMessage}>{missingKey || r ? "Other ways to reach them" : "Find a recruiter"}</button></div>
         </>
       )}
     </section>
@@ -287,7 +294,7 @@ function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: ()
                 <span className="hint">{left < 1 ? "This month's Hunter credits are used up." : `Uses 1 of your ${n(left)} Hunter credits left this month. Free if nobody is found.`}</span>
               </div>
             ) : (
-              <p className="hint">Add a Hunter key to look people up. <button className="text-button" onClick={() => go("settings", { tab: "keys" })}>Add a key</button></p>
+              <p className="hint">The Hunter key is missing, so Pathfinder cannot look people up. <button className="text-button" onClick={() => go("settings", { tab: "keys" })}>Add a key</button></p>
             )}
           </>
         )}

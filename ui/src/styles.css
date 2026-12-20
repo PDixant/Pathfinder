@@ -772,6 +772,9 @@ button.row:focus-visible { border-radius: var(--r-s); }
 .row-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s2); flex: none; text-align: right; }
 .row-end .row-sub { font-variant-numeric: tabular-nums; }
 .row-chevron { color: var(--text-tertiary); flex: none; display: grid; }
+.today-item { display: flex; align-items: center; gap: var(--s4); }
+.today-item .row { flex: 1; min-width: 0; }
+.today-skip { flex: none; }
 .rows.reveal > li { animation: reveal var(--considered) var(--launch) both; animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
 @keyframes reveal { from { opacity: 0; transform: translateY(8px); } }
 

@@ -5,7 +5,7 @@ import { CompanyStatus } from "../components/BoardMap";
 import { Empty, ErrorNote, Icon, Loading, Meter, Skeleton } from "../components/bits";
 import { ago, fromRun, n, plural, when, withinDay } from "../format";
 import { useLive, useLatestRun } from "../live";
-import { useCompanies, useSummary, useTodayJobs } from "../queries";
+import { useCompanies, useEditJob, useSummary, useTodayJobs } from "../queries";
 import { go } from "../router";
 import { FitBadge } from "../components/Fit";
 import { useRunActions } from "../components/RunControls";
@@ -165,13 +165,18 @@ function quietReason(lastRun: string, companies: { enabled: boolean; result: str
   return reasons.filter(Boolean).join(" ");
 }
 
-/** What to do next: follow-ups that are due, and strong fits you haven't acted on. */
+/** What to do next: follow-ups, applications waiting, and matches you haven't acted on. */
 function NextUp({ jobs }: { jobs: TodayJob[] }) {
   const pipeline = usePipeline();
-  const best = jobs.filter((j) => j.open && j.fit?.verdict === "APPLY" && (j.status || "New") === "New")
-    .sort((a, b) => (b.fit?.score ?? 0) - (a.fit?.score ?? 0)).slice(0, 4);
+  const unacted = jobs.filter((j) => j.open && (j.status || "New") === "New");
+  const scored = unacted.filter((j) => j.fit?.verdict === "APPLY")
+    .sort((a, b) => (b.fit?.score ?? 0) - (a.fit?.score ?? 0));
+  const rest = unacted.filter((j) => j.fit?.verdict !== "APPLY")
+    .sort((a, b) => (b.found ?? "").localeCompare(a.found ?? ""));
+  const best = [...scored, ...rest].slice(0, 4);
   const due = pipeline.data?.follow_ups ?? [];
-  if (!best.length && !due.length) return null;
+  const waiting = pipeline.data?.by_status.Applied ?? 0;
+  if (!best.length && !due.length && !waiting) return null;
   return (
     <section className="card" aria-labelledby="todo-title">
       <header className="card-head"><h2 id="todo-title">Next up</h2></header>
@@ -185,16 +190,25 @@ function NextUp({ jobs }: { jobs: TodayJob[] }) {
             </button>
           </li>
         )}
+        {waiting > 0 && due.length === 0 && (
+          <li>
+            <button className="row" onClick={() => go("applied")}>
+              <span className="row-main"><span className="row-title">{plural(waiting, "application")} waiting</span>
+                <span className="row-sub">Open the list and update where each one stands</span></span>
+              <Icon name="right" />
+            </button>
+          </li>
+        )}
         {best.map((j) => (
           <li key={j.key}>
             <button className="row" onClick={() => go("jobs", { job: j.key })}>
               <span className="row-main"><span className="row-title">{j.title}</span><span className="row-sub">{j.company}</span></span>
-              <span className="row-end"><span className="num secondary">{j.fit?.score}</span></span>
+              <span className="row-end">{j.fit?.score != null ? <span className="num secondary">{j.fit.score}</span> : null}</span>
             </button>
           </li>
         ))}
       </ul>
-      {best.length > 0 && <p className="hint" style={{ marginTop: 16 }}>Claude rates these Apply, and you haven't acted on them yet.</p>}
+      {best.length > 0 && <p className="hint" style={{ marginTop: 16 }}>These matches are still New. Open one to decide, or skip it from the list.</p>}
     </section>
   );
 }
@@ -222,6 +236,7 @@ function MatchGroup({ title, when: at, jobs, limit, empty, run }: {
 
 function MatchList({ jobs }: { jobs: TodayJob[] }) {
   const { start, busy } = useRunActions();
+  const edit = useEditJob();
   if (!jobs.length) {
     return (
       <Empty small title="No open matches yet"
@@ -233,7 +248,7 @@ function MatchList({ jobs }: { jobs: TodayJob[] }) {
   return (
     <ul className="rows reveal">
       {jobs.map((j, i) => (
-        <li key={j.key} style={{ ["--i" as string]: i }}>
+        <li key={j.key} className="today-item" style={{ ["--i" as string]: i }}>
           <button className="row" onClick={() => go("jobs", { job: j.key })}>
             <span className="row-main">
               <span className="row-title">{j.title}</span>
@@ -247,6 +262,11 @@ function MatchList({ jobs }: { jobs: TodayJob[] }) {
             </span>
             <span className="row-chevron"><Icon name="right" /></span>
           </button>
+          {(j.status || "New") === "New" && (
+            <button type="button" className="text-button today-skip" onClick={() => edit.mutate({ key: j.key, changes: { status: "Skipped" } })}>
+              Skip
+            </button>
+          )}
         </li>
       ))}
     </ul>
