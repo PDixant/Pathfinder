@@ -117,7 +117,7 @@ Each run reads the next 1,000 boards once and adds a company only if it has an o
 
 ## Your company list
 
-About 970 companies to start, in `my_companies.csv` (yours, made from the shared `companies.csv`). Add more in **Companies → Add companies** by pasting any job link, or by importing a spreadsheet with a Company column. Each company gets a 0 to 100 "worth applying" score from its stock, growth, funding and recent layoffs.
+About 970 companies to start, in `my_companies.csv` (yours, made from the shared `companies.csv`). Add more in **Companies → Add companies** by pasting any job link, or by importing a spreadsheet with a Company column. A private company can get a 0 to 100 signal from its funding stage, last raise and recent layoffs.
 
 <details>
 <summary>What the columns mean</summary>
@@ -128,9 +128,9 @@ About 970 companies to start, in `my_companies.csv` (yours, made from the shared
 | `priority`, `region`, `hubs` | Sort order, its region and every place it has offices |
 | `board`, `slug` | Its job board (`greenhouse`, `ashby`, `lever`, `workday`, `smartrecruiters`, `workable`, `gem`, `bamboohr`, `breezy`, `rippling`, `auto` to detect it, or `website`) and its ID there |
 | `careers_url`, `domain` | Its careers page and email domain |
-| `type`, `ticker`, `stage`, `last_raise`, `layoffs_12m` | Used for the score |
+| `type`, `stage`, `last_raise`, `layoffs_12m` | Used for the score on a private company |
 | `enabled` | `no` stops watching it without deleting the row |
-| `score`, `tier`, `status`, `verified` | Filled in for you. `score` is the **company signal**: a rough 0 to 100 read of public facts (share price, revenue growth, margin and size for public companies; funding stage and last raise for private ones; lower after layoffs). It is not advice on whether to apply. |
+| `score`, `tier`, `status`, `verified` | Filled in for you. `score` is the **company signal**: a rough 0 to 100 read of funding stage and last raise for a private company, lower after layoffs. It is not advice on whether to apply. |
 
 Board IDs by hand: `job-boards.greenhouse.io/acme` is greenhouse `acme`, `jobs.lever.co/acme` is lever `acme`, `jobs.gem.com/acme` is gem `acme`, `ats.rippling.com/acme/jobs` is rippling `acme`, `acme.bamboohr.com` is bamboohr `acme`, `acme.breezy.hr` is breezy `acme`, and for Workday paste the whole careers URL. Not sure? Use `auto`: a careers page that links to any of these is recognised. Gem, BambooHR, Breezy and Rippling names are guessed only for companies whose board is set to them, to keep requests low.
 
@@ -278,7 +278,6 @@ Pathfinder has no server or account of its own: your settings, jobs, tracker, re
 | **[Hunter](https://hunter.io)** | Finding people from **Jobs** or **Outreach**, checking an address, and after a run if **Find recruiters after each run** is on | A company's name or web address, and the email addresses being checked | Optional |
 | **Gmail** | Only when you press **Gmail draft** | That email and its attached resume, saved to your own Drafts folder | Optional |
 | **[ntfy](https://ntfy.sh)** | When a run finds new matches or adds companies, if you set a topic | Each new match's company, title, region and link; the names of added companies | Optional |
-| **Yahoo Finance** (through `yfinance`) | **Refresh signals**, about once a week | The stock tickers in your company list | Optional extra |
 | **GitHub** | A few times a day, when you update, and once a week for the open company list | A request for the newest version or the list. Nothing about you. | Built in |
 | **Local usage log** (this computer) | While **Keep a local usage log** is on in **Settings → Privacy & Usage** (default on) | Allowlisted product events only (screen names, status enums, count buckets). Never résumé text, about-me notes, job descriptions, company names, URLs or keys. You can Preview, Export or Clear history anytime. | Built in; stays on this computer |
 | **[Amplitude](https://amplitude.com)** (product analytics) | Only if you turn on **Share weekly summary** (default off). Cloud upload is not active yet; when it is, it uses your optional `AMPLITUDE_API_KEY` | The same allowlisted counts and enums as the weekly preview JSON, plus an anonymous install id you can reset. Never résumé, job text, company names, URLs or keys. | Optional; opt-in |
@@ -368,7 +367,7 @@ These builds aren't code-signed, so Windows SmartScreen warns about them. GitHub
 ## For developers
 
 - **Code:** the `jobwatcher` package. `runner` does a run, `boards` and `systems` read job boards, `filters` and `signals` decide matches, `server` is the app's API (on 127.0.0.1 only, with a per-launch token), `desktop` opens the window and `updates` handles updates.
-- **Packages:** `pyproject.toml` is the one list. `requirements.txt` has only what a run needs, `requirements-app.txt` adds the desktop app, `requirements-extras.txt` the optional stock metrics and pop-ups, and `requirements-dev.txt` the tests.
+- **Packages:** `pyproject.toml` is the one list. `requirements.txt` has only what a run needs, `requirements-app.txt` adds the desktop app, `requirements-extras.txt` the optional desktop pop-ups, and `requirements-dev.txt` the tests.
 - **Data folder:** `JOBWATCHER_HOME` overrides it. By default it's the source folder, or `%APPDATA%\JobWatcher` for an installed copy.
 - **Checks on GitHub:** `.github/workflows/tests.yml` runs the tests on Windows, macOS and Linux with Python 3.10 and 3.12, then scans the history with Gitleaks. The Windows candidate workflow is separate and does not run the installer against user data.
 - **Releases:** a new version merged into `main` can become a source release after the tests for that commit pass, with notes from `CHANGELOG.md`. An older or already published version is not published again, and no Windows executable is attached. [CONTRIBUTING](../CONTRIBUTING.md#say-what-changed) says how to number a change.

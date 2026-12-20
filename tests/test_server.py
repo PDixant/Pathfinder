@@ -556,15 +556,7 @@ def test_run_history_and_targeted_runs(client):
 
     _, run = post_and_wait(client, {"mode": "career_pages"})
     assert run["status"] == "finished" and (run["total"] or 0) < 25  # only companies with no board
-    from jobwatcher import runner
-    real = runner.refresh_metrics
-    runner.refresh_metrics = lambda cfg, rows, force=False: True
-    try:
-        _, scores = post_and_wait(client, {"mode": "scores"})
-        assert scores["status"] == "finished"
-    finally:
-        runner.refresh_metrics = real
-    assert client.get("/api/runs").json()[0]["label"] == "Refreshed company signals"
+    assert client.post("/api/runs", json={"mode": "scores"}).status_code == 400
 
 
 def test_applied_date_is_stamped(client):

@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.22 (2026-12-19): No stock prices
+
+**Changed**
+
+- Pathfinder no longer looks up stock prices or other market figures. **Refresh signals**, `--refresh-metrics` and the Yahoo Finance extra are gone. A private company's signal still uses funding stage, last raise and layoffs. Match ranking, Convert and the Convert queue are unchanged.
+
 ## 1.9.21 (2026-12-19): Convert queue
 
 **Added**

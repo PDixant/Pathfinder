@@ -514,7 +514,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
 
 RUN_LABELS = {"full": "Checked every company", "refilter": "Re-filtered saved postings",
               "since": "Checked every company, listed since last check", "search": "Searched the web, checked every company",
-              "career_pages": "Found job boards", "check": "Checked one company", "scores": "Refreshed company signals"}
+              "career_pages": "Found job boards", "check": "Checked one company"}
 
 
 class RunControl:
@@ -560,7 +560,7 @@ class RunControl:
             self.sealed = True
 
 
-def run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, offline=False,
+def run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
              search=None, look_back=None, find_pages=False, only=None, label=None, source="command line",
              *, started=None, run_id=None, control=None, scheduled_slot=None, summary=None, raise_if_busy=False):
     """search: True runs the web search now, False skips it, None runs it when it is due.
@@ -581,7 +581,7 @@ def run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, of
     try:
         return _run_lifecycle(
             cfg, label, source, offline, summary, started, run_id, control, scheduled_slot,
-            lambda now, lifecycle: _run_once(cfg, since_check, hours, verify, refresh, offline, search,
+            lambda now, lifecycle: _run_once(cfg, since_check, hours, verify, offline, search,
                                               look_back, find_pages, only, summary, now, lifecycle),
             raise_if_busy=raise_if_busy)
     finally:
@@ -595,24 +595,6 @@ def _try(fn, *args):
     except Exception as exc:
         log.debug("Could not record the run: %s", exc)
         return None
-
-
-def refresh_scores(cfg, source="app", *, started=None, run_id=None, control=None):
-    """Refresh stock metrics and company signals now (the app's Refresh signals, --refresh-metrics)."""
-    summary = {}
-
-    def work(now, lifecycle):
-        emit("phase", name="metrics")
-        rows = load_company_rows(cfg)
-        if not stopping():
-            refresh_metrics(cfg, rows, force=True)
-            rescore(rows)
-            save_company_rows(cfg, rows)
-        summary["companies"] = len(rows)
-        return []
-
-    _run_lifecycle(cfg, RUN_LABELS["scores"], source, True, summary, started, run_id or uuid.uuid4().hex,
-                   control, None, work)
 
 
 def _run_lifecycle(cfg, label, source, offline, summary, started, run_id, control, scheduled_slot, work,
@@ -671,7 +653,7 @@ def _run_lifecycle(cfg, label, source, offline, summary, started, run_id, contro
         lock.release()
 
 
-def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, offline=False,
+def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
               search=None, look_back=None, find_pages=False, only=None, summary=None, now=None, control=None):
     started = time.monotonic()
     SETTINGS["search_terms"] = cfg.get("search_terms") or SETTINGS["search_terms"]
@@ -741,7 +723,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
 
     targeted = only is not None and only != "missing"
     if targeted:
-        search = False  # checking one company: no web search, no metrics refresh
+        search = False  # checking one company: no web search
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
     if not offline:  # step 0: look for companies you are not watching yet
@@ -758,9 +740,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, refresh=False, o
                 found_dirty = explore(cfg, state, all_rows, rules, now) or found_dirty
         except Stopped:
             pass
-        emit("phase", name="metrics")
-    csv_dirty = False if offline or only is not None else refresh_metrics(cfg, all_rows, force=refresh)
-    csv_dirty = csv_dirty or found_dirty
+    csv_dirty = found_dirty
     csv_dirty = rescore(all_rows) or csv_dirty
     scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in all_rows}
     rows = sorted((r for r in all_rows if is_enabled(r)),

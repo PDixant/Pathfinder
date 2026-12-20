@@ -10,7 +10,7 @@ from .base import LOG_PATH, SETTINGS, Busy, RunLock, guard_logs, log
 from .companies import CompanySaveError, companies_path
 from .config import ConfigError, describe_config, load_config, load_env
 from .discovery import add_company, import_companies
-from .runner import refresh_scores, run_once
+from .runner import run_once
 
 
 def main():
@@ -24,8 +24,6 @@ def main():
                              "(does not move your last-check timestamp)")
     parser.add_argument("--verify", action="store_true",
                         help="re-check every company in your list, including ones marked not_found")
-    parser.add_argument("--refresh-metrics", action="store_true",
-                        help="refresh stock metrics and company signals now, then exit (needs yfinance)")
     parser.add_argument("--refilter", action="store_true",
                         help="re-run your filters on the saved postings only; makes no requests")
     parser.add_argument("--show-config", action="store_true",
@@ -60,23 +58,6 @@ def main():
             log.error("Settings problem: %s", exc)
             return None
 
-    if args.refresh_metrics and not args.loop:
-        cfg = settings()
-        if cfg is None:
-            return 1
-        try:
-            refresh_scores(cfg, source="command line")
-        except Busy as exc:
-            log.error("%s", exc)
-            return 1
-        except KeyboardInterrupt:
-            return 130
-        except Exception:
-            log.exception("Refreshing signals failed")
-            return 1
-        log.info("Stock metrics and company signals refreshed. Run the watcher to see them in the tracker.")
-        return 0
-
     if args.show_config or args.add or args.import_files:
         cfg = settings()
         if cfg is None:
@@ -107,11 +88,11 @@ def main():
         if cfg is not None:
             try:
                 run_once(cfg, since_check=args.since_last_check, hours=args.hours,
-                         verify=args.verify, refresh=args.refresh_metrics, offline=args.refilter,
+                         verify=args.verify, offline=args.refilter,
                          search=search, look_back=args.look_back, find_pages=args.find_career_pages,
                          raise_if_busy=True)
                 # only the first cycle of --loop forces these
-                args.verify = args.refresh_metrics = args.find_career_pages = False
+                args.verify = args.find_career_pages = False
                 search, args.look_back = (False if args.no_search else None), None
             except Busy as exc:
                 log.error("%s", exc)

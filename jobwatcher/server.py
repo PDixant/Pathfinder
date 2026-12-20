@@ -31,7 +31,7 @@ from .tracked import *  # noqa: F401,F403
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
-from .runner import RunControl, run_once, refresh_scores
+from .runner import RunControl, run_once
 from .scheduler import Scheduler
 from .runstate import CLOCKS, clocks
 from . import searchbuilder
@@ -57,7 +57,6 @@ RUN_MODES = {
     "search": "Search the web, then check every company",
     "career_pages": "Find job boards for companies with none",
     "check": "Check one company",
-    "scores": "Refresh company signals",
 }
 
 
@@ -402,9 +401,6 @@ class Runs:
             cfg = load_config()
             if self.notify:
                 cfg["desktop_notifications"] = False  # the tray says it instead
-            if mode == "scores":
-                refresh_scores(cfg, source=source, started=started, run_id=run_id, control=control)
-                return
             summary = {}
             found = run_once(
                 cfg, offline=(mode == "refilter"), since_check=(mode == "since"),

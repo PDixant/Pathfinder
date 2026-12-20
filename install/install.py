@@ -12,7 +12,7 @@ Run by "Install Pathfinder.bat" (Windows) or install.sh (Mac and Linux). It:
 Your settings and data stay where they are. Run it again any time to repair or update.
 
     python install/install.py              set up (or update)
-    python install/install.py --minimal    skip the optional extras (stock metrics, pop-ups)
+    python install/install.py --minimal    skip the optional extras (desktop pop-ups)
     python install/install.py --uninstall  remove the shortcuts, the command and .venv
 """
 from __future__ import annotations
@@ -373,7 +373,7 @@ def uninstall():
 def main():
     parser = argparse.ArgumentParser(description="Set up Pathfinder to open with one click.")
     parser.add_argument("--uninstall", action="store_true", help="remove the shortcuts, the command and .venv")
-    parser.add_argument("--minimal", action="store_true", help="skip stock metrics and desktop pop-ups")
+    parser.add_argument("--minimal", action="store_true", help="skip desktop pop-ups")
     parser.add_argument("--root", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.root:
