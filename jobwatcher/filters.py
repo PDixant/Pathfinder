@@ -398,7 +398,9 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
     skip = set(skip)
     window = dt.timedelta(days=days)
     out = []
-    for r in store.open_postings():
+    rows = store.open_recent_postings(now - window) if hasattr(store, "open_recent_postings") else store.open_postings()
+    texts = store.texts_of([r["key"] for r in rows if r["has_text"]]) if hasattr(store, "texts_of") else None
+    for r in rows:
         key = r["key"]
         if key in tracked or key in skip or not rules.title_ok(r["title"]):
             continue
@@ -407,7 +409,7 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
         if appeared is None or now - appeared > window:
             continue
         locations = json.loads(r["locations"] or "[]")
-        text = store.text_of(key) if r["has_text"] else None
+        text = (texts.get(key) if texts is not None else store.text_of(key)) if r["has_text"] else None
         miss = close_miss(rules, r["title"], locations, text)
         if not miss:
             continue

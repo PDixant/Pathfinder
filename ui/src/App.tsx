@@ -14,7 +14,7 @@ import { useCompanies, useMeta, useSummary } from "./queries";
 import { go, useRoute, type Screen } from "./router";
 import { Companies } from "./screens/Companies";
 import { Dashboard } from "./screens/Dashboard";
-import { JobsScreen } from "./screens/Jobs";
+import { JobsScreen, SourcesScreen } from "./screens/Jobs";
 import { Settings } from "./screens/Settings";
 import { Activity } from "./screens/Activity";
 import { Outreach, useOutreach } from "./screens/Outreach";
@@ -23,11 +23,11 @@ import { Analytics } from "./screens/Analytics";
 
 // One paint per screen. Structural is the default; the application journey wears Nori; Settings is ink.
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
-const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", outreach: "nori", settings: "sumi" };
+const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", applied: "nori", outreach: "nori", settings: "sumi" };
 // Every working screen uses the window. Margins shrink with it; the grids stack when it gets narrow.
 const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "companies", "analytics", "activity", "settings"]);
 const TITLES: Record<Screen, string> = {
-  dashboard: "Today", jobs: "Jobs", applied: "Jobs", postings: "Jobs", google: "Jobs", close: "Jobs", pipeline: "Pipeline", outreach: "Outreach",
+  dashboard: "Today", jobs: "Jobs", applied: "Applications", postings: "Sources", google: "Sources", close: "Jobs", pipeline: "Applications", outreach: "Outreach",
   companies: "Companies", analytics: "Analytics", activity: "Activity", settings: "Settings",
 };
 
@@ -130,13 +130,17 @@ export function App() {
   const groups: { label: string; items: NavItem[] }[] = [
     { label: "Find", items: [
       { screen: "dashboard", label: "Today" },
-      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.open_including_applications ?? summary.data?.jobs.matches ?? summary.data?.jobs.open, also: ["applied", "postings", "google", "close"] },
+      { screen: "jobs", label: "Jobs", count: summary.data?.jobs.matches ?? summary.data?.jobs.open, also: ["close"] },
       { screen: "companies", label: "Companies", count: companies.data?.length },
     ] },
     { label: "Apply", items: [
-      { screen: "pipeline", label: "Pipeline", count: pipeline.data?.follow_ups.length || undefined },
+      { screen: "pipeline", label: "Applications", count: pipeline.data?.follow_ups.length || undefined, also: ["applied"] },
       { screen: "outreach", label: "Outreach",
         count: outreach.data?.companies.filter((c) => ["to_write", "follow_up", "drafts"].includes(c.stage)).length || undefined },
+    ] },
+    { label: "Sources", items: [
+      { screen: "postings", label: "All saved postings", count: summary.data?.postings.open },
+      { screen: "google", label: "Found on Google" },
     ] },
     { label: "Manage", items: [
       { screen: "analytics", label: "Analytics" },
@@ -203,12 +207,13 @@ export function App() {
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
           {route.screen === "dashboard" && <Dashboard />}
-          {(route.screen === "jobs" || route.screen === "applied" || route.screen === "postings" || route.screen === "google" || route.screen === "close") && <JobsScreen view={route.screen} />}
+          {(route.screen === "jobs" || route.screen === "close") && <JobsScreen view={route.screen} />}
+          {(route.screen === "postings" || route.screen === "google") && <SourcesScreen view={route.screen} />}
           {route.screen === "analytics" && <Analytics />}
           {route.screen === "companies" && <Companies />}
           {route.screen === "settings" && <Settings />}
           {route.screen === "outreach" && <Outreach />}
-          {route.screen === "pipeline" && <Pipeline />}
+          {(route.screen === "pipeline" || route.screen === "applied") && <Pipeline />}
           {route.screen === "activity" && <Activity />}
         </div>
       </main>

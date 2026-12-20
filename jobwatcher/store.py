@@ -12,6 +12,8 @@ POSTINGS_SCHEMA = """
         closed TEXT, open INTEGER, baseline INTEGER, text BLOB, detail_checked TEXT);
     CREATE INDEX IF NOT EXISTS postings_board ON postings(board);
     CREATE INDEX IF NOT EXISTS postings_open ON postings(open);
+    CREATE INDEX IF NOT EXISTS postings_open_posted ON postings(open, posted);
+    CREATE INDEX IF NOT EXISTS postings_open_seen ON postings(open, first_seen);
 """
 
 
@@ -108,9 +110,43 @@ class PostingStore:
         return [r for i in range(0, len(boards), 500) for r in self.db.execute(
             f"{q} AND board IN ({','.join('?' * len(boards[i:i + 500]))})", boards[i:i + 500])]
 
+    def open_recent_postings(self, since):
+        """Open postings that can still fall inside a close-match window starting at `since`.
+
+        `appeared` is posted when present, otherwise first_seen for non-baseline rows. Rows whose
+        dates are not ISO stay in the result so Python can apply the same parse_date window.
+        """
+        stamp = since.isoformat() if hasattr(since, "isoformat") else str(since)
+        return self.db.execute(
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+            " text IS NOT NULL AS has_text FROM postings WHERE open=1 AND ("
+            " (posted IS NOT NULL AND posted != '' AND (posted >= ? OR posted NOT GLOB '[0-9][0-9][0-9][0-9]-*'))"
+            " OR ((posted IS NULL OR posted = '') AND (first_seen >= ? OR first_seen IS NULL"
+            " OR first_seen NOT GLOB '[0-9][0-9][0-9][0-9]-*')))",
+            (stamp, stamp),
+        ).fetchall()
+
+    def posting(self, key):
+        return self.db.execute(
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+            " text IS NOT NULL AS has_text FROM postings WHERE key=?",
+            (key,),
+        ).fetchone()
+
     def text_of(self, key):
         row = self.db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
         return zlib.decompress(row[0]).decode("utf-8") if row and row[0] is not None else None
+
+    def texts_of(self, keys):
+        found = {}
+        keys = list(keys)
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            for row in self.db.execute(
+                f"SELECT key, text FROM postings WHERE key IN ({','.join('?' * len(chunk))})", chunk
+            ):
+                found[row["key"]] = zlib.decompress(row["text"]).decode("utf-8") if row["text"] is not None else None
+        return found
 
     def status_of(self, keys):
         found = {}

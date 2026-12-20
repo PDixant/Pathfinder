@@ -8,6 +8,7 @@ import { day, n, plural } from "../format";
 import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go, useRoute } from "../router";
+import { AppliedJobs } from "./Jobs";
 
 function matchesQuery(job: { title: string; company: string; region?: string; level?: string; status?: string }, text: string) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -42,16 +43,23 @@ export function Pipeline() {
   const stats = usePipeline();
   const edit = useEditJob();
   const route = useRoute();
-  const [view, setView] = useState<"board" | "followups">(route.params.get("view") === "followups" ? "followups" : "board");
+  const viewFromRoute = (): "board" | "followups" | "list" => {
+    if (route.screen === "applied" || route.params.get("view") === "list") return "list";
+    if (route.params.get("view") === "followups") return "followups";
+    if (route.params.get("view") === "board") return "board";
+    return "board";
+  };
+  const [view, setView] = useState<"board" | "followups" | "list">(viewFromRoute);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   useLayoutEffect(() => {
-    setView(route.params.get("view") === "followups" ? "followups" : "board");
-  }, [route.params]);
-  const pickView = (next: "board" | "followups") => {
+    setView(viewFromRoute());
+  }, [route.screen, route.params]);
+  const pickView = (next: "board" | "followups" | "list") => {
     setView(next);
-    go("pipeline", next === "followups" ? { view: "followups" } : {});
+    if (next === "list") go("applied");
+    else go("pipeline", next === "followups" ? { view: "followups" } : next === "board" ? { view: "board" } : {});
   };
   const lanes = useMemo(
     () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New" && status !== "Old"),
@@ -97,25 +105,28 @@ export function Pipeline() {
   return (
     <>
       <header className="page-head with-tabs">
-        <h1>Pipeline</h1>
+        <h1>Applications</h1>
         <p className="lede">Where each application stands. Drag a card to another column, or use Move to.</p>
-        <Tabs label="Pipeline views" active={view} onPick={pickView} items={[
-          { id: "board", label: "Board" },
+        <Tabs label="Applications views" active={view} onPick={pickView} items={[
           { id: "followups", label: "Follow-ups", count: p ? n(p.follow_ups.length) : "" },
+          { id: "board", label: "Board" },
+          { id: "list", label: "List", count: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "" },
         ]} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
-      <div className="toolbar" role="search">
-        <SearchInput value={text} onChange={setText} label="Search pipeline"
-          placeholder="Title, company, place or status" />
-        {jobs.data && text.trim() && (
-          <span className="toolbar-end">
-            <span className="num">{n(view === "board" ? boardCount : (p?.follow_ups.filter((f) => matchesQuery(f, text)).length ?? 0))} matching</span>
-          </span>
-        )}
-      </div>
+      {view !== "list" && (
+        <div className="toolbar" role="search">
+          <SearchInput value={text} onChange={setText} label="Search applications"
+            placeholder="Title, company, place or status" />
+          {jobs.data && text.trim() && (
+            <span className="toolbar-end">
+              <span className="num">{n(view === "board" ? boardCount : (p?.follow_ups.filter((f) => matchesQuery(f, text)).length ?? 0))} matching</span>
+            </span>
+          )}
+        </div>
+      )}
       <ErrorNote error={jobs.error ?? stats.error} />
-      {view === "board" ? (
+      {view === "list" ? <AppliedJobs /> : view === "board" ? (
         <>
           {p ? <Stats p={p} /> : stats.isPending ? <Skeleton height={96} style={{ marginBottom: 48 }} /> : null}
           {fresh > 0 && !text.trim() && (
@@ -183,7 +194,7 @@ export function Pipeline() {
                     {list.length > limit && (
                       <button type="button" className="text-button" style={{ marginTop: 12, marginLeft: 4 }}
                         onClick={() => go(APPLIED_LANES.has(status) ? "applied" : "jobs")}>
-                        {plural(list.length - limit, "more")} in Jobs
+                        {plural(list.length - limit, "more")} in {APPLIED_LANES.has(status) ? "List" : "Jobs"}
                       </button>
                     )}
                   </section>
@@ -341,7 +352,7 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
   if (p.follow_ups.length === 0) {
     return (
       <Empty title="Nothing is due a follow-up"
-        action={<button className="button" onClick={() => go("applied")}>See Applied</button>}>
+        action={<button className="button" onClick={() => go("applied")}>See applications</button>}>
         A follow-up shows here after an application or email has waited with no reply. Mark a match Applied, or send outreach, and this list fills in when the wait is up.
       </Empty>
     );
@@ -351,7 +362,7 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
       ? <Empty small title="No follow-ups fit this search">Try part of a title or company, or clear the search.</Empty>
       : (
         <Empty title="Nothing is due a follow-up"
-          action={<button className="button" onClick={() => go("applied")}>See Applied</button>}>
+          action={<button className="button" onClick={() => go("applied")}>See applications</button>}>
           A follow-up shows here after an application or email has waited with no reply.
         </Empty>
       );

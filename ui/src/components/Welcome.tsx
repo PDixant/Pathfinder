@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, send, type KeysData, type RegionValue, type ScheduleStatus, type SettingsData } from "../api";
-import { Chips, KeyRow, Regions } from "../screens/Settings";
+import { api, send, type RegionValue, type SettingsData } from "../api";
+import { Chips } from "../screens/Settings";
+import { ResumeUpload } from "../screens/ResumeUpload";
 import { useRunActions } from "./RunControls";
 import { External, Logo, Mesh } from "./bits";
 import { APP_NAME, AUTHOR, REPO_URL } from "../brand";
@@ -10,21 +11,44 @@ import { toast } from "../live";
 
 type Draft = {
   titles: string[]; skip_titles: string[]; must_mention: string[]; region: RegionValue[]; times: string[];
-  startup: boolean;
 };
 
-const STEPS = ["Welcome", "Jobs", "Places", "Skills", "Keys", "Schedule"];
+const STEPS = ["Welcome", "Your search", "Resume"];
 
-/** First run: the few choices that make Pathfinder yours, then the first run. */
+function SimplePlaces({ value, onChange }: { value: RegionValue[]; onChange: (v: RegionValue[]) => void }) {
+  const update = (i: number, patch: Partial<RegionValue>) => onChange(value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="regions">
+      {value.map((r, i) => (
+        <div key={i} className="region-card">
+          <div className="region-top">
+            <input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
+              aria-label="Place group name" placeholder="Place group, such as Vancouver" />
+            <button type="button" className="text-button danger" onClick={() => onChange(value.filter((_, j) => j !== i))}>Remove</button>
+          </div>
+          <Chips value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name || "this group"}`} />
+        </div>
+      ))}
+      <button type="button" className="button small" style={{ alignSelf: "flex-start" }}
+        onClick={() => onChange([...value, { name: "", color: "", match: [] }])}>
+        Add a place
+      </button>
+      <p className="hint">Name the cities, regions, or countries you want. Remote jobs also count. Colours and exact-code rules stay in Settings.</p>
+    </div>
+  );
+}
+
+/** First run: the few choices that make Pathfinder yours, then save. The first scan is optional. */
 export function Welcome({ companies, onDone }: { companies: number; onDone: () => void }) {
   const client = useQueryClient();
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<SettingsData>("settings") });
-  const keys = useQuery({ queryKey: ["keys"], queryFn: () => api<KeysData>("keys") });
-  const schedule = useQuery({ queryKey: ["schedule"], queryFn: () => api<ScheduleStatus>("schedule") });
   const { start } = useRunActions();
+  const overlay = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => { overlay.current?.scrollTo(0, 0); }, [step]);
 
   if (settings.data && !draft) {
     const v = (section: string, key: string) =>
@@ -32,21 +56,25 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
     setDraft({
       titles: v("jobs", "titles") as string[], skip_titles: v("jobs", "skip_titles") as string[],
       must_mention: v("jobs", "must_mention") as string[], region: v("places", "region") as RegionValue[],
-      times: v("schedule", "times") as string[], startup: false,
+      times: v("schedule", "times") as string[],
     });
   }
   if (!draft) return null;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const canSave = Boolean(draft.titles.length && draft.region.length);
+
+  async function persist() {
+    await send("settings", "PUT", { changes: {
+      jobs: { titles: draft!.titles, skip_titles: draft!.skip_titles, must_mention: draft!.must_mention },
+      places: { region: draft!.region }, schedule: { times: draft!.times, enabled: true } } });
+    await send("setup/done", "POST");
+    client.invalidateQueries();
+  }
 
   async function skip() {
     setSaving(true);
     try {
-      await send("settings", "PUT", { changes: {
-        jobs: { titles: draft!.titles, skip_titles: draft!.skip_titles, must_mention: draft!.must_mention },
-        places: { region: draft!.region }, schedule: { times: draft!.times, enabled: true } } });
-      if (draft!.startup) await send("startup", "POST", { on: true });
-      await send("setup/done", "POST");
-      client.invalidateQueries();
+      await persist();
       onDone();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Your choices weren't saved. Try again.", "bad");
@@ -55,18 +83,17 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
     }
   }
 
-  async function finish() {
+  async function finish(run: boolean) {
     setSaving(true);
     try {
-      await send("settings", "PUT", { changes: {
-        jobs: { titles: draft!.titles, skip_titles: draft!.skip_titles, must_mention: draft!.must_mention },
-        places: { region: draft!.region }, schedule: { times: draft!.times, enabled: true } } });
-      if (draft!.startup) await send("startup", "POST", { on: true });
-      await send("setup/done", "POST");
-      client.invalidateQueries();
+      await persist();
       onDone();
-      await start("full");
-      toast("Your first run has started. It reads every company once, so it takes a while.", "good");
+      if (run) {
+        await start("full");
+        toast("Your first run has started. It reads every company once, so it takes a while.", "good");
+      } else {
+        toast("Your choices are saved. Press Run now when you want the first check.", "good");
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Your choices weren't saved. Try again.", "bad");
     } finally {
@@ -81,47 +108,27 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
         and keeps the postings that fit you. A few choices make it yours. You can change any of them later in Settings.</p>
     </>,
     <>
-      <h2 className="small">Which jobs?</h2>
-      <p>A job title has to contain one of your titles, and none of the words you skip.</p>
+      <h2 className="small">Which jobs, and where?</h2>
+      <p>A job title has to contain one of your titles, none of the words you skip, and sit in one of your places.
+        Stack keywords are optional.</p>
       <div className="field-stack">Job titles
         <Chips value={draft.titles} onChange={(titles) => set({ titles })} label="job titles" /></div>
       <div className="field-stack">Skip titles with
         <Chips value={draft.skip_titles} onChange={(skip_titles) => set({ skip_titles })} label="skip titles" /></div>
-    </>,
-    <>
-      <h2 className="small">Where?</h2>
-      <p>A job has to be in one of these regions. Each region lists the places that count. Remote, Anywhere, and Work from home also count, because you can work from those places.</p>
-      <div className="field-stack"><Regions value={draft.region} onChange={(region) => set({ region })} /></div>
-    </>,
-    <>
-      <h2 className="small">Your skills</h2>
-      <p>The description has to mention one of these. Leave it empty to accept any stack.</p>
-      <div className="field-stack">Skills
+      <div className="field-stack">Places
+        <SimplePlaces value={draft.region} onChange={(region) => set({ region })} /></div>
+      <div className="field-stack">Stack keywords
         <Chips value={draft.must_mention} onChange={(must_mention) => set({ must_mention })} label="skills" /></div>
     </>,
     <>
-      <h2 className="small">Keys, if you have them</h2>
-      <p>Each one adds something, and you can skip any of them. Serper finds companies you don't watch yet (2,500 free
-        searches), Hunter finds recruiters (50 free a month), and Anthropic writes recruiter emails.</p>
-      <div>
-        {keys.data?.keys.filter((k) => ["SERPER_API_KEY", "HUNTER_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"].includes(k.name))
-          .map((k) => <KeyRow key={k.name} k={k} />)}
-      </div>
-    </>,
-    <>
-      <h2 className="small">When should it check?</h2>
-      <p>Pathfinder runs at these times each day while it's open. Use 24-hour times, such as 08:00 or 17:30.</p>
-      <div className="field-stack">Run at
-        <Chips value={draft.times} onChange={(times) => set({ times })} label="run times" /></div>
-      {schedule.data?.startup_supported && !schedule.data.startup && <label className="switch">
-        <input type="checkbox" checked={draft.startup} onChange={(e) => set({ startup: e.target.checked })} />
-        Open Pathfinder when I sign in
-      </label>}
+      <h2 className="small">Resume, if you have it</h2>
+      <p>A PDF helps ranking. A .tex file is only needed later for Convert. You can upload either one now or later in Settings.</p>
+      <ResumeUpload />
     </>,
   ];
 
   return (
-    <div className="welcome" role="dialog" aria-modal="true" aria-label="Set up Pathfinder">
+    <div className="welcome" role="dialog" aria-modal="true" aria-label="Set up Pathfinder" ref={overlay}>
       <div className="welcome-band"><Mesh /></div>
       <div className="welcome-inner">
         <p className="welcome-brand">
@@ -143,9 +150,12 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
           {step < STEPS.length - 1 ? (
             <button className="button primary" onClick={() => setStep(step + 1)}>{step === 0 ? "Get started" : "Next"}</button>
           ) : (
-            <button className="button paint" onClick={finish} disabled={saving || !draft.titles.length || !draft.region.length}>
-              Save and run the first check
-            </button>
+            <>
+              <button className="button" onClick={() => void finish(false)} disabled={saving || !canSave}>Save</button>
+              <button className="button paint" onClick={() => void finish(true)} disabled={saving || !canSave}>
+                Save and run the first check
+              </button>
+            </>
           )}
         </div>
       </div>

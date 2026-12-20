@@ -17,8 +17,8 @@ import { useRunActions } from "../components/RunControls";
 import { FoundOnGoogle } from "./FoundOnGoogle";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../components/ApplicationStatus";
 
-/** Jobs: your matches, or every saved posting. The tabs share one header so the line can slide. */
-export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "google" | "close" }) {
+/** Jobs: your matches and close matches. Tracking and diagnostics live elsewhere. */
+export function JobsScreen({ view }: { view: "jobs" | "close" }) {
   const summary = useSummary();
   const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
   return (
@@ -28,14 +28,31 @@ export function JobsScreen({ view }: { view: "jobs" | "applied" | "postings" | "
         <Tabs label="Jobs views" active={view} onPick={(v) => go(v)} items={[
           { id: "jobs", label: "Your matches", count: summary.data ? n(summary.data.jobs.open_including_applications ?? summary.data.jobs.matches ?? summary.data.jobs.open) : "" },
           { id: "close", label: "Close matches", count: close.data ? n(close.data.jobs.length) : "" },
-          { id: "applied", label: "Applied", count: summary.data?.jobs.applications != null ? n(summary.data.jobs.applications) : "" },
+        ]} />
+      </header>
+      <hr className="character" style={{ marginBottom: 32 }} />
+      {view === "close" ? <CloseMatches /> : <Matches applied={false} />}
+    </>
+  );
+}
+
+export function AppliedJobs() {
+  return <Matches applied />;
+}
+
+export function SourcesScreen({ view }: { view: "postings" | "google" }) {
+  const summary = useSummary();
+  return (
+    <>
+      <header className="page-head with-tabs">
+        <h1>Sources</h1>
+        <Tabs label="Sources views" active={view} onPick={(v) => go(v)} items={[
           { id: "postings", label: "All saved postings", count: summary.data ? n(summary.data.postings.open) : "" },
           { id: "google", label: "Found on Google", count: "" },
         ]} />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
-      {view === "jobs" || view === "applied" ? <Matches key={view} applied={view === "applied"} />
-        : view === "google" ? <FoundOnGoogle /> : view === "close" ? <CloseMatches /> : <Postings />}
+      {view === "google" ? <FoundOnGoogle /> : <Postings />}
     </>
   );
 }
@@ -644,7 +661,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "title", header: "Title", accessorFn: (j) => j.title.toLowerCase(),
+      id: "title", header: "Title", accessorFn: (j) => j.title.toLowerCase(), size: 280,
       cell: (c) => (
         <span className="cell-stack">
           <span className="cell-main wraps"><External href={c.row.original.url} log={{ key: c.row.original.key, place: "matches" }}>{c.row.original.title}</External></span>
@@ -1081,7 +1098,7 @@ const tidy = (text: string) => text.replace(/[ \t ]{2,}/g, " ").replace(/\n{3,}
 
 // ------------------------------------------------------------------ all postings
 
-function Postings() {
+export function Postings() {
   const summary = useSummary();
   const [q, setQ] = useState("");
   const [where, setWhere] = useState("");
@@ -1145,7 +1162,7 @@ function Postings() {
       </div>
       <ActiveFilterStrip chips={postingChips} onClear={clearPostings} />
       <p className="hint" style={{ marginBottom: 16 }}>Shows postings first seen in the last five days by default.
-        Choose Any time to see older saved postings. Applications stay in the Applied tab.</p>
+        Choose Any time to see older saved postings. Applications stay in Applications.</p>
       <ErrorNote error={postings.error} />
       {!data ? <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
         <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false} />

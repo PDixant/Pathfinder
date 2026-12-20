@@ -772,6 +772,9 @@ button.row:focus-visible { border-radius: var(--r-s); }
 .row-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s2); flex: none; text-align: right; }
 .row-end .row-sub { font-variant-numeric: tabular-nums; }
 .row-chevron { color: var(--text-tertiary); flex: none; display: grid; }
+.today-item { display: flex; align-items: center; gap: var(--s4); }
+.today-item .row { flex: 1; min-width: 0; }
+.today-skip { flex: none; }
 .rows.reveal > li { animation: reveal var(--considered) var(--launch) both; animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
 @keyframes reveal { from { opacity: 0; transform: translateY(8px); } }
 
@@ -804,7 +807,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .cell-stack { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-stack > .cell-main.wraps { white-space: normal; overflow-wrap: break-word; word-break: normal; }
-.data th.col-title, .data td.col-title { min-width: 180px; width: 28%; }
+.data th.col-title, .data td.col-title { min-width: 220px; width: 32%; }
 #finding-title { scroll-margin-top: calc(var(--bar) + 16px); }
 .cell-main { font: 500 14px/20px var(--font-sans); color: var(--text); }
 .cell-sub { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
@@ -879,8 +882,10 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .jobs-workspace.has-inspector .col-found,
 .jobs-workspace.has-inspector .col-recruiter,
 .jobs-workspace.has-inspector .col-pay,
-.jobs-workspace.has-inspector .col-outreach { display: none; }
-.jobs-workspace.has-inspector .col-title { min-width: 160px; }
+.jobs-workspace.has-inspector .col-outreach,
+.jobs-workspace.has-inspector .col-convert { display: none; }
+.jobs-workspace.has-inspector .col-title { min-width: 200px; width: 46%; }
+.jobs-workspace.has-inspector .col-company { min-width: 120px; }
 .resume-cell { display: inline-flex; align-items: center; gap: var(--s3); white-space: nowrap; }
 .resume-cell-sep {
   display: inline-block; width: 1px; height: 14px; flex: 0 0 auto;
@@ -897,7 +902,14 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .saved-path code { font: 400 12px/18px var(--font-mono); color: var(--text); }
 @media (max-width: 1500px) {
   .jobs-workspace.has-inspector .col-match,
-  .jobs-workspace.has-inspector .col-fit { display: none; }
+  .jobs-workspace.has-inspector .col-fit,
+  .jobs-workspace.has-inspector .col-status { display: none; }
+}
+@media (max-width: 1280px) {
+  .jobs-workspace.has-inspector .quick-view { flex-basis: 360px; width: 360px; }
+}
+@media (max-width: 1100px) {
+  .jobs-workspace.has-inspector .col-pick { display: none; }
 }
 @media (max-width: 960px) {
   .jobs-workspace { flex-direction: column; align-items: stretch; }
@@ -1447,6 +1459,8 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .welcome-body .field-stack { margin-bottom: var(--s6); max-width: 680px; }
 .welcome-body .key-row { grid-template-columns: 200px minmax(0, 1fr); }
 .welcome-actions { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; margin-top: var(--s9); padding-top: var(--s6); border-top: 1px solid var(--line-hair); }
+details.settings-section > summary { cursor: pointer; font: 500 17px/24px var(--font-sans); }
+details.settings-section[open] > summary { margin-bottom: var(--s5); }
 .welcome-actions .skip { margin-right: auto; }
 .welcome-body.enter > * { animation: reveal var(--considered) var(--launch) both; }
 .welcome-body.enter > *:nth-child(2) { animation-delay: 40ms; }
@@ -1464,6 +1478,10 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 }
 @media (max-width: 1280px) {
   .data .col-found, .data .col-outreach, .data .col-posted { display: none; }
+  .jobs-main .col-pay, .jobs-main .col-convert, .jobs-main .col-recruiter { display: none; }
+}
+@media (max-width: 1100px) {
+  .jobs-main .col-match, .jobs-main .col-fit { display: none; }
 }
 @media (max-width: 1000px) {
   .data .col-pay, .data .col-score, .data .col-where { display: none; }

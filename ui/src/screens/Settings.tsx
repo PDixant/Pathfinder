@@ -93,6 +93,7 @@ function matchesWords(hay: string, text: string) {
   return !words.length || words.every((w) => hay.includes(w));
 }
 
+const JOB_DAILY = new Set(["titles", "skip_titles", "must_mention", "max_age_hours"]);
 const id = (section: string, key: string) => `${section}.${key}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
@@ -168,6 +169,7 @@ export function Settings() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [savedFilters, setSavedFilters] = useState(false);
   const { start } = useRunActions();
   const querying = Boolean(query.trim());
 
@@ -236,12 +238,15 @@ export function Settings() {
     setSaveError(null);
     try {
       const fresh = await send<SettingsData>("settings", "PUT", { changes });
+      const filterChanged = ["resume", "jobs", "places", "ranking"].some((section) => changes[section]);
       settingsRequest.current += 1;
       await client.cancelQueries({ queryKey: ["settings"], exact: true });
       client.setQueryData(["settings"], fresh);
       // Only clear edits represented by this request, not anything typed while it was saving.
       setDraft((latest) => Object.fromEntries(Object.entries(latest).filter(([k, entry]) => entry !== draft[k])));
       setJustSaved(true);
+      setSavedFilters(filterChanged);
+      if (filterChanged) void start("refilter");
       if (dropped.length) {
         toast(removedSkillNote(dropped), "info", {
           label: "Undo",
@@ -395,6 +400,11 @@ export function Settings() {
 
   const fieldShown = (s: SettingsData["sections"][number], f: SettingField) => {
     if (hidden(s, f)) return false;
+    if (!querying && tab === "jobs") {
+      if (s.id === "ranking") return false;
+      if (s.id === "resume" && f.key !== "skills") return false;
+      if (s.id === "jobs" && !JOB_DAILY.has(f.key)) return false;
+    }
     if (!querying) return true;
     if (sectionTitleHit(s) || tabLabelHit) return true;
     return matchesWords(fieldHay(s.title, current.label, f), query);
@@ -441,8 +451,12 @@ export function Settings() {
         <div className="notice info" role="status">
           <Icon name="check" size={20} />
           <div className="saved-note">
-            <span>Saved. Your matches update on the next run, or right now without making any requests.</span>
-            <button className="button small" onClick={() => { start("refilter"); setJustSaved(false); }}>Re-filter saved postings</button>
+            <span>{savedFilters
+              ? "Saved. Pathfinder is re-filtering saved postings so your matches match these settings."
+              : "Saved. Your matches update on the next run, or right now without making any requests."}</span>
+            <button className="button small" onClick={() => { start("refilter"); setJustSaved(false); }}>
+              {savedFilters ? "Re-filter again" : "Re-filter saved postings"}
+            </button>
           </div>
         </div>
       )}
@@ -455,7 +469,7 @@ export function Settings() {
           ) : (
             <>
           {tab === "claude" && panelShown("claude_help") && <ClaudeHelp />}
-          {visibleSections.map((s) => (
+          {visibleSections.filter((s) => querying || tab !== "jobs" || s.id !== "ranking").map((s) => (
             <section key={s.id} className="card settings-section" aria-labelledby={`sec-${s.id}`}>
               <h2 id={`sec-${s.id}`}>{s.title}</h2>
               {s.id === "resume" && panelShown("resume_upload", s) && <ResumeUpload />}
@@ -505,6 +519,21 @@ export function Settings() {
               )}
             </section>
           ))}
+          {tab === "jobs" && !querying && settings.data && (
+            <details className="card settings-section">
+              <summary>Order and extras</summary>
+              <p className="hint">Years, ranking, and other match extras. The daily filters stay above.</p>
+              {settings.data.sections.filter((s) => ["resume", "jobs", "ranking"].includes(s.id)).map((s) => (
+                <Fragment key={`extra-${s.id}`}>
+                  {s.id === "ranking" && <h2>{s.title}</h2>}
+                  {s.fields.filter((f) => !hidden(s, f) && (s.id === "ranking" || (s.id === "resume" && f.key !== "skills") || (s.id === "jobs" && !JOB_DAILY.has(f.key)))).map((f) => (
+                    <Field key={f.key} field={f} value={value(s.id, f)} changed={Boolean(changes[s.id] && f.key in changes[s.id])}
+                      onChange={(v) => set(s.id, f.key, v)} />
+                  ))}
+                </Fragment>
+              ))}
+            </details>
+          )}
           {tab === "runs" && panelShown("background") && <Background />}
           {tab === "claude" && panelShown("connections") && <Connections />}
           {tab === "keys" && panelShown("keys") && <Keys />}
