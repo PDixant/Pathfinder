@@ -146,6 +146,45 @@ def test_ranking_prefers_skills_over_favourite_region_title():
     assert skip["score"] < b["score"]
 
 
+def test_first_read_of_a_new_company_shows_older_matches(tmp_path):
+    store = PostingStore(tmp_path / "p.db")
+    rules = Rules(_cfg(stack_keywords=["React"], require_stack_match=True, max_posted_age_hours=24))
+    old = NOW - dt.timedelta(days=5)
+    store.save_board("greenhouse:newco", "Newco", "greenhouse", [{
+        "key": "old-fit", "title": "Frontend Developer", "url": "https://x/old",
+        "locations": ["Toronto"], "posted": old, "text": "Requirements:\nReact and TypeScript.\n",
+    }, {
+        "key": "old-miss", "title": "Frontend Developer", "url": "https://x/miss",
+        "locations": ["Toronto"], "posted": old, "text": "We use Python only.",
+    }], NOW, complete=True, first_time=True)
+    store.save_board("greenhouse:known", "Known", "greenhouse", [{
+        "key": "known-old", "title": "Frontend Developer", "url": "https://x/known",
+        "locations": ["Toronto"], "posted": old, "text": "Requirements:\nReact and TypeScript.\n",
+    }], NOW - dt.timedelta(days=10), complete=True, first_time=True)
+    state = {"jobs": {}, "last_run": (NOW - dt.timedelta(days=1)).isoformat()}
+    jw.filters.prepare_catchup(state, store, NOW)
+    assert "greenhouse:known" in state["catchup_shown"]
+    assert "greenhouse:newco" not in state["catchup_shown"]
+    found = {m["key"]: m for m in jw.find_new_matches(store, state, rules, NOW, rules.max_age, None)}
+    assert "old-fit" in found and found["old-fit"].get("catchup")
+    assert "old-miss" not in found and "known-old" not in found
+    jw.filters.mark_catchup_shown(state, ["greenhouse:newco"])
+    later = {m["key"] for m in jw.find_new_matches(store, {**state, "jobs": {}}, rules, NOW, rules.max_age, None)}
+    assert "old-fit" not in later
+    jobs = {"old-fit": {"key": "old-fit", "status": "New", "open": True, "notes": "", "catchup": True,
+                        "title": "Frontend Developer"}}
+    assert prune_unacted(store, jobs, rules, NOW, rules.max_age) == {}
+    assert "old-fit" in jobs
+    store.close()
+
+
+def test_close_miss_without_description_does_not_crash():
+    rules = Rules(_cfg())
+    assert jw.filters.close_miss(rules, "Frontend Developer", ["Toronto"], None) is None
+    unclear = jw.filters.close_miss(rules, "Frontend Developer", ["Remote - US"], None)
+    assert unclear and unclear[0] == "region"
+
+
 def test_close_matches_cap_and_one_soft_miss(tmp_path):
     store = PostingStore(tmp_path / "p.db")
     cfg = _cfg()

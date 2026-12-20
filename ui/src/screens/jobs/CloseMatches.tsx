@@ -6,6 +6,7 @@ import { toast } from "../../live";
 import { n } from "../../format";
 import { useSummary } from "../../queries";
 import { tidy } from "./text";
+import { turnOffCompany } from "./JobDetails";
 
 export type CloseMatch = {
   key: string; company: string; title: string; url: string; locations: string[]; region: string;
@@ -18,18 +19,51 @@ export function CloseMatches() {
   const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
   const jobs = close.data?.jobs ?? [];
   const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const job = jobs.find((item) => item.key === selected) ?? null;
+  function dropCloseMatch(key: string) {
+    client.setQueryData<{ jobs: CloseMatch[] }>(["close-matches"], (old) =>
+      old ? { jobs: old.jobs.filter((item) => item.key !== key) } : old);
+  }
+  function refreshAfterCloseMatch() {
+    void client.invalidateQueries({ queryKey: ["close-matches"] });
+    void client.invalidateQueries({ queryKey: ["jobs"] });
+    void client.invalidateQueries({ queryKey: ["summary"] });
+  }
   async function add(job: CloseMatch) {
-    await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
-    await client.invalidateQueries({ queryKey: ["close-matches"] });
-    await client.invalidateQueries({ queryKey: ["jobs"] });
-    await client.invalidateQueries({ queryKey: ["summary"] });
-    toast("Added to Your matches.", "good");
-    setSelected(null);
+    if (busy) return;
+    setBusy(job.key);
+    try {
+      await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
+      dropCloseMatch(job.key);
+      toast("Added to Your matches.", "good");
+      setSelected(null);
+      refreshAfterCloseMatch();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not add that job.", "bad");
+    } finally {
+      setBusy(null);
+    }
   }
   async function skip(job: CloseMatch) {
-    await send("close-matches/skip", "POST", { key: job.key });
-    await client.invalidateQueries({ queryKey: ["close-matches"] });
+    if (busy) return;
+    setBusy(job.key);
+    try {
+      await send("close-matches/skip", "POST", { key: job.key });
+      dropCloseMatch(job.key);
+      setSelected(null);
+      refreshAfterCloseMatch();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not skip that job.", "bad");
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function turnOff(job: CloseMatch) {
+    const ok = await turnOffCompany(job.company, client);
+    if (!ok) return;
+    client.setQueryData<{ jobs: CloseMatch[] }>(["close-matches"], (old) =>
+      old ? { jobs: old.jobs.filter((item) => item.company !== job.company) } : old);
     setSelected(null);
   }
   if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
@@ -55,8 +89,9 @@ export function CloseMatches() {
                 <p className="quiet">{item.why}</p>
               </div>
               <span>
-                <button className="button" onClick={() => void add(item)}>Add to Your matches</button>
-                <button className="text-button" onClick={() => void skip(item)}>Not for me</button>
+                <button className="button" disabled={busy === item.key} onClick={() => void add(item)}>Add to Your matches</button>
+                <button className="text-button" disabled={busy === item.key} onClick={() => void skip(item)}>Not for me</button>
+                <button className="text-button" onClick={() => void turnOff(item)}>Turn off {item.company}</button>
               </span>
             </li>
           ))}
@@ -66,8 +101,9 @@ export function CloseMatches() {
         sub={job ? [job.company, job.region || job.locations.join("; ")].filter(Boolean).join(" · ") : null}
         foot={job && <>
           <External href={job.url} className="button primary" log={{ key: job.key, place: "close matches" }}>Open the posting <Icon name="external" /></External>
-          <button className="button" onClick={() => void add(job)}>Add to Your matches</button>
-          <button className="text-button" onClick={() => void skip(job)}>Not for me</button>
+          <button className="button" disabled={busy === job.key} onClick={() => void add(job)}>Add to Your matches</button>
+          <button className="text-button" disabled={busy === job.key} onClick={() => void skip(job)}>Not for me</button>
+          <button className="text-button" onClick={() => void turnOff(job)}>Turn off {job.company}</button>
         </>}>
         {job && <CloseDetails job={job} />}
       </QuickView>

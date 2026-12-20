@@ -290,6 +290,7 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .match-why { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; max-width: none; font-size: 12px; line-height: 16px; }
 .close-list { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
 .close-list li { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line, #ddd); }
+.close-list li > span { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .match-reasons { display: grid; gap: var(--s3); margin: 0 0 var(--s6); }
 .match-reasons ul { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; font: 400 14px/22px var(--font-sans); color: var(--text-secondary); }
 .match-reasons li { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: var(--s3); align-items: start; }

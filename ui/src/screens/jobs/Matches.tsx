@@ -472,7 +472,8 @@ export function Matches({ applied }: { applied: boolean }) {
         foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => onEdit({ key: job.key, changes })}
           onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}
           missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}>
-        {job && <JobDetails job={job} onEdit={(changes) => onEdit({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
+        {job && <JobDetails job={job} applied={applied} onEdit={(changes) => onEdit({ key: job.key, changes })}
+          onMessage={() => setWriting(job.key)} onTurnedOff={close} />}
       </QuickView>
       </div>
       {about && <MessageDialog key={about.key} job={about} onClose={closeMessage} />}

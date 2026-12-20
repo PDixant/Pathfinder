@@ -49,6 +49,7 @@ export function Flags({ job }: { job: Job }) {
   if (job.relocation) good.push("Relocation help");
   if (job.reposted) plain.push("Reposted");
   if (job.long_open) plain.push(`Open ${job.open_days} days`);
+  if (job.catchup) plain.push("Recently added company");
   if (job.tailored) good.push("Resume tailored");
   if (job.copies) plain.push(`Posted ${job.copies + 1} times`);
   if (job.opened && job.status === "New") plain.push(job.opened > 1 ? `Opened ${job.opened} times` : "Opened");

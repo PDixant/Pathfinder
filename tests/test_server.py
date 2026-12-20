@@ -240,6 +240,23 @@ def test_full_run_and_reads(client):
     assert "Canada - BC" in client.get("/api/settings/explain").json()["text"]
 
 
+def test_turning_off_a_company_hides_its_matches(client):
+    job = client.get("/api/jobs").json()[0]
+    assert job["company"] == "Maple Co"
+    try:
+        assert client.patch("/api/companies", params={"name": "Maple Co"}, json={"enabled": False}).status_code == 200
+        assert all(j["company"] != "Maple Co" for j in client.get("/api/jobs").json())
+        assert all(j["company"] != "Maple Co" for j in client.get("/api/jobs/today").json())
+        assert client.get("/api/summary").json()["jobs"]["matches"] == 0
+        assert client.patch("/api/jobs", params={"key": job["key"]}, json={"status": "Applied"}).status_code == 200
+        kept = [j for j in client.get("/api/jobs").json() if j["key"] == job["key"]]
+        assert kept and kept[0]["status"] == "Applied"
+    finally:
+        client.patch("/api/jobs", params={"key": job["key"]}, json={"status": job["status"]})
+        client.patch("/api/companies", params={"name": "Maple Co"}, json={"enabled": True})
+    assert any(j["key"] == job["key"] for j in client.get("/api/jobs").json())
+
+
 def test_events_stream_a_refilter(client):
     seen, started, finished = [], [], []
 
