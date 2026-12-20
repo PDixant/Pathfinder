@@ -87,11 +87,16 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         saved = detail_state.get(job["key"]) if isinstance(detail_state, dict) else None
         posted = job.get("posted") or (parse_date(saved[1]) if saved else None)
         too_old = posted is not None and (now - posted > max_age or (window_start and posted < window_start))
-        if too_old and job["key"] not in tracked:
+        first_seen = parse_date(saved[0]) if saved else None
+        still_kept = first_seen is None or retain_for is None or now - first_seen <= retain_for
+        close_window = posted is None or now - posted <= dt.timedelta(days=7)
+        if too_old and job["key"] not in tracked and not (still_kept and close_window):
             continue
         if not rules.title_ok(job["title"]):
             continue
-        if not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None):
+        from .filters import location_unclear
+        if not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
+                or location_unclear(job["locations"], rules)):
             continue
         has_text = bool(saved and saved[3])
         if not has_text:
@@ -104,6 +109,7 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         if retained and (checked is None or now - checked >= dt.timedelta(days=1)):
             refresh.append(job)
 
+    missing.sort(key=lambda j: j.get("posted") or dt.datetime.min.replace(tzinfo=dt.timezone.utc), reverse=True)
     details = 0
     for job in (*missing, *learn_dates, *refresh):
         if details >= detail_cap:
@@ -789,6 +795,18 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
 
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")
+        if offline:
+            from .filters import prune_unacted
+            from .tracked import set_meta, connect
+            removed = prune_unacted(store, state["jobs"], rules, now, max_age)
+            if removed:
+                db = connect(cfg)
+                try:
+                    set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+                finally:
+                    db.close()
+                log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))
+                summary["pruned"] = len(removed)
         track_new()
         status = store.status_of(state["jobs"].keys())  # keep open/closed in step with the boards
         for key, j in state["jobs"].items():

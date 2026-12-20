@@ -190,7 +190,7 @@ def test_ranking_scores_unchanged_with_gap_module_imported(tmp_path):
     ranker = Ranker(cfg)
     job = {"title": "Engineer", "company": "A", "level": "", "region": ""}
     got = ranker.score(job, {"rank": ranker.read_text("React, TypeScript and CSS")})["reasons"]
-    assert got == [["2 of your skills: React, TypeScript", 1.0], ["mentions CSS", 0.8]]
+    assert got == [["2 of your skills: React, TypeScript", 2.0], ["mentions CSS", 0.8]]
     # Sanity: gap itself agrees React/TypeScript are owned.
     import jobwatcher.gap as gap_mod
     assert gap_mod.for_posting  # imported; ranking path untouched

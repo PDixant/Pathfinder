@@ -25,6 +25,10 @@ FIELDS = {
                                     "years and 1 here, a 6+ year job counts and a 7+ year job doesn't"),
         ("too_many_years", "choice:skip,flag", "skip = leave those jobs out; flag = keep them, marked with the "
                                                "years they ask for"),
+        ("title_aliases", "bool", "Count SWE, SDE, Web Engineer, UI Developer and Front-End as the matching job title"),
+        ("reject_clearance", "bool", "Leave out jobs that require a security clearance or citizenship"),
+        ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa"),
+        ("reject_on_site", "bool", "Leave out jobs that are on-site"),
     ],
     "places": [
         ("region", "regions", "A job must be in one of these regions. The first region that matches wins. "

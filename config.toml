@@ -49,7 +49,16 @@ skip_titles = [
 must_mention = ["React", "React Native", "JavaScript", "TypeScript", "Node.js", "NodeJS", "Next.js"]
 
 # Only add jobs that were posted within this many hours.
-max_age_hours = 24
+# New installs start at 48. A value already saved in my_settings.toml stays as you set it.
+max_age_hours = 48
+
+# Treat SWE, SDE, Web Engineer and similar titles as the matching job title.
+title_aliases = true
+
+# Off: keep these jobs, mark them, and rank them lower. On: leave them out of Your matches.
+reject_clearance = false
+reject_no_sponsorship = false
+reject_on_site = false
 
 # Your years of experience in the field. Postings that ask for more (for
 # example "8+ years of experience") are left out. 0 = don't check.

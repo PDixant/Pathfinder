@@ -44,7 +44,7 @@ def _level_order(level):
     return labelled + ["Unlabelled"]
 
 
-def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, days=30):
+def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, days=30, texts=None):
     """jobs: tracked jobs {key: job}. ranks: {key: {score, ...}}. opens: [(key, at)] from the
     open log. postings_days: {local day: postings first seen}. runs: newest first, from the
     runs table. companies: state["companies"]. rows: your company list."""
@@ -53,9 +53,10 @@ def build(jobs, ranks, opens, postings_days, runs, companies, rows, now=None, da
     score = lambda k: (ranks.get(k) or {}).get("score")  # noqa: E731
     good = lambda k: quality(score(k)) in ("Strong", "Good")  # noqa: E731
     # The same job posted several times counts once, as on the Jobs screen.
-    repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks).items() if first != k}
+    repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks, texts).items() if first != k}
     jobs = {k: j for k, j in jobs.items() if k not in repeats}
-    open_jobs = {k: j for k, j in jobs.items() if j.get("open")}
+    open_jobs = {k: j for k, j in jobs.items()
+                 if j.get("open") and (j.get("status") or "New") in ("New", "Old")}
 
     # Matches a day, and how many of them were good
     per_day, good_day = Counter(), Counter()

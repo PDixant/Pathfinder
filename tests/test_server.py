@@ -203,7 +203,7 @@ def test_full_run_and_reads(client):
     assert [(j["company"], j["level"], j["region"], j["open"]) for j in jobs] == [
         ("Maple Co", "Senior/Lead", "Canada - BC", True)]
     rank = jobs[0]["rank"]  # best matches first: a score, with every reason for it
-    assert rank["reasons"] and ["Frontend in the title", 3.0] in rank["reasons"]
+    assert rank["reasons"] and ["Frontend in the title", 1.8] in rank["reasons"]
     assert ["Senior or Lead role", -3.0] in rank["reasons"] and jobs[0]["copies"] == 0 and jobs[0]["same_as"] is None
     # opening the posting is logged, counted on the job, and listed in what you opened lately
     assert jobs[0]["opened"] == 0
@@ -436,14 +436,14 @@ def test_settings_round_trip(client):
     try:
         got = client.get("/api/settings").json()
         jobs = next(s for s in got["sections"] if s["id"] == "jobs")
-        assert next(f for f in jobs["fields"] if f["key"] == "max_age_hours")["value"] == 24
+        assert next(f for f in jobs["fields"] if f["key"] == "max_age_hours")["value"] == 48
         preview = client.post("/api/settings/preview", json={"changes": {"jobs": {"max_age_hours": 48}}})
         assert "48" in preview.json()["explain"]
         assert "max_age_hours = 48" in preview.json()["toml"]
         assert client.post("/api/settings/preview", json={"changes": {}}).json()["toml"] == original
         summary = preview.json()["summary"]
         assert next(c for c in summary["checks"] if c["id"] == "age")["text"] == "Within the last 2 days"
-        assert next(c for c in got["summary"]["checks"] if c["id"] == "age")["text"] == "Within the last 24 hours"
+        assert next(c for c in got["summary"]["checks"] if c["id"] == "age")["text"] == "Within the last 2 days"
         assert {c["id"] for c in summary["checks"]} >= {"titles", "stack", "places", "age"}
         assert {"on", "provider", "key", "searches", "queries"} <= set(summary["search"])
         assert (HOME / "my_settings.toml").read_text(encoding="utf-8") == original  # preview saves nothing

@@ -811,7 +811,7 @@ def test_edits_to_the_shared_files_move_into_yours(tmp_path):
     make_my_copies(home)
     # a setting changed in the app first, which the hand edits must not undo
     mine = home / "my_settings.toml"
-    mine.write_text(mine.read_text(encoding="utf-8").replace("max_age_hours = 24", "max_age_hours = 48"), encoding="utf-8")
+    mine.write_text(mine.read_text(encoding="utf-8").replace("max_age_hours = 48", "max_age_hours = 72"), encoding="utf-8")
     edited = (shared_cfg.replace('provider = "serper"', 'provider = "serpapi"')
               .replace('sites = ["ashby", "greenhouse", "lever"]', 'sites = ["ashby", "workday"]')
               .replace('places = ["Toronto", "Vancouver", "Ottawa", "Canada"]', 'places = ["Surrey", "BC"]')
@@ -826,7 +826,7 @@ def test_edits_to_the_shared_files_move_into_yours(tmp_path):
     cfg, _ = config_from_text(mine.read_text(encoding="utf-8"))
     s = cfg["search"]
     assert s["provider"] == "serpapi" and s["sites"] == ["ashby", "workday"] and s["places"] == ["Surrey", "BC"]
-    assert "Abbotsford" in cfg["regions"][0]["match"] and cfg["max_posted_age_hours"] == 48
+    assert "Abbotsford" in cfg["regions"][0]["match"] and cfg["max_posted_age_hours"] == 72
     assert "parallel_requests = 4" in mine.read_text(encoding="utf-8")
     assert (home / "config.toml").read_text(encoding="utf-8") == shared_cfg  # the shared file is back
     assert (home / "config.toml.your-edits").read_text(encoding="utf-8") == edited
@@ -1394,7 +1394,8 @@ def test_front_end_jobs_rank_above_senior_back_end_ones_with_reasons():
     assert a["score"] > 0 > b["score"]
     texts = [t for t, _ in a["reasons"]]
     assert "Frontend in the title" in texts and any(t.startswith("mentions React") for t in texts)
-    assert ["Senior or Lead role", -3.0] in b["reasons"] and ["asks 8+ years", -2.0] in b["reasons"]
+    assert ["asks 8+ years", -2.0] in b["reasons"]
+    assert not any(t == "Senior or Lead role" for t, _ in b["reasons"])  # 5 years: Senior is not marked down
     assert abs(a["reasons"][0][1]) >= abs(a["reasons"][-1][1])  # biggest reasons first
 
 
@@ -1516,12 +1517,11 @@ def test_opening_a_posting_is_logged_and_counts_a_little_as_interest(tmp_path):
     assert counts["gh:a:1"][0] == 2 and counts["gh:b:2"][0] == 1
     report = opens_report(cfg, days=30, now=now + dt.timedelta(hours=1))
     assert report["opens"] == 2 and report["postings"] == 1 and report["by_place"] == {"matches": 1, "job details": 1}
-    # half an application's worth: it takes four opened jobs at one company to count as two choices
+    # Opening a posting you have not marked stays neutral.
     r = _ranker()
     jobs = [{"key": str(i), "company": "Nimbus", "title": f"Role {i}"} for i in range(4)]
     assert r.learned(jobs, lambda j: [], opened=set()) == {}
-    assert "company:nimbus" not in r.learned(jobs, lambda j: [], opened={"0", "1"})
-    assert r.learned(jobs, lambda j: [], opened={"0", "1", "2", "3"})["company:nimbus"] > 0
+    assert r.learned(jobs, lambda j: [], opened={"0", "1", "2", "3"}) == {}
 
 
 def test_saved_postings_keep_a_week_of_detail_and_never_come_back_as_new(tmp_path):
@@ -1591,17 +1591,17 @@ def test_analytics_counts_matches_choices_runs_and_boards():
             {"started": "2026-12-09T09:00:00+00:00", "status": "finished", "summary": {"offline": True}}]
     got = analytics.build(jobs, ranks, [("b", "2026-12-09T16:00:00+00:00")], {"2026-12-09": 900}, runs,
                           {"Acme": {"result": "OK"}, "Beta": {"result": "RETRY"}}, rows, now=now, days=14)
-    assert got["totals"] == {"open_matches": 2, "good": 1, "opened": 1, "applied": 2, "watched": 2}
+    assert got["totals"] == {"open_matches": 1, "good": 0, "opened": 1, "applied": 2, "watched": 2}
     assert got["matches_by_day"][-1]["value"] == 1 and got["matches_by_day"][-1]["good"] == 1
-    assert {b["label"]: b["value"] for b in got["quality"]} == {"Strong": 1, "Good": 0, "Fair": 0, "Weak": 1}
+    assert {b["label"]: b["value"] for b in got["quality"]} == {"Strong": 0, "Good": 0, "Fair": 0, "Weak": 1}
     assert {b["label"]: (b["value"], b["good"]) for b in got["sources"]} == {
-        "Your list": (1, 1), "Web search": (1, 0), "Open company list": (0, 0)}
+        "Your list": (0, 0), "Web search": (1, 0), "Open company list": (0, 0)}
     assert [(b["label"], b["value"]) for b in got["funnel"]] == [
         ("Matches", 3), ("Opened", 1), ("Applied", 2), ("Interviewing", 1), ("Offer", 0)]
     assert len(got["runs"]) == 1 and got["runs"][0]["new_matches"] == 2 and got["runs"][0]["paused"] == 7
     assert {b["label"]: b["value"] for b in got["results"]} == {"Read": 1, "Paused, read next run": 1}
     assert got["postings_by_day"][-1]["value"] == 900 and len(got["days"]) == 14
-    assert [b["label"] for b in got["levels"]] == ["Mid", "Senior/Lead", "Unlabelled"]
+    assert [b["label"] for b in got["levels"]] == ["Senior/Lead", "Mid", "Unlabelled"]
 
 
 def test_analytics_leaves_unlabelled_last_and_ranks_companies_by_good():
@@ -1736,7 +1736,7 @@ def test_found_on_google_says_why(tmp_path):
         ("filtered", 'Its title has "Staff", which you skip'), ("filtered", "Its title has none of your job titles"),
         ("filtered", "Not in your regions: Berlin"), ("filtered", "Posted Dec 7, past your 24 hour limit"),
         ("filtered", "Its description mentions none of the skills you need it to"),
-        ("filtered", "Asks for 9 years and you set 5"), ("unread", "Its description hasn't been read yet"),
+        ("filtered", "Asks for 9 years and you set 5"), ("unread", "Its description is still being read"),
         ("filtered", "No longer on the company's job board")]
     assert [g["kind"] for g in got[10:]] == ["unread"] * 6
     assert got[13]["why"] == "Pathfinder reads this company's Ashby board, not its Lever one"
@@ -1860,7 +1860,7 @@ def test_resume_skills_filter_and_order_matches(tmp_path):
     ranker = Ranker({**cfg, "ranking": {**cfg["ranking"], "prefer_words": ["React", "CSS"]}})
     job = {"title": "Engineer", "company": "A", "level": "", "region": ""}
     got = ranker.score(job, {"rank": ranker.read_text("React, TypeScript and CSS")})["reasons"]
-    assert got == [["2 of your skills: React, TypeScript", 1.0], ["mentions CSS", 0.8]]
+    assert got == [["2 of your skills: React, TypeScript", 2.0], ["mentions CSS", 0.8]]
 
 
 @pytest.mark.parametrize("provider, field, day, week", [("serper", "tbs", "qdr:d", "qdr:w"), ("serpapi", "tbs", "qdr:d", "qdr:w"),

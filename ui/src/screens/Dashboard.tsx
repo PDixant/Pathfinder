@@ -62,7 +62,7 @@ export function Dashboard() {
     const earlier = byFound.filter((j) => withinDay(j.found) && !latestRun.includes(j));
     return { latestRun, earlier, latest: byFound.slice(0, 8) };
   }, [jobs.data, lastRun]);
-  const openCount = useCountTo(s?.jobs.open);
+  const openCount = useCountTo(s?.jobs.matches ?? s?.jobs.open);
   const dayTotal = latestRun.filter((j) => withinDay(j.found)).length + earlier.length;
   const discovery = useQuery({ queryKey: ["discovery"], queryFn: () => api<{ last_skip: { at: string; reason: string } | null }>("discovery"), staleTime: 60_000 });
   const quiet = lastRun && !latestRun.length ? quietReason(lastRun, companies.data ?? [], discovery.data?.last_skip ?? null) : "";
@@ -82,7 +82,7 @@ export function Dashboard() {
       <section className="hero" aria-label="Your matches">
         <div className="hero-figure">
           <span className="eyebrow">Open matches</span>
-          {s ? <span className="t-figure">{n(openCount ?? s.jobs.open)}</span> : <Skeleton width={180} height={64} />}
+          {s ? <span className="t-figure">{n(openCount ?? s.jobs.matches ?? s.jobs.open)}</span> : <Skeleton width={180} height={64} />}
           <p className="hero-change">
             {!jobs.data || !s ? !(jobs.error || summary.error) && <Skeleton width={360} height={24} />
               : !lastRun ? "No runs yet. Press Run now to check every company."

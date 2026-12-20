@@ -86,14 +86,15 @@ export function matchWord(score: number): { label: string; tone: string } {
   return { label: "Weak", tone: "quiet" };
 }
 
-/** The match column: score and tier only. Full ranking reasons stay in the job inspector. */
+/** The match column: tier and the top reason. Full ranking reasons stay in the job inspector. */
 export function MatchCell({ job }: { job: Job }) {
   if (!job.rank) return null;
   const { label, tone } = matchWord(job.rank.score);
-  const score = outOf100(job.rank.score);
+  const top = job.rank.reasons.find(([, pts]) => pts)?.[0] ?? job.rank.reasons[0]?.[0] ?? "";
   return (
-    <span className="match-cell" title={`${score} ${label}`}>
-      <span className={`match-word ${tone}`}><span className="num">{score}</span> {label}</span>
+    <span className="match-cell" title={top ? `${label}: ${top}` : label}>
+      <span className={`match-word ${tone}`}>{label}</span>
+      {top ? <span className="match-why quiet">{top}</span> : null}
     </span>
   );
 }
@@ -104,7 +105,7 @@ export function MatchReasons({ job }: { job: Job }) {
   const { label } = matchWord(job.rank.score);
   return (
     <div className="match-reasons">
-      <span className="eyebrow">How it ranks: {label.toLowerCase()} match, {outOf100(job.rank.score)} out of 100</span>
+      <span className="eyebrow">How it ranks: {label.toLowerCase()} match, {job.rank.score} points</span>
       <ul>
         {job.rank.reasons.map(([text, pts]) => (
           <li key={text}><span className={`num ${pts > 0 ? "up" : "down"}`}>{pts > 0 ? "+" : "−"}{Math.abs(pts)}</span> {text}</li>

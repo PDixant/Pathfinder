@@ -5,6 +5,17 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.23 (2026-12-20): Matching that keeps strong jobs and drops weak ones
+
+**Changed**
+
+- **Your matches** treats SWE, Web Engineer, UI Developer and Front-End as the matching titles. A job listed only as Remote, Anywhere, or Work from home counts for your regions, because you can work from those places. `Remote, CA` is not read as California. A missing description stays pending instead of failing the skill check.
+- New installs look back **48 hours**. A value already saved in `my_settings.toml` stays as you set it.
+- **Re-filter** removes unacted New and Old matches that no longer pass, and offers Undo. Applications, notes, and jobs you added from Close matches stay.
+- **Match** shows the tier and the top reason. Local points stay in the job panel. Ranking follows skills more than title wording or region order.
+- **Close matches** lists up to 30 jobs from the last 7 days that missed by one check and would score Good or Strong if that check passed.
+- Sidebar Jobs, Your matches, Today, and Analytics use the same open-match count.
+
 ## 1.9.22 (2026-12-19): No stock prices
 
 **Changed**
