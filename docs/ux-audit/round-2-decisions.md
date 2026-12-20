@@ -59,3 +59,12 @@ Why they disagreed:
 - "Shortlisted 0" is the AI Apply verdict, not the Shortlisted status. The name is kept (an earlier tested decision); its note now reads "open, AI fit says Apply".
 
 **Open decision for Dox (P-09, not changed):** Applied is 18 on the board and 16 on Stats because Stats folds repeat postings and the board does not. An application is an action on a posting, so the recommendation is to count every posting applied to (18) in both places, which means changing `analytics.build`. Left as is until Dox agrees.
+
+## Round 2 implementation updates
+
+| Item | Change |
+|---|---|
+| D-03 | Retired by R2-05. Between 721 and 1180 px the Settings tabs stay on one row and scroll sideways; the active tab is scrolled into view. Phone widths keep the wrapped rows so every tab stays in view. |
+| D-04 | Narrowed by R2-17. The screen paint now tints only the page content, so Run now and the top bar stay blue on every screen. A paint the person picks in Appearance still applies to the whole window. |
+| D-12 | Kept after the R2-11 review. Figma's `Tag/New` is a dark 20 px pill; on almost every row it would add more weight than the current quiet label, and the label is what four browser tests read for the row status. Dropping it would save about 34 px of the Decide column, which R2-06 already recovered by folding Found and Region into Filters below 1100 px. |
+| P-09 | Still open: Applied 18 (Board) against 16 (Stats). Recommendation: count every posting applied to, so 18 in both places, which needs a change in `analytics.build`. |
