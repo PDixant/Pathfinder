@@ -114,7 +114,7 @@ def test_pipeline_board_caps_follow_ups_and_collapses_empty_lanes():
     assert "const FOLLOW_CAP = 3" in screen
     assert "FOLLOW_CAP)" in screen
     assert 'status !== "New"' in screen
-    assert "Search pipeline" in screen
+    assert "Search applications" in screen
     assert "Rated apply" not in screen
     assert "Shortlisted" in screen
     assert "Draft follow-up" in screen

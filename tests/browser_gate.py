@@ -10,7 +10,7 @@ from browser_fixture import CLOSED, KEY, OLDER, TITLE
 from ui_gates import contrast_ratio, filter_contract, status_contract
 pytest_plugins = ("browser_fixture",)
 SIZES = {"phone": (390, 844), "desktop": (1366, 800)}
-SCREENS = ("Today", "Jobs", "Companies", "Pipeline", "Outreach", "Analytics", "Activity", "Settings")
+SCREENS = ("Today", "Jobs", "Companies", "Applications", "Outreach", "Analytics", "Activity", "Settings")
 
 
 def _nav(page, name):
@@ -19,6 +19,15 @@ def _nav(page, name):
 
 def _tab(page, name):
     return page.get_by_role("navigation", name="Jobs views").get_by_role("button", name=re.compile(rf"^{name}"))
+
+
+def _apps_tab(page, name):
+    return page.get_by_role("navigation", name="Applications views").get_by_role("button", name=re.compile(rf"^{name}"))
+
+
+def _open_applied(page):
+    _nav(page, "Applications").click()
+    _apps_tab(page, "List").click()
 
 
 def _response(path, method="GET"):
@@ -72,7 +81,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
-        "Pipeline": page.get_by_role("list", name="Applications by status"),
+        "Applications": page.get_by_role("navigation", name="Applications views"),
         "Outreach": page.get_by_text("Nothing to write yet", exact=True),
         "Analytics": page.get_by_role("heading", name="What you did", exact=True),
         "Activity": page.get_by_role("main").get_by_text("No runs yet", exact=True),
@@ -100,14 +109,17 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         if screen in loaded:
             expect(loaded[screen]).to_be_visible()
         if screen == "Jobs":
-            for name, table in (("Your matches", "Your matches"), ("Applied", "Applied jobs"),
-                                ("All saved postings", "All saved postings"), ("Found on Google", None)):
+            for name, table in (("Your matches", "Your matches"), ("Close matches", None)):
                 _tab(page, name).click()
                 if table:
                     expect(page.get_by_role("table", name=table)).to_be_visible()
-                else:
-                    expect(page.get_by_text("No Google results yet", exact=True)).to_be_visible()
                 check_width(name)
+            _nav(page, "All saved postings").click()
+            expect(page.get_by_role("table", name="All saved postings")).to_be_visible()
+            check_width("All saved postings")
+            _nav(page, "Found on Google").click()
+            expect(page.get_by_text("No Google results yet", exact=True)).to_be_visible()
+            check_width("Found on Google")
         check_width(screen)
 
     tops = page.locator(".tabs .tab").evaluate_all("(tabs) => tabs.map(t => Math.round(t.getBoundingClientRect().top))")
@@ -219,7 +231,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     expect(match_row.get_by_role("button", name=f"Applied, {TITLE}")).to_have_attribute("aria-pressed", "true")
     expect(match_row.get_by_role("button", name=f"Skip {TITLE}")).not_to_be_visible()
     expect(match_row.get_by_role("button", name=f"Change status for {TITLE} (currently Applied)")).to_be_visible()
-    _tab(page, "Applied").click()
+    _open_applied(page)
     applied = page.get_by_role("table", name="Applied jobs")
     expect(applied.get_by_text(CLOSED, exact=True)).to_be_visible()
     applied.get_by_role("row").filter(has_text=TITLE).hover()
@@ -265,8 +277,9 @@ def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
     app = apps()
     page = pages(app)
     app.open(page)
-    _nav(page, "Pipeline").click()
-    search = page.get_by_role("searchbox", name="Search pipeline")
+    _nav(page, "Applications").click()
+    _apps_tab(page, "Board").click()
+    search = page.get_by_role("searchbox", name="Search applications")
     expect(search).to_be_visible()
     board = page.get_by_role("list", name="Applications by status")
     expect(board).to_be_visible()
@@ -476,12 +489,12 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     expect(page.get_by_role("button", name="Remove Level: Mid")).to_have_count(0)
     expect(older).to_have_count(0)
 
-    _tab(page, "Applied").click()
+    _open_applied(page)
     expect(page.get_by_role("searchbox", name="Search applications")).to_be_visible()
     expect(page.get_by_role("combobox", name="Found")).to_be_visible()
     expect(page.get_by_role("combobox", name="Fit")).to_be_visible()
     expect(page.get_by_role("button", name="More filters")).to_be_visible()
-    _tab(page, "All saved postings").click()
+    _nav(page, "All saved postings").click()
     saved = page.get_by_role("searchbox", name="Search all saved postings")
     saved.fill("Fixture")
     expect(page.get_by_role("button", name="Remove Title: Fixture")).to_be_visible()
@@ -622,7 +635,7 @@ def test_status_rest_affordance(apps, pages):
         _assert_stage_rest(new_row, "New")
         _reveal_triage(new_row)
 
-    _tab(page, "Applied").click()
+    _open_applied(page)
     applied = page.get_by_role("table", name="Applied jobs").get_by_role("row").filter(has_text=CLOSED)
     expect(applied).to_be_visible()
     _leave_row(page)
@@ -640,7 +653,8 @@ def test_status_rest_affordance(apps, pages):
         expect(applied.get_by_role("button", name=re.compile(r"^Skip\b"))).not_to_be_visible()
         expect(applied.get_by_role("button", name=re.compile(r"^Applied\b"))).to_have_count(1)
 
-    _nav(page, "Pipeline").click()
+    _nav(page, "Applications").click()
+    _apps_tab(page, "Board").click()
     card = page.locator(".pcard", has_text=TITLE)
     if card.count():
         _leave_row(page)
@@ -659,6 +673,7 @@ def test_active_filters_stay_visible(apps, pages):
     _nav(page, "Jobs").click()
     generation = filter_contract()["generation"]
     _assert_jobs_toolbars(page, generation)
+    _nav(page, "Jobs").click()
     _tab(page, "Your matches").click()
     expect(page.get_by_role("searchbox", name="Search your matches")).to_be_visible()
     expect(page.get_by_text("Last 5 days", exact=True).first).to_be_visible()
@@ -770,8 +785,6 @@ def _reveal_triage(row):
 def _assert_jobs_toolbars(page, generation):
     labels = (
         ("Your matches", "Search your matches"),
-        ("Applied", "Search applications"),
-        ("All saved postings", "Search all saved postings"),
     )
     for tab, label in labels:
         _tab(page, tab).click()
@@ -781,6 +794,10 @@ def _assert_jobs_toolbars(page, generation):
             expect(bar.get_by_role("searchbox", name=label)).to_be_visible()
         else:
             expect(bar.get_by_role("searchbox").first).to_be_visible()
+    _open_applied(page)
+    expect(page.get_by_role("searchbox", name="Search applications")).to_be_visible()
+    _nav(page, "All saved postings").click()
+    expect(page.get_by_role("searchbox", name="Search all saved postings")).to_be_visible()
 
 
 def _choose_level(page, value):
