@@ -35,6 +35,30 @@ def test_detect_job_systems():
     i = systems.detect("x", "https://www.example.com/careers", '<iframe src="https://careers-example.icims.com/jobs"></iframe>')
     assert i[0] == "icims" and i[1]["search"].startswith("https://careers-example.icims.com/jobs/search")
     assert systems.detect("x", "https://www.example.com/careers", "<p>jobs</p>") is None
+    p = systems.detect("x", "https://careers.opentext.com/", '<img src="https://cdn.phenom.com/x.png">')
+    assert p == ("phenom", {"base": "https://careers.opentext.com", "locale": "/us/en"})
+    p = systems.detect("x", "https://careers.rtx.com/global/en", '<img src="https://cdn.phenompeople.com/x.png">')
+    assert p[1]["locale"] == "/global/en"
+    j = systems.detect("x", "https://www.orion-digital.com/careers",
+                       '<a href="https://mogo.applytojob.com/apply">Jobs</a>')
+    assert j[0] == "jazzhr" and "mogo.applytojob.com/apply" in j[1]["board"]
+    j = systems.detect("x", "https://netcoins.com/careers",
+                       '<a href="https://netcoins.applytojobs.ca/">Jobs</a>')
+    assert j == ("jazzhr", {"board": "https://netcoins.applytojobs.ca/apply"})
+    o = systems.detect("x", "https://jobs.nokia.com/en/sites/CX_1/jobs",
+                       "https://fa-evmr-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI")
+    assert o == ("oracle", {"host": "fa-evmr-saasfaprod1.fa.ocs.oraclecloud.com", "lang": "en", "site": "CX_1"})
+    r = systems.detect("x", "https://www.framestore.com/careers",
+                       '<a href="https://framestore.recruitee.com/l/en">Jobs</a>')
+    assert r == ("recruitee", {"slug": "framestore"})
+    p = systems.detect("x", "https://www.riipen.com/careers",
+                       '<script src="https://riipen.pinpointhq.com/jobs.json"></script>')
+    assert p == ("pinpoint", {"slug": "riipen"})
+    c = systems.detect("x", "https://www.comeet.com/jobs/fiverr/60.002", "")
+    assert c == ("comeet", {"board": "https://www.comeet.com/jobs/fiverr/60.002"})
+    d = systems.detect("x", "https://careers.dyedurham.com/",
+                       '<a href="https://jobs.dayforcehcm.com/en-CA/dyedurham/CANDIDATEPORTAL">Jobs</a>')
+    assert d[0] == "dayforce" and d[1]["namespace"] == "dyedurham"
 
 
 def test_readers(monkeypatch):
@@ -75,6 +99,41 @@ def test_readers(monkeypatch):
         raise ValueError("odd answer")
     monkeypatch.setattr(systems, "get_json", broken)
     assert systems.read("amazon", {}, "https://amazon.jobs") is None  # falls back to the careers reader
+
+    def phenom_json(url, body=None, retries=3):
+        assert url.endswith("/widgets")
+        return {"refineSearch": {"totalHits": 1, "data": {"jobs": [
+            {"jobId": "54387", "title": "Cloud Developer", "location": "Mississauga, Ontario",
+             "postedDate": "2026-11-16T21:07:23.000+0000"}]}}}
+    monkeypatch.setattr(systems, "post_json", phenom_json)
+    j = systems.phenom("https://careers.opentext.com/", "https://careers.opentext.com")["jobs"][0]
+    assert j["title"] == "Cloud Developer" and j["url"].endswith("/job/54387")
+
+    def ukg_json(url, body=None, retries=3):
+        return {"totalCount": 1, "opportunities": [{
+            "Id": "abc", "Title": "Labour Relations", "PostedDate": "2026-12-18T23:01:42.152Z",
+            "Locations": [{"Address": {"City": "Vancouver", "State": {"Code": "BC"},
+                                       "Country": {"Name": "Canada"}}}]}]}
+    monkeypatch.setattr(systems, "post_json", ukg_json)
+    j = systems.ukg("https://www.vancity.com/careers",
+                    "https://recruiting.ultipro.com/VAN5000VCSCU/JobBoard/board")["jobs"][0]
+    assert j["title"] == "Labour Relations" and j["locations"] == ["Vancouver, BC, Canada"]
+
+    def recruitee_json(url, params=None):
+        return {"offers": [{"id": 7, "title": "FX TD", "city": "Vancouver", "country": "Canada",
+                            "careers_url": "https://framestore.recruitee.com/o/fx-td",
+                            "published_at": "2026-12-15 22:35:52 UTC", "description": "<p>Shots</p>"}]}
+    monkeypatch.setattr(systems, "get_json", recruitee_json)
+    j = systems.recruitee("https://www.framestore.com/careers", "framestore")["jobs"][0]
+    assert j["title"] == "FX TD" and j["url"].endswith("/o/fx-td") and "Shots" in j["text"]
+
+    html = ('<script>COMPANY_POSITIONS_DATA = [{"uid":"38.168","name":"Business Manager",'
+            '"time_updated":"2026-12-15T22:35:52Z","location":{"name":"Tel Aviv","is_remote":false},'
+            '"url_comeet_hosted_page":"https://www.comeet.com/jobs/fiverr/60.002/business-manager/38.168",'
+            '"custom_fields":{"details":[{"name":"Description","value":"<p>Own the funnel</p>"}]}}];</script>')
+    monkeypatch.setattr(systems, "_page", lambda url: (url, html))
+    j = systems.comeet("https://www.fiverr.com/careers", "https://www.comeet.com/jobs/fiverr/60.002")["jobs"][0]
+    assert j["title"] == "Business Manager" and j["locations"] == ["Tel Aviv"] and "Own the funnel" in j["text"]
 
 
 def test_phone_alerts(monkeypatch):

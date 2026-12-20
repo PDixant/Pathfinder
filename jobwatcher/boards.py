@@ -110,21 +110,37 @@ def _norm_lever(slug, postings):
     return jobs
 
 
+def _lever_postings(host, slug):
+    """Read a Lever board in pages. A full dump of a large board can exceed the JSON size cap."""
+    postings, skip, limit = [], 0, 100
+    max_skip = limit * SETTINGS.get("hard_max_pages", 100)
+    while skip < max_skip:
+        page = get_json(f"{host}/v0/postings/{quote(slug)}", {"mode": "json", "limit": limit, "skip": skip})
+        if not isinstance(page, list):
+            return None if skip == 0 else (postings, False)
+        postings.extend(page)
+        if len(page) < limit:
+            return postings, True
+        skip += limit
+    return postings, False
+
+
 def fetch_lever(slug, host=None, auto=False):
     empty_hosts = []
     hosts = [host] if host else LEVER_HOSTS
     for h in hosts:
         try:
-            data = get_json(f"{h}/v0/postings/{quote(slug)}", {"mode": "json"})
+            got = _lever_postings(h, slug)
         except RateLimited:
             raise
         except Exception:
             continue
-        if not isinstance(data, list):
+        if got is None:
             continue
+        data, paged_complete = got
         if data:
             rows, complete = _listing_rows(data, lambda j: j.get("id"))
-            return result(slug, _norm_lever(slug, rows), host=h, complete=complete)
+            return result(slug, _norm_lever(slug, rows), host=h, complete=complete and paged_complete)
         empty_hosts.append(h)
     if empty_hosts and not auto:
         complete = len(empty_hosts) == len(hosts)
@@ -257,8 +273,13 @@ def parse_workday(s):
     return s, None, None
 
 
+def _wd_cxs_tenant(tenant):
+    """Workday host names keep hyphens, but the CXS path uses underscores: vhr-epri -> vhr_epri."""
+    return (tenant or "").replace("-", "_")
+
+
 def _wd_list(tenant, shard, site, term, offset, retries=3, only=None):
-    url = f"https://{tenant}.{shard}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs"
+    url = f"https://{tenant}.{shard}.myworkdayjobs.com/wday/cxs/{_wd_cxs_tenant(tenant)}/{site}/jobs"
     return post_json(url, {"appliedFacets": only or {}, "limit": 20, "offset": offset, "searchText": term}, retries)
 
 
@@ -317,7 +338,7 @@ def discover_workday(tenant, shard=None):
 
 
 def _wd_detail(base, tenant, site, path):
-    d = get_json(f"{base}/wday/cxs/{tenant}/{site}{path}")
+    d = get_json(f"{base}/wday/cxs/{_wd_cxs_tenant(tenant)}/{site}{path}")
     if not isinstance(d, dict):
         return {}  # failed: leave the description empty so it is tried again next run
     info = d.get("jobPostingInfo") or d
@@ -628,6 +649,8 @@ def board_from_url(url):
         return pick("breezy", sub_host)
     if host == "ats.rippling.com" and segs:
         rest = segs[1:] if re.fullmatch(r"[a-z]{2}-[A-Za-z]{2}", segs[0]) else segs
+        if rest and rest[0] == "embed" and len(rest) > 1:
+            return pick("rippling", rest[1])
         return pick("rippling", rest[0]) if rest and rest[0] not in ("api", "embed") else None
     if host == "api.rippling.com" and "board" in segs and segs.index("board") + 1 < len(segs):
         return pick("rippling", segs[segs.index("board") + 1])
@@ -655,6 +678,12 @@ def find_boards_in_html(text):
     if "lever" in text.lower():
         for m in LEVER_EMBED_RE.finditer(text):
             b = ("lever", _slug_ok(m.group(1)))
+            if b[1]:
+                votes[board_key(*b)] += 1
+                seen.setdefault(board_key(*b), b)
+    if "rippling" in text.lower():
+        for m in re.finditer(r"""data-job-board-id=["']([\w-]+)["']""", text, re.I):
+            b = ("rippling", _slug_ok(m.group(1)))
             if b[1]:
                 votes[board_key(*b)] += 1
                 seen.setdefault(board_key(*b), b)

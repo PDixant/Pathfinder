@@ -369,7 +369,8 @@ def sitemap_job_links(careers_url, robots, max_files=3, max_urls=5000):
 # A link to where the jobs are listed, by its words or its address: "Search jobs", "View all
 # openings", /search-jobs, /search-results and the like.
 JOB_SEARCH_TEXT = re.compile(r"\b(search|view|see|browse|find|explore|all|current|open)\b.{0,20}\b(jobs?|openings?|"
-                             r"positions?|roles?|opportunit(?:y|ies)|vacanc(?:y|ies))\b", re.I)
+                             r"positions?|roles?|opportunit(?:y|ies)|vacanc(?:y|ies))\b|"
+                             r"\bcareers? at\b|\bcareer opportunities\b", re.I)
 JOB_SEARCH_PATH = re.compile(r"/(search-jobs|search-results|job-search|jobs/search|careers/search|searchjobs|"
                              r"search/jobs|jobsearch|open-positions|openings|current-openings|all-jobs|"
                              r"go/view-all-jobs)\b", re.I)
@@ -390,10 +391,14 @@ def job_search_link(parsed, page_url):
         on_system = board_from_url(link) is not None or any(
             m in (p.hostname or "") for m in ("myworkdayjobs.com", "icims.com", "avature.net", "jobvite.com",
                                                "successfactors", "taleo.net", "oraclecloud.com", "adp.com",
-                                               "eightfold.ai", "phenompeople.com"))
-        if not (same_site or on_system):
-            continue
+                                               "eightfold.ai", "phenompeople.com", "applytojob.com",
+                                               "applytojobs.ca", "teamtailor.com", "ultipro.com",
+                                               "ultipro.ca", "paylocity.com", "recruitee.com",
+                                               "pinpointhq.com", "comeet.com", "comeet.co",
+                                               "dayforcehcm.com"))
         by_path = bool(JOB_SEARCH_PATH.search(p.path + "/"))
+        if not (same_site or on_system or by_path):
+            continue
         by_words = bool(JOB_SEARCH_TEXT.search(label or ""))
         if on_system or by_path:
             return link
@@ -421,14 +426,20 @@ def fetch_website(url, host=None, auto=False, _hop=0):
         return None
     final, text = page
 
-    direct = board_from_url(final)
-    for provider, slug in ([direct] if direct else find_boards_in_html(text))[:2]:
+    def switch_board(provider, slug):
         r = FETCHERS[provider](slug, None, False)
-        if r is not None:
-            r["switch_to"] = (provider, r["slug"])
-            r["note"] = (f"The careers page uses {provider.title()}, so its board is now read directly. "
-                         + (r.get("note") or "")).strip()
-            return r
+        if r is None:
+            return None
+        r["switch_to"] = (provider, r["slug"])
+        r["note"] = (f"The careers page uses {provider.title()}, so its board is now read directly. "
+                     + (r.get("note") or "")).strip()
+        return r
+
+    direct = board_from_url(final)
+    if direct:
+        switched = switch_board(*direct)
+        if switched is not None:
+            return switched
 
     from .systems import detect, read as read_system
     system = detect(careers, final, text)
@@ -440,6 +451,12 @@ def fetch_website(url, host=None, auto=False, _hop=0):
         r = read_system(system[0], system[1], careers)
         if r is not None:
             return r
+
+    if not direct:
+        for provider, slug in find_boards_in_html(text)[:2]:
+            switched = switch_board(provider, slug)
+            if switched is not None:
+                return switched
 
     rules = SETTINGS.get("rules")
     title_ok = rules.title_ok if rules else (lambda t: True)
@@ -464,13 +481,14 @@ def fetch_website(url, host=None, auto=False, _hop=0):
         link = clean_url(urljoin(base, href))
         if looks_like_job_link(link, final) and link not in candidates:
             candidates[link] = (label, None)
-    if not jobs and len(candidates) < 3 and _hop == 0:
+    if not jobs and len(candidates) < 3 and _hop < 2:
         # Nothing to read here: follow the page's "Search jobs" link (one step) and read that instead.
         nxt = job_search_link(parsed, final)
         if nxt and robots_allow(nxt):
             r = fetch_website(nxt, host, auto, _hop=1)
-            if r is not None and (r.get("jobs") or r.get("switch_to")):
-                r["note"] = (f"Jobs read from {nxt}, linked from the careers page. " + (r.get("note") or "")).strip()
+            hop_note = (r or {}).get("note") or ""
+            if r is not None and (r.get("jobs") or r.get("switch_to") or hop_note.startswith("Read through")):
+                r["note"] = (f"Jobs read from {nxt}, linked from the careers page. " + hop_note).strip()
                 return r
     used_sitemap = False
     if not jobs and len(candidates) < 10:

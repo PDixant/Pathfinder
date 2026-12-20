@@ -5,6 +5,18 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.24 (2026-12-19): Career pages Pathfinder can read
+
+**Added**
+
+- Pathfinder reads Phenom, JazzHR, Jobvite, Teamtailor, UKG, Paylocity, SuccessFactors, Recruitee, Pinpoint, Comeet and Dayforce career sites, and follows a careers page to those boards.
+- Lever boards are read in pages, so a large board such as Jobgether no longer fails for being too big.
+- Workday tenants with a hyphen, such as `vhr-epri`, are read correctly.
+
+**Changed**
+
+- The shared company list has the verified career pages and job boards from the 2026-12-19 research. An existing `my_companies.csv` gets those career-page fields for companies already on the list. Companies you added, and whether you watch each one, stay as they are.
+
 ## 1.9.23 (2026-12-20): Matching that keeps strong jobs and drops weak ones
 
 **Changed**
