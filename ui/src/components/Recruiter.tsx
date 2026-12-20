@@ -43,7 +43,7 @@ export function RecruiterCell({ job, onMessage }: { job: Job; onMessage: () => v
     <button className="text-button recruiter-find" onClick={onMessage}
       aria-label={r ? `No recruiter found at ${job.company}: see other ways`
         : missingKey ? `Hunter key missing for ${job.company}` : `Find a recruiter at ${job.company}`}>
-      {r ? "None found" : missingKey ? "Hunter key missing" : "Find"}
+      {r ? "None found" : missingKey ? "No Hunter key" : "Find"}
     </button>
   );
 }
