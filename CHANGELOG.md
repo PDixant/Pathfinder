@@ -5,6 +5,12 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.20 (2026-12-19): Convert accepts Qwen3.8 tool calls
+
+**Fixed**
+
+- **Ollama Convert** keeps the model you set, including `qwen3.8` names such as `qwen3.8:27b` and `qwen3.8-16gb`. It asks the local model for the Convert tool call with thinking off, and it accepts that tool call when the model returns it. A reply that put the tool call in the message text is accepted too. Convert still keeps the uploaded page count and bullet wording, and still retargets skills and the posting location.
+
 ## 1.9.18 (2026-12-19): Convert retargets skills and locations
 
 **Changed**

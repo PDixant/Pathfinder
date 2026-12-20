@@ -67,6 +67,10 @@ def test_model_for_picks_provider_defaults(cfg):
     assert ai.model_for(cfg) == "qwen2.5"
     cfg["ai"]["model"] = "qwen2.5:14b"
     assert ai.model_for(cfg) == "qwen2.5:14b"
+    cfg["ai"]["model"] = "qwen3.8-16gb"
+    assert ai.model_for(cfg) == "qwen3.8-16gb"
+    cfg["ai"]["model"] = "qwen3.8:27b"
+    assert ai.model_for(cfg) == "qwen3.8:27b"
 
 
 def test_ollama_needs_no_api_key(cfg):
@@ -143,6 +147,7 @@ def test_ollama_tool_call_uses_local_base(cfg, monkeypatch):
     out = ai.request_tool(cfg, _payload())
     assert captured["url"] == "http://127.0.0.1:11434/api/chat"
     assert captured["body"]["model"] == "qwen2.5"
+    assert captured["body"]["think"] is False
     assert captured["body"]["options"]["num_ctx"] >= 16384
     assert out["verdict"] == "APPLY" and "Local" in out["tex"]
 
@@ -168,6 +173,7 @@ def test_prefer_ollama_keeps_installed_preferred(cfg):
     assert ai.prefer_ollama_model(ids, "mimo-cline:latest") == "mimo-cline:latest"
     assert ai.prefer_ollama_model(ids, "claude-sonnet-5-5") == "llama3.1:latest"
     assert ai.prefer_ollama_model(["qwen2.5:7b", "qwen3.8:27b"]) == "qwen3.8:27b"
+    assert ai.prefer_ollama_model(["llama3.1:latest", "qwen3.8-16gb"]) == "qwen3.8-16gb"
     assert ai.resolve_model_for_provider(
         {**cfg, "ai": {**cfg["ai"], "active_ai": "ollama", "model": "claude-sonnet-5-5"}},
         "ollama", ollama_ids=ids,
@@ -371,3 +377,117 @@ def test_ollama_convert_asks_for_large_context(cfg, monkeypatch):
     assert captured["url"].endswith("/api/chat")
     assert captured["body"]["options"]["num_ctx"] >= 16384
     assert captured["body"]["options"]["num_predict"] >= 1000
+    assert captured["body"]["think"] is False
+
+
+def test_ollama_convert_request_shape_for_qwen38(cfg, monkeypatch):
+    """Convert must POST native /api/chat with tools, Pathfinder's system prompt, and thinking off."""
+    cfg["ai"]["active_ai"] = "ollama"
+    cfg["ai"]["model"] = "qwen3.8-16gb"
+    ai.give_consent(cfg)
+    captured = {}
+
+    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+        captured["url"] = url
+        captured["body"] = json
+        args = {"replacements": [{"find": "FULL-STACK", "replace": "SOFTWARE"}],
+                "verdict": "APPLY", "numbers_to_find": []}
+        return _Resp(200, {
+            "message": {"tool_calls": [{"function": {
+                "name": "save_resume", "arguments": args,
+            }}]},
+        })
+
+    monkeypatch.setattr(ai.requests, "post", post)
+    out = ai.request_tool(cfg, _payload())
+    body = captured["body"]
+    assert captured["url"] == "http://127.0.0.1:11434/api/chat"
+    assert "/v1/chat/completions" not in captured["url"]
+    assert body["model"] == "qwen3.8-16gb"
+    assert body["think"] is False
+    assert body["stream"] is False
+    assert body["messages"][0] == {"role": "system", "content": "Edit the resume."}
+    assert body["messages"][1]["role"] == "user"
+    tool = body["tools"][0]
+    assert tool["type"] == "function"
+    assert tool["function"]["name"] == "save_resume"
+    assert tool["function"]["parameters"]["type"] == "object"
+    assert "tool_choice" not in body
+    assert out["verdict"] == "APPLY"
+    assert out["replacements"][0]["find"] == "FULL-STACK"
+
+
+def test_ollama_accepts_qwen38_tool_call_response(cfg, monkeypatch):
+    cfg["ai"]["active_ai"] = "ollama"
+    cfg["ai"]["model"] = "qwen3.8:27b"
+    ai.give_consent(cfg)
+
+    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+        assert json["model"] == "qwen3.8:27b"
+        return _Resp(200, {
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "thinking": "I should call save_resume.",
+                "tool_calls": [{"function": {
+                    "name": "save_resume",
+                    "arguments": {
+                        "replacements": [{"find": "FULL-STACK SOFTWARE ENGINEER",
+                                          "replace": "SOFTWARE ENGINEER"}],
+                        "verdict": "APPLY",
+                        "numbers_to_find": [],
+                    },
+                }}],
+            },
+        })
+
+    monkeypatch.setattr(ai.requests, "post", post)
+    out = ai.request_tool(cfg, _payload())
+    assert out["verdict"] == "APPLY"
+    assert out["replacements"][0]["replace"] == "SOFTWARE ENGINEER"
+
+
+def test_ollama_recovers_qwen_tool_call_from_reply_text(cfg, monkeypatch):
+    cfg["ai"]["active_ai"] = "ollama"
+    cfg["ai"]["model"] = "qwen3.8-16gb"
+    ai.give_consent(cfg)
+
+    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+        return _Resp(200, {
+            "message": {
+                "content": (
+                    '<tool_call>\n{"name": "save_resume", "arguments": '
+                    '{"verdict": "STRETCH", "numbers_to_find": [], '
+                    '"replacements": [{"find": "A", "replace": "B"}]}}\n</tool_call>'
+                ),
+            },
+        })
+
+    monkeypatch.setattr(ai.requests, "post", post)
+    out = ai.request_tool(cfg, _payload())
+    assert out["verdict"] == "STRETCH"
+    assert out["replacements"] == [{"find": "A", "replace": "B"}]
+
+
+def test_ollama_retries_without_think_when_thinking_off_fails(cfg, monkeypatch):
+    cfg["ai"]["active_ai"] = "ollama"
+    cfg["ai"]["model"] = "qwen3.8-16gb"
+    ai.give_consent(cfg)
+    calls = []
+
+    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+        calls.append(dict(json))
+        if json.get("think") is False:
+            return _Resp(500, {"error": "prediction aborted, token repeat limit reached"})
+        return _Resp(200, {
+            "message": {"tool_calls": [{"function": {
+                "name": "save_resume",
+                "arguments": {"verdict": "APPLY", "numbers_to_find": []},
+            }}]},
+        })
+
+    monkeypatch.setattr(ai.requests, "post", post)
+    out = ai.request_tool(cfg, _payload())
+    assert out["verdict"] == "APPLY"
+    assert calls[0]["think"] is False
+    assert "think" not in calls[1]
