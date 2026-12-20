@@ -1085,7 +1085,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     def summary():
         cfg = config_or_fail()
         state = files.state()
-        jobs = files.jobs(cfg)
+        jobs = listing_jobs(cfg)
         now = dt.datetime.now(dt.timezone.utc)
         month = now.astimezone().strftime("%Y-%m")
         results = Counter(c.get("result", "") for c in state.get("companies", {}).values())
@@ -1130,6 +1130,31 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             "busy_elsewhere": not runs.active() and lock_held_elsewhere(),
         }
 
+    def company_rows_now(cfg):
+        """Company rows with any edits still waiting to be written."""
+        pending = {}
+        for _, name, fields in pending_company_edits(cfg):
+            pending.setdefault(name, {}).update(fields)
+        rows = []
+        for row in files.company_rows(cfg):
+            if row["company"] in pending:
+                row = dict(row)
+                apply_company_edit(row, pending[row["company"]])
+            rows.append(row)
+        return rows
+
+    def turned_off_companies(cfg):
+        return {row["company"] for row in company_rows_now(cfg) if not is_enabled(row)}
+
+    def listing_jobs(cfg, jobs=None):
+        """Tracked jobs for the listings. A turned-off company keeps only its applications."""
+        jobs = files.jobs(cfg) if jobs is None else jobs
+        off = turned_off_companies(cfg)
+        if not off:
+            return jobs
+        return {key: job for key, job in jobs.items()
+                if is_application(job) or (job.get("company") or "") not in off}
+
     def ranked(cfg, tracked):
         """Signals, history, how many times each was opened, and the Match score, for tracked jobs."""
         cfg = dict(cfg)
@@ -1149,7 +1174,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         """Charts: your matches, what you did with them, and how runs and job boards are doing."""
         cfg = config_or_fail()
         days = max(7, min(days, 90))
-        tracked = files.jobs(cfg)
+        tracked = listing_jobs(cfg)
         _, _, _, ranks = ranked(cfg, tracked)
         db = postings_db(cfg)
         try:
@@ -1166,12 +1191,13 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         """Open matches for the Today page: only what it shows, all of it already in the tracker. The full
         list also reads and scores every description, which Today has no use for and shouldn't wait on."""
         out = []
-        for j in files.jobs(config_or_fail()).values():
+        for j in listing_jobs(config_or_fail()).values():
             if j.get("open"):
                 fit = j.get("fit") or {}
                 out.append({"key": j["key"], "company": j.get("company", ""), "title": j.get("title", ""), "open": True,
                             "region": j.get("region", ""), "level": j.get("level", ""), "found": j.get("found"),
                             "posted": j.get("posted"), "status": j.get("status") or "New",
+                            "catchup": bool(j.get("catchup")),
                             "fit": {k: fit.get(k) for k in ("verdict", "score", "summary")} if fit else None})
         out.sort(key=lambda j: (j["found"] or "", j["posted"] or ""), reverse=True)
         return out
@@ -1180,7 +1206,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     def jobs(request: Request):
         cfg = config_or_fail()
         scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in files.company_rows(cfg)}
-        tracked = files.jobs(cfg)
+        tracked = listing_jobs(cfg)
         years_rules = Rules(cfg)
         found, history, opened, ranks = ranked(cfg, tracked)
         known = referrals.counts(cfg, {j.get("company", "") for j in tracked.values()})
@@ -1221,6 +1247,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
                 "level": j.get("level", ""), "stack": j.get("stack") or [], "provider": j.get("provider", ""),
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
+                "catchup": bool(j.get("catchup")),
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
                 **({"application_recorded": True} if j.get("application_recorded") else {}),
                 "rank": ranks.get(j["key"]), "recruiter": recruiter(j),
@@ -1253,7 +1280,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
             ranker = Ranker({**cfg, "skill_idf": _skill_idf(cfg)})
             rows = find_close_matches(store, files.jobs(cfg), Rules(cfg), dt.datetime.now(dt.timezone.utc),
                                       skip=skipped, ranker=ranker)
-            return {"jobs": rows}
+            off = turned_off_companies(cfg)
+            return {"jobs": [row for row in rows if row.get("company") not in off]}
         finally:
             store.close()
 

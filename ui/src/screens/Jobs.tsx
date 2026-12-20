@@ -90,18 +90,50 @@ function CloseMatches() {
   const jobs = close.data?.jobs ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const job = jobs.find((item) => item.key === selected) ?? null;
+  const [busy, setBusy] = useState<string | null>(null);
+  function drop(key: string) {
+    client.setQueryData<{ jobs: CloseMatch[] }>(["close-matches"], (old) =>
+      old ? { jobs: old.jobs.filter((item) => item.key !== key) } : old);
+    setSelected((current) => (current === key ? null : current));
+  }
+  function refreshInBackground() {
+    void client.invalidateQueries({ queryKey: ["close-matches"] });
+    void client.invalidateQueries({ queryKey: ["jobs"] });
+    void client.invalidateQueries({ queryKey: ["summary"] });
+  }
   async function add(job: CloseMatch) {
-    await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
-    await client.invalidateQueries({ queryKey: ["close-matches"] });
-    await client.invalidateQueries({ queryKey: ["jobs"] });
-    await client.invalidateQueries({ queryKey: ["summary"] });
-    toast("Added to Your matches.", "good");
-    setSelected(null);
+    if (busy) return;
+    setBusy(job.key);
+    try {
+      await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
+      drop(job.key);
+      toast("Added to Your matches.", "good");
+      refreshInBackground();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That job wasn't added.", "bad");
+    } finally {
+      setBusy(null);
+    }
   }
   async function skip(job: CloseMatch) {
-    await send("close-matches/skip", "POST", { key: job.key });
-    await client.invalidateQueries({ queryKey: ["close-matches"] });
-    setSelected(null);
+    if (busy) return;
+    setBusy(job.key);
+    try {
+      await send("close-matches/skip", "POST", { key: job.key });
+      drop(job.key);
+      refreshInBackground();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That job wasn't marked Not for me.", "bad");
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function turnOff(job: CloseMatch) {
+    if (busy) return;
+    setBusy(job.key);
+    const ok = await turnOffCompany(job.company, client);
+    setBusy(null);
+    if (ok) setSelected(null);
   }
   if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
   if (!jobs.length) {
@@ -125,9 +157,10 @@ function CloseMatches() {
                 <span className="quiet"> {item.company} · {item.region || item.locations.join("; ")}</span>
                 <p className="quiet">{item.why}</p>
               </div>
-              <span>
-                <button className="button" onClick={() => void add(item)}>Add to Your matches</button>
-                <button className="text-button" onClick={() => void skip(item)}>Not for me</button>
+              <span className="close-actions">
+                <button className="button" disabled={busy === item.key} onClick={() => void add(item)}>Add to Your matches</button>
+                <button className="text-button" disabled={busy === item.key} onClick={() => void skip(item)}>Not for me</button>
+                <button className="text-button" disabled={busy === item.key} onClick={() => void turnOff(item)}>Turn off {item.company}</button>
               </span>
             </li>
           ))}
@@ -137,8 +170,9 @@ function CloseMatches() {
         sub={job ? [job.company, job.region || job.locations.join("; ")].filter(Boolean).join(" · ") : null}
         foot={job && <>
           <External href={job.url} className="button primary" log={{ key: job.key, place: "close matches" }}>Open the posting <Icon name="external" /></External>
-          <button className="button" onClick={() => void add(job)}>Add to Your matches</button>
-          <button className="text-button" onClick={() => void skip(job)}>Not for me</button>
+          <button className="button" disabled={busy === job.key} onClick={() => void add(job)}>Add to Your matches</button>
+          <button className="text-button" disabled={busy === job.key} onClick={() => void skip(job)}>Not for me</button>
+          <button className="text-button" disabled={busy === job.key} onClick={() => void turnOff(job)}>Turn off {job.company}</button>
         </>}>
         {job && <CloseDetails job={job} />}
       </QuickView>
@@ -634,7 +668,8 @@ function Matches({ applied }: { applied: boolean }) {
         foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => onEdit({ key: job.key, changes })}
           onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}
           missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}>
-        {job && <JobDetails job={job} onEdit={(changes) => onEdit({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
+        {job && <JobDetails job={job} onEdit={(changes) => onEdit({ key: job.key, changes })} onMessage={() => setWriting(job.key)}
+          onTurnedOff={applied ? undefined : close} />}
       </QuickView>
       </div>
       {about && <MessageDialog key={about.key} job={about} onClose={closeMessage} />}
@@ -981,8 +1016,37 @@ function WhyMatched({ job }: { job: Job }) {
   );
 }
 
-export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit) => void; onMessage: () => void }) {
+/** Turns a company off from a listing. Its jobs leave the listings; applications stay. */
+async function turnOffCompany(company: string, client: ReturnType<typeof useQueryClient>) {
+  try {
+    const r = await send<{ queued?: boolean; detail?: string }>(
+      `companies?name=${encodeURIComponent(company)}`, "PATCH", { enabled: false });
+    toast(r.queued
+      ? (r.detail ?? `${company} will turn off when the company list is free.`)
+      : `${company} is off. Its jobs are hidden from your listings. Turn it back on from Companies.`,
+      r.queued ? "info" : "good");
+    void Promise.all(["jobs", "companies", "summary", "close-matches"].map((key) =>
+      client.invalidateQueries({ queryKey: [key] })));
+    return true;
+  } catch (e) {
+    toast(e instanceof Error ? e.message : "That company didn't turn off.", "bad");
+    return false;
+  }
+}
+
+/** onTurnedOff: offer Turn off this company (the match inspector only, never Applications). */
+export function JobDetails({ job, onEdit, onMessage, onTurnedOff }: {
+  job: Job; onEdit: (c: JobEdit) => void; onMessage: () => void; onTurnedOff?: () => void;
+}) {
   const [notes, setNotes] = useState(job.notes);
+  const [turningOff, setTurningOff] = useState(false);
+  const client = useQueryClient();
+  async function turnOff() {
+    setTurningOff(true);
+    const ok = await turnOffCompany(job.company, client);
+    setTurningOff(false);
+    if (ok) onTurnedOff?.();
+  }
   useEffect(() => setNotes(job.notes), [job.key, job.notes]);
   const notesChanged = notes !== job.notes;
   const description = useQuery({
@@ -997,6 +1061,15 @@ export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: J
       <FitPanel job={job} />
       <MatchReasons job={job} />
       <GapList gaps={description.data?.gaps} />
+      {onTurnedOff && !isApplication(job.status, job.applied, job.application_recorded) && (
+        <p className="hint turn-off-company">
+          Don't want jobs from {job.company}?{" "}
+          <button type="button" className="text-button" disabled={turningOff} onClick={() => void turnOff()}>
+            {turningOff ? "Turning off" : "Turn off this company"}
+          </button>
+          . Its jobs leave your listings and applications stay. Turn it back on from Companies.
+        </p>
+      )}
       <section className="sheet-section" aria-label="About the job">
         <h3>About the job</h3>
         <dl className="facts">
@@ -1014,6 +1087,9 @@ export function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: J
           <div><dt>Location</dt><dd>{job.locations.join("; ") || "Not listed"}</dd></div>
           <div><dt>Level</dt><dd>{job.level}</dd></div>
           <div><dt>Posted</dt><dd>{job.posted ? `${when(job.posted)} (${ago(job.posted)})` : "No date on the posting"}</dd></div>
+          {job.catchup && (
+            <div><dt>Why it's here</dt><dd>This company was recently added to the boards Pathfinder can read, so its matches are shown once even if they are older. After this first look, only jobs inside your hour limit are added.</dd></div>
+          )}
           <div><dt>Found</dt><dd>{when(job.found)}</dd></div>
           <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
           {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}

@@ -49,6 +49,11 @@ class PostingStore:
     def boards(self):
         return {r[0] for r in self.db.execute("SELECT DISTINCT board FROM postings")}
 
+    def board_first_seen(self):
+        """Earliest first_seen for each board, used to tell a newly readable company from one already watched."""
+        return {r["board"]: parse_date(r["first"]) for r in self.db.execute(
+            "SELECT board, MIN(first_seen) AS first FROM postings GROUP BY board")}
+
     def save_board(self, board, company, provider, postings, now, complete, first_time, commit=True, closes=None,
                    keep_keys=()):
         """Save one board's list. commit=False leaves it to the caller, to save many boards in one go.

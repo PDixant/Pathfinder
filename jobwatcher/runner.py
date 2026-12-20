@@ -29,7 +29,7 @@ def _detail_body(value):
 
 
 def fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards, detail_cap,
-                tracked=(), keep_days=5):
+                tracked=(), keep_days=5, catchup_shown=None):
     """Runs in a worker thread. Downloads one board's full list (normally a single request)
     and returns every posting; filtering happens later, locally, against the saved list.
 
@@ -77,6 +77,9 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         return {"row": row, "missing": True}
     provider, res = loaded
     first_check = f"{provider}:{res['slug']}" not in known_boards
+    catchup = catchup_shown is not None and f"{provider}:{res['slug']}" not in catchup_shown
+    if catchup:
+        detail_cap = max(detail_cap, 100)
     tracked = set(tracked)
     retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
     missing, learn_dates, refresh = [], [], []
@@ -86,7 +89,8 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
             continue
         saved = detail_state.get(job["key"]) if isinstance(detail_state, dict) else None
         posted = job.get("posted") or (parse_date(saved[1]) if saved else None)
-        too_old = posted is not None and (now - posted > max_age or (window_start and posted < window_start))
+        too_old = (not catchup) and posted is not None and (
+            now - posted > max_age or (window_start and posted < window_start))
         first_seen = parse_date(saved[0]) if saved else None
         still_kept = first_seen is None or retain_for is None or now - first_seen <= retain_for
         close_window = posted is None or now - posted <= dt.timedelta(days=7)
@@ -284,8 +288,9 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             return {"row": row, "deferred": "the run was cancelled"}
         reading[row["company"]] = time.monotonic()
         try:
+            shown = set(state.get("catchup_shown") or ()) if state.get("catchup_ready") else None
             out = fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards,
-                              detail_cap, tracked, store.keep_days)
+                              detail_cap, tracked, store.keep_days, shown)
         except Stopped:
             return {"row": row, "deferred": "the run was cancelled"}
         finally:
@@ -714,7 +719,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     for key, j in list(state["jobs"].items()):
         posted, found = parse_date(j.get("posted")), parse_date(j.get("found"))
         untouched = (j.get("status") or "New") == "New" and not j.get("notes")
-        if ("allowed_age_h" not in j and untouched and posted and found
+        if ("allowed_age_h" not in j and not j.get("catchup") and untouched and posted and found
                 and found - posted > rules.max_age + dt.timedelta(hours=1)):
             del state["jobs"][key]
             pruned += 1
@@ -762,6 +767,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
 
     keep_days = float(cfg.get("keep_postings_days", 5))
     store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days)
+    prepare_catchup(state, store, now)
     share = megabytes = 0
     try:
         gone = store.forget_providers(DROPPED_SOURCES)
@@ -774,12 +780,17 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             you can open them and apply while the rest is still being read."""
             fresh = {}
             for m in find_new_matches(store, state, rules, now, max_age, window_start, boards):
+                age_h = round(max_age.total_seconds() / 3600, 1)
+                if m.get("catchup"):
+                    age_h = max(age_h, 24 * 365)
                 fresh[m["key"]] = state["jobs"][m["key"]] = {
                     **m, "found": now.isoformat(), "status": "New", "notes": "", "open": True,
                     "level": level_for(m["title"]), "posted": m["posted"].isoformat() if m["posted"] else None,
-                    "allowed_age_h": round(max_age.total_seconds() / 3600, 1)}
+                    "allowed_age_h": age_h}
                 new_jobs.append(f"{m['company']}: {m['title']} ({m['region']})")
                 summary.setdefault("new_keys", []).append(m["key"])
+            if boards is not None:
+                mark_catchup_shown(state, boards)
             if fresh and boards is not None:
                 add_found(cfg, fresh)
             for line in new_jobs[len(new_jobs) - len(fresh):]:
@@ -808,6 +819,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                 log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))
                 summary["pruned"] = len(removed)
         track_new()
+        if not offline:
+            mark_catchup_shown(state, store.boards(), ready=True)
         status = store.status_of(state["jobs"].keys())  # keep open/closed in step with the boards
         for key, j in state["jobs"].items():
             if key in status:

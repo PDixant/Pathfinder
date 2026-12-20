@@ -228,19 +228,21 @@ def _work_reject(rules, title, locations, text):
     return None
 
 
-def inspect_posting(r, text_of, rules, now, max_age, window_start=None):
-    """Every check for one posting: first fail, all misses, pending text, and a match if it fits."""
+def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False):
+    """Every check for one posting: first fail, all misses, pending text, and a match if it fits.
+    catchup: the first time a newly readable company is shown, older postings still count."""
     misses = []
     title = r["title"]
     if not rules.title_ok(title):
         return {"code": "title", "detail": title, "match": None, "misses": [("title", title)],
                 "pending": False, "hard": True}
     posted = parse_date(r["posted"])
-    appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
+    appeared = posted or (None if r["baseline"] and not catchup else parse_date(r["first_seen"]))
     if appeared is None:
         return {"code": "undated", "detail": None, "match": None, "misses": [("undated", None)],
                 "pending": False, "hard": True}
-    if now - appeared > max_age or (window_start and appeared < window_start):
+    older = now - appeared > max_age or (window_start and appeared < window_start)
+    if older and not catchup:
         return {"code": "old", "detail": appeared, "match": None, "misses": [("old", appeared)],
                 "pending": False, "hard": True}
     locations = json.loads(r["locations"] or "[]")
@@ -286,14 +288,16 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None):
     match = {"key": r["key"], "company": r["company"], "provider": r["provider"], "title": title,
              "locations": locations, "region": region, "stack": stack, "url": r["url"],
              "posted": posted}
+    if catchup and older:
+        match["catchup"] = True
     return {"code": None, "detail": None, "match": match, "misses": [], "pending": False, "hard": False}
 
 
-def check_posting(r, text_of, rules, now, max_age, window_start=None):
+def check_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False):
     """One saved posting against your rules, as (why not, what decided it, match). "why not" is
     None when it fits. The one place these rules are applied, so what Found on Google says
     about a job is what a run really did with it."""
-    seen = inspect_posting(r, text_of, rules, now, max_age, window_start)
+    seen = inspect_posting(r, text_of, rules, now, max_age, window_start, catchup)
     return seen["code"], seen["detail"], seen["match"]
 
 
@@ -333,13 +337,47 @@ def why_not(code, detail, rules, max_age):
     return ""
 
 
+def catchup_pending(state, board):
+    """True until this board's first successful pull has been shown to the user."""
+    return bool(state.get("catchup_ready")) and board not in set(state.get("catchup_shown") or ())
+
+
+def prepare_catchup(state, store, now):
+    """Mark boards that were already in the pool before this feature. New boards stay pending."""
+    if state.get("catchup_ready"):
+        return
+    last_run = parse_date(state.get("last_run"))
+    if last_run is None:
+        # A fresh install: every company is new, so the normal age window applies. The first
+        # real read marks every board shown and turns catch-up on for companies added later.
+        return
+    cutoff = last_run - dt.timedelta(minutes=5)
+    shown = []
+    for board, first in store.board_first_seen().items():
+        if first and first < cutoff:
+            shown.append(board)
+    state["catchup_shown"] = sorted(shown)
+    state["catchup_ready"] = True
+
+
+def mark_catchup_shown(state, boards, ready=False):
+    """Record boards whose first look is done. ready=True after a real read of every board,
+    which also turns catch-up on when a fresh install had nothing to compare against."""
+    shown = set(state.get("catchup_shown") or ())
+    shown.update(boards)
+    state["catchup_shown"] = sorted(shown)
+    if ready:
+        state["catchup_ready"] = True
+
+
 def find_new_matches(store, state, rules, now, max_age, window_start, boards=None):
     """The local filter: checks every saved open posting (or just these boards') against your rules. No requests."""
     matches = []
     for r in store.open_postings(boards):
         if r["key"] in state["jobs"]:
             continue
-        match = check_posting(r, store.text_of, rules, now, max_age, window_start)[2]
+        match = check_posting(r, store.text_of, rules, now, max_age, window_start,
+                              catchup_pending(state, r["board"]))[2]
         if match:
             matches.append(match)
     return matches
@@ -366,7 +404,11 @@ def close_miss(rules, title, locations, text):
             return None
         misses.append(("region", f"Listed as {'; '.join(kept[:3])}" if kept else "No place given"))
     if text is None:
-        return misses[0] if misses == [("region", misses[0][1])] and location_unclear(locations, rules) else None
+        # A missing description is not a close miss by itself. Only an unclear place can
+        # qualify before the text arrives; indexing misses[0] here crashed the Close matches page.
+        if len(misses) == 1 and misses[0][0] == "region" and location_unclear(locations, rules):
+            return misses[0]
+        return None
     stack = rules.stack_for(title, text)
     skills = mentioned(rules.resume, f"{title}\n{text}") if rules.resume else []
     if rules.require_stack and not stack:
@@ -399,7 +441,7 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
     window = dt.timedelta(days=days)
     out = []
     rows = store.open_recent_postings(now - window) if hasattr(store, "open_recent_postings") else store.open_postings()
-    texts = store.texts_of([r["key"] for r in rows if r["has_text"]]) if hasattr(store, "texts_of") else None
+    candidates = []
     for r in rows:
         key = r["key"]
         if key in tracked or key in skip or not rules.title_ok(r["title"]):
@@ -408,6 +450,10 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
         appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
         if appeared is None or now - appeared > window:
             continue
+        candidates.append((r, posted, appeared))
+    texts = store.texts_of([r["key"] for r, _, _ in candidates if r["has_text"]]) if hasattr(store, "texts_of") else None
+    for r, posted, appeared in candidates:
+        key = r["key"]
         locations = json.loads(r["locations"] or "[]")
         text = (texts.get(key) if texts is not None else store.text_of(key)) if r["has_text"] else None
         miss = close_miss(rules, r["title"], locations, text)
@@ -451,7 +497,7 @@ def prune_unacted(store, jobs, rules, now, max_age):
         row = rows.get(key)
         if row is None:
             continue
-        if check_posting(row, store.text_of, rules, now, max_age)[0]:
+        if check_posting(row, store.text_of, rules, now, max_age, catchup=bool(job.get("catchup")))[0]:
             removed[key] = job
             del jobs[key]
     return removed

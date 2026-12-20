@@ -158,6 +158,7 @@ export type Job = {
   provider: string;
   found: string | null;
   posted: string | null;
+  catchup?: boolean;
   open: boolean;
   closed: string | null;
   status: string;
@@ -392,7 +393,7 @@ export type ContactPerson = Person & { source: "posting" | "hunter" | "you" };
 export type Guesses = { domain: string | null; addresses: { email: string; known: boolean }[] };
 
 /** What the Today page shows of a match. */
-export type TodayJob = Pick<Job, "key" | "company" | "title" | "open" | "region" | "level" | "found" | "posted" | "status" | "fit">;
+export type TodayJob = Pick<Job, "key" | "company" | "title" | "open" | "region" | "level" | "found" | "posted" | "status" | "fit" | "catchup">;
 
 export type JobRecruiter = {
   company: string;
