@@ -497,25 +497,38 @@ def _bars_from(counter, order=None, labels=None):
             if order is not None or counter.get(k)]
 
 
-def usage_for_analytics(cfg, *, now=None, iso_week=None):
+def _span_days(now, count):
+    """Local-calendar dates for the last `count` days, oldest first, ending today (UTC date of `now`)."""
+    today = now.date() if isinstance(now, dt.datetime) else now
+    return [(today - dt.timedelta(days=i)).isoformat() for i in range(count - 1, -1, -1)]
+
+
+def usage_for_analytics(cfg, *, now=None, iso_week=None, days=None):
     """Chart-ready aggregates from telemetry_events for Analytics.
 
-    Powers the in-app "This week's usage" section. Never includes local_job_key,
-    résumé text, company names, URLs, or keys — only allowlisted event names and
+    Powers the in-app usage charts. Never includes local_job_key,
+    résumé text, company names, URLs, or keys: only allowlisted event names and
     enum/bucket props already stored. When local logging is off, returns empty
     charts and local_logging=False so the UI can explain why.
+
+    `days` omitted keeps the current ISO week (7 days) for existing callers.
+    A day count uses that many calendar days ending today, including events from
+    earlier ISO weeks in the same window.
     """
     now = now or dt.datetime.now(dt.timezone.utc)
     week = iso_week or _iso_week(now)
+    span = None if days is None else max(7, min(int(days), 90))
+    day_list = _span_days(now, span) if span else _week_days(week)
     empty = {
         "local_logging": True,
         "iso_week": week,
         "has_events": False,
-        "days": _week_days(week),
+        "days": day_list,
+        "span_days": span or 7,
         "totals": {"sessions": 0, "active_days": 0, "opens": 0, "screen_views": 0,
                    "status_changes": 0, "scans": 0, "events": 0},
-        "events_by_day": [],
-        "opens_by_day": [],
+        "events_by_day": [{"day": d, "value": 0} for d in day_list],
+        "opens_by_day": [{"day": d, "value": 0} for d in day_list],
         "screens": [],
         "opens_by_screen": [],
         "actions": [{"label": label, "value": 0} for label, _ in _ACTION_GROUPS],
@@ -526,29 +539,36 @@ def usage_for_analytics(cfg, *, now=None, iso_week=None):
         ensure_schema(db)
         logging_on = _state(db, STATE_LOCAL, "1") != "0"
         empty["local_logging"] = logging_on
-        days = _week_days(week)
-        empty["days"] = days
-        empty["events_by_day"] = [{"day": d, "value": 0} for d in days]
-        empty["opens_by_day"] = [{"day": d, "value": 0} for d in days]
         if not logging_on:
             return empty
 
-        rows = list(db.execute(
-            "SELECT ts_utc, event_name, props_json FROM telemetry_events WHERE iso_week=?",
-            (week,)))
+        if span:
+            rows = list(db.execute(
+                "SELECT ts_utc, event_name, props_json FROM telemetry_events "
+                "WHERE substr(ts_utc, 1, 10) >= ? AND substr(ts_utc, 1, 10) <= ?",
+                (day_list[0], day_list[-1])))
+        else:
+            rows = list(db.execute(
+                "SELECT ts_utc, event_name, props_json FROM telemetry_events WHERE iso_week=?",
+                (week,)))
         if not rows:
             return empty
 
+        allowed = set(day_list)
         events_day, opens_day = Counter(), Counter()
         screens, open_screens, durations = Counter(), Counter(), Counter()
         action_counts = Counter()
         sessions = opens = screen_views = status_changes = scans = 0
         active = set()
+        counted = 0
 
         for r in rows:
             name = r["event_name"]
             props = json.loads(r["props_json"] or "{}")
             day = (r["ts_utc"] or "")[:10]
+            if span and day not in allowed:
+                continue
+            counted += 1
             if day:
                 events_day[day] += 1
                 active.add(day)
@@ -573,13 +593,17 @@ def usage_for_analytics(cfg, *, now=None, iso_week=None):
                     action_counts[label] += 1
                     break
 
+        if not counted:
+            return empty
+
         screen_order = [k for k, _ in screens.most_common()]
         open_order = [k for k, _ in open_screens.most_common()]
         return {
             "local_logging": True,
             "iso_week": week,
             "has_events": True,
-            "days": days,
+            "days": day_list,
+            "span_days": span or 7,
             "totals": {
                 "sessions": sessions,
                 "active_days": len(active),
@@ -587,10 +611,10 @@ def usage_for_analytics(cfg, *, now=None, iso_week=None):
                 "screen_views": screen_views,
                 "status_changes": status_changes,
                 "scans": scans,
-                "events": len(rows),
+                "events": counted,
             },
-            "events_by_day": [{"day": d, "value": events_day[d]} for d in days],
-            "opens_by_day": [{"day": d, "value": opens_day[d]} for d in days],
+            "events_by_day": [{"day": d, "value": events_day[d]} for d in day_list],
+            "opens_by_day": [{"day": d, "value": opens_day[d]} for d in day_list],
             "screens": _bars_from(screens, screen_order, _SCREEN_LABELS),
             "opens_by_screen": _bars_from(open_screens, open_order, _OPEN_SCREEN_LABELS),
             "actions": [{"label": label, "value": action_counts[label]} for label, _ in _ACTION_GROUPS],

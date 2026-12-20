@@ -2382,9 +2382,15 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         return telemetry.preview(config_or_fail())
 
     @app.get("/api/telemetry/usage")
-    def telemetry_usage():
-        """This week's allowlisted usage charts for the Analytics screen (local only)."""
-        return telemetry.usage_for_analytics(config_or_fail())
+    def telemetry_usage(days: int | None = None):
+        """Allowlisted usage charts for the Analytics screen (local only).
+
+        Omit days to keep the current ISO week. Pass 14, 30, or 90 to match the
+        Analytics time frame.
+        """
+        if days is None:
+            return telemetry.usage_for_analytics(config_or_fail())
+        return telemetry.usage_for_analytics(config_or_fail(), days=days)
 
     @app.get("/api/telemetry/export")
     def telemetry_export():

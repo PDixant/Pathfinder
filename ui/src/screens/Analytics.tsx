@@ -23,6 +23,7 @@ type Usage = {
   iso_week: string;
   has_events: boolean;
   days: string[];
+  span_days?: number;
   totals: {
     sessions: number; active_days: number; opens: number; screen_views: number;
     status_changes: number; scans: number; events: number;
@@ -61,8 +62,8 @@ export function Analytics() {
   const [span, setSpan] = useState<number>(30);
   const q = useQuery({ queryKey: ["analytics", span], queryFn: () => api<Data>(`analytics?days=${span}`), staleTime: 60_000 });
   const usage = useQuery({
-    queryKey: ["telemetry-usage"],
-    queryFn: () => api<Usage>("telemetry/usage"),
+    queryKey: ["telemetry-usage", span],
+    queryFn: () => api<Usage>(`telemetry/usage?days=${span}`),
     staleTime: 60_000,
   });
   const d = q.data;
@@ -79,7 +80,7 @@ export function Analytics() {
       <hr className="character" style={{ marginBottom: 32 }} />
       <ErrorNote error={q.error} />
       <ErrorNote error={usage.error} />
-      <UsageWeek data={usage.data} loading={usage.isLoading} />
+      <UsageWeek data={usage.data} loading={usage.isLoading} span={span} />
       {!d ? <TableSkeleton label="Working out your charts" /> : (
         <>
           <dl className="an-tiles">
@@ -137,32 +138,33 @@ export function Analytics() {
   );
 }
 
-/** This ISO week's allowlisted product events — local only, never résumé or job text. */
-function UsageWeek({ data, loading }: { data?: Usage; loading: boolean }) {
+/** Allowlisted product events for the selected Analytics span. Local only, never résumé or job text. */
+function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; span: number }) {
   if (loading && !data) {
     return (
       <>
-        <h2 className="an-section">This week&apos;s usage</h2>
-        <TableSkeleton label="Working out this week" />
+        <h2 className="an-section">Usage, last {span} days</h2>
+        <TableSkeleton label={`Working out the last ${span} days`} />
       </>
     );
   }
   if (!data) return null;
 
+  const shown = data.span_days ?? span;
   const first = data.days[0] ? day(data.days[0]) : "";
   const last = data.days.length ? day(data.days[data.days.length - 1]) : "";
   const note = data.local_logging
-    ? `ISO week ${data.iso_week}. Counts stay on this computer. Preview or export the same week under Settings → Privacy & Usage.`
+    ? `Last ${shown} days. Counts stay on this computer. Preview or export a weekly summary under Settings → Privacy & Usage.`
     : "Local usage logging is off. Turn it on under Settings → Privacy & Usage to fill these charts. Nothing leaves this computer either way.";
 
   return (
     <>
-      <h2 className="an-section">This week&apos;s usage</h2>
+      <h2 className="an-section">Usage, last {shown} days</h2>
       <p className="hint" style={{ marginTop: -8, marginBottom: 16 }}>{note}</p>
       {!data.local_logging || !data.has_events ? (
         <p className="hint" style={{ marginBottom: 32 }}>
           {data.local_logging
-            ? "No allowlisted events recorded yet this week. Open jobs, switch screens, or run a scan and come back."
+            ? `No allowlisted events recorded yet in the last ${shown} days. Open jobs, switch screens, or run a scan and come back.`
             : null}
           {" "}
           <button type="button" className="text-button" onClick={() => go("settings", { tab: "privacy" })}>
@@ -173,27 +175,27 @@ function UsageWeek({ data, loading }: { data?: Usage; loading: boolean }) {
         <>
           <dl className="an-tiles">
             <Tile label="Sessions" value={data.totals.sessions} />
-            <Tile label="Active days" value={data.totals.active_days} ratio={ratioOf(data.totals.active_days, 7, "of the week")} />
+            <Tile label="Active days" value={data.totals.active_days} ratio={ratioOf(data.totals.active_days, shown, `of ${shown} days`)} />
             <Tile label="Postings opened" value={data.totals.opens} />
             <Tile label="Screen views" value={data.totals.screen_views} />
           </dl>
           <div className="an-grid" style={{ marginBottom: 32 }}>
-            <Card title="Events a day this week" wide>
+            <Card title={`Events a day, last ${shown} days`} wide>
               <Columns
                 items={data.events_by_day.map((x) => ({
                   key: x.day, value: x.value,
                   tip: <><strong>{n(x.value)} {x.value === 1 ? "event" : "events"}</strong>{day(x.day)}</>,
                 }))}
-                first={first} last={last} label="Events a day this week"
+                first={first} last={last} label={`Events a day, last ${shown} days`}
               />
             </Card>
-            <Card title="Postings opened a day this week">
+            <Card title={`Postings opened a day, last ${shown} days`}>
               <Columns
                 items={data.opens_by_day.map((x) => ({
                   key: x.day, value: x.value,
                   tip: <><strong>{n(x.value)} opened</strong>{day(x.day)}</>,
                 }))}
-                first={first} last={last} label="Postings opened a day this week"
+                first={first} last={last} label={`Postings opened a day, last ${shown} days`}
               />
             </Card>
             <Card title="Screens viewed" note="Allowlisted screen names only.">
