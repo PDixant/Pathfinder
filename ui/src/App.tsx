@@ -192,7 +192,7 @@ export function App() {
               <div>
                 <span>
                   Pathfinder keeps a private usage log on this computer. Later you can opt in to share a weekly
-                  summary of allowlisted counts — never résumé or job text. Review it in Settings.
+                  summary of allowlisted counts, never résumé or job text. Review it in Settings.
                 </span>
                 <button className="text-button" onClick={() => go("settings", { tab: "privacy" })}>Review &amp; turn on</button>
                 <button

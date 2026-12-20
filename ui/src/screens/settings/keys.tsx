@@ -68,7 +68,7 @@ export function Keys() {
       client.invalidateQueries({ queryKey: ["ai"] });
       toast(
         out.model
-          ? `${AI_SHORT[provider]} is active — Model set to ${out.model}.`
+          ? `${AI_SHORT[provider]} is active. Model set to ${out.model}.`
           : `${AI_SHORT[provider]} is active.`,
         "good",
       );
@@ -150,7 +150,7 @@ export function Keys() {
         <div className={`key-row ${active === "ollama" ? "is-active-ai" : ""}`}>
           <div className="field-label">
             <span>
-              Ollama (local) — free
+              Ollama (local), free
               {active === "ollama" ? <span className="ai-active-pill">Active</span> : null}
             </span>
             <small className="key-note">
@@ -168,7 +168,7 @@ export function Keys() {
             </small>
             <small className="key-state on">
               <Icon name="check" size={14} />
-              No API key — runs on this computer
+              No API key. Runs on this computer.
             </small>
           </div>
           <div className="field-control" style={{ width: "100%" }}>

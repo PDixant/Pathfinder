@@ -131,7 +131,7 @@ a.menu-item:hover { text-decoration: none; }
    (1440 px on the table and board screens), with the margins growing evenly on both sides */
 .page { width: 100%; max-width: var(--page-max, none); margin: 0 auto; padding: var(--bonnet) var(--margin) var(--s8); box-sizing: border-box; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s5) var(--s7); padding-bottom: var(--s6); }
-.page-head h1 { font: 400 32px/38px var(--font-display); letter-spacing: -0.005em; }
+.page-head h1 { font: 400 36px/40px var(--font-display); letter-spacing: -0.005em; }
 .page-head .lede { flex: 0 0 100%; max-width: none; padding-right: max(0px, calc(100% - 68ch)); margin-top: calc(-1 * var(--s3)); color: var(--text-secondary); }
 .page-head .tabs { flex-basis: 100%; margin-bottom: calc(-1 * var(--s6)); }
 .page-head .head-actions { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; }

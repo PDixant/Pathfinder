@@ -10,6 +10,11 @@ body {
 }
 button:not([data-slot]), input:not([data-slot]), select:not([data-slot]), textarea:not([data-slot]) { font: inherit; color: inherit; letter-spacing: inherit; }
 [data-slot] { letter-spacing: inherit; }
+/* coss ui controls expect Tailwind preflight, which is not loaded (see tokens.css), so they fell back to the
+   browser default face (Arial). Inherit the family only, in the base layer, so size and weight utilities still win. */
+@layer base {
+  :where(button, input, select, textarea, optgroup)[data-slot] { font-family: inherit; font-feature-settings: inherit; font-variation-settings: inherit; }
+}
 b, strong { font-weight: 500; }
 p { margin: 0; }
 a.button { text-decoration: none; }

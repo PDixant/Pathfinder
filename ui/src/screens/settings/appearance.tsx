@@ -114,7 +114,7 @@ export function PrivacyUsage() {
       <div className="field">
         <div className="field-label">
           <span>Share weekly summary</span>
-          <small>Off by default. When cloud sharing lands, only allowlisted counts and enums leave — never résumé or job text. Preview the JSON first.</small>
+          <small>Off by default. When cloud sharing lands, only allowlisted counts and enums leave, never résumé or job text. Preview the JSON first.</small>
         </div>
         <div className="field-control">
           <Switch aria-label="Share weekly summary" checked={Boolean(data?.share_weekly)} disabled={busy || !data}
@@ -127,7 +127,7 @@ export function PrivacyUsage() {
           <span>Install id</span>
           <small>
             {data?.install_id_set
-              ? `${data.install_id_preview} — anonymous; reset anytime.`
+              ? `${data.install_id_preview}, anonymous; reset anytime.`
               : "Not set yet. Created if you turn sharing on."}
           </small>
         </div>

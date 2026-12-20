@@ -66,7 +66,7 @@ export function fromRun(found: string | null | undefined, lastRun: string | null
 /** Within the last day. */
 export const withinDay = (iso: string | null | undefined) => Date.now() - ms(iso) <= 24 * 3600 * 1000;
 
-export const PAY_MISSING = "—";
+export const PAY_MISSING = "Not listed";
 
 const payShort = (value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(Math.round(value)));
 
