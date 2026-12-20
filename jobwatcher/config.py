@@ -993,6 +993,52 @@ def _check_id(url):
     return hashlib.sha256(url.encode()).hexdigest()[:16]
 
 
+SITE_LABELS = {
+    "ashby": "Ashby", "greenhouse": "Greenhouse", "lever": "Lever", "workable": "Workable",
+    "smartrecruiters": "SmartRecruiters", "workday": "Workday", "gem": "Gem", "rippling": "Rippling",
+    "breezy": "Breezy", "bamboohr": "BambooHR",
+}
+
+
+def query_from_google_url(url):
+    """The q= value of a Google search address, or empty."""
+    from urllib.parse import parse_qs, urlparse
+    if not isinstance(url, str):
+        return ""
+    return (parse_qs(urlparse(url).query).get("q") or [""])[0]
+
+
+def readable_google_check(query):
+    """A group name and a readable sentence for a built or pasted Google search."""
+    query = " ".join(str(query or "").split())
+    sites = [SITE_LABELS.get(name, name.title()) for name, host in SEARCH_SITES.items() if f"site:{host}" in query]
+    titles = re.findall(r'intitle:"([^"]+)"', query) or re.findall(r"intitle:([^\s)]+)", query)
+    quoted = re.findall(r'"([^"]+)"', query)
+    extras = [item for item in quoted if item not in titles]
+    site = " or ".join(sites) if sites else "Google"
+    group = titles[0] if titles else ""
+    title_bit = _short_or(titles, "titles")
+    place_bit = _short_or(extras, "places")
+    if titles and extras:
+        label = f"{site} jobs for {title_bit} in {place_bit}"
+    elif titles:
+        label = f"{site} jobs for {title_bit}"
+    elif extras:
+        label = f"{site} jobs mentioning {place_bit}"
+    elif sites:
+        label = f"{site} jobs"
+    else:
+        label = query or "Google search"
+    return group, label
+
+
+def _short_or(items, noun):
+    items = [item for item in items if item]
+    if len(items) <= 2:
+        return " or ".join(items)
+    return f"{items[0]} or {len(items) - 1} more {noun}"
+
+
 def google_checks(cfg):
     """Searches to open in Google. Your saved manual_checks when you have any; otherwise the
     career searches your settings already build. Nothing here is sent to the search service."""

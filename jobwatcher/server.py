@@ -1815,10 +1815,27 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         return {"searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
                 **_search_cost(cfg)}
 
+    def _google_checks_payload():
+        payload = google_checks(config_or_fail())
+        opened = files.state().get("google_checks_opened") or {}
+        if not isinstance(opened, dict):
+            opened = {}
+        checks = []
+        for check in payload["checks"]:
+            query = check["title"] if payload["source"] == "searches" else query_from_google_url(check["url"])
+            if payload["source"] == "saved":
+                label, group = check["title"], check.get("group") or ""
+            else:
+                group, label = readable_google_check(check["title"])
+            stamp = opened.get(check["id"])
+            checks.append({**check, "query": query, "label": label, "group": group,
+                           "last_opened": stamp if isinstance(stamp, str) else None})
+        return {**payload, "checks": checks}
+
     @app.get("/api/search/checks")
     def search_checks():
         """Searches to open in Google yourself. Saved ones when you have them, otherwise the career searches your settings build."""
-        return google_checks(config_or_fail())
+        return _google_checks_payload()
 
     @app.post("/api/search/open")
     def open_search_checks(body: dict = Body(...)):
@@ -1827,19 +1844,28 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         if not isinstance(wanted, list) or not wanted or not all(isinstance(i, str) and i for i in wanted):
             raise HTTPException(400, "Choose a search to open.")
         known = {c["id"]: c["url"] for c in google_checks(config_or_fail())["checks"]}
-        urls = []
+        ids, urls = [], []
         for check_id in dict.fromkeys(wanted):
             url = known.get(check_id)
             if not url:
                 raise HTTPException(400, "That search isn't in your list. Reload and try again.")
+            ids.append(check_id)
             urls.append(url)
         if len(urls) > 12:
             raise HTTPException(400, "Open up to 12 at a time.")
         from .desktop import open_in_browser
-        opened = sum(1 for url in urls if open_in_browser(url))
-        if not opened:
+        opened_ids = [check_id for check_id, url in zip(ids, urls) if open_in_browser(url)]
+        if not opened_ids:
             raise HTTPException(400, "Couldn't open your browser. The search is still listed here.")
-        return {"opened": opened}
+        state = load_json(STATE_PATH, {})
+        stamps = dict(state.get("google_checks_opened") or {})
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+        for check_id in opened_ids:
+            stamps[check_id] = now
+        state["google_checks_opened"] = stamps
+        save_json(STATE_PATH, state)
+        files.forget("state")
+        return {"opened": len(opened_ids)}
 
     @app.put("/api/settings")
     def put_settings(body: dict = Body(...)):

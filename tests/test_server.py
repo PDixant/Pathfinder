@@ -1151,8 +1151,14 @@ def test_google_checks_open_only_your_own_list(client, monkeypatch):
     assert client.post("/api/search/open", json={"ids": ["missing"]}).status_code == 400
     assert client.post("/api/search/open", json={}).status_code == 400
     first = payload["checks"][0]["id"]
+    assert payload["checks"][0]["label"]
+    assert payload["checks"][0]["query"]
+    assert payload["checks"][0].get("last_opened") in (None, "")
     assert client.post("/api/search/open", json={"ids": [first, first]}).json() == {"opened": 1}
     assert opened == [payload["checks"][0]["url"]]
+    again = client.get("/api/search/checks").json()
+    stamped = next(c for c in again["checks"] if c["id"] == first)
+    assert stamped["last_opened"]
 
 
 def test_found_on_google_and_the_search_builder(client):

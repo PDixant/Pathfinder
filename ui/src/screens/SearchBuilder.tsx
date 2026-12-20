@@ -18,10 +18,12 @@ type Built = {
 const EMPTY: Want = { sites: ["ashby", "greenhouse"], titles: [], places: [], mention: [], skip_titles: [], skip_words: [] };
 const plural = (count: number, one: string, many: string) => `${n(count)} ${count === 1 ? one : many}`;
 
-export function SearchBuilder({ start, own, onAdd }: {
+export function SearchBuilder({ start, own, onAdd, defaultOpen = false }: {
   start: () => Pick<Want, "sites" | "titles" | "places">; own: string[]; onAdd: (queries: string[]) => void;
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { if (defaultOpen) setOpen(true); }, [defaultOpen]);
   const [want, setWant] = useState<Want>(EMPTY);
   const [asked, setAsked] = useState<Want>(EMPTY);
   useEffect(() => {
@@ -43,7 +45,7 @@ export function SearchBuilder({ start, own, onAdd }: {
   }
 
   return (
-    <details className="query-help search-builder" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="query-help search-builder" id="search-builder" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Search builder</summary>
       <p>Pick what you want and Pathfinder writes the searches, split so Google reads every word.</p>
       <div className="builder-start">
