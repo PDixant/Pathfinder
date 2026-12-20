@@ -101,7 +101,7 @@ export type Meta = {
   can_restart?: boolean;
 };
 
-export type RunMode = "full" | "refilter" | "since" | "search" | "career_pages" | "check" | "scores";
+export type RunMode = "full" | "refilter" | "since" | "search" | "career_pages" | "check";
 
 export type Run = {
   id: string;

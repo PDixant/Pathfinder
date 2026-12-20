@@ -12,7 +12,6 @@ export const PHASES: Record<string, string> = {
   search: "Searching the web for new companies",
   career_pages: "Finding job boards for companies with none",
   explore: "Checking companies from the open list",
-  metrics: "Updating company signals",
   boards: "Reading job boards",
   postings: "Saving the postings",
   filter: "Finding your matches",
@@ -26,7 +25,6 @@ const STEP: Record<string, { doing: string; done: string }> = {
   search: { doing: "Searching the web for new companies", done: "Searched the web for new companies" },
   career_pages: { doing: "Finding job boards for companies with none", done: "Looked for job boards" },
   explore: { doing: "Checking companies from the open list", done: "Checked companies from the open list" },
-  metrics: { doing: "Updating company signals", done: "Updated company signals" },
   boards: { doing: "Reading job boards", done: "Checked the job boards" },
   postings: { doing: "Saving the postings the boards listed", done: "Saved the postings" },
   filter: { doing: "Finding your matches", done: "Found your matches" },
@@ -40,9 +38,9 @@ export type Step = { id: string; label: string; state: "done" | "doing" | "todo"
 
 /** The run's steps in order: the ones it has been through, then the ones still to come. */
 export function runSteps(run: Run, seen: string[], step: { name: string; done: number; total: number } | null = null): Step[] {
-  const tail = run.mode === "refilter" ? ["filter", "export", "save"] : run.mode === "scores" ? ["metrics"]
+  const tail = run.mode === "refilter" ? ["filter", "export", "save"]
     : ["boards", "postings", "filter", "export", "save"];
-  const shown = (s: string) => s in STEP && (s !== "metrics" || run.mode === "scores");
+  const shown = (s: string) => s in STEP;
   const current = run.phase === "cancelling" ? "boards" : run.phase;
   const order = [...seen.filter(shown)];
   if (shown(current) && !order.includes(current)) order.push(current);

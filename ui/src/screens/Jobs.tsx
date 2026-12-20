@@ -578,7 +578,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
     {
       id: "company", header: "Company", accessorFn: (j) => j.company.toLowerCase(), size: 152,
       cell: (c) => (
-        <span className="cell-stack" title={c.row.original.score ? `Company signal ${c.row.original.score}, a rough read of its public facts` : undefined}>
+        <span className="cell-stack" title={c.row.original.score ? `Company signal ${c.row.original.score}, a rough read of its funding facts` : undefined}>
           <span className="cell-main">{c.row.original.company}</span>
           <span className="cell-sub">{c.row.original.region}</span>
         </span>
@@ -740,7 +740,7 @@ function JobDetails({ job, onEdit, onMessage }: { job: Job; onEdit: (c: JobEdit)
           <div><dt>Posted</dt><dd>{job.posted ? `${when(job.posted)} (${ago(job.posted)})` : "No date on the posting"}</dd></div>
           <div><dt>Found</dt><dd>{when(job.found)}</dd></div>
           <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
-          {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its public facts (see Companies)</dd></div>}
+          {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
           <div><dt>Board</dt><dd>{job.provider}</dd></div>
           {!job.open && <div><dt>Closed</dt><dd>{day(job.closed)}</dd></div>}
         </dl>

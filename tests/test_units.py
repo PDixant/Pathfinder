@@ -51,6 +51,19 @@ def test_board_key_and_query():
     q = jw.build_query("jobs.ashbyhq.com", ["Software Engineer", "Web Developer"], ["Toronto", "Canada"], ["India", "New Grad"])
     assert q == 'site:jobs.ashbyhq.com (intitle:"Software Engineer" OR intitle:"Web Developer") ("Toronto" OR "Canada") -India -"New Grad"', q
 
+def test_company_signal_ignores_stock_prices():
+    public = {"type": "public", "ticker": "ABCL", "stock_12m_pct": "40", "revenue_growth_pct": "18",
+              "profit_margin_pct": "5", "market_cap_b": "3.2", "stage": "late"}
+    assert jw.score_row(public) == ("", "")
+    private = {"type": "private", "stage": "series b", "last_raise": "2026-06", "stock_12m_pct": "40"}
+    score, tier = jw.score_row(private, today=dt.date(2026, 12, 19))
+    assert score == 63 and tier == "B"
+    assert not hasattr(jw, "refresh_metrics")
+    source = Path(jw.__file__).resolve().parent
+    text = "\n".join(p.read_text(encoding="utf-8") for p in source.glob("*.py"))
+    assert "yfinance" not in text and "refresh_metrics" not in text
+
+
 def test_company_names():
     assert jw.company_name_for("greenhouse", "wealthsimple", "Job Application for Senior Software Engineer at Wealthsimple") == "Wealthsimple"
     assert jw.company_name_for("lever", "clio", "Clio - Software Developer") == "Clio"

@@ -410,7 +410,6 @@ ntfy_server = "https://ntfy.sh"
 # max_detail_requests_per_board = 25     # Workday/SmartRecruiters descriptions per board per run
 # rate_limit_backoff_seconds = 30        # pause for a site that says "too many requests"
 # website_seconds_between_requests = 1.0 # spacing for companies' own careers sites
-# metrics_refresh_days = 7               # how often stock metrics refresh
 # first_check_lookback_hours = 24        # how far the first --since-last-check looks back
 # workday_search_terms = ["software engineer", "software developer", "frontend", "full stack", "web developer"]
 # extra_companies = []                   # quick additions, e.g. ["greenhouse:acme", "lever:widgetco"]

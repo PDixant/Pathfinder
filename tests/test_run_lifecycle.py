@@ -73,7 +73,6 @@ def local_run(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "load_company_rows", lambda cfg: [])
     monkeypatch.setattr(runner, "fetch_all", lambda *args, **kwargs: (False, Counter()))
     monkeypatch.setattr(runner, "save_company_rows_with_edits", lambda *args, **kwargs: None)
-    monkeypatch.setattr(runner, "refresh_metrics", lambda *args, **kwargs: False)
     tracked.use_app_for_edits(cfg)
     return cfg, state
 

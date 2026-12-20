@@ -31,7 +31,6 @@ a = Analysis(
     pathex=[str(ROOT)],
     datas=datas,
     hiddenimports=hidden,
-    # Stock metrics (yfinance and pandas) would triple the size; company signals still use the other facts.
     excludes=["tkinter", "yfinance", "pandas", "numpy", "matplotlib", "pytest"],
 )
 pyz = PYZ(a.pure)

@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jobwatcher"
-version = "1.9.21"
+version = "1.9.22"
 description = "Finds fresh software jobs on company job boards, tracks them, and helps you reach the people hiring."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,8 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 # The desktop app
 app = ["fastapi>=0.162.5", "uvicorn>=0.29", "pywebview>=5.0", "tomlkit>=0.12", "pypdf>=5", "keyring>=25.7.0", "pystray>=0.19", "Pillow>=10", "amplitude-analytics>=1.2.3"]
-# Stock metrics for company scores, and desktop pop-ups
-extras = ["yfinance", "plyer"]
+# Desktop pop-ups
+extras = ["plyer"]
 dev = ["pytest>=8", "pyflakes", "httpx", "fastapi>=0.162.5", "uvicorn>=0.29", "tomlkit>=0.12", "pypdf>=5"]
 
 [project.scripts]

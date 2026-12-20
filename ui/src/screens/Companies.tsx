@@ -47,7 +47,7 @@ const columns: AppColumnDef<Company, any>[] = [ // eslint-disable-line @typescri
       </span>
     ) },
   { id: "score", header: "Signal", accessorFn: (c) => Number(c.score) || -1, size: 88, meta: { num: true },
-    cell: (c) => <span className="num" title={c.row.original.score ? "Company signal: a rough read of its public facts. Open the company to see why." : undefined}>{c.row.original.score}</span> },
+    cell: (c) => <span className="num" title={c.row.original.score ? "Company signal: a rough read of its funding facts. Open the company to see why." : undefined}>{c.row.original.score}</span> },
   { id: "result", header: "Last run", accessorFn: (c) => RESULT_ORDER.indexOf(shownResult(c)), size: 180,
     cell: (c) => <Result result={shownResult(c.row.original)} /> },
   { id: "board", header: "Board", accessorFn: (c) => boardOf(c),
@@ -102,8 +102,6 @@ export function Companies() {
             title="For every company with no job board, or a careers page showing nothing readable: checks the open company list, then searches for its board or careers page (one search each, up to your monthly limit), then reads what it finds.">
             Find job boards{missing ? ` (${n(missing)})` : ""}
           </button>
-          <button className="button" disabled={locked} onClick={() => actions.start("scores")}
-            title="Updates stock metrics and each company's 0 to 100 signal.">Refresh signals</button>
           {!adding && <button className="button primary" onClick={() => setAdding(true)}>Add companies</button>}
         </div>
         <p className="lede">Every company is checked on every run. This is what happened to each one last time.</p>
@@ -189,7 +187,7 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
           <div><dt>Watching</dt><dd>{c.enabled ? "Yes" : "No"}</dd></div>
         </dl>
       </section>
-      {(c.score || c.type || c.stage || c.ticker) && <CompanySignal c={c} />}
+      {(c.score || c.stage) && <CompanySignal c={c} />}
       <section className="sheet-section" aria-labelledby="their-matches">
         <h3 id="their-matches">Your matches here</h3>
         {theirs.length ? (
@@ -213,33 +211,23 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
   );
 }
 
-/** The company signal: a rough read of public facts, shown with every fact behind it. */
+/** The company signal: a rough read of funding facts, shown with every fact behind it. */
 function CompanySignal({ c }: { c: Company }) {
-  const pct = (v: string) => `${Number(v) > 0 ? "+" : ""}${v}%`;
-  const isPublic = c.type.toLowerCase() === "public";
-  const facts: [string, string | null][] = isPublic ? [
-    ["Share price, 12 months", c.stock_12m_pct ? pct(c.stock_12m_pct) : null],
-    ["Revenue growth", c.revenue_growth_pct ? pct(c.revenue_growth_pct) : null],
-    ["Profit margin", c.profit_margin_pct ? `${c.profit_margin_pct}%` : null],
-    ["Market cap", c.market_cap_b ? `$${c.market_cap_b}B` : null],
-  ] : [
+  const facts: [string, string | null][] = [
     ["Funding stage", c.stage || null],
     ["Last raise", c.last_raise || null],
+    ["Layoffs in the last year", c.layoffs_12m || "None reported"],
   ];
-  facts.push(["Layoffs in the last year", c.layoffs_12m || "None reported"]);
   const missing = facts.filter(([, v]) => v === null).map(([k]) => k.toLowerCase());
   return (
     <section className="sheet-section" aria-labelledby="signal-title">
       <h3 id="signal-title">Company signal{c.score ? <span className="num quiet">: {c.score}</span> : null}</h3>
       <p className="hint">
-        A rough signal from public facts, not advice on whether to apply or a prediction of how stable it is. Your fit
-        for a role is separate.{" "}
-        {isPublic ? "For a public company it weighs its share price, revenue growth, profit margin and size."
-          : "For a private company it weighs its funding stage and how recently it raised."} Reported layoffs lower it.
+        A rough signal from funding facts, not advice on whether to apply or a prediction of how stable it is. Your fit
+        for a role is separate. It weighs funding stage and how recently the company raised. Reported layoffs lower it.
       </p>
       <dl className="facts" style={{ marginTop: 16 }}>
         {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v ?? "Not known"}</dd></div>)}
-        {isPublic && <div><dt>Facts from</dt><dd>{c.metrics_updated ? `Yahoo Finance, ${new Date(c.metrics_updated).toLocaleDateString()}` : "Not fetched yet (Refresh signals)"}</dd></div>}
       </dl>
       {!c.score && <p className="hint" style={{ marginTop: 12 }}>No signal yet: {missing.length ? `${missing.join(", ")} not known` : "not enough facts"}.</p>}
     </section>

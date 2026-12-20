@@ -239,14 +239,10 @@ def test_cancel_leaves_boards_for_next_run():
     assert {c["result"] for c in state()["companies"].values()} <= {"RETRY", "MANUAL", "NO JOBS READ"}  # (nothing readable earlier today: not tried again)
 
 
-def test_refresh_metrics_only(monkeypatch):
-    called = []
-    from jobwatcher import runner
-    monkeypatch.setattr(runner, "refresh_metrics", lambda cfg, rows, force=False: called.append(force) or True)
-    monkeypatch.setattr(cli, "run_once", lambda *a, **k: pytest.fail("--refresh-metrics must not start a run"))
+def test_refresh_metrics_flag_is_gone(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["job_watcher.py", "--refresh-metrics"])
-    cli.main()
-    assert called == [True]
+    with pytest.raises(SystemExit):
+        cli.main()
 
 
 def test_add_company_from_links():
