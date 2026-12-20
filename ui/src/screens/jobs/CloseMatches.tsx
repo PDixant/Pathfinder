@@ -97,7 +97,7 @@ export function CloseMatches() {
           ))}
         </ul>
       </div>
-      <QuickView wide open={Boolean(job)} onClose={() => setSelected(null)} title={job?.title ?? ""}
+      <QuickView open={Boolean(job)} onClose={() => setSelected(null)} title={job?.title ?? ""}
         sub={job ? [job.company, job.region || job.locations.join("; ")].filter(Boolean).join(" · ") : null}
         foot={job && <>
           <External href={job.url} className="button primary" log={{ key: job.key, place: "close matches" }}>Open the posting <Icon name="external" /></External>

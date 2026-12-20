@@ -159,7 +159,7 @@ export function Companies() {
               onOpen={(c) => openCompany(c.company)} initialSort={[{ id: "matches", desc: true }]} flexColumn="board" paged />
           )}
         </div>
-        <QuickView takeFocus open={Boolean(company)} onClose={closeCompany} title={company?.company ?? ""}
+        <QuickView size="drawer" takeFocus open={Boolean(company)} onClose={closeCompany} title={company?.company ?? ""}
           sub={company ? [company.region, company.score ? `signal ${company.score}` : ""].filter(Boolean).join(", ") : null}
           actions={company && <button type="button" className="button small" onClick={editCompany}>Edit</button>}>
           {company && <CompanyDetails c={company} locked={locked} />}

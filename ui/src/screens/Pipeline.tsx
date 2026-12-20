@@ -216,7 +216,7 @@ export function Pipeline() {
             <FollowUps p={p} mode="preview" onShowAll={() => pickView("followups")} />
           )}
         </div>
-        <QuickView wide open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
+        <QuickView open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
           sub={job ? [job.company, job.region].filter(Boolean).join(" · ") : null}
           foot={job && <>
             <External href={job.url} className="button primary" log={{ key: job.key, place: "pipeline" }}>Open the posting <Icon name="external" /></External>

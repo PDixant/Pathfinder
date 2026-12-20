@@ -117,6 +117,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .quick-view-actions { display: flex; flex: none; align-items: center; gap: var(--s3); }
 .quick-view:focus { outline: none; }
 .quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--paint); }
+.jobs-workspace.has-inspector .quick-view.is-drawer { flex-basis: 380px; width: 380px; }
 /* The job inspector (R2 04) grows to 648 px but always leaves the list 400 px (plus the 16 px gap). */
 .jobs-workspace.has-inspector .quick-view.is-wide { flex-basis: clamp(360px, calc(100% - 416px), 648px); width: clamp(360px, calc(100% - 416px), 648px); }
 /* Two columns only when the panel itself is wide enough for two 280 px columns, whatever the window size. */
@@ -172,7 +173,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 @media (max-width: 960px) {
   .jobs-workspace { flex-direction: column; align-items: stretch; }
   .jobs-main { width: 100%; }
-  .quick-view, .jobs-workspace.has-inspector .quick-view.is-wide { position: relative; top: auto; flex-basis: auto; width: 100%; max-height: none; }
+  .quick-view, .jobs-workspace.has-inspector .quick-view.is-wide, .jobs-workspace.has-inspector .quick-view.is-drawer { position: relative; top: auto; flex-basis: auto; width: 100%; max-height: none; }
   .jobs-workspace.has-inspector .col-company { display: table-cell; }
 }
 .sheet-section { padding: var(--s6) 0; border-top: 1px solid var(--line-hair); }
