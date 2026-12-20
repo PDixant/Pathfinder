@@ -173,7 +173,7 @@ function CompanyMap({ companies, live, reading, onPick }: {
     }
     if (reading && c.company in live) {
       const said = { read: "read this run", missing: "no job board found yet", paused: "paused by a rate limit, read again next run",
-        error: "failed this run (the log in Activity says why)" }[live[c.company]];
+        error: "failed this run (the log in Run log says why)" }[live[c.company]];
       return <><strong>{c.company}</strong>: {said}</>;
     }
     if (reading && !SKIPPED.includes(c.result)) return <><strong>{c.company}</strong>: still to read</>;

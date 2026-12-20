@@ -1,14 +1,15 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useMemo, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
-import { Empty, ErrorNote, External, SearchInput, Skeleton, Tabs, useTip } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, QuickView, SearchInput, Skeleton, Tabs, useTip } from "../components/bits";
 import { FitBadge } from "../components/Fit";
+import { MessageDialog } from "../components/Recruiter";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { day, n, plural } from "../format";
 import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go, useRoute } from "../router";
-import { AppliedJobs } from "./Jobs";
+import { AppliedJobs, JobDetails } from "./Jobs";
 
 function matchesQuery(job: { title: string; company: string; region?: string; level?: string; status?: string }, text: string) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -19,7 +20,6 @@ function matchesQuery(job: { title: string; company: string; region?: string; le
 
 /** Stages on the board. New stays in Jobs, so it is not a lane. */
 const FALLBACK_LANES = ["Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
-const APPLIED_LANES = new Set(["Applied", "Interviewing", "Offer", "Rejected"]);
 const LIMIT: Record<string, number> = { Skipped: 12, Rejected: 12 };
 const FOLLOW_CAP = 3;
 const HELP: Record<string, string> = {
@@ -53,8 +53,13 @@ export function Pipeline() {
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [openLanes, setOpenLanes] = useState<Record<string, boolean>>({});
+  const [picked, setPicked] = useState<string | null>(route.params.get("job"));
+  const [writing, setWriting] = useState<string | null>(null);
   useLayoutEffect(() => {
     setView(viewFromRoute());
+    const job = route.params.get("job");
+    if (job) setPicked(job);
   }, [route.screen, route.params]);
   const pickView = (next: "board" | "followups" | "list") => {
     setView(next);
@@ -99,16 +104,19 @@ export function Pipeline() {
   };
 
   const p = stats.data;
+  const dueCount = p?.follow_up_count ?? p?.follow_ups.length ?? 0;
   const due = new Map((p?.follow_ups ?? []).map((f) => [f.key, f]));
   const fresh = columns.New?.length ?? 0;
   const moveChoices = ["New", ...lanes];
+  const job = jobs.data?.find((j) => j.key === picked) ?? null;
+  const about = jobs.data?.find((j) => j.key === writing) ?? null;
   return (
     <div className="applications">
       <header className="page-head with-tabs">
         <h1>Applications</h1>
-        <p className="lede">Where each application stands. Drag a card to another column, or use Move to.</p>
+        <p className="lede">Where each application stands. Drag a card to another column, or use Move to. Cards open the job.</p>
         <Tabs label="Applications views" active={view} onPick={pickView} items={[
-          { id: "followups", label: "Follow-ups", count: p ? n(p.follow_ups.length) : "" },
+          { id: "followups", label: "Follow-ups", count: p ? n(dueCount) : "" },
           { id: "board", label: "Board" },
           { id: "list", label: "List", count: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "" },
         ]} />
@@ -127,7 +135,8 @@ export function Pipeline() {
       )}
       <ErrorNote error={jobs.error ?? stats.error} />
       {view === "list" ? <AppliedJobs /> : view === "board" ? (
-        <>
+        <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
+        <div className="jobs-main">
           {p ? <Stats p={p} /> : stats.isPending ? <Skeleton height={96} style={{ marginBottom: 48 }} /> : null}
           {fresh > 0 && !text.trim() && (
             <p className="board-new">
@@ -148,7 +157,8 @@ export function Pipeline() {
             <div className="board" role="list" aria-label="Applications by status">
               {lanes.map((status) => {
                 const list = columns[status] ?? [];
-                const limit = LIMIT[status] ?? Infinity;
+                const cap = LIMIT[status] ?? Infinity;
+                const limit = openLanes[status] ? Infinity : cap;
                 const empty = list.length === 0;
                 return (
                   <section key={status} role="listitem" aria-labelledby={`col-${status}`}
@@ -160,10 +170,10 @@ export function Pipeline() {
                       <h2 id={`col-${status}`}>{status}</h2>
                       <span className="num">{n(list.length)}</span>
                     </header>
-                    <p className="col-help">{HELP[status] ?? " "}</p>
+                    <p className="col-help">{HELP[status] ?? " "}</p>
                     <ul className="cards">
                       {list.slice(0, limit).map((j) => (
-                        <li key={j.key} className={`pcard ${dragging === j.key ? "is-dragging" : ""}`} draggable
+                        <li key={j.key} className={`pcard ${dragging === j.key ? "is-dragging" : ""}${picked === j.key ? " is-selected" : ""}`} draggable
                           title="Drag to another column, or use Move to"
                           onDragStart={(e) => {
                             if ((e.target as HTMLElement).closest(".move-to")) {
@@ -175,7 +185,7 @@ export function Pipeline() {
                           }}
                           onDragEnd={() => { setDragging(null); setOver(null); }}>
                           <span className="pcard-grip" aria-hidden="true" />
-                          <External href={j.url} log={{ key: j.key, place: "pipeline" }}>{j.title}</External>
+                          <button type="button" className="job-title" onClick={() => setPicked(j.key)}>{j.title}</button>
                           <span className="pcard-company">{j.company}</span>
                           <div className="pcard-foot">
                             {j.fit && <FitBadge fit={j.fit} />}
@@ -191,10 +201,10 @@ export function Pipeline() {
                         </li>
                       ))}
                     </ul>
-                    {list.length > limit && (
+                    {list.length > cap && !openLanes[status] && (
                       <button type="button" className="text-button" style={{ marginTop: 12, marginLeft: 4 }}
-                        onClick={() => go(APPLIED_LANES.has(status) ? "applied" : "jobs")}>
-                        {plural(list.length - limit, "more")} in {APPLIED_LANES.has(status) ? "List" : "Jobs"}
+                        onClick={() => setOpenLanes((open) => ({ ...open, [status]: true }))}>
+                        Show all {n(list.length)}
                       </button>
                     )}
                   </section>
@@ -202,11 +212,21 @@ export function Pipeline() {
               })}
             </div>
           )}
-          {p && p.follow_ups.length > 0 && !text.trim() && (
+          {p && dueCount > 0 && !text.trim() && (
             <FollowUps p={p} mode="preview" onShowAll={() => pickView("followups")} />
           )}
-        </>
+        </div>
+        <QuickView open={Boolean(job)} onClose={() => setPicked(null)} title={job?.title ?? ""}
+          sub={job ? [job.company, job.region].filter(Boolean).join(" · ") : null}
+          foot={job && <>
+            <External href={job.url} className="button primary" log={{ key: job.key, place: "pipeline" }}>Open the posting <Icon name="external" /></External>
+            <MoveTo title={job.title} status={job.status || "New"} choices={moveChoices} onChange={(next) => move(job.key, next)} />
+          </>}>
+          {job && <JobDetails job={job} onEdit={(changes) => edit.mutate({ key: job.key, changes })} onMessage={() => setWriting(job.key)} />}
+        </QuickView>
+        </div>
       ) : p ? <FollowUps p={p} mode="all" query={text} /> : stats.isPending ? <Skeleton height={160} /> : null}
+      {about && <MessageDialog key={about.key} job={about} onClose={() => setWriting(null)} />}
     </div>
   );
 }
@@ -222,67 +242,19 @@ function cardAge(j: Job) {
 function MoveTo({ title, status, choices, onChange }: {
   title: string; status: string; choices: string[]; onChange: (status: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const label = useId();
   const options = choices.filter((choice) => choice !== status);
-
-  useLayoutEffect(() => {
-    if (!open || !trigger.current || !panel.current) return;
-    const anchor = trigger.current;
-    const list = panel.current;
-    // Place once when opened. Closing on scroll detaches the menu during click/scroll-into-view.
-    const bounds = anchor.getBoundingClientRect();
-    const left = Math.max(8, Math.min(bounds.left, window.innerWidth - list.offsetWidth - 8));
-    const below = bounds.bottom + 5;
-    const top = below + list.offsetHeight <= window.innerHeight - 8 ? below : Math.max(8, bounds.top - list.offsetHeight - 5);
-    list.style.left = `${left}px`;
-    list.style.top = `${top}px`;
-    list.querySelector("button")?.focus({ preventScroll: true });
-    const closeOutside = (event: PointerEvent) => {
-      if (!list.contains(event.target as Node) && !anchor.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener("pointerdown", closeOutside);
-    return () => {
-      window.removeEventListener("pointerdown", closeOutside);
-    };
-  }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
-  };
   return (
     <span className="move-to">
-      <button ref={trigger} type="button" className="text-button" draggable={false}
-        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? label : undefined}
-        aria-label={`Move ${title} from ${status}`}
-        onClick={() => setOpen((value) => !value)}>
-        Move to
-      </button>
-      {open && createPortal(
-        <div ref={panel} id={label} className="move-to-menu" role="menu" aria-label={`Move ${title} to`}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              close();
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const items = [...e.currentTarget.querySelectorAll("button")];
-              const index = items.indexOf(e.target as HTMLButtonElement);
-              items[(index + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-            }
-          }}>
+      <Menu>
+        <MenuTrigger className="text-button" draggable={false} aria-label={`Move ${title} from ${status}`}>
+          Move to
+        </MenuTrigger>
+        <MenuPopup align="start" aria-label={`Move ${title} to`}>
           {options.map((choice) => (
-            <button key={choice} type="button" className="menu-item" role="menuitem"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                onChange(choice);
-              }}>{choice}</button>
+            <MenuItem key={choice} onClick={() => onChange(choice)}>{choice}</MenuItem>
           ))}
-        </div>, document.body)}
+        </MenuPopup>
+      </Menu>
     </span>
   );
 }
@@ -296,12 +268,12 @@ function Stats({ p }: { p: PipelineData }) {
   const shortlisted = p.fit.APPLY ?? 0;
   return (
     <section className="stats" aria-label="Your numbers">
+      <Stat label="Shortlisted" value={n(shortlisted)} note="open matches" quiet={shortlisted === 0} />
       <Stat label="Applied" value={n(p.applied_total)} quiet={p.applied_total === 0}
         note={p.undated_applications ? `${n(p.undated_applications)} imported without a date` : "in total"} />
       <Stat label="Heard back" value={p.response_rate == null ? "None" : `${p.response_rate}%`} quiet={!p.response_rate}
         note={`${plural(p.heard_back, "reply", "replies")} so far`} />
       <Stat label="Interviewing" value={n(interviewing)} note="right now" quiet={interviewing === 0} />
-      <Stat label="Shortlisted" value={n(shortlisted)} note="open matches" quiet={shortlisted === 0} />
       <figure className="weeks">
         <figcaption className="eyebrow">Dated applications per week</figcaption>
         <div className="week-bars" onMouseLeave={tip.hide}>
@@ -343,18 +315,25 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
   p: PipelineData; mode: "preview" | "all"; onShowAll?: () => void; query?: string;
 }) {
   const client = useQueryClient();
+  const dueCount = p.follow_up_count ?? p.follow_ups.length;
   const filtered = p.follow_ups.filter((f) => matchesQuery(f, query));
   const shown = mode === "preview" ? filtered.slice(0, FOLLOW_CAP) : filtered;
   const hidden = filtered.length - shown.length;
-  const done = (key: string) => send(`jobs/followed-up?key=${encodeURIComponent(key)}`, "POST")
+  const waiting = p.waiting ?? [];
+  const waitApps = waiting.filter((f) => f.kind === "application").length;
+  const waitMail = waiting.filter((f) => f.kind === "email").length;
+  const done = (key: string, kind: "application" | "email") => send(`jobs/followed-up?key=${encodeURIComponent(key)}&kind=${kind}`, "POST")
     .then(() => client.invalidateQueries({ queryKey: ["pipeline"] }))
     .catch((e) => toast(e instanceof Error ? e.message : "That didn't save.", "bad"));
-  if (p.follow_ups.length === 0) {
+  if (dueCount === 0 && mode === "all") {
     return (
-      <Empty title="Nothing is due a follow-up"
-        action={<button className="button" onClick={() => go("applied")}>See applications</button>}>
-        A follow-up shows here after an application or email has waited with no reply. Mark a match Applied, or send outreach, and this list fills in when the wait is up.
-      </Empty>
+      <>
+        <Empty title="Nothing is due a follow-up"
+          action={<button className="button" onClick={() => go("applied")}>See applications</button>}>
+          A follow-up shows here after an application or email has waited with no reply. Mark a match Applied, or send outreach, and this list fills in when the wait is up.
+        </Empty>
+        {waiting.length > 0 && <Waiting waiting={waiting} days={p.follow_up_after_days} apps={waitApps} mail={waitMail} />}
+      </>
     );
   }
   if (shown.length === 0) {
@@ -368,6 +347,7 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
       );
   }
   return (
+    <>
     <section className={`card follow-ups${mode === "preview" ? " is-preview" : ""}`} aria-labelledby="follow-title">
       <header className="card-head">
         <h2 id="follow-title">Time to follow up</h2>
@@ -375,12 +355,13 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
           <button type="button" className="text-button" onClick={onShowAll}>Show all</button>
         )}
       </header>
-      <p className="hint">A short note often gets a reply. Draft it in Outreach, then check it off here.</p>
+      <p className="hint">A short note often gets a reply. Draft it in Outreach, then check it off here. Pathfinder never sends mail.</p>
       <ul className="rows">
         {shown.map((f) => (
           <li key={f.key + f.kind} className="row">
             <span className="row-main">
-              <span className="row-title">{f.company} <span className="quiet" style={{ fontWeight: 400 }}>{f.title}</span></span>
+              <span className="row-title">{f.kind === "email" ? `Email to ${f.company}` : f.title}{" "}
+                <span className="quiet" style={{ fontWeight: 400 }}>{f.kind === "email" ? f.title : f.company}</span></span>
               <span className="row-sub">
                 {f.kind === "application"
                   ? `Applied ${plural(f.days, "day")} ago, no reply`
@@ -388,14 +369,35 @@ function FollowUps({ p, mode, onShowAll, query = "" }: {
               </span>
             </span>
             <span className="follow-actions">
+              <span className="badge">{f.kind === "email" ? "Email" : "Application"}</span>
               <button type="button" className="button small primary" onClick={() => go("outreach", { c: f.company })}>Draft follow-up</button>
-              {f.kind === "application" && (
-                <button type="button" className="text-button" onClick={() => done(f.key)}>Check done</button>
+              {f.kind === "application" ? (
+                <button type="button" className="text-button" onClick={() => done(f.key, "application")}>Check done</button>
+              ) : (
+                <button type="button" className="text-button" onClick={() => done(f.key, "email")}>Mark done</button>
               )}
             </span>
           </li>
         ))}
       </ul>
+      {mode === "all" && (
+        <p className="hint">All {n(dueCount)} due {dueCount === 1 ? "is" : "are"} shown.</p>
+      )}
+    </section>
+    {mode === "all" && waiting.length > 0 && <Waiting waiting={waiting} days={p.follow_up_after_days} apps={waitApps} mail={waitMail} />}
+    </>
+  );
+}
+
+function Waiting({ waiting, days, apps, mail }: { waiting: { key: string }[]; days: number; apps: number; mail: number }) {
+  const bits = [
+    apps ? plural(apps, "application") : "",
+    mail ? plural(mail, "email") : "",
+  ].filter(Boolean);
+  return (
+    <section className="card waiting-follow" aria-labelledby="waiting-title">
+      <h2 id="waiting-title">Waiting, not due yet</h2>
+      <p className="hint">{bits.join(" and ")}. They show here after {plural(days, "day")}. {n(waiting.length)} in all.</p>
     </section>
   );
 }

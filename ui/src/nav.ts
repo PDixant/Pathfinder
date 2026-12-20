@@ -14,7 +14,7 @@ export const NAV = {
   postings: "All saved postings",
   stats: "Stats",
   statsAnalytics: "Analytics",
-  statsActivity: "Activity",
+  statsActivity: "Run log",
   how: "How Pathfinder works",
   yourMatches: "Your matches",
   closeMatches: "Close matches",

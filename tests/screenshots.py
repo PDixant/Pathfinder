@@ -30,7 +30,7 @@ SCREENS = (
     ("all-saved-postings", "All saved postings", None),
     ("found-on-google", "Found on Google", None),
     ("analytics", "Stats", "Analytics"),
-    ("activity", "Stats", "Activity"),
+    ("activity", "Stats", "Run log"),
     ("settings", "Settings", None),
 )
 

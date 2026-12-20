@@ -40,7 +40,7 @@ from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups, skill_idf_table
 from .counts import match_counts, your_matches_count
-from .filters import find_close_matches, prune_unacted, level_for
+from .filters import find_close_matches, prune_unacted, level_for, inspect_posting, why_not
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
@@ -729,6 +729,83 @@ def follow_ups(cfg, jobs, now=None):
     return sorted(due, key=lambda d: -d["days"])
 
 
+def waiting_follow_ups(cfg, jobs, now=None):
+    """Applications and emails that are still inside the wait, so they are not due yet."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    days = int(cfg["outreach"]["follow_up_after_days"])
+    due_keys = {(d["key"], d["kind"]) for d in follow_ups(cfg, jobs, now)}
+    waiting = []
+    for j in jobs.values():
+        if not j.get("open"):
+            continue
+        applied = parse_date(j.get("applied"))
+        if j.get("status") == "Applied" and applied and (j["key"], "application") not in due_keys:
+            waiting.append({"key": j["key"], "company": j.get("company", ""), "title": j.get("title", ""),
+                            "kind": "application", "days": max(0, (now - applied).days)})
+        sent = parse_date(j.get("outreach_sent"))
+        if j.get("outreach") == "Sent" and sent and not j.get("outreach_followup") and (j["key"], "email") not in due_keys:
+            waiting.append({"key": j["key"], "company": j.get("company", ""), "title": j.get("title", ""),
+                            "kind": "email", "days": max(0, (now - sent).days)})
+    return sorted(waiting, key=lambda d: d["days"])
+
+
+def _posting_text(db, key):
+    row = db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
+    return zlib.decompress(row["text"]).decode("utf-8") if row and row["text"] is not None else None
+
+
+def _check_line(ok, text):
+    return {"ok": bool(ok), "text": text}
+
+
+def posting_report(cfg, row, text_of, tracked=False):
+    """Read-only checks for one saved posting: first miss, every miss, and pass lines."""
+    rules = Rules(cfg)
+    now = dt.datetime.now(dt.timezone.utc)
+    seen = inspect_posting(row, text_of, rules, now, rules.max_age)
+    misses = [{"code": code, "text": why_not(code, detail, rules, rules.max_age)} for code, detail in seen["misses"]]
+    # Tracked rows and current matches are already in Your matches, so the list
+    # column stays empty even when today's filters would name a miss.
+    first = None if (tracked or seen["match"] or not misses) else misses[0]["text"]
+    checks = []
+    title = row["title"]
+    if rules.title_ok(title):
+        word = rules.title_word(title)
+        checks.append(_check_line(True, f"Title matches {word}" if word else "Title matches one of your job titles"))
+    else:
+        checks.append(_check_line(False, why_not("title", title, rules, rules.max_age)))
+        return {"first_miss": first, "misses": misses, "checks": checks, "match": False, "tracked": tracked,
+                "pending": seen["pending"]}
+    posted = parse_date(row["posted"])
+    appeared = posted or (None if row["baseline"] else parse_date(row["first_seen"]))
+    if appeared is None:
+        checks.append(_check_line(False, why_not("undated", None, rules, rules.max_age)))
+    elif now - appeared > rules.max_age:
+        checks.append(_check_line(False, why_not("old", appeared, rules, rules.max_age)))
+    else:
+        when = appeared.astimezone()
+        checks.append(_check_line(True, f"Posted {when:%b} {when.day}, inside your {rules.max_age.total_seconds() / 3600:g} hour limit"))
+    locations = json.loads(row["locations"] or "[]")
+    region = rules.region_for(locations)
+    if region:
+        checks.append(_check_line(True, f"In {region}"))
+    elif any(code == "region" for code, _ in seen["misses"]):
+        checks.append(_check_line(False, why_not("region", locations, rules, rules.max_age)))
+    if seen["pending"]:
+        checks.append(_check_line(False, why_not("no_text", None, rules, rules.max_age)))
+    shown = {"title", "undated", "old", "region", "no_text"}
+    for miss in misses:
+        if miss["code"] not in shown:
+            checks.append(_check_line(False, miss["text"]))
+            shown.add(miss["code"])
+    if tracked:
+        checks.append(_check_line(True, "Already in your tracker"))
+    elif seen["match"]:
+        checks.append(_check_line(True, "Fits your settings"))
+    return {"first_miss": first, "misses": misses, "checks": checks, "match": bool(seen["match"]),
+            "tracked": tracked, "pending": seen["pending"]}
+
+
 def pipeline_stats(jobs, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     by_status = Counter(j.get("status") or "New" for j in jobs.values())
@@ -1354,12 +1431,16 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         return {"queued": len(keys)}
 
     @app.post("/api/jobs/followed-up")
-    def followed_up(key: str):
-        """You nudged them: the follow-up clock starts again."""
+    def followed_up(key: str, kind: str = "application"):
+        """You nudged them: the follow-up clock starts again. Email Mark done sets outreach_followup."""
         cfg = config_or_fail()
         if key not in files.jobs(cfg):
             raise HTTPException(404, "That job is not in your tracker.")
-        update_job(cfg, key, {"status_changed": dt.datetime.now(dt.timezone.utc).isoformat()})
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        if kind == "email":
+            update_job(cfg, key, {"outreach_followup": now})
+        else:
+            update_job(cfg, key, {"status_changed": now})
         hub.publish("job_changed", {"key": key})
         return {"ok": True}
 
@@ -1447,7 +1528,10 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     def pipeline():
         cfg = config_or_fail()
         jobs_ = files.jobs(cfg)
-        return {**pipeline_stats(jobs_), "follow_ups": follow_ups(cfg, jobs_)[:30],
+        due = follow_ups(cfg, jobs_)
+        waiting = waiting_follow_ups(cfg, jobs_)
+        return {**pipeline_stats(jobs_), "follow_ups": due, "follow_up_count": len(due),
+                "waiting": waiting, "waiting_count": len(waiting),
                 "follow_up_after_days": cfg["outreach"]["follow_up_after_days"]}
 
     @app.get("/api/description")
@@ -1498,16 +1582,46 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         try:
             total = db.execute(f"SELECT COUNT(*) FROM postings {sql_where}", params).fetchone()[0]
             rows = db.execute(
-                f"SELECT key, company, provider, title, locations, url, posted, first_seen, open, closed"
+                f"SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open, closed,"
+                f" text IS NOT NULL AS has_text"
                 f" FROM postings {sql_where} ORDER BY COALESCE(posted, first_seen) DESC LIMIT ? OFFSET ?",
                 params + [size, (page - 1) * size]).fetchall()
+            text_of = lambda key: _posting_text(db, key)  # noqa: E731
+            reports = {}
+            for r in rows:
+                try:
+                    reports[r["key"]] = posting_report(cfg, r, text_of, r["key"] in tracked)
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    reports[r["key"]] = {"first_miss": None, "match": False}
         finally:
             db.close()
         return {"total": total, "page": page, "size": size, "rows": [
             {"key": r["key"], "company": r["company"], "provider": r["provider"], "title": r["title"],
              "locations": json.loads(r["locations"] or "[]"), "url": r["url"], "posted": r["posted"],
              "first_seen": r["first_seen"], "open": bool(r["open"]), "closed": r["closed"],
-             "tracked": r["key"] in tracked} for r in rows]}
+             "tracked": r["key"] in tracked, "first_miss": reports[r["key"]]["first_miss"],
+             "match": reports[r["key"]]["match"]} for r in rows]}
+
+    @app.get("/api/postings/details")
+    def posting_details(key: str):
+        """Read-only why this saved posting is or is not a match."""
+        cfg = config_or_fail()
+        db = postings_db(cfg)
+        if db is None:
+            raise HTTPException(404, "No postings saved yet.")
+        try:
+            row = db.execute(
+                "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open, closed,"
+                " text IS NOT NULL AS has_text FROM postings WHERE key=?", (key,)).fetchone()
+            if not row:
+                raise HTTPException(404, "That posting is not in your saved postings.")
+            report = posting_report(cfg, row, lambda k: _posting_text(db, k), key in files.jobs(cfg))
+        finally:
+            db.close()
+        return {"key": row["key"], "company": row["company"], "title": row["title"],
+                "locations": json.loads(row["locations"] or "[]"), "url": row["url"],
+                "posted": row["posted"], "first_seen": row["first_seen"], "open": bool(row["open"]),
+                **report}
 
     @app.get("/api/companies")
     def companies():
