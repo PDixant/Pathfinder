@@ -161,7 +161,7 @@ After an update, Pathfinder opens with a short note on what's new. Versions are 
 | Download ZIP | Downloads that reviewed commit, checks every file against GitHub's manifest, and can restore the folder if replacement is interrupted. |
 | Windows installer or portable app | Shows the release notes only. In-app installation stays unavailable until a Windows installer and portable archive can be verified; use the source install instead. |
 
-Your settings, company list, jobs and keys are never touched. If Pathfinder cannot open after a downloaded-folder update, restore the interrupted replacement without importing the app:
+Your settings, jobs and keys are never touched. Career pages on companies already in your list can be refreshed from the shared list when that list has a newer verified date. Companies you added, and whether you watch each one, stay as they are. If Pathfinder cannot open after a downloaded-folder update, restore the interrupted replacement without importing the app:
 
 ```bash
 python jobwatcher/update_archive.py
@@ -328,7 +328,7 @@ After installing, `pathfinder` works in any terminal. `jobwatcher`, the app's fi
 
 ## Your files
 
-Your own files are listed in `.gitignore`, so they never reach GitHub and updates never change them.
+Your own files are listed in `.gitignore`, so they never reach GitHub. Updates leave your settings, jobs and keys alone. A newer shared company list can refresh career pages for companies already on your list.
 
 | File | What it is | Shared in git? |
 |---|---|---|

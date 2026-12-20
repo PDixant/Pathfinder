@@ -87,6 +87,26 @@ def test_lever_does_not_treat_one_empty_region_as_the_whole_board(monkeypatch):
     assert found["jobs"] == [] and found["complete"] is False and found["host"] is None
 
 
+def test_lever_reads_a_large_board_in_pages(monkeypatch):
+    from jobwatcher import boards
+
+    pages = {
+        0: [{"id": f"a{i}", "text": f"Role {i}", "hostedUrl": f"https://jobs.lever.co/acme/a{i}",
+             "categories": {}, "createdAt": 1766000000000} for i in range(100)],
+        100: [{"id": "last", "text": "Last Role", "hostedUrl": "https://jobs.lever.co/acme/last",
+               "categories": {}, "createdAt": 1766000000000}],
+    }
+
+    def get_json(url, params=None):
+        if url.startswith("https://api.lever.co/") or url.startswith("https://api.eu.lever.co/"):
+            return pages.get((params or {}).get("skip"), [])
+        raise RuntimeError("region unavailable")
+
+    monkeypatch.setattr(boards, "get_json", get_json)
+    found = boards.fetch_lever("acme")
+    assert len(found["jobs"]) == 101 and found["jobs"][-1]["title"] == "Last Role" and found["complete"] is True
+
+
 def test_changed_descriptions_refresh_without_losing_the_posting(tmp_path):
     path = tmp_path / "postings.db"
     old = NOW - dt.timedelta(days=20)

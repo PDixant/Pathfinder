@@ -36,6 +36,7 @@ def test_board_from_url():
         "https://ats.rippling.com/swag/jobs/84d388b6": ("rippling", "swag"),
         "https://ats.rippling.com/de-DE/swag/jobs": ("rippling", "swag"),
         "https://api.rippling.com/platform/api/ats/v1/board/swag/jobs": ("rippling", "swag"),
+        "https://ats.rippling.com/embed/skytrac/jobs": ("rippling", "skytrac"),
     }
     for url, want in cases.items():
         assert jw.board_from_url(url) == want, (url, jw.board_from_url(url))
@@ -147,6 +148,7 @@ def test_links_and_boards():
     html_ = '<iframe src="https://boards.greenhouse.io/embed/job_board?for=acme"></iframe><a href="https://boards.greenhouse.io/acme/jobs/1">x</a><a href="https://jobs.lever.co/other/1">y</a>'
     assert jw.find_boards_in_html(html_)[0] == ("greenhouse", "acme")
     assert jw.find_boards_in_html("<script>window.leverJobsOptions = {accountName: 'leverco', includeCss: true};</script> lever")[0] == ("lever", "leverco")
+    assert jw.find_boards_in_html('<!-- Rippling Recruiting --><div data-job-board-id="skytrac"></div>')[0] == ("rippling", "skytrac")
     assert jw.clean_url("https://a.com/jobs/1?utm_source=x&id=5#top") == "https://a.com/jobs/1?id=5"
 
 def test_sitemap_parse():
@@ -310,6 +312,26 @@ def test_installed_app_starts_with_the_defaults(tmp_path, monkeypatch):
     (home / "my_settings.toml").write_text('# mine\n[tracker]\ncompanies_file = "my_companies.csv"\n')
     assert make_my_copies(home) == []  # never overwrites yours
     assert (home / "my_settings.toml").read_text().startswith("# mine")
+
+
+def test_shared_company_updates_reach_an_existing_list(tmp_path):
+    from jobwatcher.config import refresh_shared_companies
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "companies.csv").write_text(
+        "company,board,slug,careers_url,enabled,verified\n"
+        "Acme,ashby,acme,https://jobs.ashbyhq.com/acme,yes,2026-12-19\n",
+        encoding="utf-8")
+    (home / "my_companies.csv").write_text(
+        "company,board,slug,careers_url,enabled,verified\n"
+        "Acme,greenhouse,old,,no,2026-11-21\n"
+        "Mine Co,website,,https://mine.example/jobs,yes,2026-11-21\n",
+        encoding="utf-8")
+    assert refresh_shared_companies(home) == 1
+    text = (home / "my_companies.csv").read_text(encoding="utf-8")
+    assert "Acme,ashby,acme,https://jobs.ashbyhq.com/acme,no,2026-12-19" in text
+    assert "Mine Co,website,,https://mine.example/jobs,yes,2026-11-21" in text
+    assert refresh_shared_companies(home) == 0
 
 
 def test_an_older_folder_moves_to_your_own_files(tmp_path, monkeypatch):
@@ -2074,6 +2096,13 @@ def test_workday_is_read_in_full_when_the_filter_isnt_certain(monkeypatch):
         assert not any(a[0] for a in site.asked)
     site, got = _workday(monkeypatch, counts, [{"facetParameter": "locationCountry", "values": good}], refuses=True)
     assert len(got["jobs"]) == 100 and not got["places_only"]  # it wouldn't take the filter
+
+
+def test_workday_cxs_path_uses_underscores_for_hyphenated_tenants():
+    from jobwatcher import boards
+    assert boards._wd_cxs_tenant("vhr-epri") == "vhr_epri"
+    assert boards._wd_cxs_tenant("osv-cci") == "osv_cci"
+    assert boards._wd_cxs_tenant("accenture") == "accenture"
 
 
 def test_workday_stops_after_one_page_when_it_can(monkeypatch):

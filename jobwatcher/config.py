@@ -320,10 +320,14 @@ def make_my_copies(home=None):
     only ever writes these two, and git ignores them, so your changes never reach anyone else and
     updating Pathfinder never clashes with them. The first time, they start as copies of
     config.toml and companies.csv, edits included; in a clone of the repository those two then go
-    back to the shared versions, so `git pull` brings new defaults without conflicts."""
+    back to the shared versions, so `git pull` brings new defaults without conflicts.
+    When the shared company list has a newer verified career page, those career fields are copied
+    onto the matching rows in my_companies.csv. Companies you added, and whether you watch each
+    one, stay as they are."""
     global _copies_checked
     home = Path(home or BASE)
     if _copies_checked and home == BASE and (home / MY_SETTINGS).exists():
+        refresh_shared_companies(home)
         return []  # (checked again while yours is missing, so fixing a broken shared file is picked up)
     if home == BASE:
         _copies_checked = True
@@ -358,6 +362,7 @@ def make_my_copies(home=None):
             shutil.copy2(source, my_list)
             made.append("companies.csv")
     if not made:
+        refresh_shared_companies(home)
         return made
     log.info("Your settings are now in %s and your company list in %s. Only these two change from now on, "
              "and git ignores them, so updating Pathfinder never clashes with your edits.", MY_SETTINGS, MY_COMPANIES)
@@ -370,7 +375,60 @@ def make_my_copies(home=None):
             old = home / name
             if old.exists() and not (home / f"{name}.old").exists():
                 old.rename(home / f"{name}.old")
+    refresh_shared_companies(home)
     return made
+
+
+def refresh_shared_companies(home=None):
+    """Copy newer shared career-page fields into my_companies.csv.
+
+    Companies you added yourself stay. Whether you watch a company, and your own
+    priority or region, stay as they are. A row is updated only when the shared
+    list has a newer verified date.
+    """
+    import csv
+    home = Path(home or BASE)
+    shared_path, mine_path = home / "companies.csv", home / MY_COMPANIES
+    if not shared_path.exists() or not mine_path.exists():
+        return 0
+    with shared_path.open(encoding="utf-8-sig", newline="") as f:
+        shared_rows = list(csv.DictReader(f))
+    with mine_path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        fields = reader.fieldnames
+        mine_rows = list(reader)
+    if not fields or not any((name or "").strip().lower() == "company" for name in fields):
+        return 0
+    shared = {(row.get("company") or "").strip().lower(): row
+              for row in shared_rows if (row.get("company") or "").strip()}
+    copy_fields = [name for name in ("board", "slug", "careers_url", "ats", "status", "verified")
+                   if name in fields]
+    changed = 0
+    for row in mine_rows:
+        other = shared.get((row.get("company") or "").strip().lower())
+        if not other:
+            continue
+        shared_verified = (other.get("verified") or "").strip()
+        mine_verified = (row.get("verified") or "").strip()
+        if not shared_verified or shared_verified <= mine_verified:
+            continue
+        before = tuple((row.get(name) or "") for name in copy_fields)
+        for name in copy_fields:
+            row[name] = other.get(name) or ""
+        if "domain" in fields and not (row.get("domain") or "").strip() and (other.get("domain") or "").strip():
+            row["domain"] = other.get("domain") or ""
+        if tuple((row.get(name) or "") for name in copy_fields) != before:
+            changed += 1
+    if not changed:
+        return 0
+    tmp = mine_path.with_suffix(".saving.csv")
+    with tmp.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(mine_rows)
+    replace_file(tmp, mine_path)
+    log.info("Updated career pages for %d companies in %s from the shared list.", changed, MY_COMPANIES)
+    return changed
 
 
 _edits_checked = False

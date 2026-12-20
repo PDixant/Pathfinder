@@ -105,7 +105,7 @@ cd findJobApplications
 When there's a new version on GitHub, **New version ready** appears at the top right of the app. Open it to see what changed, then press **Update now**: Pathfinder downloads it, checks it, and reopens on the new version a few seconds later.
 
 > [!IMPORTANT]
-> Updates never touch your settings, company list, jobs or keys. Those live in your own files (`my_settings.toml`, `my_companies.csv` and your data), which stay on your computer and are never shared.
+> Updates never touch your settings, jobs or keys. Those live in your own files (`my_settings.toml`, `my_companies.csv` and your data), which stay on your computer and are never shared. A newer shared company list can refresh career pages for companies already on your list. Companies you added, and whether you watch each one, stay as they are.
 
 ## A look inside
 
