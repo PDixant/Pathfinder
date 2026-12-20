@@ -336,6 +336,15 @@ def list_ollama_models(cfg=None, timeout=8):
         return []
 
 
+def _ollama_tag_matches(tag, needle):
+    """True for qwen3.8, qwen3.8:27b, and custom names such as qwen3.8-16gb."""
+    low = str(tag or "").strip().lower()
+    needle = str(needle or "").strip().lower()
+    if not low or not needle:
+        return False
+    return low == needle or low.startswith(needle + ":") or low.startswith(needle + "-")
+
+
 def prefer_ollama_model(installed, preferred=None):
     """Pick a pulled tag: keep preferred if installed, else a tools-friendly name, else first."""
     ids = [str(i) for i in (installed or []) if i]
@@ -348,8 +357,7 @@ def prefer_ollama_model(installed, preferred=None):
                 return i
     for needle in _OLLAMA_PREFER:
         for i in ids:
-            low = i.lower()
-            if low == needle or low.startswith(needle + ":"):
+            if _ollama_tag_matches(i, needle):
                 return i
     return ids[0] if ids else DEFAULT_MODELS["ollama"]
 
@@ -679,6 +687,51 @@ def _tool_name_matches(got, expected):
     return got == expected or got.endswith("." + expected) or got.endswith("/" + expected)
 
 
+_TOOL_CALL_XML = re.compile(r"<tool_call>\s*([\s\S]*?)\s*</tool_call>", re.I)
+
+
+def _message_thinking(message):
+    thinking = (message or {}).get("thinking")
+    return thinking if isinstance(thinking, str) else ""
+
+
+def _tool_blobs_from_text(text):
+    """Pull tool-call JSON out of reply or thinking text, including Qwen <tool_call> blocks."""
+    text = str(text or "")
+    blobs = [match.group(1) for match in _TOOL_CALL_XML.finditer(text)]
+    stripped = _strip_model_fences(text)
+    if stripped.startswith("{") or stripped.startswith("["):
+        blobs.append(stripped)
+    return blobs
+
+
+def _args_from_tool_blob(blob, tool):
+    """Parse one recovered tool payload into the expected tool's arguments."""
+    text = _strip_model_fences(blob)
+    parsed_blob = None
+    for candidate in (text, _repair_latex_json(text)):
+        try:
+            parsed_blob = json.loads(candidate)
+            break
+        except ValueError:
+            continue
+    if isinstance(parsed_blob, list) and parsed_blob:
+        parsed_blob = parsed_blob[0]
+    if not isinstance(parsed_blob, dict):
+        return None
+    fn = parsed_blob.get("function") if isinstance(parsed_blob.get("function"), dict) else {}
+    name = parsed_blob.get("name") or fn.get("name")
+    raw = parsed_blob.get("arguments") if "arguments" in parsed_blob else fn.get("arguments")
+    if name or raw is not None:
+        if name and not _tool_name_matches(name, tool["name"]):
+            return None
+        parsed = _parse_tool_arguments(raw if raw is not None else {})
+        return parsed or None
+    if any(key in parsed_blob for key in ("verdict", "replacements", "tex", "score", "drafts", "summary")):
+        return parsed_blob
+    return None
+
+
 def _tool_args_from_message(message, tool):
     """Read a tool call (or recovered .tex) from an OpenAI- or Ollama-shaped message."""
     message = message if isinstance(message, dict) else {}
@@ -687,6 +740,7 @@ def _tool_args_from_message(message, tool):
     if legacy:
         calls.append({"function": legacy})
     content = _message_text(message)
+    thinking = _message_thinking(message)
     want_tex = tool["name"] == "save_resume"
     for call in calls:
         fn = call.get("function") or call
@@ -701,6 +755,15 @@ def _tool_args_from_message(message, tool):
                 parsed = {**parsed, "tex": tex}
         if parsed:
             return parsed
+    for blob in _tool_blobs_from_text(content) + _tool_blobs_from_text(thinking):
+        parsed = _args_from_tool_blob(blob, tool)
+        if not parsed:
+            continue
+        if want_tex:
+            tex = complete_resume_tex(parsed, content=content or thinking)
+            if tex:
+                parsed = {**parsed, "tex": tex}
+        return parsed
     if want_tex:
         tex = complete_resume_tex({}, content=content)
         if "\\begin{document}" in tex:
@@ -754,6 +817,33 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
     raise AIProblem("OpenAI didn't return an answer.")
 
 
+def _ollama_error_detail(response):
+    try:
+        err = response.json().get("error")
+        return err.get("message", "") if isinstance(err, dict) else (err or response.text[:200])
+    except ValueError:
+        return (response.text or "")[:200]
+
+
+def _ollama_message(response):
+    try:
+        data = response.json()
+        return data.get("message") or ((data.get("choices") or [{}])[0].get("message")) or {}
+    except (TypeError, IndexError, AttributeError, ValueError):
+        return {}
+
+
+def _post_ollama_chat(cfg, url, body, timeout):
+    try:
+        return requests.post(url, json=body, timeout=timeout, headers={"content-type": "application/json"})
+    except requests.RequestException as exc:
+        raise AIProblem(
+            f"Could not reach Ollama at {ollama_base(cfg)} ({exc.__class__.__name__}). "
+            "Install from https://ollama.com/download , start it, pull a tool-capable model "
+            "(https://ollama.com/search?c=tools), set that tag under AI help → Model, then try again."
+        ) from None
+
+
 def _ollama_tool_call(cfg, payload, timeout):
     """Native Ollama /api/chat tool call. OpenAI-compat /v1 ignores num_ctx and truncates a 2-page .tex."""
     tool = (payload.get("tools") or [None])[0]
@@ -773,42 +863,39 @@ def _ollama_tool_call(cfg, payload, timeout):
             "parameters": tool.get("input_schema") or {"type": "object", "properties": {}},
         }}],
         "stream": False,
+        # Qwen3 / Qwen3.8 think by default. With tools, that often returns thinking and no tool call.
+        "think": False,
         # Default Ollama context is often 2k–4k, which truncates a 2-page .tex plus the reply.
         "options": {"num_ctx": 32768, "num_predict": max_tokens, "temperature": 0.1},
     }
     url = ollama_chat_url(cfg)
-    try:
-        r = requests.post(url, json=body, timeout=timeout, headers={"content-type": "application/json"})
-    except requests.RequestException as exc:
-        raise AIProblem(
-            f"Could not reach Ollama at {ollama_base(cfg)} ({exc.__class__.__name__}). "
-            "Install from https://ollama.com/download , start it, pull a tool-capable model "
-            "(https://ollama.com/search?c=tools), set that tag under AI help → Model, then try again."
-        ) from None
+    r = _post_ollama_chat(cfg, url, body, timeout)
+    if r.status_code >= 400 and r.status_code != 404:
+        retry = dict(body)
+        retry.pop("think", None)
+        r = _post_ollama_chat(cfg, url, retry, timeout)
     if r.status_code >= 400:
-        try:
-            err = r.json().get("error")
-            detail = err.get("message", "") if isinstance(err, dict) else (err or r.text[:200])
-        except ValueError:
-            detail = (r.text or "")[:200]
+        detail = _ollama_error_detail(r)
         if r.status_code == 404:
             raise AIProblem(
                 f"Ollama has no model named {model}. Run `ollama pull {model}` "
                 "(or set AI → Model to a tag you already pulled)."
             )
         raise AIProblem(f"Ollama answered {r.status_code}{': ' + str(detail) if detail else ''}.")
-    try:
-        data = r.json()
-        message = data.get("message") or ((data.get("choices") or [{}])[0].get("message")) or {}
-    except (TypeError, IndexError, AttributeError, ValueError):
-        message = {}
-    parsed = _tool_args_from_message(message, tool)
+    parsed = _tool_args_from_message(_ollama_message(r), tool)
     if parsed:
         return parsed
+    # One retry with the model default if thinking-off still returned no tool call.
+    retry = dict(body)
+    retry.pop("think", None)
+    r = _post_ollama_chat(cfg, url, retry, timeout)
+    if r.status_code < 400:
+        parsed = _tool_args_from_message(_ollama_message(r), tool)
+        if parsed:
+            return parsed
     hint = (
-        f" Model {model} answered without a tool call (downloaded ≠ tools). "
-        f"Under AI help → Model set qwen2.5, llama3.2, or mistral-nemo "
-        f"(pull first: `ollama pull qwen2.5`), then Convert again."
+        f" Model {model} answered without a tool call. Convert again. "
+        f"If that model cannot call tools, set AI help → Model to a tool-capable tag you already pulled."
     )
     raise AIProblem(f"Ollama didn't return an answer.{hint}")
 
