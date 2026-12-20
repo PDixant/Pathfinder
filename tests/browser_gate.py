@@ -288,12 +288,31 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     assert job["applied"] and job["status"] == "Interviewing"
 
 
-def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
+def _assert_board_lanes_usable(page, board):
+    offer = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Offer", exact=True))
+    interviewing = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Interviewing", exact=True))
+    applied = board.locator(".board-col", has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(offer).to_be_visible()
+    expect(interviewing).to_be_visible()
+    expect(applied).not_to_have_class(re.compile(r"\bis-empty\b"))
+    expect(offer.locator(".col-help")).to_be_visible()
+    expect(interviewing.get_by_role("heading", name="Interviewing", exact=True)).to_have_css("writing-mode", "horizontal-tb")
+    offer_box = offer.bounding_box()
+    applied_box = applied.bounding_box()
+    interviewing_box = interviewing.bounding_box()
+    assert offer_box and applied_box and interviewing_box
+    assert offer_box["width"] >= 112, offer_box
+    assert interviewing_box["width"] >= 112, interviewing_box
+    assert abs(applied_box["width"] - offer_box["width"]) < 24, (applied_box, offer_box)
+
+
+def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     app = apps()
     page = pages(app)
     app.open(page)
     _nav(page, "Applications").click()
-    _apps_tab(page, "Board").click()
+    expect(page.get_by_role("heading", name="Applications", exact=True)).to_be_visible()
+    expect(_apps_tab(page, "Board")).to_have_attribute("aria-current", "page")
     search = page.get_by_role("searchbox", name="Search applications")
     expect(search).to_be_visible()
     board = page.get_by_role("list", name="Applications by status")
@@ -309,19 +328,19 @@ def test_pipeline_board_drops_new_and_collapses_empty_lanes(apps, pages):
     expect(page.get_by_text("Shortlisted", exact=True)).to_be_visible()
     expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
     expect(page.locator(".stats .week").last).to_have_class(re.compile(r"\bis-current\b"))
-    offer = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Offer", exact=True))
-    interviewing = board.locator(".board-col.is-empty", has=page.get_by_role("heading", name="Interviewing", exact=True))
-    applied = board.locator(".board-col", has=page.get_by_role("heading", name="Applied", exact=True))
-    expect(offer).to_be_visible()
-    expect(interviewing).to_be_visible()
-    expect(applied).not_to_have_class(re.compile(r"\bis-empty\b"))
-    offer_box = offer.bounding_box()
-    applied_box = applied.bounding_box()
-    assert offer_box and applied_box
-    assert offer_box["width"] <= 56, offer_box
-    assert applied_box["width"] > offer_box["width"] * 2, (applied_box, offer_box)
+    _assert_board_lanes_usable(page, board)
     # The board is the default view, so the follow-up list is not sitting on top of it.
     expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
+
+    page.set_viewport_size({"width": 1000, "height": 640})
+    expect(board).to_be_visible()
+    board_box = board.bounding_box()
+    assert board_box and board_box["y"] < 640, board_box
+    _assert_board_lanes_usable(page, board)
+    first_card = board.locator(".pcard").first
+    expect(first_card).to_be_visible()
+    card_box = first_card.bounding_box()
+    assert card_box and card_box["y"] < 640, card_box
 
 
 def _rgb(color):

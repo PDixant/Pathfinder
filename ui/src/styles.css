@@ -1177,13 +1177,10 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 
 .board-new { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: baseline; margin: 0 0 var(--s4); font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
 .board { display: flex; gap: var(--s3); align-items: stretch; overflow-x: auto; padding: var(--s1) var(--s1) var(--s4); }
-.board-col { flex: 1 1 0; min-width: 168px; min-height: 200px; padding: var(--s3); border-radius: var(--r-m); background: var(--surface-sunken); transition: box-shadow var(--quick) var(--glide); }
-/* Empty lanes stay a 48px rail so Offer and Interviewing do not take half the board. */
-.board-col.is-empty { flex: 0 0 48px; width: 48px; min-width: 48px; padding: var(--s3) 0; overflow: hidden; }
-.board-col.is-empty .col-head { flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--s3); height: 100%; padding: var(--s2) 0 0; }
-.board-col.is-empty .col-head .num { order: -1; }
-.board-col.is-empty .col-head h2 { writing-mode: vertical-rl; text-orientation: mixed; font: 500 13px/16px var(--font-sans); letter-spacing: 0.04em; }
-.board-col.is-empty .col-help, .board-col.is-empty .cards { display: none; }
+.board-col { flex: 1 1 0; min-width: 120px; min-height: 200px; padding: var(--s3); border-radius: var(--r-m); background: var(--surface-sunken); transition: box-shadow var(--quick) var(--glide); }
+/* Empty lanes stay columns so the name, help, and drop target stay usable. */
+.board-col.is-empty { min-height: 200px; }
+.board-col.is-empty .cards { min-height: 72px; }
 /* dark */ :where([data-theme="dark"]) .board-col { background: var(--surface); }
 .board-col.is-over { box-shadow: 0 0 0 2px var(--light); }
 .col-head { display: flex; justify-content: space-between; align-items: baseline; padding: var(--s1) var(--s2) 0; }
@@ -1207,9 +1204,9 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
   background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 4px 5px; transition: color var(--quick) var(--glide);
 }
 .pcard:hover .pcard-grip { color: var(--text); }
-.pcard a { font-weight: 500; text-decoration: none; }
+.pcard a { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
 .pcard a:hover { text-decoration: underline; text-decoration-color: var(--light); }
-.pcard-company { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
+.pcard-company { font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); overflow-wrap: anywhere; }
 .pcard-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .pcard .move-to { justify-self: start; }
 .move-to-menu {
@@ -1520,9 +1517,23 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
 @media (max-width: 1180px) {
   .dash-grid, .settings-layout { grid-template-columns: minmax(0, 1fr); }
   .plain { position: static; max-height: none; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .weeks { grid-column: 1 / -1; }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(168px, 1.4fr); gap: var(--s4); margin-bottom: var(--s5); }
+  .stat { gap: var(--s2); min-width: 0; }
+  .stat .eyebrow, .weeks .eyebrow { letter-spacing: 0.06em; }
+  .stat .t-display-m { font-size: 28px; line-height: 32px; }
+  .stat small { font-size: 12px; line-height: 16px; }
+  .weeks { grid-column: auto; min-width: 0; }
+  .weeks figcaption { white-space: nowrap; }
+  .week-bars { height: 40px; }
   .add-row { grid-template-columns: minmax(0, 1fr); }
+}
+/* Short Applications windows keep the board on the first screen. */
+@media (max-width: 1100px), (max-height: 720px) {
+  .applications .page-head { padding-bottom: var(--s4); }
+  .applications .page-head + .character { margin-bottom: var(--s5); }
+  .applications .toolbar { margin-bottom: var(--s4); }
+  .applications .stats { margin-bottom: var(--s4); }
+  .applications .board-new { margin-bottom: var(--s3); }
 }
 @media (max-width: 900px) {
   .field, .key-row { grid-template-columns: minmax(0, 1fr); }
@@ -1553,8 +1564,7 @@ code { font-family: var(--font-mono); font-size: 0.85em; }
   .welcome-body h2 { font-size: 40px; line-height: 44px; }
   .tabs { gap: var(--s5); }
   .board { scroll-snap-type: x mandatory; }
-  .board-col { scroll-snap-align: start; flex-basis: min(220px, 80vw); }
-  .board-col.is-empty { flex-basis: 48px; }
+  .board-col { scroll-snap-align: start; flex-basis: min(220px, 80vw); min-width: min(220px, 80vw); }
   .modal { padding: var(--s6); }
   .sheet-head, .sheet-body, .sheet-foot { padding-left: var(--s5); padding-right: var(--s5); }
 }
