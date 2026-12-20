@@ -128,7 +128,7 @@ export function Keys() {
           <h3 id="ai-tray-title">AI providers</h3>
           <p className="hint">
             Prefer free Convert? Install{" "}
-            <External href="https://ollama.com">Ollama</External>, pull any tool-capable model, Set active below — no API key, nothing leaves this computer.
+            <External href="https://ollama.com">Ollama</External>, pull any tool-capable model, and Set active below: no API key, and nothing leaves this computer.
             Or save a cloud key and Set active. Fit scores and Convert use the active provider.
           </p>
         </div>
