@@ -140,6 +140,27 @@ def test_close_matches_cap_and_one_soft_miss(tmp_path):
     store.close()
 
 
+def test_close_matches_ignore_old_open_rows_without_changing_hits(tmp_path):
+    store = PostingStore(tmp_path / "p.db")
+    cfg = _cfg()
+    cfg["resume"] = {"skills": ["React", "TypeScript", "JavaScript"], "min_skills": 3}
+    rules = Rules(cfg)
+    recent = {"key": "recent", "title": "Frontend Developer", "url": "https://x/recent",
+              "locations": ["Toronto"], "posted": NOW,
+              "text": "Requirements:\nReact and TypeScript for the product UI.\n"}
+    old = [{"key": f"old-{i}", "title": "Frontend Developer", "url": f"https://x/old-{i}",
+            "locations": ["Toronto"], "posted": NOW - dt.timedelta(days=40),
+            "text": "Requirements:\nReact and TypeScript for the product UI.\n"}
+           for i in range(80)]
+    store.save_board("greenhouse:acme", "Acme", "greenhouse", [recent, *old], NOW, complete=True, first_time=False)
+    ranker = Ranker(cfg)
+    found = find_close_matches(store, {}, rules, NOW, ranker=ranker)
+    assert [row["key"] for row in found] == ["recent"]
+    recent_rows = store.open_recent_postings(NOW - dt.timedelta(days=7))
+    assert {row["key"] for row in recent_rows} == {"recent"}
+    store.close()
+
+
 def test_cross_ats_dedup_keeps_two_requisitions_apart():
     text = "Requirements: React and TypeScript for the web app. " * 20
     jobs = [

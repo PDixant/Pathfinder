@@ -243,6 +243,7 @@ def _skill_idf(cfg):
                 continue
         table = skill_idf_table(texts, skills, now)
         set_meta(db, "skill_idf", json.dumps(table))
+        db.commit()
         return table["weights"]
     except (sqlite3.Error, ValueError, TypeError):
         return {}
@@ -1186,8 +1187,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         from .store import PostingStore
         store = PostingStore(db_path(cfg), cfg.get("keep_postings_days", 5))
         try:
-            row = next((r for r in store.open_postings() if r["key"] == key), None)
-            if row is None:
+            row = store.posting(key)
+            if row is None or not store.status_of([key]).get(key):
                 raise HTTPException(404, "That posting is no longer saved.")
             locations = json.loads(row["locations"] or "[]")
             region = Rules(cfg).region_for(locations) or "Remote / Unlisted"
