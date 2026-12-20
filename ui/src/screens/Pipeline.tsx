@@ -103,7 +103,7 @@ export function Pipeline() {
   const fresh = columns.New?.length ?? 0;
   const moveChoices = ["New", ...lanes];
   return (
-    <>
+    <div className="applications">
       <header className="page-head with-tabs">
         <h1>Applications</h1>
         <p className="lede">Where each application stands. Drag a card to another column, or use Move to.</p>
@@ -113,7 +113,7 @@ export function Pipeline() {
           { id: "list", label: "List", count: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "" },
         ]} />
       </header>
-      <hr className="character" style={{ marginBottom: 32 }} />
+      <hr className="character" />
       {view !== "list" && (
         <div className="toolbar" role="search">
           <SearchInput value={text} onChange={setText} label="Search applications"
@@ -207,7 +207,7 @@ export function Pipeline() {
           )}
         </>
       ) : p ? <FollowUps p={p} mode="all" query={text} /> : stats.isPending ? <Skeleton height={160} /> : null}
-    </>
+    </div>
   );
 }
 

@@ -106,8 +106,8 @@ def test_a_run_save_keeps_an_undo_and_an_unrelated_fit_score(cfg):
     assert job["fit"]["verdict"] == "SKIP" and job["notes"] == "run copy"
 
 
-def test_pipeline_board_caps_follow_ups_and_collapses_empty_lanes():
-    """P2.1: at most three follow-ups by default, New off the board, empty lanes are 48px rails."""
+def test_pipeline_board_caps_follow_ups_and_keeps_empty_lanes():
+    """P2.1: at most three follow-ups by default, New off the board, empty lanes stay columns."""
     root = Path(__file__).resolve().parents[1]
     screen = (root / "ui" / "src" / "screens" / "Pipeline.tsx").read_text(encoding="utf-8")
     css = (root / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
@@ -120,7 +120,9 @@ def test_pipeline_board_caps_follow_ups_and_collapses_empty_lanes():
     assert "Draft follow-up" in screen
     assert "Check done" in screen
     assert "ApplicationStatus" not in screen
-    assert re.search(r"\.board-col\.is-empty \{[^}]*flex:\s*0 0 48px", css)
+    assert "flex: 0 0 48px" not in css
+    assert "writing-mode: vertical-rl" not in css
+    assert ".board-col.is-empty" in css
     assert ".stat.is-zero" in css
     assert ".stats .week.is-current .week-bar" in css
 
