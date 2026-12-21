@@ -8,7 +8,7 @@ by [Dixant Patel](https://github.com/PDixant)
 
 **Find new software roles sooner, straight from companies' own job boards, and know which ones are worth your time.**
 
-[![tests](https://github.com/PDixant/findJobApplications/actions/workflows/tests.yml/badge.svg)](https://github.com/PDixant/findJobApplications/actions/workflows/tests.yml)
+[![tests](https://github.com/PDixant/Pathfinder/actions/workflows/tests.yml/badge.svg)](https://github.com/PDixant/Pathfinder/actions/workflows/tests.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-1C4286)
 ![Windows · macOS · Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-34454C)
 [![Design: Kanso and Sandhyā](https://img.shields.io/badge/design-Kanso%20%C2%B7%20Sandhy%C4%81-111314)](docs/design/README.md)
@@ -49,24 +49,24 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 **Windows** — open **PowerShell**, paste, press Enter (downloads `main`, then runs the installer):
 
 ```powershell
-$root = Join-Path $env:USERPROFILE "pathfinder-src"; New-Item -ItemType Directory -Force -Path $root | Out-Null; $zip = Join-Path $env:TEMP "pathfinder.zip"; Invoke-WebRequest -Uri "https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip" -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $root -Force; Set-Location (Join-Path $root "findJobApplications-main"); cmd /c "`"Install Pathfinder.bat`""
+$root = Join-Path $env:USERPROFILE "pathfinder-src"; New-Item -ItemType Directory -Force -Path $root | Out-Null; $zip = Join-Path $env:TEMP "pathfinder.zip"; Invoke-WebRequest -Uri "https://github.com/PDixant/Pathfinder/archive/refs/heads/main.zip" -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $root -Force; Set-Location (Join-Path $root "Pathfinder-main"); cmd /c "`"Install Pathfinder.bat`""
 ```
 
 **Mac or Linux** — open **Terminal**, paste, press Enter (needs **Python 3.10+** on PATH; downloads `main`, then runs `install.sh`):
 
 ```bash
-python3 -c "import io,os,subprocess,urllib.request,zipfile; root=os.path.expanduser('~/pathfinder-src'); os.makedirs(root,exist_ok=True); data=urllib.request.urlopen('https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip').read(); zipfile.ZipFile(io.BytesIO(data)).extractall(root); os.chdir(os.path.join(root,'findJobApplications-main')); subprocess.check_call(['sh','install.sh'])"
+python3 -c "import io,os,subprocess,urllib.request,zipfile; root=os.path.expanduser('~/pathfinder-src'); os.makedirs(root,exist_ok=True); data=urllib.request.urlopen('https://github.com/PDixant/Pathfinder/archive/refs/heads/main.zip').read(); zipfile.ZipFile(io.BytesIO(data)).extractall(root); os.chdir(os.path.join(root,'Pathfinder-main')); subprocess.check_call(['sh','install.sh'])"
 ```
 
-To install a [released version](https://github.com/PDixant/findJobApplications/releases) instead, replace `refs/heads/main` in the URL with `refs/tags/v1.9.0` (or the tag you want).
+To install a [released version](https://github.com/PDixant/Pathfinder/releases) instead, replace `refs/heads/main` in the URL with `refs/tags/v1.9.0` (or the tag you want).
 
 ### Or step by step
 
 **1. Get the code.** Press the green **Code** button above, then **Download ZIP** and unzip it. Or, if you use git:
 
 ```bash
-git clone https://github.com/PDixant/findJobApplications.git
-cd findJobApplications
+git clone https://github.com/PDixant/Pathfinder.git
+cd Pathfinder
 ```
 
 **2. Run the installer.** Double-click **`Install Pathfinder`** (Windows) or run **`sh install.sh`** (Mac/Linux). It sets everything up in a few minutes, installing Python first if your computer needs it. No other tools are needed.
@@ -182,6 +182,28 @@ What went wrong is written to `job_watcher_errors.log` in the Pathfinder folder.
 </details>
 
 <details>
+<summary><b>Updates say "Couldn't reach GitHub"</b></summary>
+<br>
+
+The repository was renamed to Pathfinder on December 21, 2026, and copies installed before then from a ZIP or the one-line command still look for the old name. Quit Pathfinder, open it once with the command below, then press **Settings → Updates → Check for updates** and **Update now**. Later updates work as usual, and your settings, companies and jobs stay where they are.
+
+Windows (PowerShell):
+
+```powershell
+$env:JOBWATCHER_UPDATE_REPO = "PDixant/Pathfinder"; pathfinder
+```
+
+Mac or Linux:
+
+```bash
+JOBWATCHER_UPDATE_REPO=PDixant/Pathfinder pathfinder
+```
+
+Copies made with `git clone` don't need this.
+
+</details>
+
+<details>
 <summary><b>Setup stopped with "Permission denied"</b></summary>
 <br>
 
@@ -213,7 +235,7 @@ Open **Jobs → Found on Google** to see what's leaving jobs out. The usual caus
 
 </details>
 
-**Found a bug, or have an idea?** Under **Help** in the side menu, press **Report a problem** or **Suggest a feature**. The same two are under **?** in the top bar. A problem becomes a [GitHub issue](https://github.com/PDixant/findJobApplications/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
+**Found a bug, or have an idea?** Under **Help** in the side menu, press **Report a problem** or **Suggest a feature**. The same two are under **?** in the top bar. A problem becomes a [GitHub issue](https://github.com/PDixant/Pathfinder/issues), with what you wrote, your app's version and recent log already in it (you see exactly what's included, with keys and your user name taken out), and you add screenshots on GitHub before submitting. An idea becomes one too, where anyone can give it a thumbs up. Both need a free GitHub account; **Copy instead** works without one.
 
 ## Learn more
 
@@ -234,8 +256,8 @@ The **[full guide](docs/GUIDE.md)** covers everything in detail:
 The app is Python (FastAPI, served only on your own computer) with a React and TypeScript interface in `ui/`, styled with the [Kanso and Sandhyā](docs/design/README.md) tokens in `ui/src/styles.css`.
 
 ```bash
-git clone https://github.com/PDixant/findJobApplications.git
-cd findJobApplications
+git clone https://github.com/PDixant/Pathfinder.git
+cd Pathfinder
 pip install -r requirements-dev.txt
 python -m pytest -q tests        # fake job boards, no outside requests (tzdata for Windows)
 
