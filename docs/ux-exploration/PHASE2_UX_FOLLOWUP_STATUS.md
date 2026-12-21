@@ -1,0 +1,17 @@
+# Phase 2 UX follow-up: status checkpoint
+
+Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`, stacked on `claude/phase2-ux` (#113 head `d6f817e`). Base `main` at `9e93ebd`. Pipeline PR #111 touches only backend files, so it has no UI overlap with this branch.
+
+| Item | State | Notes |
+|---|---|---|
+| A5 Tailor resume terminology | done | UI labels, toasts, hints, server error text; internal names and API paths unchanged |
+| A2 Settings deep links | done | `settingsTarget()` in `settings/chrome.tsx`; tests `test_settings_deep_links_open_their_section` |
+| A1 Connection rows | done | `settings/connections.tsx`; states are Not set up / Key saved, not checked / Found on this computer |
+| A6 Usage this month, Advanced | done | Usage is a Connections section; Advanced holds the settings file tools (removed from the Settings header) |
+| A3 Applications next-date, Board show more | next | |
+| A4 Skills disclosure | pending | |
+| A7 Full-window first run | pending | |
+| A8 Misc gaps | pending | |
+| B1 to B6 | pending | |
+
+Commands run on this checkpoint: `npx tsc --noEmit`, `npm run build`, targeted gate tests (pass), full Python suite (564 passed, 1 skipped). Note: `pytest -k "ai or tailor or convert"` alone fails two `test_server.py` tests on the #113 head too (test-order dependence); the full suite passes.

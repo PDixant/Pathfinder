@@ -20,7 +20,7 @@ const KEY_NOTES: Record<string, string> = {
   BRAVE_API_KEY: "Finds new companies with Brave's web search. About 1,000 free searches a month.",
   SERPAPI_API_KEY: "Finds new companies with Google results. 250 free searches a month.",
   HUNTER_API_KEY: "Finds recruiters' email addresses for Outreach. 50 free credits a month at hunter.io.",
-  ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; your monthly limit is in AI and email.",
+  ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; set your monthly limit under Connections, Models.",
   GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it, then Set active to use Gemini for Tailor resume and fit scores (free tier available).",
   OPENAI_API_KEY: "OpenAI or OpenAI-compatible (OpenRouter, Groq, …). Save it, then Set active to use that provider for Tailor resume and fit scores.",
   GMAIL_ADDRESS: "Only for saving email drafts straight into Gmail. Nothing is ever sent for you.",

@@ -176,7 +176,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             clickable: Boolean(hit && hit.closest(".settings-nav-cat")),
         };
     })""")
-    assert len(cats) == 6, f"Settings categories missing at {size} width: {cats}"  # Search setup left; AI and Keys became Connections
+    assert len(cats) == 7, f"Settings categories missing at {size} width: {cats}"  # Search setup left; AI and Keys became Connections; Advanced added
     clipped = [t for t in cats if not t["inView"] or not t["clickable"]]
     assert not clipped, f"Settings categories clipped or not clickable at {size} width: {clipped}"
 
@@ -1466,7 +1466,7 @@ def test_settings_is_one_grouped_list(apps, pages):
     app.open(page)
     _nav(page, "Settings").click()
     nav = page.get_by_role("navigation", name="Settings")
-    expect(nav.get_by_role("link")).to_have_count(6)
+    expect(nav.get_by_role("link")).to_have_count(7)
     expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
     expect(page.locator(".page-head [role='tablist'], .settings-tabs")).to_have_count(0)
     expect(nav.get_by_role("list", name="Sections in Connections")).to_be_visible()
@@ -1547,3 +1547,60 @@ def test_empty_views_say_what_belongs_there(apps, pages):
     expect(page.get_by_text("Nothing marked Interested", exact=True)).to_be_visible()
     page.get_by_role("button", name="Open To review").click()
     expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
+
+
+def test_settings_deep_links_open_their_section(apps, pages):
+    """A2: ?tab=&section= opens and focuses a section; legacy links still work; unknown values fall back safely."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    nav = page.get_by_role("navigation", name="Settings")
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=connections&section=keys")
+    expect(page.locator("#sec-keys")).to_be_focused()
+    expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=keys")  # the old Keys tab
+    expect(page).to_have_url(re.compile(r"tab=connections"))
+    expect(page.locator("#sec-keys")).to_be_focused()
+    page.evaluate("h => { location.hash = h }", "#/settings?section=runs")  # legacy: section names a category
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=nonsense&section=also-nonsense")
+    expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
+    expect(page.locator("#sec-status")).to_be_visible()
+    page.evaluate("h => { location.hash = h }", "#/settings?section=sec-alerts")  # a section alone finds its category
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    expect(page.locator("#sec-alerts")).to_be_focused()
+    page.evaluate("h => { location.hash = h }", "#/setup?section=order-extras")  # a closed group opens
+    expect(page.locator("#order-extras")).to_have_attribute("open", "")
+    expect(page.locator("#order-extras > summary")).to_be_focused()
+    page.go_back()
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    # scrolling never changes the address
+    url = page.url
+    page.locator(".content").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.wait_for_timeout(200)
+    assert page.url == url
+
+
+def test_connections_rows_say_what_is_known(apps, pages):
+    """A1 and A6: one row per connection in words, Set up jumps to the keys, usage this month and the settings file."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _nav(page, "Settings").click()
+    rows = page.locator(".conn-row")
+    expect(rows).to_have_count(5)
+    web = rows.filter(has_text="Web search")
+    expect(web.locator(".conn-state")).to_have_text("Not set up")
+    expect(rows.filter(has_text="LaTeX").locator(".conn-state")).to_contain_text(re.compile("Found on this computer|Not set up"))
+    web.get_by_role("button", name="Set up Web search").click()
+    expect(page.locator("#sec-keys")).to_be_focused()
+    expect(page.get_by_role("heading", name="Usage this month")).to_be_visible()
+    expect(page.get_by_role("meter", name=re.compile("Web searches"))).to_be_visible()
+    nav = page.get_by_role("navigation", name="Settings")
+    nav.get_by_role("link", name=re.compile("^Advanced")).click()
+    expect(page.get_by_role("heading", name="Settings file")).to_be_visible()
+    expect(page.locator(".settings-forms").get_by_role("button", name="Copy TOML")).to_be_visible()
+    for width in (900, 1000, 1920):
+        page.set_viewport_size({"width": width, "height": 800})
+        nav.get_by_role("link", name=re.compile("^Connections")).click()
+        assert page.locator(".conn-row").first.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), width

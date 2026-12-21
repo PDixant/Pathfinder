@@ -31,6 +31,8 @@ export function railItems(tab: TabId, querying: boolean): { id: string; label: s
     { id: "sec-alerts", label: "Phone alerts" },
   ];
   if (tab === "connections") return [
+    { id: "sec-status", label: "Status" },
+    { id: "sec-usage", label: "Usage this month" },
     { id: "sec-claude", label: "AI help" },
     { id: "sec-ai", label: "Models" },
     { id: "sec-outreach", label: "Recruiter emails" },
@@ -40,6 +42,7 @@ export function railItems(tab: TabId, querying: boolean): { id: string; label: s
   if (tab === "appearance") return [{ id: "sec-appearance", label: "Appearance" }];
   if (tab === "privacy") return [{ id: "sec-privacy", label: "Privacy" }];
   if (tab === "updates") return [{ id: "sec-updates", label: "Updates" }];
+  if (tab === "advanced") return [{ id: "sec-settings-file", label: "Settings file" }];
   return [];
 }
 
@@ -84,11 +87,32 @@ export function SettingsNav({ tabs, tab, querying, hitsByTab, changedIn, section
   );
 }
 
+/** A2: where a Settings or Search setup address points. Precedence: a valid `tab` names the category; otherwise a
+ *  `section` that is itself a category (the legacy alias) does; otherwise the category that owns the section; otherwise
+ *  the first category. A section counts only if the chosen category lists it, given as its id ("sec-keys") or short
+ *  name ("keys"). Anything unknown falls back to the category with no section, never to a blank page. */
+export function settingsTarget(params: URLSearchParams, categories: TabId[]): { tab: TabId; section: string | null } {
+  const tabParam = params.get("tab");
+  const sectionParam = params.get("section");
+  const owns = (t: TabId, sid: string | null) => {
+    if (!sid) return null;
+    const items = railItems(t, false).map((r) => r.id);
+    const id = items.find((x) => x === sid || x === `sec-${sid}` || x === `f-${sid}`);
+    return id ?? null;
+  };
+  let tab: TabId | undefined = categories.find((t) => t === tabParam);
+  if (!tab && sectionParam && categories.includes(sectionParam as TabId)) return { tab: sectionParam as TabId, section: null };
+  if (!tab && sectionParam) tab = categories.find((t) => owns(t, sectionParam));
+  tab = tab ?? categories[0];
+  return { tab, section: owns(tab, sectionParam) };
+}
+
 /** Jump to a section and put keyboard focus on its heading, so Tab continues from there (also below 1180 px, where the
  *  section list scrolls out of view). Motion follows the reduced-motion helper. */
 export function jumpToSection(id: string) {
   const target = document.getElementById(id);
   if (!target) return;
+  if (target instanceof HTMLDetailsElement) target.open = true; // a deep link to a closed group opens it
   scrollToId(id);
   const focusable = target.matches("details") ? target.querySelector<HTMLElement>("summary") : target;
   if (!focusable) return;

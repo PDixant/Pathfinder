@@ -37,8 +37,10 @@ export function canonical(screen: Screen, params: URLSearchParams): Route {
     }
     case "settings": {
       const tab = p.get("tab") ?? p.get("section");
-      if (tab === "jobs") return to("setup", {}, ["tab", "section"]);
-      if (tab === "keys" || tab === "claude") return to("settings", { tab: "connections" }, ["section"]);
+      // A2: ?tab=<category>&section=<section-id> opens a section; Settings validates both against its inventory.
+      // Legacy: ?section=<category> alone still names a category, and the old Keys and Claude tabs open their sections.
+      if (tab === "jobs") return to("setup", {}, p.get("tab") === "jobs" ? ["tab"] : ["tab", "section"]);
+      if (tab === "keys" || tab === "claude") return to("settings", { tab: "connections", section: tab === "keys" ? "sec-keys" : "sec-claude" });
       return to("settings");
     }
     case "applications": {
