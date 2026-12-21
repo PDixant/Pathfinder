@@ -26,6 +26,9 @@ import sys
 import venv
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from jobwatcher.launch_escape import desktop_exec_arg, desktop_path, shell_quote
+
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 NAME = "Pathfinder"
@@ -265,7 +268,7 @@ def install(minimal=False):
         (bundle / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
         (bundle / "Contents" / "Resources").mkdir(parents=True, exist_ok=True)
         launcher = bundle / "Contents" / "MacOS" / "jobwatcher"
-        launcher.write_text(f'#!/bin/sh\ncd "{ROOT}"\nexec "{app_exe}"\n')
+        launcher.write_text(f"#!/bin/sh\ncd {shell_quote(ROOT)}\nexec {shell_quote(app_exe)}\n")
         launcher.chmod(0o755)
         shutil.copy2(icon_png, bundle / "Contents" / "Resources" / "icon.png")
         (bundle / "Contents" / "Info.plist").write_text(
@@ -285,8 +288,8 @@ def install(minimal=False):
         apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications"
         apps.mkdir(parents=True, exist_ok=True)
         entry = apps / "jobwatcher.desktop"
-        entry.write_text(f"[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{app_exe}\"\n"
-                         f"Path={ROOT}\nIcon={icon_png}\nCategories=Office;\nTerminal=false\n")
+        entry.write_text(f"[Desktop Entry]\nType=Application\nName={NAME}\nExec={desktop_exec_arg(app_exe)}\n"
+                         f"Path={desktop_path(ROOT)}\nIcon={desktop_path(icon_png)}\nCategories=Office;\nTerminal=false\n")
         made["shortcuts"].append(str(entry))
         print(f"   {entry}")
         here = ROOT / f"{NAME}.desktop"  # the same launcher, at the top of this folder

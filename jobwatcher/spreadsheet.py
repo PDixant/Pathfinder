@@ -1,5 +1,5 @@
 """Output-only rules for text crossing into a spreadsheet."""
-from urllib.parse import urlsplit
+from .weblinks import is_web_url
 
 
 def append_values(sheet, values):
@@ -25,13 +25,4 @@ def csv_text(value):
 
 def web_link(value):
     """Only intended web destinations become workbook hyperlinks."""
-    if not isinstance(value, str) or any(c.isspace() or ord(c) < 32 or c == "\\" for c in value):
-        return False
-    try:
-        parsed = urlsplit(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
-            return False
-        port = parsed.port  # raises for malformed or out-of-range explicit ports
-        return port is None or port > 0
-    except ValueError:
-        return False
+    return is_web_url(value)

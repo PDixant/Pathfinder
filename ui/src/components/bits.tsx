@@ -1,4 +1,5 @@
 import { logOpen } from "../api";
+import { safeWebUrl } from "../weblinks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 
 // ------------------------------------------------------------------ icons
@@ -324,8 +325,10 @@ export function External({ href, children, className, log }: {
   href: string; children: ReactNode; className?: string; log?: { key: string; place: string };
 }) {
   // pywebview opens target=_blank links in your normal browser. A posting's link also logs the open.
+  const safe = safeWebUrl(href);
+  if (!safe) return <span className={className}>{children}</span>;
   const opened = log ? () => logOpen(log.key, log.place) : undefined;
-  return <a href={href} target="_blank" rel="noreferrer" className={className} onClick={opened} onAuxClick={opened}>{children}</a>;
+  return <a href={safe} target="_blank" rel="noopener noreferrer" className={className} onClick={opened} onAuxClick={opened}>{children}</a>;
 }
 
 /** An empty screen is an invitation: one serif line, one sentence, one button, on the Mesh. */

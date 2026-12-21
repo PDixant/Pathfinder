@@ -9,6 +9,7 @@ import { AddCompanies, CompanyForm } from "./CompanyEditing";
 import { useRunActions } from "../components/RunControls";
 import { go, useRoute } from "../router";
 import { FindingCompanies, siteFor } from "./FindingCompanies";
+import { safeWebUrl } from "../weblinks";
 
 function Result({ result }: { result: string }) {
   const info = resultInfo(result);
@@ -27,8 +28,10 @@ function boardOf(c: Company) {
 }
 
 function SiteLink({ c }: { c: Company }) {
+  const href = safeWebUrl(siteFor(c));
+  if (!href) return null;
   return (
-    <a className="site-link" href={siteFor(c)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+    <a className="site-link" href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
       title={c.home_page ? `Open ${c.home_page}` : `Search the web for ${c.company}`}
       aria-label={c.home_page ? `${c.company} home page` : `Search the web for ${c.company}`}>
       <Icon name={c.home_page ? "external" : "search"} size={14} />

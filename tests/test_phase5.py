@@ -141,7 +141,7 @@ def test_phone_alerts(monkeypatch):
 
     class Reply:
         status_code = 200
-    monkeypatch.setattr(alerts.requests, "post", lambda url, data=None, headers=None, timeout=None: sent.append(
+    monkeypatch.setattr(alerts.requests, "post", lambda url, data=None, headers=None, timeout=None, **kwargs: sent.append(
         (url, data, headers)) or Reply())
     assert alerts.new_matches({"alerts": {"ntfy_topic": ""}}, [{"company": "A", "title": "B"}]) is False
     cfg = {"alerts": {"ntfy_topic": "jobwatcher-abc", "ntfy_server": "https://ntfy.sh"}}

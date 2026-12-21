@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import subprocess
+import tempfile
 import threading
 
 from .base import *  # noqa: F401,F403
@@ -261,8 +262,9 @@ def _key(cfg=None):
 
 def ollama_base(cfg=None):
     """OpenAI-compatible base URL for Ollama (…/v1)."""
+    from .destinations import service_base
     raw = str(((cfg or {}).get("ai") or {}).get("ollama_base") or DEFAULT_OLLAMA_BASE).strip()
-    return (raw or DEFAULT_OLLAMA_BASE).rstrip("/")
+    return service_base(raw, what="The Ollama address", default=DEFAULT_OLLAMA_BASE)
 
 
 def chat_completions_url(cfg=None, provider=None):
@@ -324,7 +326,7 @@ def list_ollama_models(cfg=None, timeout=8):
     """Tags reported by the local Ollama OpenAI-compatible /models endpoint."""
     base = ollama_base(cfg)
     try:
-        r = requests.get(f"{base}/models", timeout=timeout)
+        r = requests.get(f"{base}/models", timeout=timeout, allow_redirects=False)
     except requests.RequestException:
         return []
     if r.status_code >= 400:
@@ -794,7 +796,8 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
     url = chat_completions_url(cfg, "openai")
     try:
         r = requests.post(url, json=body, timeout=timeout, headers={
-            "Authorization": f"Bearer {api_key}", "content-type": "application/json"})
+            "Authorization": f"Bearer {api_key}", "content-type": "application/json"},
+            allow_redirects=provider != "ollama")
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach OpenAI ({exc.__class__.__name__}). Check your connection.") from None
     if r.status_code == 401:
@@ -835,7 +838,8 @@ def _ollama_message(response):
 
 def _post_ollama_chat(cfg, url, body, timeout):
     try:
-        return requests.post(url, json=body, timeout=timeout, headers={"content-type": "application/json"})
+        return requests.post(url, json=body, timeout=timeout, headers={"content-type": "application/json"},
+                             allow_redirects=False)
     except requests.RequestException as exc:
         raise AIProblem(
             f"Could not reach Ollama at {ollama_base(cfg)} ({exc.__class__.__name__}). "
@@ -910,7 +914,7 @@ def test_ollama(cfg=None):
     base = ollama_base(cfg)
     configured = str((cfg.get("ai") or {}).get("model") or "").strip()
     try:
-        r = requests.get(f"{base}/models", timeout=8)
+        r = requests.get(f"{base}/models", timeout=8, allow_redirects=False)
     except requests.RequestException as exc:
         return (False,
                 f"Could not reach Ollama at {base} ({exc.__class__.__name__}). "
@@ -1221,11 +1225,34 @@ def latex_command(name, exe, tex_name):
     return [exe, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_name]
 
 
+_TEX_ENV = {
+    "TEXMF", "TEXMFHOME", "TEXMFVAR", "TEXMFCONFIG", "TEXINPUTS", "BSTINPUTS", "TEXFONTMAPS",
+}
+
+
+def tex_literal(value):
+    """Encode untrusted text so TeX treats it as characters, not commands."""
+    out = []
+    for char in str(value or ""):
+        out.append({
+            "\\": r"\textbackslash{}",
+            "{": r"\{",
+            "}": r"\}",
+            "%": r"\%",
+            "$": r"\$",
+            "#": r"\#",
+            "&": r"\&",
+            "_": r"\_",
+            "^": r"\textasciicircum{}",
+            "~": r"\textasciitilde{}",
+        }.get(char, char))
+    return "".join(out)
+
+
 def _compiler_env():
     """Only what a TeX run needs, without API keys or other secrets from Pathfinder."""
     allowed = {"HOME", "PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME"}
-    env = {k: v for k, v in os.environ.items()
-           if k in allowed or k.startswith(("TEX", "LANG", "LC_")) or k.endswith(("_ROOT", "_TREE"))}
+    env = {k: v for k, v in os.environ.items() if k in allowed or k in _TEX_ENV}
     env.update(openin_any="p", openout_any="p", shell_escape="f")
     return env
 
@@ -1444,7 +1471,7 @@ def retarget_header_locations(tex, locations):
     match = _header_location_match(tex)
     if not match:
         return tex
-    shown = "\\sep ".join(places)
+    shown = "\\sep ".join(tex_literal(place) for place in places)
     if match.group(2).strip() == shown:
         return tex
     return tex[:match.start(2)] + shown + tex[match.end(2):]
@@ -1740,10 +1767,8 @@ def tailor(cfg, key):
     folder = BASE / (cfg["outreach"]["tailored_resumes_folder"] or "resumes")
     folder.mkdir(parents=True, exist_ok=True)
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
-    tex_path = folder / f"{stem}.tex"
     tex = ensure_tex_program_comment(tex)
     tex = stamp_convert_meta(tex, provider=provider, model=model, pages=base_pages)
-    tex_path.write_text(tex, encoding="utf-8")
     pdf_path, made_with, problem = None, None, None
     converted_pages = None
     if _IF_PDFTEX.search(base_tex) and not _IF_PDFTEX.search(tex) and needs_unicode_engine(tex):
@@ -1752,26 +1777,38 @@ def tailor(cfg, key):
     risky = unsafe_tex(tex, base_tex)
     name, exe = compiler(tex)
     if risky:
+        tex_path = folder / f"{stem}.unsafe.tex"
+        tex_path.write_text(tex, encoding="utf-8")
         listed = ", ".join("\\" + r if r != "^^" else "^^ escapes" for r in risky[:4])
         problem = (f"Not turned into a PDF: the tailored resume has commands your base resume doesn't ({listed}), "
-                   "which could read files on your computer or run programs. Open the .tex and check it.")
+                   "which could read files on your computer or run programs. The file was kept aside for review.")
         log.warning("Tailored resume for %s not built: new risky commands %s", job["company"], risky)
-    elif exe:
-        try:
-            pdf_out = folder / f"{stem}.pdf"
-            pdf_out.unlink(missing_ok=True)  # don't treat an old PDF as this compile's output
-            made, completed, fail = _compile_with_fallback(tex, tex_path.name, folder, pdf_out)
-            if made and completed is not None and completed.returncode == 0 and pdf_out.exists():
-                pdf_path, made_with = pdf_out, made
-                converted_pages = pdf_page_count(pdf_out)
-                for leftover in (".aux", ".log", ".out"):
-                    (folder / f"{stem}{leftover}").unlink(missing_ok=True)
-            else:
-                pdf_out.unlink(missing_ok=True)
-                problem = fail or _compile_failure_problem(name, completed, tex)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            (folder / f"{stem}.pdf").unlink(missing_ok=True)
-            problem = f"{name} could not build the PDF ({exc.__class__.__name__})."
+        (folder / f"{stem}.tex").unlink(missing_ok=True)
+        (folder / f"{stem}.pdf").unlink(missing_ok=True)
+    else:
+        tex_path = folder / f"{stem}.tex"
+        tex_path.write_text(tex, encoding="utf-8")
+        (folder / f"{stem}.unsafe.tex").unlink(missing_ok=True)
+        if exe:
+            try:
+                pdf_out = folder / f"{stem}.pdf"
+                pdf_out.unlink(missing_ok=True)  # don't treat an old PDF as this compile's output
+                with tempfile.TemporaryDirectory(prefix="pathfinder-tex-") as tmp:
+                    work = Path(tmp)
+                    work_tex = work / tex_path.name
+                    work_pdf = work / f"{stem}.pdf"
+                    work_tex.write_text(tex, encoding="utf-8")
+                    made, completed, fail = _compile_with_fallback(tex, work_tex.name, work, work_pdf)
+                    if made and completed is not None and completed.returncode == 0 and work_pdf.exists():
+                        shutil.copy2(work_pdf, pdf_out)
+                        pdf_path, made_with = pdf_out, made
+                        converted_pages = pdf_page_count(pdf_out)
+                    else:
+                        pdf_out.unlink(missing_ok=True)
+                        problem = fail or _compile_failure_problem(name, completed, tex)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                (folder / f"{stem}.pdf").unlink(missing_ok=True)
+                problem = f"{name} could not build the PDF ({exc.__class__.__name__})."
     tex = stamp_convert_meta(tex, provider=provider, model=model, pages=converted_pages or base_pages)
     tex_path.write_text(tex, encoding="utf-8")
     drift = layout_drift(base_tex, tex)

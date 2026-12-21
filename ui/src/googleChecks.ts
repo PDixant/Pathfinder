@@ -1,6 +1,7 @@
 import { send } from "./api";
 import { ago } from "./format";
 import { toast } from "./live";
+import { openWebUrl } from "./weblinks";
 
 export type GoogleCheck = {
   id: string;
@@ -48,7 +49,7 @@ export async function openGoogleChecks(ids: string[], checks: GoogleCheck[]) {
     const message = e instanceof Error ? e.message : "Couldn't open your browser.";
     const url = unique.length === 1 ? checks.find((c) => c.id === unique[0])?.url : undefined;
     if (url && message.startsWith("Couldn't open your browser")) {
-      window.open(url, "_blank", "noopener,noreferrer");
+      openWebUrl(url);
       toast("Opened in a new tab.", "good");
       return 1;
     }

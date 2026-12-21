@@ -289,8 +289,9 @@ def merge_people(mine, posted, hit):
             return 9
         if p["source"] == "you":
             return 0
-        if p["email"].lower() in (x.lower() for x in picks):
-            return 2 + picks.index(p["email"])
+        lowered = [x.lower() for x in picks]
+        if p["email"].lower() in lowered:
+            return 2 + lowered.index(p["email"].lower())
         if p["source"] == "posting":
             return 1 if p["kind"] != "team inbox" else 5
         return 6
@@ -655,9 +656,10 @@ def write_drafts(cfg, company, emails, follow_up=False, key=None):
     the job descriptions, under the same rules your Claude agent follows. Saves them as drafts.
     key: write about this match only, whatever its Outreach says."""
     o = _out()
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    if not api_key:
-        raise OutreachProblem("Add your Anthropic API key in Settings, under Keys, to write drafts in the app.")
+    try:
+        ai._key(cfg)
+    except ai.AIProblem as exc:
+        raise OutreachProblem(str(exc)) from None
     if not ai.consented(cfg):
         raise OutreachProblem(ai.CONSENT_NEEDED)
     try:
