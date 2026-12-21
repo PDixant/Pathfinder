@@ -28,7 +28,7 @@ By <a href="https://github.com/PDixant">Dixant Patel</a> · <a href="CHANGELOG.m
 
 **🎯 Search setup**
 
-Choose titles, experience levels and locations. Add a [PDF resume](docs/GUIDE.md#your-resume) to extract skills locally and rank matches.
+Choose titles, experience and locations. Rank matches using skills from a [PDF resume](docs/GUIDE.md#your-resume). Preview changes against saved postings before you save.
 
 </td>
 <td width="50%" valign="top">
@@ -44,7 +44,7 @@ Watch boards such as Greenhouse, Lever, Ashby and Workday. Discover employers in
 
 **🔎 Jobs**
 
-Start in **To review**. Check pay, location and requirements, then mark promising roles **Interested**. Browse **Close matches** or **All saved postings** for more options.
+Start in **To review**. Check pay, location and requirements, then mark promising roles **Interested**. Explore **Close matches**, **Skipped** or **Everything**.
 
 </td>
 <td width="50%" valign="top">
@@ -57,7 +57,7 @@ Revisit **Interested** roles, track applications in **List** or **Board**, and c
 </tr>
 </table>
 
-**Settings and Help** sit at the bottom of the collapsible sidebar. Manage connections, schedules, alerts and appearance there, or report a problem.
+Use **Settings** in the sidebar footer for connections, schedules, alerts and themes. Open **Help** to report a problem.
 
 <details>
 <summary><strong>Where did Today, Pipeline and Analytics go?</strong></summary>
@@ -231,11 +231,12 @@ Choose **Kanso**, **Sandhyā** or **Utthāna** under **Settings → Appearance**
 | Storage | [store.py](jobwatcher/store.py) manages SQLite postings and [tracked.py](jobwatcher/tracked.py) manages tracked jobs. openpyxl writes the Excel tracker. |
 
 ```mermaid
-flowchart LR
+flowchart TB
     UI["Desktop or browser"] -->|Local API| R["Scan runner"]
     CLI["CLI"] --> R
     R --> DB[("SQLite")]
     DB --> X["Excel tracker"]
+    DB --> J["Jobs and applications"]
 ```
 
 **Data location** — Source installs use the project folder by default. The packaged Windows app uses `%APPDATA%\JobWatcher`. Pathfinder creates personal copies of [config.toml](config.toml) and [companies.csv](companies.csv) as `my_settings.toml` and `my_companies.csv`. See [your files](docs/GUIDE.md#your-files).
