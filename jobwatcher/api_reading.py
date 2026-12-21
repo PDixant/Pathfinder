@@ -18,7 +18,7 @@ from .runstate import CLOCKS, clocks
 from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
-from .counts import match_counts, your_matches_count
+from .counts import issue_count, match_counts, needs_you_count, new_since, your_matches_count
 from .filters import find_close_matches, level_for
 from .spreadsheet import csv_text
 from . import analytics
@@ -195,6 +195,17 @@ def register(app, ctx):
         open_folder(_srv.BASE)
         return {"folder": str(_srv.BASE)}
 
+    @app.post("/api/jobs/seen")
+    def jobs_seen():
+        """You opened Jobs. Returns the previous time, so this visit can still show what is new since then."""
+        state = load_json(_srv.STATE_PATH, {})
+        previous = state.get("jobs_last_seen")
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+        state["jobs_last_seen"] = now
+        save_json(_srv.STATE_PATH, state)
+        files.forget("state")
+        return {"previous": previous, "now": now}
+
     @app.get("/api/summary")
     def summary():
         cfg = config_or_fail()
@@ -222,13 +233,19 @@ def register(app, ctx):
         texts = _job_texts(cfg, jobs)
         counts = match_counts(jobs, texts=texts)
         # Same first copy as GET /api/jobs, so the badge matches the default Your matches table.
-        counts["your_matches"] = your_matches_count(jobs, ranked(cfg, jobs)[3], texts, now)
+        ranks = ranked(cfg, jobs)[3]
+        counts["your_matches"] = your_matches_count(jobs, ranks, texts, now)
+        seen = state.get("jobs_last_seen")
+        counts["last_seen"] = seen
+        counts["new_since_seen"] = new_since(jobs, seen, ranks, texts)
+        counts["needs_you"] = needs_you_count(follow_ups(cfg, jobs), jobs)
+        companies_issues = issue_count(rows, state.get("companies", {}), is_enabled)
         return {
             "last_run": state.get("last_run"), **{name: run_times[name] for name in CLOCKS}, "edits_in": edits_in(cfg),
             "jobs": {**counts,
                      "new_24h": sum(1 for j in jobs.values()
                                     if (parse_date(j.get("found")) or now) > now - dt.timedelta(hours=24))},
-            "companies": {"listed": len(rows), "enabled": enabled, "results": dict(results)},
+            "companies": {"listed": len(rows), "enabled": enabled, "results": dict(results), "issues": companies_issues},
             "postings": saved,
             "usage": {
                 "month": month,
@@ -458,10 +475,10 @@ def register(app, ctx):
     @app.patch("/api/jobs")
     def edit(key: str, body: dict = Body(...)):
         cfg = config_or_fail()
-        changes = {k: body[k] for k in ("status", "notes", "outreach") if k in body}
+        changes = {k: body[k] for k in ("status", "notes", "outreach", "applied") if k in body}
         undo = body.get("undo")
         if (not changes and undo is None) or (changes and "undo" in body):
-            raise HTTPException(400, "Send status, notes or outreach.")
+            raise HTTPException(400, "Send status, notes, outreach or applied.")
         prior_status = None
         if "status" in changes:
             prior = files.jobs(cfg).get(key) or {}
@@ -484,7 +501,7 @@ def register(app, ctx):
                 cfg, prior_status, job.get("status") or "New",
                 had_prior_open=had_open, source=str(body.get("source") or "table"), job_key=key)
         hub.publish("job_changed", {"key": key})
-        return {**{k: job.get(k) for k in ("key", "outreach_sent", "applied", "application_recorded")},
+        return {**{k: job.get(k) for k in ("key", "outreach_sent", "applied", "application_recorded", "status_changed")},
                 "status": job.get("status") or "New", "notes": job.get("notes") or "", "outreach": job.get("outreach") or "",
                 "undo": reverse or None}
 

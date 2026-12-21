@@ -56,6 +56,37 @@ def applications_count(jobs):
     return sum(1 for j in jobs.values() if is_application(j))
 
 
+# Companies whose last read failed. RETRY is a pause, MANUAL and SAME BOARD are choices, not failures.
+FAILED_RESULTS = frozenset(("NO JOBS READ", "NOT FOUND", "ERROR"))
+
+
+def interested_count(jobs):
+    """Interested and still open: the jobs you chose to prepare. Not applications, and never a badge."""
+    return sum(1 for j in jobs.values() if j.get("open") and (j.get("status") or "New") == "Interested")
+
+
+def needs_you_count(due, jobs):
+    """Applications that need you: follow-ups due, plus offers waiting for your answer.
+    There is no interview date in the data, so interviews are not counted here."""
+    return len(due) + sum(1 for j in jobs.values() if (j.get("status") or "New") == "Offer")
+
+
+def issue_count(rows, companies, enabled):
+    """Watched companies whose last read failed."""
+    return sum(1 for r in rows if enabled(r) and (companies.get(r.get("company")) or {}).get("result") in FAILED_RESULTS)
+
+
+def new_since(jobs, seen, ranks=None, texts=None):
+    """To review items found after `seen` (when you last opened Jobs after a run)."""
+    when = parse_date(seen)
+    if when is None:
+        return None
+    repeats = set()
+    if jobs:
+        repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks or {}, texts).items() if first != k}
+    return sum(1 for k, j in jobs.items() if k not in repeats and open_unacted(j) and (parse_date(j.get("found")) or when) > when)
+
+
 def match_counts(jobs, ranks=None, texts=None, now=None):
     """Canonical counts: open unacted matches (deduped), applications, and tracked totals."""
     ranks = ranks or {}
@@ -67,6 +98,8 @@ def match_counts(jobs, ranks=None, texts=None, now=None):
     return {
         "tracked": len(jobs),
         "open": open_matches,
+        "to_review": open_matches,
+        "interested": interested_count(jobs),
         "matches": open_matches,
         "applications": applications,
         "open_including_applications": sum(1 for j in jobs.values() if j.get("open")),
