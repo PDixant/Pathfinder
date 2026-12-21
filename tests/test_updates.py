@@ -80,6 +80,17 @@ def _publish(maintainer, **files):
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
 
 
+def test_diverged_clone_never_links_to_a_local_commit(github):
+    mine, maintainer = github
+    _git(mine, "-c", "user.name=Local", "-c", "user.email=local@example.com",
+         "commit", "--allow-empty", "-qm", "Local work")
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    info = updates.check("0.6.0", force=True)
+    assert info["newer"] and not info["can_update"]
+    assert info["url"] is None and info["target"] is None
+    assert "each have new commits" in info["problem"]
+
+
 def _kept(mine):
     return {str(p.relative_to(d)).replace("\\", "/"): p.read_text()
             for d in mine.glob("*.your-edits") for p in d.rglob("*") if p.is_file()}
@@ -565,6 +576,43 @@ def test_clones_from_before_the_repository_was_renamed_still_update(monkeypatch)
     monkeypatch.setattr(updates, "REPO", "someone/fork")  # a fork under test accepts only itself
     assert updates._official_origin("https://github.com/someone/fork.git")
     assert not updates._official_origin("https://github.com/PDixant/findJobApplications")
+
+
+def test_update_override_migrates_only_known_names():
+    assert updates._update_repo(" pdixant/findjobapplications/ ") == "PDixant/Pathfinder"
+    assert updates._update_repo("") == updates.OFFICIAL_REPO
+    assert updates._update_repo("someone/fork") == "someone/fork"
+
+
+@pytest.mark.parametrize("prefix", ["https://github.com/", "git@github.com:", "ssh://git@github.com/"])
+def test_legacy_clone_fetches_current_repo_directly(monkeypatch, prefix):
+    ref = f"refs/remotes/origin/{updates.BRANCH}"
+    def git(*args):
+        result = {"config": prefix + updates.FORMER_REPOS[0] + ".git", "rev-parse": ref}
+        return sp.CompletedProcess(args, 0, result.get(args[0], ""))
+    monkeypatch.setattr(updates, "git", git)
+    assert updates._git_upstream() == (ref, prefix + updates.OFFICIAL_REPO + ".git")
+
+
+@pytest.mark.parametrize("status,problem", [
+    (301, "redirected"), (403, "rate limit"), (429, "rate limit"), (404, "HTTP 404"),
+    (200, "stable release"),
+])
+def test_failed_release_check_is_not_up_to_date(tmp_path, monkeypatch, status, problem):
+    monkeypatch.setattr(updates, "BASE", tmp_path)
+    monkeypatch.setattr(updates, "kind", lambda: "portable")
+    def get(url, **kwargs):
+        assert url == "https://api.github.com/repos/PDixant/Pathfinder/releases/latest"
+        assert kwargs["allow_redirects"] is False
+        reply = Reply({"tag_name": "v1.10.0-beta"})
+        reply.status_code = status
+        reply.headers = {"X-RateLimit-Remaining": "0"}
+        return reply
+    monkeypatch.setattr(updates.requests, "get", get)
+    result = updates.check("1.9.27", force=True)
+    assert problem in result["problem"] and not result["can_update"]
+    fake_github(monkeypatch, {"releases/latest": {"tag_name": "v1.10.0"}})
+    assert updates.check("1.9.27", force=True)["newer"]
 
 
 def test_everything_names_the_same_repository():
