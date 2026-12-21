@@ -201,9 +201,12 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   return chips;
 }
 
-export function Matches({ applied, view = "review" }: { applied: boolean; view?: "review" | "interested" }) {
+export function Matches({ applied, view = "review", since }: {
+  applied: boolean; view?: "review" | "interested" | "skipped"; since?: string | null;
+}) {
   const interestedView = !applied && view === "interested";
-  const label = applied ? "Applied jobs" : interestedView ? "Interested" : "To review";
+  const skippedView = !applied && view === "skipped";
+  const label = applied ? "Applied jobs" : interestedView ? "Interested" : skippedView ? "Skipped" : "To review";
   // R2-06: at 1100 px and below (and beside the job panel) Found and Region fold into Filters (n), so the toolbar keeps one row
   const narrowWindow = useMediaQuery("(max-width: 1100px)");
   const jobs = useJobs();
@@ -249,8 +252,9 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
     const all = jobs.data ?? [];
     if (applied) return all.filter((j) => isApplication(j.status, j.applied, j.application_recorded) || j.key === picked);
     if (interestedView) return all.filter((j) => j.status === "Interested" || decidedHere.has(j.key) || j.key === picked);
+    if (skippedView) return all.filter((j) => j.status === "Skipped" || decidedHere.has(j.key) || j.key === picked);
     return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
-  }, [jobs.data, applied, interestedView, picked, decidedHere]);
+  }, [jobs.data, applied, interestedView, skippedView, picked, decidedHere]);
   const shown = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
     const cutoff = Date.now() - 5 * 86_400_000;
@@ -270,7 +274,7 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
       if (filters.workplace && j.workplace !== filters.workplace) return false;
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
-      if (!interestedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
+      if (!interestedView && !skippedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
         && j.found && Date.parse(j.found) < cutoff) return false;
       if (filters.found === "run" && !fromRun(j.found, lastRun)) return false;
       if (filters.found === "day" && !withinDay(j.found)) return false;
@@ -326,7 +330,7 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
     if (!already && ai.data?.limit) {
       const left = Math.max(0, ai.data.limit - ai.data.used - pending);
       if (left < 1) {
-        toast("No AI requests left this month. Raise the limit under Settings → AI and email → Model.", "bad");
+        toast("No AI requests left this month. Raise the limit under Settings → Connections → Models.", "bad");
         return;
       }
     }
@@ -347,7 +351,7 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
     const fresh = jobs.filter((job) => job.key !== convertState.key && !convertState.queuedKeys.includes(job.key));
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? fresh.length : ai.data.limit - ai.data.used - pending) : fresh.length;
     if (ai.data?.limit && left < fresh.length) {
-      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI and email → Model.`, "bad");
+      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Connections → Models.`, "bad");
       return;
     }
     await convertMany(jobs, {
@@ -509,7 +513,14 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
         <Table key={order} label={label} data={shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
           onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
-          groupOf={order === "found" ? (j) => {
+          groupOf={order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
+            // R4: New since your last check, then Earlier, still to review.
+            const fresh = Boolean(j.found && Date.parse(j.found) > Date.parse(since));
+            const id = fresh ? "since" : "earlier";
+            const count = shown.filter((row) => Boolean(row.found && Date.parse(row.found) > Date.parse(since)) === fresh).length;
+            const at = new Date(since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+            return { id, label: fresh ? `New since ${at}` : "Earlier, still to review", jewel: fresh, detail: n(count) };
+          } : order === "found" ? (j) => {
             const id = foundGroup(j.found, lastRun);
             const group = FOUND_GROUPS.find((item) => item.id === id)!;
             const count = shown.filter((row) => foundGroup(row.found, lastRun) === id).length;
@@ -731,6 +742,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
         const latest = fromRun(job.found, lastRun);
         const pay = job.pay ? formatCompactPay(job.pay) : null;
         const place = job.locations[0] || job.region;
+        // 08 §5.3: pay sits under the role in Compact and Medium, and in its own column from Wide.
+        const payColumn = c.table.getAllLeafColumns().some((col) => col.id === "pay");
         return (
           <span className="cell-stack">
             <span className="cell-main wraps">
@@ -739,7 +752,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
             </span>
             <span className="cell-sub job-sub" title={[job.company, place, pay ? `${pay.range}${pay.unit ? ` ${pay.unit}` : ""}` : "", flagText(job)].filter(Boolean).join(" · ")}>
               <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>
-              {pay && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
+              {pay && !payColumn && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
               <Flags job={job} part="info" />
             </span>
             <Flags job={job} part="warn" />
@@ -803,7 +816,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => <span className="cell-main num">{c.row.original.posted ? ago(c.row.original.posted) : ""}</span>,
     },
     {
-      id: "decide", header: "Decide", size: 260, enableSorting: false,
+      id: "decide", header: "Decide", size: 320, enableSorting: false,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
@@ -837,7 +850,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
                 label={convert.missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
                 reason={convert.missingTex
                   ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-                  : "Convert needs an active AI. Set one under Settings, Keys."}
+                  : "Convert needs an active AI. Set one under Settings, Connections."}
                 actionLabel={convert.missingTex ? "Add resume" : "Add key"}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
                 onClick={() => convert.onConvert(job)}

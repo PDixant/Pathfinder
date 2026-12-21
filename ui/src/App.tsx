@@ -203,7 +203,7 @@ export function App() {
             </div>
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
-          {route.screen === "jobs" && (view === "all" ? <PostingsScreen /> : <JobsScreen view={view === "close" ? "close" : view === "interested" ? "interested" : "jobs"} />)}
+          {route.screen === "jobs" && (view === "all" ? <PostingsScreen /> : <JobsScreen view={view === "close" ? "close" : view === "skipped" ? "skipped" : "jobs"} />)}
           {route.screen === "applications" && (view === "outreach" || view === "stats" ? (
             <>
               <header className="page-head with-tabs">

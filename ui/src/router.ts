@@ -20,6 +20,9 @@ export function canonical(screen: Screen, params: URLSearchParams): Route {
   };
   switch (screen) {
     case "dashboard": return to("jobs");
+    case "jobs":
+      if (p.get("view") === "interested") return to("applications", { view: "list", group: "interested" });
+      return { screen, params: p };
     case "close": return to("jobs", { view: "close" });
     case "postings": return to("jobs", { view: "all" });
     case "google": return to("companies", { tab: "searches" });

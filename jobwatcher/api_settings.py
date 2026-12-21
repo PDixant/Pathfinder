@@ -127,7 +127,23 @@ def register(app, ctx):
             raise HTTPException(400, str(exc)) from None
         return {"explain": describe_config(cfg), "summary": summarize_config(cfg), "searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
                 "toml": text if not changes else new_text,
+                "counts": _preview_counts(cfg) if body.get("counts") else None,
                 **_search_cost(cfg)}
+
+    def _preview_counts(cfg):
+        """D7: the draft against postings already read. None when there is nothing read yet."""
+        from .filters import Rules, preview_counts
+        from .store import PostingStore
+        from .tracked import db_path, load_jobs
+        path = db_path(cfg)
+        if not path.exists():
+            return None
+        store = PostingStore(path, cfg.get("keep_postings_days", 5))
+        try:
+            rules = Rules(cfg)
+            return preview_counts(store, load_jobs(cfg), rules, dt.datetime.now(dt.timezone.utc), rules.max_age)
+        finally:
+            store.close()
 
     @app.post("/api/search/build")
     def build_searches(body: dict = Body(...)):

@@ -496,4 +496,42 @@ def prune_unacted(store, jobs, rules, now, max_age):
     return removed
 
 
+def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):
+    """D7: what a settings draft would do to To review, computed only from postings already read.
+    Leaving: undecided jobs the draft would remove (the re-filter rule, prune_unacted). Appearing: saved open postings
+    not yet in your list that the draft would let in on the next run. Both use check_posting, so the preview says what
+    a save and a run would really do. Stops after `budget` seconds and says so rather than guess."""
+    import time
+    started = time.monotonic()
+    rows = list(store.open_postings())
+    leaving, appearing = [], []
+    leaving_n = appearing_n = 0
+    complete = True
+    for r in rows:
+        if time.monotonic() - started > budget:
+            complete = False
+            break
+        key = r["key"]
+        job = jobs.get(key)
+        if job is not None:
+            if not unacted(job) or not job.get("open"):
+                continue
+            code, detail, _ = check_posting(r, store.text_of, rules, now, max_age, catchup=bool(job.get("catchup")))
+            if code:
+                leaving_n += 1
+                if len(leaving) < show:
+                    leaving.append({"key": key, "title": r["title"], "company": r["company"],
+                                    "why": why_not(code, detail, rules, max_age)})
+            continue
+        code, _, _ = check_posting(r, store.text_of, rules, now, max_age)
+        if not code:
+            appearing_n += 1
+            if len(appearing) < show:
+                appearing.append({"key": key, "title": r["title"], "company": r["company"], "why": "Fits the new settings"})
+    before = sum(1 for j in jobs.values() if j.get("open") and unacted(j) and not j.get("same_as"))
+    return {"complete": complete, "before": before, "after": max(0, before - leaving_n + appearing_n),
+            "leaving": leaving_n, "appearing": appearing_n, "leaving_sample": leaving, "appearing_sample": appearing,
+            "postings_read": len(rows)}
+
+
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

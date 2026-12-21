@@ -12,7 +12,7 @@ export const NAV = {
   how: "How Pathfinder works",
   yourMatches: "To review",
   closeMatches: "Close matches",
-  allPostings: "All saved postings",
+  allPostings: "Everything",
   stats: "Stats",
   outreach: "Outreach",
   watching: "Watching",
@@ -61,7 +61,7 @@ export function yourMatchesCount(summary: Summary | undefined): number | undefin
 export function crumbFor(screen: Screen, params: URLSearchParams): string {
   const view = params.get("view");
   const tab = params.get("tab");
-  if (screen === "jobs") return `${NAV.jobs} / ${view === "close" ? NAV.closeMatches : view === "all" ? NAV.allPostings : NAV.yourMatches}`;
+  if (screen === "jobs") return `${NAV.jobs} / ${view === "close" ? NAV.closeMatches : view === "all" ? NAV.allPostings : view === "skipped" ? "Skipped" : NAV.yourMatches}`;
   if (screen === "applications") {
     if (view === "board") return `${NAV.applications} / Board`;
     if (view === "stats") return `${NAV.applications} / ${NAV.stats}`;

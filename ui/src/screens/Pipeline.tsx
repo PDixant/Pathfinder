@@ -117,7 +117,11 @@ export function Pipeline() {
     <div className="applications">
       <header className="page-head with-tabs">
         <h1>Applications</h1>
-        <p className="lede">Where each application stands. Drag a card to another column, or use Move to. Cards open the job.</p>
+        <p className="lede">{view === "board"
+          ? "Where each application stands. Drag a card to another column, or use Move to. Cards open the job."
+          : view === "interested" ? "Jobs you chose to prepare. Mark one Applied when you send it, and set the date if you applied somewhere else."
+          : view === "followups" ? "Applications waiting on you: follow-ups that are due."
+          : "Every application, newest first. Open one to change its stage or the date you applied."}</p>
         <ApplicationsTabs view={view} pick={pickView} counts={{
           followups: p ? n(dueCount) : "",
           list: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "",
@@ -138,7 +142,6 @@ export function Pipeline() {
       <ErrorNote error={jobs.error ?? stats.error} />
       {view === "interested" ? (
         <>
-          <p className="page-lede applications-lede">Jobs you chose to prepare. Mark one Applied when you send it, and set the date if you applied somewhere else. Nothing here reminds you on its own.</p>
           <Matches applied={false} view="interested" />
         </>
       ) : view === "list" ? <AppliedJobs /> : view === "board" ? (

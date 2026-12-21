@@ -27,7 +27,7 @@ def _open(page, where):
     """Old places, reached the new way."""
     place, view = {"Outreach": ("Applications", "Outreach"), "Stats": ("Applications", "Stats"),
                    "Run log": ("Companies", "Activity"), "Found on Google": ("Companies", "Searches"),
-                   "All saved postings": ("Jobs", "All saved postings")}[where]
+                   "All saved postings": ("Jobs", "Everything")}[where]
     _nav(page, place).click()
     if place == "Applications":
         _apps_tab(page, view).click()
@@ -426,6 +426,10 @@ def test_settings_import_preview_save_and_reload(apps, pages):
         titles.press("Enter")
     assert preview.value.ok
     expect(page.get_by_role("heading", name="In plain words")).to_be_visible()
+    # D7: the draft is previewed against postings already read, and says so.
+    draft = page.get_by_role("region", name=re.compile(r"Preview from postings already read"))
+    expect(draft).to_be_visible()
+    expect(draft.get_by_text(re.compile(r"To review: \d+ now, \d+ with these settings"))).to_be_visible()
     with page.expect_response(_response("settings", "PUT")) as save:
         page.get_by_role("button", name=re.compile(r"^Save (changes|and re-filter)")).click()
     assert save.value.ok
@@ -977,6 +981,7 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
     cases = {
         "#/": "#/jobs", "#/dashboard": "#/jobs", "#/jobs?job=k1": "#/jobs?job=k1",
         "#/close": "#/jobs?view=close", "#/postings": "#/jobs?view=all",
+        "#/jobs?view=interested": "#/applications?view=list&group=interested",
         "#/google": "#/companies?tab=searches", "#/activity": "#/companies?tab=activity",
         "#/companies?c=Maple": "#/companies?c=Maple",
         "#/pipeline": "#/applications?view=board", "#/pipeline?view=board": "#/applications?view=board",
@@ -1054,7 +1059,8 @@ def test_interested_is_a_decision_with_its_own_view(apps, pages):
     assert saved.value.ok and saved.value.json()["status"] == "Interested"
     expect(page.get_by_text(re.compile(r"Press P to prepare it now"))).to_be_visible()
     expect(row.locator(".status-badge", has_text="Interested")).to_be_visible()  # stays in place this visit
-    _tab(page, "Interested").click()
+    _nav(page, "Applications").click()  # Interested jobs wait in Applications (R5d)
+    _apps_tab(page, "Interested").click()
     interested = page.get_by_role("table", name="Interested").get_by_role("row").filter(has_text=TITLE)
     expect(interested).to_be_visible()
     interested.focus()

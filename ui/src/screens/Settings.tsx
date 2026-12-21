@@ -20,7 +20,7 @@ import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
 import { UpdatesPanel } from "../components/Update";
 import {
-  JOB_DAILY, LABELS, PANELS, TABS, placeTabs, droppedSkills, id, matchesWords, removedSkillNote, same,
+  JOB_DAILY, LABELS, PANELS, TABS, placeTabs, droppedSkills, type PreviewCounts, id, matchesWords, removedSkillNote, same,
   skillNames, tidy, type PanelId, type SearchPreview, type SettingsPreview, type TabId,
 } from "./settings/catalog";
 import { LeaveDialog } from "./settings/LeaveDialog";
@@ -97,12 +97,12 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
     if (!dirty) return;
     const request = new AbortController();
     const t = window.setTimeout(() => {
-      api<SettingsPreview>("settings/preview", { method: "POST", body: JSON.stringify({ changes }), signal: request.signal })
+      api<SettingsPreview>("settings/preview", { method: "POST", body: JSON.stringify({ changes, counts: place === "setup" }), signal: request.signal })
         .then((data) => { if (!request.signal.aborted) setPreviewResult({ key: changesKey, data }); })
         .catch((e) => { if (!request.signal.aborted) setPreviewResult({ key: changesKey, error: String(e.message ?? e) }); });
-    }, 400);
+    }, place === "setup" ? 250 : 400); // D7: 250 ms in Search setup
     return () => { window.clearTimeout(t); request.abort(); };
-  }, [changes, changesKey, dirty]);
+  }, [changes, changesKey, dirty, place]);
 
   const value = (section: string, f: SettingField) => (id(section, f.key) in draft ? draft[id(section, f.key)].value : f.value);
   // The search's own title list only matters when it isn't using your job filter's titles.
@@ -513,6 +513,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             </>
           )}
         </div>
+        {place === "setup" && dirty && <DraftPreview counts={preview?.counts} waiting={!preview && !previewError} />}
         {showPlain && (
           <PlainWords summary={preview?.summary ?? settings.data?.summary} saved={settings.data?.summary} dirty={dirty}
             problem={previewError ?? saveError} onSearches={showSearches} />
@@ -536,4 +537,41 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
 const REFILTER_SECTIONS = ["resume", "jobs", "places", "ranking"];
 function refilters(changes: Record<string, unknown>): boolean {
   return REFILTER_SECTIONS.some((section) => Boolean(changes[section]));
+}
+
+/** D7 (08 Task 8): what this draft would do, from postings already read. It cannot know what future searches find. */
+function DraftPreview({ counts, waiting }: { counts?: PreviewCounts | null; waiting: boolean }) {
+  return (
+    <section className="draft-preview" aria-labelledby="draft-preview-title" aria-live="polite">
+      <h2 id="draft-preview-title">Preview <span className="quiet">from postings already read</span></h2>
+      {waiting ? <p className="quiet">Working it out…</p> : !counts ? (
+        <p className="quiet">Nothing has been read yet, so there is nothing to preview. The first run uses these settings.</p>
+      ) : !counts.complete ? (
+        <p className="quiet">Preview unavailable: there are too many saved postings to check quickly. Save to apply it.</p>
+      ) : (
+        <>
+          <p className="draft-preview-counts">
+            <span className="draft-preview-headline">{n(counts.before)} to {n(counts.after)} jobs to review</span>
+            <span className="sr-only">. </span>
+            To review: <strong className="num">{n(counts.before)}</strong> now, <strong className="num">{n(counts.after)}</strong> with these settings.
+            {" "}<span className="draft-preview-delta"><span className="is-up">+{n(counts.appearing)} would appear</span> <span className="is-down">{n(counts.leaving)} would leave</span></span>
+          </p>
+          {counts.leaving > 0 && (
+            <div>
+              <h3>{n(counts.leaving)} would leave when you save</h3>
+              <ul>{counts.leaving_sample.map((j) => <li key={j.key}><strong>{j.title}</strong>, {j.company}. <span className="quiet">{j.why}.</span></li>)}</ul>
+            </div>
+          )}
+          {counts.appearing > 0 && (
+            <div>
+              <h3>{n(counts.appearing)} would appear on the next run</h3>
+              <ul>{counts.appearing_sample.map((j) => <li key={j.key}><strong>{j.title}</strong>, {j.company}</li>)}</ul>
+            </div>
+          )}
+          {!counts.leaving && !counts.appearing && <p className="quiet">No job you already have would change.</p>}
+          <p className="hint">Checked against {n(counts.postings_read)} saved {counts.postings_read === 1 ? "posting" : "postings"}. Searches you add can find jobs this preview cannot know about. Jobs you marked Interested or applied to never leave.</p>
+        </>
+      )}
+    </section>
+  );
 }
