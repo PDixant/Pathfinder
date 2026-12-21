@@ -10,7 +10,7 @@ Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`
 | A6 Usage this month, Advanced | done | Usage is a Connections section; Advanced holds the settings file tools (removed from the Settings header) |
 | A3 Applications next-date, Board show more | done | `screens/jobs/nextDate.ts` from /api/pipeline lists; Board BATCH = 8, urgent first; Applications order remembered separately (`applicationsOrder`) |
 | A4 Skills disclosure | done | `SkillField` in `settings/fields.tsx`: summary line + "Browse suggested skills" (closed when you have skills, open when none) |
-| A7 Full-window first run | pending | |
+| A7 Full-window first run | done | `Welcome.tsx`: Roles (role-group cards over current titles, levels switch), Places, Resume optional; promise aside; focus moves to each step heading; Continue gated on a title and a place |
 | A8 Misc gaps | pending | |
 | B1 to B6 | pending | |
 

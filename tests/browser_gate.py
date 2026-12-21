@@ -187,12 +187,16 @@ def test_first_launch_and_persisted_setup(apps, pages):
     app.open(page)
     welcome = page.get_by_role("dialog", name="Set up Pathfinder")
     expect(welcome).to_be_visible()
-    expect(welcome.get_by_text("Find fresh jobs before everyone else")).to_be_visible()
-    welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="What roles are you looking for, and where?")).to_be_visible()
+    # A7 (E11): a full-window first run in three steps, with the promise beside it
+    expect(welcome.get_by_text(re.compile("Find fresh jobs before everyone else"))).to_be_visible()
+    expect(welcome.get_by_role("heading", name="What roles are you looking for?")).to_be_visible()
+    assert welcome.bounding_box()["width"] >= page.viewport_size["width"] - 1
+    welcome.get_by_role("button", name="Continue").click()
+    expect(welcome.get_by_role("heading", name="Where can you work?")).to_be_visible()
+    expect(welcome.get_by_role("heading", name="Where can you work?")).to_be_focused()
     welcome.get_by_role("button", name="Back").click()
-    expect(welcome.get_by_role("heading", name="Find fresh jobs before everyone else")).to_be_visible()
-    welcome.get_by_role("button", name="Skip setup").click()
+    expect(welcome.get_by_role("heading", name="What roles are you looking for?")).to_be_visible()
+    welcome.get_by_role("button", name="Set up later").click()
     expect(welcome).not_to_be_visible()
     assert not app.api("setup").json()["needed"]
     # First launch must not require a scan to initialize the read-side tables.
@@ -219,9 +223,8 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     page = pages(app)
     app.open(page)
     welcome = page.get_by_role("dialog", name="Set up Pathfinder")
-    welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="What roles are you looking for, and where?")).to_be_visible()
-    welcome.get_by_role("button", name="Next", exact=True).click()
+    welcome.get_by_role("button", name="Continue").click()
+    welcome.get_by_role("button", name="Continue").click()
     expect(welcome.get_by_role("heading", name="Resume, if you have it")).to_be_visible()
     save = welcome.get_by_role("button", name="Save and run the first check")
     endpoint = f"{app.origin}/api/settings"
@@ -1668,3 +1671,35 @@ def test_applications_next_date_order_and_board_batches(apps, pages):
     expect(lane.get_by_role("button", name=re.compile(r"^Show \d+ more"))).to_have_count(0)
     lane.get_by_role("button", name="Show fewer").click()
     expect(lane.locator(".pcard")).to_have_count(8)
+
+
+
+def test_first_run_role_groups_edit_titles_visibly(apps, pages):
+    """A7: role cards add or remove their titles in the visible list, the levels switch edits Skip titles with, and
+    Continue waits for at least one title and one place. Nothing is saved until you choose to."""
+    app = apps(fresh=True)
+    page = pages(app, (1340, 880))
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "PUT" and r.url.endswith("/api/settings") else None)
+    app.open(page)
+    welcome = page.get_by_role("dialog", name="Set up Pathfinder")
+    mobile = welcome.get_by_role("checkbox", name=re.compile("^Mobile"))
+    expect(mobile).not_to_be_checked()
+    mobile.check()
+    titles = welcome.locator(".field-stack").filter(has_text="Your job titles")
+    expect(titles).to_contain_text("React Native")
+    mobile.uncheck()
+    expect(titles).not_to_contain_text("React Native")
+    for card in welcome.locator(".role-card input").all():
+        if card.is_checked():
+            card.uncheck()
+    welcome.locator(".field-stack").filter(has_text="Your job titles").locator("button[aria-label^='Remove']").evaluate_all("bs => bs.forEach(b => b.click())")
+    expect(welcome.get_by_role("button", name="Continue")).to_be_disabled()
+    expect(welcome.get_by_text("Pick a group or add a job title to continue.")).to_be_visible()
+    welcome.get_by_role("checkbox", name=re.compile("^Full stack")).check()
+    expect(welcome.get_by_role("button", name="Continue")).to_be_enabled()
+    levels = welcome.get_by_role("switch", name=re.compile("Leave out levels"))
+    was = levels.is_checked()
+    levels.click()
+    expect(levels).to_be_checked(checked=not was)
+    assert writes == []
