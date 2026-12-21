@@ -11,12 +11,12 @@ Pathfinder stores your job history on your computer. Start scanning without an A
 [![tests](https://github.com/PDixant/Pathfinder/actions/workflows/tests.yml/badge.svg)](https://github.com/PDixant/Pathfinder/actions/workflows/tests.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-315B74?logo=python&logoColor=white)
 ![Windows · macOS · Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-34454C)
-[![Design: Kanso and Sandhyā](https://img.shields.io/badge/design-Kanso%20%C2%B7%20Sandhy%C4%81-111314)](docs/design/README.md)
+[![Design: Kanso and Sandhyā](https://img.shields.io/badge/design-Kanso%20%C2%B7%20Sandhy%C4%81-54485C)](docs/design/README.md)
 [![MIT license](https://img.shields.io/badge/license-MIT-437742)](LICENSE)
 
 **[Quick Start](#quick-start)** • [Features](#features) • [Privacy](#local-data-and-privacy) • [Architecture](#architecture) • [Development](#development) • [Full guide](docs/GUIDE.md)
 
-<sub>By <a href="https://github.com/PDixant">Dixant Patel</a> · <a href="CHANGELOG.md">What’s new</a> · <a href="https://github.com/PDixant/Pathfinder/releases">Releases</a></sub>
+By <a href="https://github.com/PDixant">Dixant Patel</a> · <a href="CHANGELOG.md">What’s new</a> · <a href="https://github.com/PDixant/Pathfinder/releases">Releases</a>
 
 </div>
 
@@ -84,7 +84,47 @@ Use **Python 3.10 or newer**. The interface is already built, so Node.js is only
 
 ### 1. Get the source
 
-[Download main as a ZIP](https://github.com/PDixant/Pathfinder/archive/refs/heads/main.zip) or choose a [source release](https://github.com/PDixant/Pathfinder/releases). Extract it and open the folder containing `install.sh`. To clone with Git, run the following commands.
+Choose **Code → Download ZIP** on [main](https://github.com/PDixant/Pathfinder/tree/main) or download a [source release](https://github.com/PDixant/Pathfinder/releases). Extract the ZIP and open the folder containing `install.sh`.
+
+<details>
+<summary><strong>Download and extract main from a terminal</strong></summary>
+
+These commands create a new `pathfinder-src` folder in your home directory and stop if it already exists. Keep the folder after installing.
+
+**Windows PowerShell**
+
+```powershell
+$root = Join-Path $HOME "pathfinder-src"
+New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+$zip = Join-Path $root "Pathfinder.zip"
+$url = "https://github.com/PDixant/Pathfinder/archive/refs/heads/main.zip"
+Invoke-WebRequest -Uri $url -OutFile $zip -ErrorAction Stop
+Expand-Archive -LiteralPath $zip -DestinationPath $root -ErrorAction Stop
+Set-Location (Join-Path $root "Pathfinder-main")
+```
+
+**macOS and Linux**
+
+```bash
+python3 - <<'PY' && cd "$HOME/pathfinder-src/Pathfinder-main"
+import os
+import urllib.request
+import zipfile
+
+root = os.path.expanduser("~/pathfinder-src")
+os.mkdir(root)
+url = "https://github.com/PDixant/Pathfinder/archive/refs/heads/main.zip"
+archive = os.path.join(root, "Pathfinder.zip")
+urllib.request.urlretrieve(url, archive)
+with zipfile.ZipFile(archive) as source:
+    source.extractall(root)
+print("Extracted to", os.path.join(root,'Pathfinder-main'))
+PY
+```
+
+</details>
+
+Or clone with Git.
 
 ```bash
 git clone https://github.com/PDixant/Pathfinder.git
@@ -192,13 +232,10 @@ Choose **Kanso**, **Sandhyā** or **Utthāna** under **Settings → Appearance**
 
 ```mermaid
 flowchart LR
-    UI["Desktop or browser"] --> API["Local API"]
-    API --> R["Scan runner"]
+    UI["Desktop or browser"] -->|Local API| R["Scan runner"]
     CLI["CLI"] --> R
-    R --> B["Board readers"]
-    B --> DB[("SQLite")]
-    DB --> F["Filter and rank"]
-    F --> X["Excel tracker"]
+    R --> DB[("SQLite")]
+    DB --> X["Excel tracker"]
 ```
 
 **Data location** — Source installs use the project folder by default. The packaged Windows app uses `%APPDATA%\JobWatcher`. Pathfinder creates personal copies of [config.toml](config.toml) and [companies.csv](companies.csv) as `my_settings.toml` and `my_companies.csv`. See [your files](docs/GUIDE.md#your-files).
