@@ -2466,3 +2466,27 @@ def test_opaque_website_job_is_read_and_failed_detail_is_retried(monkeypatch):
     result = website.fetch_website(home)
     assert result["jobs"][0]["title"] == "Frontend Developer"
     assert result["jobs"][0]["text"] == "React"
+
+
+def test_partial_board_cannot_close_existing_postings_even_if_complete_flag_is_set(tmp_path, monkeypatch):
+    from jobwatcher import runner
+    from jobwatcher.filters import Rules
+    from jobwatcher.store import PostingStore
+    now = dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc)
+    cfg = jw.load_config()
+    row = {"company": "Fixture", "region": "Toronto", "board": "lever", "slug": "fixture", "enabled": "yes"}
+    state = {"companies": {}, "resolved": {}, "jobs": {}}
+    store = PostingStore(tmp_path / "coverage.db")
+    try:
+        store.save_board("lever:fixture", "Fixture", "lever", [dict(key="old", title="Engineer", url="https://example.test/job")],
+                         now - dt.timedelta(days=1), True, False)
+        monkeypatch.setattr(runner, "fetch_board", lambda row, *args: {
+            "row": row, "provider": "lever", "res": {"slug": "fixture", "complete": True, "partial": True},
+            "postings": [], "details": 0})
+        _, stats = runner.fetch_all(cfg, state, store, [row], Rules(cfg), now, dt.timedelta(days=1), None, False)
+        assert store.status_of(["old"]) == {"old": True}
+        assert state["companies"]["Fixture"]["coverage"] == "partial"
+        assert state["companies"]["Fixture"]["last_complete"] is None
+        assert stats["coverage_partial"] == 1 and stats["posting_records_received"] == 0
+    finally:
+        store.close()

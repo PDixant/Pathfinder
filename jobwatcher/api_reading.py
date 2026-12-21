@@ -789,6 +789,7 @@ def register(app, ctx):
                         "result": c.get("result", "" if is_enabled(r) else "OFF"), "why": c.get("error", ""),
                         "checked": c.get("checked"), "last_ok": c.get("last_ok"), "partial": bool(c.get("partial")),
                         "snoozed_until": c.get("snoozed_until") if is_enabled(r) else None,
+                        "coverage": c.get("coverage"), "last_complete": c.get("last_complete"),
                         "found_on": c.get("provider") or "",
                         "found_slug": c.get("slug") or "", "open": c.get("open"), "matches": c.get("matches", 0),
                         "pending": r["company"] in pending, "from_config": r.get("region") == "From config file",
