@@ -96,7 +96,7 @@ export function PrivacyUsage() {
       <p className="hint">
         Pathfinder can keep a short, allowlisted log of product events on this computer so Analytics can grow.
         Résumé text, about-me notes, job descriptions, company names, URLs and keys are never stored in it.
-        Sharing a weekly summary is off until you turn it on. Cloud upload to Amplitude is not active yet.
+        Sharing a weekly summary is off until you turn it on. Pathfinder does not upload usage events.
       </p>
       <ErrorNote error={status.error} />
 
@@ -114,7 +114,7 @@ export function PrivacyUsage() {
       <div className="field">
         <div className="field-label">
           <span>Share weekly summary</span>
-          <small>Off by default. When cloud sharing lands, only allowlisted counts and enums leave, never résumé or job text. Preview the JSON first.</small>
+          <small>Off by default. This switch does not upload anything. Preview stays on this computer.</small>
         </div>
         <div className="field-control">
           <Switch aria-label="Share weekly summary" checked={Boolean(data?.share_weekly)} disabled={busy || !data}

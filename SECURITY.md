@@ -19,5 +19,7 @@ Say what you found and how to make it happen. You'll get a reply within a week, 
 - **Websites:** Pathfinder only reads public websites, and refuses addresses on your own network.
 - **Claude** sees a posting, your resume and `about_me.md` only when you turn on AI help, after you agree, and
   postings are marked as untrusted text so instructions inside them aren't followed.
+- **Usage log:** allowlisted product events can stay on this computer for Analytics. Pathfinder does not send
+  those events, the app token, or other keys to Amplitude or another analytics service.
 - **Problem reports** are filled in for you to read before you submit them on GitHub, with keys, passwords and
-  your user name taken out. Pathfinder never sends anything by itself.
+  your user name taken out. Pathfinder never sends a problem report by itself.

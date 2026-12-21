@@ -1,0 +1,122 @@
+"""Phase 0: Amplitude stays off, job opens stay local, secrets stay out of logs."""
+import json
+from unittest.mock import patch
+
+import pytest
+
+from jobwatcher import amplitude_client, telemetry
+from jobwatcher.base import redact, remember_secret
+from jobwatcher.config import load_config
+
+
+fastapi = pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+from jobwatcher.server import create_app  # noqa: E402
+
+
+TOKEN = "phase0-app-token-value"
+EVENTS = "phase0-events-token-value"
+DUMMY_KEY = "synthetic-amplitude-key-not-real"
+JOB_KEY = "greenhouse:acme:phase0"
+
+
+@pytest.fixture
+def cfg():
+    return load_config()
+
+
+@pytest.fixture(autouse=True)
+def clean_telemetry(cfg, monkeypatch):
+    monkeypatch.setenv("AMPLITUDE_API_KEY", DUMMY_KEY)
+    # create_app() would otherwise switch the shared test folder to app edits and
+    # break later Excel-based end-to-end outreach tests.
+    monkeypatch.setattr("jobwatcher.server.use_app_for_edits", lambda cfg: False)
+    telemetry.clear_history(cfg)
+    telemetry.set_options(cfg, local_logging=True, share_weekly=False)
+    yield
+    telemetry.clear_history(cfg)
+
+
+def _open(client, key=JOB_KEY):
+    return client.post("/api/opened", json={"key": key, "place": "matches"})
+
+
+class _Outbound:
+    def __init__(self):
+        self.calls = []
+
+    def track(self, event):
+        self.calls.append(("track", getattr(event, "event_type", None), getattr(event, "device_id", None)))
+
+    def init_client(self, *args, **kwargs):
+        self.calls.append(("init", args, kwargs))
+        raise AssertionError("Amplitude client must not be constructed")
+
+    def urlopen(self, *args, **kwargs):
+        self.calls.append(("urlopen", args, kwargs))
+        raise AssertionError("outbound analytics transport must not run")
+
+
+def _assert_no_amplitude(outbound):
+    assert outbound.calls == []
+    assert amplitude_client.get_client() is None
+    assert amplitude_client.track_event("Job Opened", device_id=TOKEN) is False
+
+
+def test_track_event_is_noop_even_with_key():
+    outbound = _Outbound()
+    with patch("amplitude.Amplitude.__init__", outbound.init_client), \
+            patch("amplitude.Amplitude.track", outbound.track), \
+            patch("urllib.request.urlopen", outbound.urlopen):
+        _assert_no_amplitude(outbound)
+
+
+@pytest.mark.parametrize("local_logging,share_weekly", [
+    (True, False),
+    (False, False),
+    (True, True),
+    (False, True),
+])
+def test_job_open_sends_nothing(cfg, local_logging, share_weekly):
+    telemetry.set_options(cfg, local_logging=local_logging, share_weekly=share_weekly)
+    outbound = _Outbound()
+    with patch("amplitude.Amplitude.__init__", outbound.init_client), \
+            patch("amplitude.Amplitude.track", outbound.track), \
+            patch("urllib.request.urlopen", outbound.urlopen):
+        with TestClient(create_app(TOKEN, events_token=EVENTS), base_url="http://127.0.0.1",
+                        headers={"X-Token": TOKEN}) as client:
+            assert _open(client).json() == {"ok": True}
+            report = client.get("/api/opened").json()
+            assert report["opens"] >= 1
+        _assert_no_amplitude(outbound)
+    preview = telemetry.preview(cfg)
+    blob = json.dumps(preview)
+    assert TOKEN not in blob
+    assert DUMMY_KEY not in blob
+    if local_logging:
+        assert preview["jobs_funnel_week"]["opens_total"] >= 1
+    else:
+        assert preview["jobs_funnel_week"]["opens_total"] == 0
+
+
+def test_create_app_does_not_start_amplitude():
+    outbound = _Outbound()
+    with patch("amplitude.Amplitude.__init__", outbound.init_client), \
+            patch("amplitude.Amplitude.track", outbound.track), \
+            patch("urllib.request.urlopen", outbound.urlopen):
+        with TestClient(create_app(TOKEN, events_token=EVENTS), base_url="http://127.0.0.1",
+                        headers={"X-Token": TOKEN}) as client:
+            assert client.get("/api/telemetry").status_code == 200
+        _assert_no_amplitude(outbound)
+
+
+def test_redact_covers_amplitude_key_and_runtime_tokens(monkeypatch):
+    monkeypatch.setenv("AMPLITUDE_API_KEY", DUMMY_KEY)
+    remember_secret(TOKEN)
+    remember_secret(EVENTS)
+    text = f"opened with {TOKEN} events {EVENTS} key {DUMMY_KEY}"
+    cleaned = redact(text)
+    assert TOKEN not in cleaned
+    assert EVENTS not in cleaned
+    assert DUMMY_KEY not in cleaned
+    assert "****" in cleaned
