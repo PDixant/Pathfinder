@@ -214,6 +214,7 @@ export type AiStatus = {
   key_set: boolean; provider?: string; used: number; limit: number; model: string; score_new_matches: boolean;
   resume_tex: string; resume_tex_found: boolean; latex: string | null; rules_found: boolean;
   unscored: number; scoring: boolean; consented: string | null; automatic_consent: string | null;
+  remote_host?: string | null;
 };
 
 export type FollowUp = { key: string; company: string; title: string; kind: "application" | "email"; days: number };

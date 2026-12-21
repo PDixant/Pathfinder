@@ -265,7 +265,7 @@ class Reply:
         return self._data
 
 
-def fake_hunter(url, params=None, timeout=None):
+def fake_hunter(url, params=None, timeout=None, **kw):
     if url.endswith("domain-search"):
         if params.get("company") == "Known GH":
             return Reply(200, {"data": {"domain": "knowngh.com", "pattern": "{first}", "emails": [

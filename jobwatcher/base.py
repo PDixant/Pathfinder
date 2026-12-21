@@ -666,6 +666,12 @@ class Busy(Exception):
 SECRET_NAMES = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "SERPER_API_KEY", "BRAVE_API_KEY",
                 "SERPAPI_API_KEY", "HUNTER_API_KEY", "GMAIL_APP_PASSWORD", "NTFY_TOPIC", "AMPLITUDE_API_KEY")
 _SECRET_PARAM = re.compile(r"((?:api_key|apikey|token|key|password)=)[^&\s\"']+", re.I)
+# The same values as request headers or in a printed dict, the app's own address, and the shapes of
+# keys this process was never told about (one being tried out, or another process's).
+_SECRET_HEADER = re.compile(r"((?:x-api-key|x-goog-api-key|x-subscription-token|x-token|authorization)"
+                            r"[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic)\s+)?)[^\s\"',;}]+", re.I)
+_SECRET_FRAGMENT = re.compile(r"([#&?]events=)[^&\s\"']+", re.I)
+_SECRET_SHAPE = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,})")
 _RUNTIME_SECRETS = []
 
 
@@ -687,7 +693,9 @@ def redact(text):
                 text = text.replace(value.replace(" ", ""), "****")
     for value in _RUNTIME_SECRETS:
         text = text.replace(value, "****")
-    return _SECRET_PARAM.sub(r"\1****", text)
+    for pattern in (_SECRET_PARAM, _SECRET_HEADER, _SECRET_FRAGMENT):
+        text = pattern.sub(r"\1****", text)
+    return _SECRET_SHAPE.sub("****", text)
 
 
 class Redact(logging.Filter):

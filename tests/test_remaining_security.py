@@ -236,7 +236,7 @@ def test_unsafe_tex_is_quarantined_before_compile(tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "update_job", lambda *a, **k: None)
     monkeypatch.setattr(ai, "compiler", lambda tex=None: ("pdflatex", "/usr/bin/pdflatex"))
     built = []
-    monkeypatch.setattr(ai.subprocess, "run", lambda *a, **k: built.append(a))
+    monkeypatch.setattr(ai, "run_bounded", lambda *a, **k: built.append(a))
     monkeypatch.setattr(ai, "tool_call", lambda payload, timeout=0: {
         "tex": "\\documentclass{article}\\begin{document}\\input{../.env} Built\\end{document}",
         "verdict": "APPLY", "numbers_to_find": []})
