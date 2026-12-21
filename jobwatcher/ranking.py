@@ -243,7 +243,7 @@ def _norm_company(name):
 
 def _norm_url(url):
     parsed = urlparse(url or "")
-    return (parsed.netloc.lower(), parsed.path.rstrip("/").lower())
+    return (parsed.netloc.lower(), parsed.path.rstrip("/"), parsed.query)
 
 
 def simhash(text, bits=64):
@@ -290,6 +290,9 @@ def _same_copy(a, b, texts):
     url_a, url_b = _norm_url(a.get("url")), _norm_url(b.get("url"))
     if url_a[1] and url_a == url_b:
         return True
+    # Description similarity alone cannot identify opaque listings as the same requisition.
+    if not id_a or not id_b:
+        return False
     ha, hb = simhash(texts.get(a["key"]) or ""), simhash(texts.get(b["key"]) or "")
     return bool(ha and hb and _hamming(ha, hb) <= 8)
 
@@ -297,7 +300,8 @@ def _same_copy(a, b, texts):
 def same_job_groups(jobs, ranks, texts=None):
     """Open postings of the same job in one group. The same ATS requisition stays together, including a
     Workday repost, but two requisitions with the same title stay separate. Cross-ATS copies merge
-    only when company, title, location, and description SimHash agree. Returns {key: (first key, copies)}:
+    only when company, title, location and identity evidence agree. Opaque keys require a matching URL.
+    Returns {key: (first key, copies)}:
     the first is the one you acted on, or the best scored, or the newest."""
     texts = texts or {}
     groups = defaultdict(list)
@@ -309,7 +313,7 @@ def same_job_groups(jobs, ranks, texts=None):
         if identity:
             groups[(company, identity)].append(j)
         else:
-            groups[(company, norm_title(j.get("title")))].append(j)
+            groups[(company, ("unverified", j["key"]))].append(j)
     clusters = [list(group) for group in groups.values()]
     changed = True
     while changed:
@@ -319,7 +323,7 @@ def same_job_groups(jobs, ranks, texts=None):
                 continue
             for k in range(i + 1, len(clusters)):
                 right = clusters[k]
-                if right and _same_copy(left[0], right[0], texts):
+                if right and all(_same_copy(a, b, texts) for a in left for b in right):
                     left.extend(right)
                     clusters[k] = []
                     changed = True

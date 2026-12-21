@@ -184,7 +184,8 @@ def check_window(cfg, state, now, since_check, hours):
 # Companies added by a run rather than by you: when one reads the same board as a company of
 # yours, it's the copy.
 ADDED_BY_RUN = ("Found by search", "From open company lists")
-AWAY_RUNS = 3  # reads in a row with no job in your places before such a company is turned off
+AWAY_RUNS = 3  # complete reads with no job in your places before temporarily snoozing
+AWAY_SNOOZE = dt.timedelta(hours=24)
 
 
 def same_board(provider, slug):
@@ -236,6 +237,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
     detections_left = float("inf") if check_all or cap <= 0 else cap
     stats = Counter()
     todo = []
+    place_policy = json.dumps([cfg.get("regions", []), cfg.get("locations_exclude", [])], sort_keys=True)
     enabled_names = {r["company"] for r in rows}
     for r in rows:
         prev = state["companies"].get(r["company"], {})
@@ -250,6 +252,11 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         # asked for, or changed in your company list since it was last tried
         again = verify or everyone or (prev.get("entry") or entry_for(r)) != entry_for(r) \
             or (prev.get("careers_url") or "") != (r.get("careers_url") or "")
+        snoozed_until = parse_date(prev.get("snoozed_until"))
+        if (not again and r.get("region") in ADDED_BY_RUN and snoozed_until and now < snoozed_until
+                and prev.get("snooze_policy") == place_policy):
+            stats["snoozed"] += 1
+            continue
         if missing and not again and last and now - last < recheck:
             stats["skipped"] += 1
             continue
@@ -340,16 +347,16 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             return
         record = {"checked": now.isoformat(), "priority": priority_of(row),
                   "region": row.get("region", ""), "careers_url": row.get("careers_url", ""),
-                  "last_ok": prev.get("last_ok")}  # checked = the last attempt; last_ok = the last good read
+                  "last_ok": prev.get("last_ok"), "last_complete": prev.get("last_complete")}  # last complete unscoped read
         if out.get("deferred"):
             record.update({k: prev[k] for k in ("provider", "slug", "open") if k in prev})
-            record.update(result="RETRY", error=f"Paused: {out['deferred']}. Retried next run.",
+            record.update(result="RETRY", coverage="deferred", error=f"Paused: {out['deferred']}. Retried next run.",
                           before=prev.get("before") if prev.get("result") == "RETRY" else prev.get("result"))
             state["companies"][company] = record
             stats["deferred"] += 1
             return
         if out.get("error"):
-            record.update(result="ERROR", error=str(out["error"])[:200])
+            record.update(result="ERROR", coverage="failed", error=str(out["error"])[:200])
             state["companies"][company] = record
             log.warning("%s: %s", company, out["error"])
             return
@@ -360,7 +367,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             else:
                 why = ("No job board found yet (board names are guessed again once a day). Add the "
                        "careers_url or slug in your company list (Companies screen), or run --find-career-pages.")
-            record.update(result="NOT FOUND", error=why, entry=entry_for(row))
+            record.update(result="NOT FOUND", coverage="unresolved", error=why, entry=entry_for(row))
             state["companies"][company] = record
             if row.get("status") != "not_found":
                 row.update(status="not_found", verified=today)
@@ -378,13 +385,22 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             row.update(board=provider, slug=csv_slug, status="ok", verified=today)
             csv_dirty = True
         board = f"{provider}:{slug}"
+        # A partial flag is incompatible with full-list closure, even if an adapter
+        # accidentally leaves complete=True. Scoped reads retain their existing closure predicate.
+        complete = bool(res.get("complete", True)) and not res.get("partial")
         stats["new_postings"] += store.save_board(board, company, provider, out["postings"], now,
-                                                  res.get("complete", True), board not in known_boards, commit=False,
+                                                  complete, board not in known_boards, commit=False,
                                                   closes=rules.region_for if res.get("places_only") else None,
                                                   keep_keys=tracked)
         stats["fetched"] += 1
         stats["details"] += out["details"]
         nothing_read = provider == "website" and not out["postings"]
+        coverage = ("partial" if not complete else "scoped" if res.get("places_only") else
+                    "empty_verified" if not out["postings"] else "complete")
+        stats["coverage_" + coverage] += 1
+        stats["posting_records_received"] += len(out["postings"])
+        record.update(coverage=coverage, last_complete=now.isoformat() if coverage in ("complete", "empty_verified")
+                      else prev.get("last_complete"))
         record.update(result="NO JOBS READ" if nothing_read else "OK", provider=provider, slug=slug,
                       open=len(out["postings"]), error=res.get("note", ""), partial=bool(res.get("partial")),
                       last_ok=now.isoformat())
@@ -393,17 +409,23 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         if res.get("system"):
             record["system"] = res["system"]
         if row.get("region") in ADDED_BY_RUN and AWAY_RUNS:
-            # A company a run added that never has a job in your places is turned off after a few reads.
-            placed = [p["locations"] for p in out["postings"] if p.get("locations")]
-            away = prev.get("away", 0) + 1 if placed and not any(rules.region_for(l) for l in placed) else 0
-            record["away"] = away
+            # Only a complete, unscoped read with known non-matching locations is evidence
+            # for reducing scan frequency. A partial/unknown read must not snooze a company.
+            postings = out["postings"]
+            placed = [p["locations"] for p in postings if p.get("locations")]
+            away = 0
+            if (res.get("complete", True) and not res.get("partial") and not res.get("places_only")
+                    and placed and len(placed) == len(postings)
+                    and not any(rules.region_for(l) or location_unclear(l, rules) for l in placed)):
+                previous_away = prev.get("away", 0) if prev.get("snooze_policy") == place_policy else 0
+                away = previous_away + 1
+            record.update(away=away, snooze_policy=place_policy, entry=entry_for(row))
             if away >= AWAY_RUNS and is_enabled(row):
-                row["enabled"] = "no"
-                row["notes"] = (f"{row.get('notes') or ''}; " if row.get("notes") else "") + \
-                    f"Turned off {today}: no jobs in your places in {AWAY_RUNS} runs"
-                csv_dirty = True
-                stats["turned_off"] += 1
-                log.info("  TURNED OFF  %s: no jobs in your places in %d runs.", company, AWAY_RUNS)
+                record["snoozed_until"] = (now + AWAY_SNOOZE).isoformat()
+                record["error"] = (record["error"] + " " if record["error"] else "") + \
+                    "No jobs in your places; next automatic check in 24 hours. You can check now."
+                stats["newly_snoozed"] += 1
+                log.info("  SNOOZED  %s: automatic recheck in 24 hours.", company)
         state["companies"][company] = record
 
     def save(batch):
@@ -766,7 +788,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         rows = [r for r in rows if r["company"] in set(only)]
 
     keep_days = float(cfg.get("keep_postings_days", 5))
-    store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days)
+    # 64 MiB compressed untracked open text; tracked descriptions are protected.
+    store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days,
+                         open_text_budget_bytes=64 * 1024 * 1024)
     prepare_catchup(state, store, now)
     share = megabytes = 0
     try:
@@ -840,8 +864,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             store.export_csv(BASE / csv_name, state["jobs"], hours=hours_kept, now=now)
         gone, dropped = store.prune(keep_days, state["jobs"], now)
         if gone or dropped:
-            log.info("Saved postings trimmed to %g days: %d taken-down postings deleted, %d older descriptions "
-                     "dropped (their postings are kept so they never come back as new).", keep_days, gone, dropped)
+            log.info("Saved postings cleanup: %d taken-down postings deleted, %d descriptions evicted "
+                     "under the retention policy (open posting records remain).", gone, dropped)
         share, megabytes = store.free_share()
         saved_total, saved_open = store.counts()
     finally:
@@ -895,8 +919,11 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     open_total = sum(1 for j in state["jobs"].values() if j.get("open"))
     summary.update(
         minutes=round((time.monotonic() - started) / 60, 1), boards_read=stats["fetched"],
-        boards_paused=stats["deferred"], requests=sum(LIMITER.counts.values()),
+        boards_paused=stats["deferred"], boards_snoozed=stats["snoozed"],
+        boards_newly_snoozed=stats["newly_snoozed"], requests=sum(LIMITER.counts.values()),
         by_site=dict(LIMITER.counts.most_common(8)), new_postings=stats["new_postings"],
+        posting_records_received=stats["posting_records_received"],
+        board_coverage={kind: stats["coverage_" + kind] for kind in ("complete", "empty_verified", "scoped", "partial")},
         new_matches=new_jobs, open_matches=open_total, saved_open=saved_open, offline=offline,
         companies=sorted(only) if only is not None and only != "missing" else None)
     log.info("%d new matches, %d open matches in your tracker. Run took %.1f minutes.",

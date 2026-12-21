@@ -14,6 +14,9 @@ _PAGES_LOCK = threading.Lock()  # guards the cache of job pages already read
 PAGE_TIMEOUT = 10  # seconds a careers site gets to start answering, and to keep sending
 PAGE_SECONDS = 20  # and to send one whole page
 SHORT_WAIT = 10  # a site asking for a longer pause than this is left for the next run instead
+PAGE_REFRESH = dt.timedelta(days=1)
+PAGE_RETRY = dt.timedelta(hours=6)
+_GENERIC_JOB_LABEL = re.compile(r"^(?:(?:view|see|read|open|apply(?: for)?|learn)(?:\s+(?:the|this|more|about|now))*(?:\s+(?:job|role|position|opportunity|details|posting))?|(?:job|role|position|opportunity|details|posting)|apply now)$", re.I)
 
 
 def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -411,7 +414,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
     """A company's own careers site. If the page is really a Greenhouse, Lever, Ashby,
     Workable, SmartRecruiters or Workday board, that board is read instead (and the company is
     switched to it). Otherwise job pages that publish standard job details are read, a few new
-    ones per run, and each page only once."""
+    ones per run, with bounded refreshes and retries."""
     careers = url.strip()
     if "://" not in careers:
         careers = "https://" + careers
@@ -468,7 +471,6 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
     cache = SETTINGS.setdefault("website_pages", {})  # shared by worker threads; see _PAGES_LOCK
     # Each careers site gets its own key space, even when two share a host name.
     prefix = f"website:{urlparse(careers).netloc}:{hashlib.sha1(careers.encode()).hexdigest()[:6]}:"
-    max_age = dt.timedelta(days=SETTINGS["window_days"] + 2)
     now = dt.datetime.now(dt.timezone.utc)
 
     def key_for(link):
@@ -508,30 +510,33 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         key = key_for(link)
         if key in jobs:
             continue
-        title = next((t for t in (label, title_from_url(link)) if len(t) > 3 and title_ok(t)), None)
-        if not title:
-            continue  # clearly not a role you want; its page is never downloaded
-        if mod and now - mod > max_age:
-            continue  # last changed before your look-back window, so posted before it too
+        slug_title = title_from_url(link)
+        title = next((t for t in (label, slug_title) if len(t) > 3 and title_ok(t)), None)
+        # Keep known unrelated titles out of the detail queue, but read opaque links.
+        opaque = not slug_title and (not label.strip() or bool(_GENERIC_JOB_LABEL.fullmatch(label.strip())))
+        if not title and not opaque:
+            continue
+        preferred = bool(title)
+        title = title or "Unverified job title"
         with _PAGES_LOCK:
             known = cache.get(key)
-        if known is not None:
-            if known.get("t"):
-                jobs[key] = {"key": key, "title": known["t"], "posted": parse_date(known.get("p")),
-                             "locations": known.get("l") or [], "url": link, "text": None}
-            else:
-                jobs[key] = {"key": key, "title": title, "posted": None, "locations": [], "url": link,
-                             "text": None}
+        placeholder = {"key": key, "title": (known or {}).get("t") or title,
+                       "posted": parse_date((known or {}).get("p")),
+                       "locations": (known or {}).get("l") or [], "url": link, "text": None}
+        checked = parse_date((known or {}).get("checked"))
+        ttl = PAGE_REFRESH if (known or {}).get("t") and not (known or {}).get("retry") else PAGE_RETRY
+        if checked and now - checked < ttl:
+            jobs[key] = placeholder
             continue
-        to_read.append((mod or dt.datetime.min.replace(tzinfo=dt.timezone.utc), link, key, title))
-
-    to_read.sort(reverse=True)  # newest first when the sitemap says when pages changed
+        # Sitemap modification dates determine priority, not eligibility.
+        to_read.append((checked is None, preferred, mod or dt.datetime.min.replace(tzinfo=dt.timezone.utc),
+                        link, key, placeholder, known))
+    to_read.sort(key=lambda entry: entry[:4], reverse=True)
     read = no_data = left = 0
-    fresh = []  # pages read just now
-    for _, link, key, title in to_read:
+    fresh = {}
+    for _, _, _, link, key, placeholder, known in to_read:
         if read >= SETTINGS["site_pages_per_run"]:
-            jobs[key] = {"key": key, "title": title, "posted": None, "locations": [], "url": link,
-                         "text": None}
+            jobs[key] = placeholder
             left += 1
             continue
         try:
@@ -541,32 +546,33 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         except BlockedAddress as exc:
             log.info("Job page skipped: %s", exc)
             continue
-        except RateLimited:  # keep what it did show, and read the rest next run
+        except RateLimited:
             read = SETTINGS["site_pages_per_run"]
-            jobs[key] = {"key": key, "title": title, "posted": None, "locations": [], "url": link, "text": None}
+            jobs[key] = placeholder
             left += 1
             continue
-        except Stopped:  # this site isn't saved, so forget the pages just read or their descriptions are lost
+        except Stopped:
             with _PAGES_LOCK:
-                for k in fresh:
-                    cache.pop(k, None)
+                for k, previous in fresh.items():
+                    if previous is None:
+                        cache.pop(k, None)
+                    else:
+                        cache[k] = previous
             raise
         read += 1
-        fresh.append(key)
+        fresh[key] = known
         found = jobs_on_page(parse_page(got[1]), got[0]) if got else []
         if found:
             j = found[0]
             with _PAGES_LOCK:
                 cache[key] = {"t": j["title"], "p": j["posted"].isoformat() if j["posted"] else None,
-                              "l": j["locations"]}
+                              "l": j["locations"], "checked": now.isoformat()}
             jobs[key] = {**j, "key": key, "url": link}
         else:
             no_data += 1
-            if got:
-                with _PAGES_LOCK:
-                    cache[key] = {}
-            jobs[key] = {"key": key, "title": title, "posted": None, "locations": [], "url": link,
-                         "text": None}
+            with _PAGES_LOCK:
+                cache[key] = {**(known or {}), "checked": now.isoformat(), "retry": True}
+            jobs[key] = placeholder
 
     with _PAGES_LOCK:
         for key in [k for k in cache if k.startswith(prefix) and k not in jobs]:
@@ -587,7 +593,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
                 + (f", {left} more left for the next runs" if left else "") + ".")
     out = [{k: j.get(k) for k in ("key", "title", "locations", "url", "posted", "text")}
            for j in jobs.values()]
-    res = result(careers, out, complete=False, note=note, partial=left > 0)
+    res = result(careers, out, complete=False, note=note, partial=left > 0 or no_data > 0 or any(j.get("title") == "Unverified job title" for j in out))
     if system:
         res["system"] = system
     return res

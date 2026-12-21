@@ -267,7 +267,7 @@ def test_distinct_requisitions_stay_visible_and_known_duplicates_group():
     groups = same_job_groups(jobs, {})
     assert "greenhouse:acme:100" not in groups and "greenhouse:acme:200" not in groups
     assert groups["workday:acme/wd5/Ext:/job/Toronto/Dev_R1"][0] == "workday:acme/wd5/Ext:/job/Toronto/Dev_R1-2"
-    assert groups["a"] == groups["b"] == ("b", 1)
+    assert "a" not in groups and "b" not in groups  # title similarity is not identity
     assert "closed" not in groups
 
 
@@ -278,3 +278,36 @@ def test_adp_duplicate_ids_are_not_a_complete_board(monkeypatch):
             "meta": {"totalNumber": 2}}
     monkeypatch.setattr(systems, "get_json", lambda *args: page)
     assert systems.adp("https://example.test/jobs", "cid", "cc", "en")["complete"] is False
+
+
+def test_opaque_listings_need_identity_evidence_and_keep_query_ids():
+    jobs = [dict(key=key, company="Acme", title="Software Engineer", open=True,
+                 locations=["Toronto"], url=url) for key, url in (
+        ("website:acme:a", "https://acme.example/job?id=1"),
+        ("website:acme:b", "https://acme.example/job?id=2"),
+        ("website:acme:c", "https://acme.example/job?id=1"),
+    )]
+    groups = same_job_groups(jobs, {}, {j["key"]: "Identical boilerplate" for j in jobs})
+    assert "website:acme:b" not in groups
+    assert groups["website:acme:a"] == groups["website:acme:c"]
+
+
+def test_dayforce_unverified_or_duplicate_pages_do_not_close_jobs(monkeypatch):
+    from jobwatcher import systems
+    from types import SimpleNamespace
+    monkeypatch.setattr(systems, "get_json", lambda *args: {"csrfToken": "fixture"})
+    monkeypatch.setattr(systems.LIMITER, "wait", lambda *args: None)
+    monkeypatch.setattr(systems, "unless_stopped", lambda fn: fn())
+    cases = [
+        ({"jobPostings": [{"jobPostingId": "1"}]}, False),
+        ({"jobPostings": [], "maxCount": 0}, True),
+        ({"jobPostings": [{"jobPostingId": "1"}], "maxCount": 1}, True),
+        ({"jobPostings": [{"jobPostingId": "1"}, {"jobPostingId": "1"}], "maxCount": 1}, False),
+        ({"jobPostings": [{"jobPostingId": "1"}], "maxCount": 2}, False),
+    ]
+    for payload, complete in cases:
+        reply = SimpleNamespace(status_code=200, headers={"Content-Type": "application/json"}, json=lambda: payload)
+        monkeypatch.setattr(systems, "session", lambda: SimpleNamespace(post=lambda *a, **kw: reply))
+        res = systems.dayforce("https://example.test/jobs", "https://example.test/jobs", "tenant", "site")
+        assert res["complete"] is complete
+        assert res["partial"] is not complete

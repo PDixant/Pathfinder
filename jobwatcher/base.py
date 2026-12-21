@@ -35,6 +35,7 @@ try:
 except ImportError as exc:  # pragma: no cover
     sys.exit(f"Missing dependency: {exc.name}\nRun: pip install requests openpyxl")
 
+from . import acquisition as _acq
 from .safeweb import (MAX_JSON_BYTES, MAX_PAGE_BYTES, BlockedAddress, TooBig, address_problem, gunzip_capped,  # noqa: F401
                       guard, read_capped)
 
@@ -399,6 +400,7 @@ def _request(method, url, params=None, body=None, retries=3):
     for attempt in range(retries):
         last = attempt == retries - 1
         if site in LIMITER.blocked:
+            _acq.failed("rate_limited")
             raise RateLimited(f"{site} asked to slow down")  # no request sent
         LIMITER.wait(site)
         web = session()
@@ -409,6 +411,7 @@ def _request(method, url, params=None, body=None, retries=3):
                 r = unless_stopped(lambda: web.get(url, params=params, timeout=25, stream=True))
         except requests.RequestException:
             if last:
+                _acq.failed("retryable")
                 raise
             pause(2)
             continue
@@ -417,29 +420,35 @@ def _request(method, url, params=None, body=None, retries=3):
             LIMITER.cool_down(site, retry_after(r))  # every thread holds off this site
             LIMITER.refused(site)
             if last:
+                _acq.failed("rate_limited")
                 raise RateLimited(f"{site} asked to slow down")
             continue
         LIMITER.accepted(site)
         if r.status_code >= 500:
             r.close()
             if last:
+                _acq.failed("retryable")
                 r.raise_for_status()
             pause(5)
             continue
         if r.status_code >= 400:
+            _acq.http_failure(r.status_code)
             r.close()
             return None
         if "json" not in r.headers.get("Content-Type", ""):
             r.close()
             if last:
+                _acq.failed("malformed")
                 return None
             pause(2)
             continue
         try:
             return json.loads(unless_stopped(lambda: read_capped(r, MAX_JSON_BYTES)))
         except TooBig as exc:
+            _acq.failed("malformed")
             raise requests.RequestException(str(exc)) from None
         except ValueError:
+            _acq.failed("malformed")
             return None
     return None
 
@@ -455,6 +464,9 @@ def post_json(url, body, retries=3):
 def result(slug, jobs, host=None, complete=True, note="", partial=False):
     """What reading one board found. partial: some of its jobs could have been missed this run (a list
     not in date order, or careers pages left for the next run); the note says why."""
+    if _acq.current() and any(not (row.get("title") or "").strip() for row in jobs):
+        _acq.current().incomplete = True
+        complete, partial = False, True
     return {"slug": slug, "jobs": jobs, "host": host, "complete": complete, "note": note, "partial": partial}
 
 
@@ -471,54 +483,96 @@ def posting_id(value):
     return None
 
 
-def scan_recent(fetch_page, age_days, key_of, page_size, tolerance=0.05, max_pages=None):
-    """Page through a list that should be newest first, stopping once postings are older than
-    the look-back window. If the list turns out not to be in date order, keep reading up to
-    unsorted_pages so fresh postings further down are not missed.
+def scan_recent(fetch_page, age_days, key_of, page_size, tolerance=0.05, max_pages=None,
+                *, scope="listing", optional_total=False, until_empty=False):
+    """Scan a bounded offset window. Return (items, complete, ordered, pages) or None.
 
-    fetch_page(offset) -> (batch, total) or None; age_days(item) -> days old or None.
-    An omitted continuation total is allowed only if the caller knows the API sends it once.
-    Returns (items, complete, ordered, pages_read) or None if the first page fails."""
-    window = SETTINGS["window_days"]
-    limit = max_pages or SETTINGS["hard_max_pages"]
-    items, offset, total, oldest_so_far, ordered = {}, 0, None, -1.0, True
-    consistent = True
-    for page in range(limit):
-        got = fetch_page(offset)
-        if got is None or not isinstance(got[0], list):
-            return None if page == 0 else (items, False, ordered, page)
-        batch, page_total = got
-        if page == 0:
-            total = listing_total(page_total)
-        elif page_total is not None and listing_total(page_total) != total:
+    Age affects ordering hints only. Offset pages can move between requests, so a
+    resumed batch never authorizes closure, even if its final page reaches the total.
+    Retry from the start after the tail. Persist no IDs, URLs or search terms.
+    """
+    evidence = _acq.current()
+    cursor = evidence.state("offset-v1", scope, page_size) if evidence else {}
+    offset = cursor.get("offset", 0)
+    if type(offset) is not int or not 0 <= offset <= 10_000_000:
+        offset = 0
+    resumed = offset > 0
+    ordered, oldest, items = True, -1.0, {}
+    consistent = not resumed
+    total = cursor.get("expected") if resumed else None
+    limit = min(max_pages or SETTINGS["hard_max_pages"], SETTINGS["hard_max_pages"])
+    pages = 0
+    # Re-read a fresh head when continuing; never skip the continuation on a one-page budget.
+    head = resumed and limit > 1
+    if evidence and resumed:
+        evidence.incomplete = True
+    for _ in range(limit):
+        at = 0 if head else offset
+        try:
+            got = fetch_page(at)
+        except (requests.RequestException, RateLimited) as exc:
+            _acq.failed("rate_limited" if isinstance(exc, RateLimited) else "retryable")
+            if not pages:
+                raise
+            got = None
+        if not got or not isinstance(got[0], list):
+            if evidence and not evidence.failure:
+                _acq.failed("malformed")
+            if cursor.get("retries", 0) >= 2:
+                cursor.clear()  # expired offset
+            else:
+                cursor["retries"] = cursor.get("retries", 0) + 1
+            if not pages:
+                return None
+            break
+        batch, reported = got
+        pages += 1
+        actual = listing_total(reported)
+        if not resumed and pages == 1:
+            total = actual
+        changed = actual != total and not (optional_total and reported is None)
+        if changed or len(batch) > page_size:
             consistent = False
-        if len(batch) > page_size:
-            consistent = False
-        ages = []
-        for item in batch:
-            k = posting_id(key_of(item)) if isinstance(item, dict) else None
-            if k is None or k in items:
-                consistent = False
-            if k is not None:
-                items.setdefault(k, item)
-            if not isinstance(item, dict):
+        invalid = duplicates = 0
+        for row in batch:
+            key = posting_id(key_of(row)) if isinstance(row, dict) else None
+            if key is None:
+                invalid += 1
                 continue
-            a = age_days(item)
-            if a is not None:
-                if a < oldest_so_far - tolerance:  # clearly newer after older: not date-sorted
-                    ordered = False
-                oldest_so_far = max(oldest_so_far, a)
-                ages.append(a)
-        if consistent and total is not None and len(items) == total:
-            return items, True, ordered, page + 1
-        if len(batch) < page_size or (total is not None and offset + len(batch) >= total):
-            return items, False, ordered, page + 1
-        offset += page_size
-        if ordered and ages and ages[-1] > window:
-            return items, False, ordered, page + 1  # everything after this is older still
-        if not ordered and page + 1 >= SETTINGS["unsorted_pages"]:
-            return items, False, ordered, page + 1
-    return items, False, ordered, limit
+            if key in items:
+                duplicates += 1
+                continue
+            items[key] = row
+            age = age_days(row)
+            if age is not None:
+                ordered &= age >= oldest - tolerance
+                oldest = max(oldest, age)
+        if evidence:
+            evidence.page(len(batch), invalid, duplicates, actual)
+        if invalid or duplicates:
+            consistent = False
+        if head:
+            head = False
+            if changed:
+                total = actual
+                offset = len(batch)
+            if not batch or (total is not None and len(batch) >= total):
+                cursor.clear()
+                break
+            continue
+        offset += len(batch)
+        if not batch or (total is not None and offset >= total) or (
+                total is None and not until_empty and len(batch) < page_size):
+            cursor.clear()
+            complete = consistent and (len(items) == total or (until_empty and not batch))
+            return items, complete, ordered, pages
+        if duplicates + invalid == len(batch):
+            cursor.clear()
+            break
+        cursor.update(offset=offset, expected=total, retries=0)
+    if evidence and cursor.get("offset"):
+        evidence.continuation = True
+    return items, False, ordered, pages
 
 
 def scan_note(pages, ordered, complete):

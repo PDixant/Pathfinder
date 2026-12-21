@@ -22,8 +22,10 @@ class PostingStore:
     """Every posting from every board, kept locally in SQLite. Filtering reads from here,
     so changing your rules or re-running the filters never touches the job boards."""
 
-    def __init__(self, path, keep_days=5):
-        self.keep_days = keep_days  # descriptions are kept for postings first seen within this many days
+    def __init__(self, path, keep_days=5, open_text_budget_bytes=None):
+        self.keep_days = keep_days
+        # None retains the explicit legacy age policy for low-level callers.
+        self.open_text_budget_bytes = open_text_budget_bytes
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
@@ -76,7 +78,7 @@ class PostingStore:
             old = existing.get(p["key"])
             body = p.get("text")
             first_seen = parse_date(old["first_seen"]) if old and cutoff else None
-            retain = not (first_seen and first_seen < cutoff) or p["key"] in keep_keys
+            retain = self.open_text_budget_bytes is not None or not (first_seen and first_seen < cutoff) or p["key"] in keep_keys
             # An omitted or blank description isn't evidence that the old one was withdrawn.
             text = zlib.compress(body[:50000].encode("utf-8")) if retain and isinstance(body, str) and body.strip() else None
             checked = stamp if p.get("detail_attempted") else None
@@ -131,6 +133,13 @@ class PostingStore:
             (stamp, stamp),
         ).fetchall()
 
+    def open_inventory_page(self, offset=0, limit=100):
+        """Stable order for a live page of saved open rows."""
+        return self.db.execute(
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+            " text IS NOT NULL AS has_text FROM postings WHERE open=1"
+            " ORDER BY first_seen DESC, key LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+
     def posting(self, key):
         return self.db.execute(
             "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
@@ -179,8 +188,21 @@ class PostingStore:
         self.db.executemany("INSERT OR IGNORE INTO keep (key) VALUES (?)", ((k,) for k in keep_keys))
         gone = self.db.execute("DELETE FROM postings WHERE open=0 AND closed IS NOT NULL AND closed < ?"
                                " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
-        dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
-                                  " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
+        if self.open_text_budget_bytes is None:
+            dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
+                                      " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
+        else:
+            # The budget covers compressed open text, excluding tracked records.
+            dropped = self.db.execute("UPDATE postings SET text=NULL WHERE open=0 AND text IS NOT NULL"
+                                      " AND first_seen < ? AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
+            evict = [r["key"] for r in self.db.execute(
+                "SELECT key FROM (SELECT key, SUM(length(text)) OVER ("
+                " ORDER BY julianday(last_seen) DESC, julianday(first_seen) DESC, key"
+                " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS used"
+                " FROM postings WHERE open=1 AND text IS NOT NULL AND key NOT IN (SELECT key FROM keep))"
+                " WHERE used > ?", (max(0, self.open_text_budget_bytes),))]
+            self.db.executemany("UPDATE postings SET text=NULL WHERE key=?", ((key,) for key in evict))
+            dropped += len(evict)
         self.db.commit()
         # Dropped descriptions can leave a large WAL after the last reader lets go. Truncate it
         # when the checkpoint can finish immediately; a busy app or reader keeps the WAL for later.
