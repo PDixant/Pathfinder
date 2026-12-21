@@ -180,7 +180,7 @@ def github_zip(sha, files, comment=True, top=None):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for name, text in files.items():
-            z.writestr(f"{top or 'findJobApplications-' + sha}/{name}", text)
+            z.writestr(f"{top or 'Pathfinder-' + sha}/{name}", text)
         if comment:
             z.comment = sha.encode()
     return buf.getvalue()
@@ -553,3 +553,28 @@ def test_release_publication_never_replaces_a_newer_version():
     with pytest.raises(ValueError, match="different commit"):
         tool.plan("v1.2.3", sha, sha, {"v1.2.3": other}, {})
     assert tool.plan("v1.2.3", sha, sha, {"v1.2.3": sha}, {"v1.2.3": {"draft": True, "prerelease": False}}) == "manual"
+
+
+def test_clones_from_before_the_repository_was_renamed_still_update(monkeypatch):
+    for name in ("PDixant/Pathfinder", "PDixant/findJobApplications", "pdixant/findjobapplications"):
+        for address in (f"https://github.com/{name}", f"https://github.com/{name}.git", f"git@github.com:{name}.git"):
+            assert updates._official_origin(address), address
+    for address in ("https://github.com/someone/Pathfinder", "https://github.com/PDixant/other",
+                    "https://evil.example/PDixant/Pathfinder", ""):
+        assert not updates._official_origin(address), address
+    monkeypatch.setattr(updates, "REPO", "someone/fork")  # a fork under test accepts only itself
+    assert updates._official_origin("https://github.com/someone/fork.git")
+    assert not updates._official_origin("https://github.com/PDixant/findJobApplications")
+
+
+def test_everything_names_the_same_repository():
+    """The install commands unzip GitHub's download, whose folder is named after the repository."""
+    from jobwatcher.base import APP_REPO_URL
+
+    root = Path(__file__).resolve().parent.parent
+    name = updates.OFFICIAL_REPO.split("/")[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert APP_REPO_URL == f"https://github.com/{updates.OFFICIAL_REPO}"
+    assert f'REPO_URL = "{APP_REPO_URL}"' in (root / "ui" / "src" / "brand.ts").read_text(encoding="utf-8")
+    assert f'(Join-Path $root "{name}-main")' in readme and f"os.path.join(root,'{name}-main')" in readme
+    assert readme.count(f"{APP_REPO_URL}/archive/refs/heads/main.zip") == 2

@@ -978,7 +978,7 @@ def test_feedback_details_leave_out_keys_and_your_name(client, monkeypatch):
             log.unlink(missing_ok=True)
         else:
             log.write_text(before, encoding="utf-8")
-    assert got["repo"] == "PDixant/findJobApplications"
+    assert got["repo"] == "PDixant/Pathfinder"
     assert got["details"].startswith("Pathfinder ") and "System:" in got["details"]
     assert "serper-secret-123456" not in got["log"] and "abcdef123" not in got["log"]
     assert home not in got["log"] and "~/Pathfinder" in got["log"]

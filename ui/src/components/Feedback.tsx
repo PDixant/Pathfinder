@@ -151,7 +151,7 @@ export function HelpButton({ inNav = false, active = false, rail = false }: { in
 function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) {
   const query = useQuery({ queryKey: ["feedback"], queryFn: () => api<Info>("feedback"), staleTime: 0, retry: false });
   // without the app details (the app couldn't read them) a report still works, just without them
-  const info = { ...query, data: query.data ?? (query.isError ? { repo: "PDixant/findJobApplications", details: "", log: "" } : undefined) };
+  const info = { ...query, data: query.data ?? (query.isError ? { repo: "PDixant/Pathfinder", details: "", log: "" } : undefined) };
   const [p, setP] = useState<ProblemFields>({ title: "", what: "", steps: "", expected: "", withDetails: false, withLog: false });
   const [i, setI] = useState<IdeaFields>({ title: "", idea: "", why: "" });
   const first = useRef<HTMLInputElement>(null);
@@ -168,7 +168,7 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
     if (!info.data || !ready) return { link: "", cut: "" as const };
     return kind === "problem" ? problemLink(info.data, p) : ideaLink(info.data, i);
   }, [info.data, ready, kind, p, i]);
-  const repo = info.data?.repo ?? "PDixant/findJobApplications";
+  const repo = info.data?.repo ?? "PDixant/Pathfinder";
 
   return (
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>

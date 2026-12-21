@@ -152,7 +152,7 @@ Want it checking after you close the window? Turn on **Keep running after closin
 
 When a new version is on GitHub, **New version ready** appears at the top right of the app, with what changed. **Update now** downloads it, installs anything new it needs, and reopens Pathfinder on it. **Settings → Updates** shows your version and has **Check for updates**.
 
-After an update, Pathfinder opens with a short note on what's new. Versions are numbered, and each one is also a [release on GitHub](https://github.com/PDixant/findJobApplications/releases).
+After an update, Pathfinder opens with a short note on what's new. Versions are numbered, and each one is also a [release on GitHub](https://github.com/PDixant/Pathfinder/releases).
 
 **Run now** checks first. If GitHub has a newer version, it lists what changed since yours and asks: **Update, then run** installs it, reopens Pathfinder and starts the run by itself, or **Run this version** runs as you are (and doesn't ask again about that version until Pathfinder reopens). Offline, or if GitHub takes more than 10 seconds to answer, the run just starts. Scheduled runs never stop to ask.
 

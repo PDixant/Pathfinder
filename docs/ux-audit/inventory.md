@@ -4,7 +4,7 @@
 
 | Field | Value |
 |---|---|
-| Repository | `PDixant/findJobApplications` |
+| Repository | `PDixant/Pathfinder` |
 | Commit | `18b708683a289a57ac47a9141b230fec304df0a8` (`18b7086`, merge of PR #70) |
 | App version in `pyproject.toml` | 1.9.23 |
 | UI entry | `ui/src/main.tsx` → `ui/src/App.tsx` |

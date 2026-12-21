@@ -8,8 +8,8 @@ problem** or **Suggest a feature**. This page is for changing the code.
 You need Python 3.10 or newer. For interface changes use Node 22.24.0, the version used by CI.
 
 ```
-git clone https://github.com/PDixant/findJobApplications.git
-cd findJobApplications
+git clone https://github.com/PDixant/Pathfinder.git
+cd Pathfinder
 python -m venv .venv
 .venv\Scripts\activate            (Windows)   or   source .venv/bin/activate   (macOS, Linux)
 pip install -r requirements-app.txt -r requirements-dev.txt
