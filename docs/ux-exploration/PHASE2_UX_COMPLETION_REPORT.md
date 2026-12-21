@@ -1,6 +1,6 @@
 # Phase 2 UX completion report
 
-Branch `claude/phase2-ux-finalization`, isolated worktree created from `origin/main` at `ce3dadf` (#113 and #114 merged). Cline's PR #111 and any local recovery work were not opened, read or changed. Open PR #115 (shared tag input) touches `ListField.*`, `tests/browser_gate.py` and `ui_dist`; this branch does not touch `ListField`, appends to the browser gate, and rebuilds `ui_dist` from source.
+Branch `claude/phase2-ux-finalization` (PR #116, draft), isolated worktree in the cloud workspace created from `origin/main` at `ce3dadf` (#113 and #114 merged), later merged with `main` at `8f0a64d` (#115). Cline's PR #111 and any local recovery work on your computer were not opened, read or changed; this workspace has no access to your computer's working trees. This branch does not touch `ListField` (#115), appends to the browser gate, and rebuilds `ui_dist` from source.
 
 ## 1. Source-of-truth contract (written before the change)
 
@@ -70,7 +70,7 @@ Try again only repeats this app's own local reads. Nothing new contacts a provid
 3. Connections states and the alert.
 4. Stats and the sweep (small, mechanical: skeleton only while no error, Try again on local reads).
 
-Overlap: open PR #115 changes `ListField` (not touched here) and also edits `tests/browser_gate.py` and `ui_dist`. Whichever merges second should rebuild `ui_dist` from merged source, not pick a side.
+Overlap: PR #115 (shared tag input) merged into `main` while this PR was open. `main` was merged into this branch (no rebase or force-push); the only conflicts were the generated `ui_dist` files, rebuilt from the merged source. On the merged tree: browser gate 56 passed (this branch's 54 plus #115's two), `pytest tests` 564 passed and 1 skipped, typecheck, pyflakes and diff check clean.
 
 ## 5. Deferred
 
