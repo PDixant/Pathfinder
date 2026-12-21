@@ -16,7 +16,7 @@ button.row:focus-visible { border-radius: var(--r-s); }
 .today-item { display: flex; align-items: center; gap: var(--s4); }
 .today-item .row { flex: 1; min-width: 0; }
 .today-skip { flex: none; }
-.rows.reveal > li { animation: reveal var(--considered) var(--launch) both; animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
+.rows.reveal > li { animation: reveal var(--dur-page) var(--launch) both; animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
 @keyframes reveal { from { opacity: 0; transform: translateY(8px); } }
 
 /* tables: crisp, on the paper itself */
@@ -35,7 +35,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .data td { height: var(--row-h, 52px); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--stroke-control, var(--line-strong)); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
 .data td:has(.application-status) { overflow: visible; }
 .data td:first-child { position: relative; }
-.data tbody tr { transition: background-color var(--quick) var(--glide); }
+.data tbody tr { transition: background-color var(--dur-control) var(--glide); }
 .data tbody tr[tabindex] { cursor: pointer; }
 .data tbody tr:hover { background: var(--fill-chip, var(--surface)); }
 /* dark */ :where([data-theme="dark"]) .data tbody tr:hover { background: var(--fill-highlight, var(--surface-highlight)); }
@@ -188,9 +188,9 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .reading { white-space: pre-wrap; font: 400 16px/24px var(--font-sans); max-width: 68ch; color: var(--text-secondary); }
 
 /* the modal: centred, 560 at most, radius 20, over an ink scrim */
-.scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--s6); background: var(--scrim); animation: fade var(--considered) var(--launch); }
+.scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--s6); background: var(--scrim); animation: fade var(--dur-dialog) var(--launch); }
 @keyframes fade { from { opacity: 0; } }
-.modal { width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: var(--s7); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--e3); animation: rise var(--considered) var(--launch); }
+.modal { width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: var(--s7); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--e3); animation: rise var(--dur-dialog) var(--launch); }
 /* dark */ :where([data-theme="dark"]) .modal { background: var(--surface-raised); }
 .modal h2 { font: 400 32px/38px var(--font-display); margin-bottom: var(--s4); }
 .modal p { color: var(--text-secondary); }

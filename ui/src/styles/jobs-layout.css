@@ -6,7 +6,7 @@
 .jobs-workspace[data-layout].has-inspector:not(.is-sheet) { flex-direction: row; }
 /* Animate only the newly mounted panel's opacity, never the table or the flex basis. */
 @media (prefers-reduced-motion: no-preference) {
-  .jobs-workspace[data-layout] > .quick-view.is-wide { animation: jobs-inspector-in var(--quick) var(--launch) both; }
+  .jobs-workspace[data-layout] > .quick-view.is-wide { animation: jobs-inspector-in var(--dur-panel) var(--launch) both; }
   @keyframes jobs-inspector-in { from { opacity: 0; } to { opacity: 1; } }
 }
 .jobs-workspace[data-layout].has-inspector:not(.is-sheet) > .quick-view.is-wide {

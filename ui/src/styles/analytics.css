@@ -33,7 +33,7 @@
   .hbar-value { grid-column: 2; grid-row: 1; }
 }
 .hbar-fill { position: absolute; inset: 0 auto 0 0; height: 100%; border-radius: 0 4px 4px 0; background: var(--an-count);
-  transition: opacity var(--quick) var(--glide); }
+  transition: opacity var(--dur-control) var(--glide); }
 .hbar-fill.is-total { background: var(--an-total); }
 .hbar-fill.is-yield, .hbar-fill.is-strong { background: var(--an-strong); }
 .hbar-fill.is-tier { background: var(--an-tier); }
