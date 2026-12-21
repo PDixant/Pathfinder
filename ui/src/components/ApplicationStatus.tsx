@@ -44,9 +44,10 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
   const stage = STAGE[current] ?? "";
   const appliedOn = current === "Applied";
   const skippedOn = current === "Skipped";
-  // Later stages use Move. A New row offers Applied and Skip on hover. Once Applied or
-  // Skipped, that sticky pill is the toggle back to New, and the other hover control stays off the row.
-  const showHoverToggles = current === "New";
+  const interestedOn = current === "Interested";
+  // Dec 2026 redesign (08 §3.2): Interested, Applied and Skip are the only row decisions. A decided row shows its
+  // pill, which moves it back to review; Interested still offers Applied and Skip. Later stages use Move.
+  const showHoverToggles = current === "New" || current === "Old";
 
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
@@ -125,25 +126,28 @@ export function ApplicationStatus({ title, status, choices = APPLICATION_STATUSE
 
   return (
     <span className={`application-status status-triage ${current === "New" ? "is-new" : ""} ${open ? "is-open" : ""} ${reveal ? "is-revealed" : ""}`}>
-      {appliedOn ? (
-        <button type="button" className={`status-badge ${stage}`} title="Applied (A)" aria-pressed={appliedOn}
-          aria-label={`${current}, ${title}`} onClick={() => onChange("New")}>{current}</button>
-      ) : skippedOn ? (
-        <button type="button" className={`status-badge ${stage}`} title="Skip (S)" aria-pressed={skippedOn}
-          aria-label={`${current}, skip ${title}`} onClick={() => onChange("New")}>{current}</button>
+      {appliedOn || skippedOn || interestedOn ? (
+        <button type="button" className={`status-badge ${stage}`}
+          title={`${interestedOn ? "Interested (I)" : appliedOn ? "Applied (A)" : "Skip (S)"}. Click to move back to review (U)`}
+          aria-pressed="true" aria-label={skippedOn ? `${current}, skip ${title}` : `${current}, ${title}`}
+          onClick={() => onChange("New")}>{current}</button>
       ) : (
         <span className={`status-badge ${stage}`}>{current}</span>
       )}
       <span className="status-actions">
-        {(showHoverToggles || (reveal && !appliedOn && !skippedOn)) && current !== "Skipped" && (
+        {(showHoverToggles || reveal) && !appliedOn && !skippedOn && !interestedOn && APPLICATION_HISTORY.has(current) === false && (
+          <button type="button" className="status-action is-interested" title="Interested (I)" aria-pressed={interestedOn}
+            aria-label={`Interested, ${title}`} onClick={() => onChange("Interested")}>Interested</button>
+        )}
+        {(showHoverToggles || reveal || interestedOn) && !appliedOn && !skippedOn && !APPLICATION_HISTORY.has(current) && (
           <button type="button" className="status-action" title="Applied (A)" aria-pressed={appliedOn}
-            aria-label={`Applied, ${title}`} onClick={() => onChange(appliedOn ? "New" : "Applied")}>Applied</button>
+            aria-label={`Applied, ${title}`} onClick={() => onChange("Applied")}>Applied</button>
         )}
-        {(showHoverToggles || (reveal && !appliedOn && !skippedOn)) && current !== "Applied" && (
+        {(showHoverToggles || reveal || interestedOn) && !appliedOn && !skippedOn && !APPLICATION_HISTORY.has(current) && (
           <button type="button" className="status-action is-skip" title="Skip (S)" aria-pressed={skippedOn}
-            aria-label={`Skip ${title}`} onClick={() => onChange(skippedOn ? "New" : "Skipped")}>Skip</button>
+            aria-label={`Skip ${title}`} onClick={() => onChange("Skipped")}>Skip</button>
         )}
-        {reveal && (appliedOn || skippedOn) && (
+        {reveal && (appliedOn || skippedOn || interestedOn) && (
           <button type="button" className="text-button status-undo" onClick={() => onChange("New")}>Undo</button>
         )}
         {move}

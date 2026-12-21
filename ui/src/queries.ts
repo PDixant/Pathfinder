@@ -65,6 +65,10 @@ function withServerWrite(job: Job, data: JobWrite, request: EditRequest): Job | 
   const group = request.undo?.group ?? (request.changes && "status" in request.changes ? "status"
     : request.changes && "outreach" in request.changes ? "outreach" : "notes");
   const next = { ...job };
+  if (!request.undo && request.changes && "applied" in request.changes && !("status" in request.changes)) {
+    next.applied = data.applied ?? job.applied;
+    return next;
+  }
   if (group === "status") {
     const expected = request.undo ? request.undo.after.status : request.changes?.status;
     if (job.status !== expected) return null;
@@ -81,6 +85,13 @@ function withServerWrite(job: Job, data: JobWrite, request: EditRequest): Job | 
     next.outreach = data.outreach ?? "";
   }
   return next;
+}
+
+/** The job just marked Interested, for P (Prepare now) while its message is showing. */
+let interested: { key: string; until: number } | null = null;
+function markInterested(key: string) { interested = { key, until: Date.now() + 10_000 }; }
+export function justInterested(): string | null {
+  return interested && interested.until > Date.now() ? interested.key : null;
 }
 
 /** Save a job's Status, Notes or Outreach. The screen updates at once; a refusal puts back only that field. */
@@ -104,6 +115,7 @@ export function useEditJob() {
         for (const k of ["status", "notes", "outreach"] as const) {
           if (k in changes && job[k] === changes[k]) restored[k] = before[k];
         }
+        if ("applied" in changes && job.applied === changes.applied) restored.applied = before.applied;
         return restored;
       }));
       toast(e instanceof Error ? e.message : "The change was not saved.", "bad");
@@ -119,9 +131,20 @@ export function useEditJob() {
       }));
       // Status and Outreach save on one click. Undo restores the exact previous timestamp too.
       if (request.quiet || !data.undo || !title) return;
-      const what = data.undo.group === "status" ? `Status set to ${data.status}` : `Outreach set to ${data.outreach || "none"}`;
       const undo = data.undo;
-      toast(`${what} for ${title}.`, "info", { label: "Undo", run: () => revert({ key: request.key, undo, quiet: true }) });
+      const undoAction = { label: "Undo", run: () => revert({ key: request.key, undo, quiet: true }) };
+      if (request.changes && "applied" in request.changes && !("status" in request.changes)) {
+        toast(`Applied date set to ${String(data.applied ?? "").slice(0, 10)} for ${title}. Follow-ups count from it.`, "info", undoAction);
+        return;
+      }
+      if (data.status === "Interested") {
+        // 08 §6: the hand-off. P prepares it now while this message is up; nothing nags later (proposed default 2).
+        markInterested(request.key);
+        toast(`Interested: ${title}. It waits in Applications until you prepare it. Press P to prepare it now.`, "info", undoAction);
+        return;
+      }
+      const what = data.undo.group === "status" ? `Status set to ${data.status}` : `Outreach set to ${data.outreach || "none"}`;
+      toast(`${what} for ${title}.`, "info", undoAction);
     },
     onSettled: (_data, _error, { changes, undo }) => {
       if (undo || !changes || "status" in changes || "outreach" in changes) {

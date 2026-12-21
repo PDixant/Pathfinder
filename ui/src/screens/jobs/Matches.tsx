@@ -11,7 +11,8 @@ import { toast, useLatestRun } from "../../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
 import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when, withinDay } from "../../format";
-import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
+import { justInterested, loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
+import { columnsFor, useJobsGeometry } from "./layout";
 import { go, useRoute } from "../../router";
 import { useRunActions } from "../../components/RunControls";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../../components/ApplicationStatus";
@@ -110,6 +111,13 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
         search.current?.focus();
         return;
       }
+      if (e.key === "p" || e.key === "P") {
+        const key = justInterested();
+        if (!key) return;
+        e.preventDefault();
+        go("applications", { view: "list", group: "interested", job: key });
+        return;
+      }
       if (e.key === "j" || e.key === "J" || e.key === "k" || e.key === "K") {
         if (!rows.length) return;
         e.preventDefault();
@@ -128,15 +136,30 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
         now.onPeek(job.key);
         return;
       }
+      // 08 §7 keys. I, A and S decide; pressing the same key again, or U, moves it back to review.
+      const undecided = job.status === "New" || job.status === "Old";
+      if (e.key === "i" || e.key === "I") {
+        if (!undecided && job.status !== "Interested") return;
+        e.preventDefault();
+        now.onEdit(job.key, { status: job.status === "Interested" ? "New" : "Interested" });
+        return;
+      }
       if (e.key === "a" || e.key === "A") {
-        if (job.status !== "New" && job.status !== "Old" && job.status !== "Applied" && job.status !== "Skipped") return;
+        if (!undecided && job.status !== "Interested" && job.status !== "Applied" && job.status !== "Skipped") return;
         e.preventDefault();
         now.onEdit(job.key, { status: job.status === "Applied" ? "New" : "Applied" });
         return;
       }
       if (e.key === "s" || e.key === "S") {
+        if (!undecided && job.status !== "Interested" && job.status !== "Skipped") return;
         e.preventDefault();
         now.onEdit(job.key, { status: job.status === "Skipped" ? "New" : "Skipped" });
+        return;
+      }
+      if (e.key === "u" || e.key === "U") {
+        if (job.status !== "Interested" && job.status !== "Skipped" && job.status !== "Applied") return;
+        e.preventDefault();
+        now.onEdit(job.key, { status: "New" });
         return;
       }
       if (e.key === "o" || e.key === "O") {
@@ -178,7 +201,9 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   return chips;
 }
 
-export function Matches({ applied }: { applied: boolean }) {
+export function Matches({ applied, view = "review" }: { applied: boolean; view?: "review" | "interested" }) {
+  const interestedView = !applied && view === "interested";
+  const label = applied ? "Applied jobs" : interestedView ? "Interested" : "To review";
   // R2-06: at 1100 px and below (and beside the job panel) Found and Region fold into Filters (n), so the toolbar keeps one row
   const narrowWindow = useMediaQuery("(max-width: 1100px)");
   const jobs = useJobs();
@@ -218,11 +243,14 @@ export function Matches({ applied }: { applied: boolean }) {
   const orderBy = (by: "match" | "found" | "fit") => { setOrder(by); savePrefs("jobOrder", { by }); };
   const { start, busy } = useRunActions();
 
+  // Decided this visit: the row stays where it was, marked, so nothing jumps under the cursor (08 §6).
+  const [decidedHere, setDecidedHere] = useState<Set<string>>(() => new Set());
   const cohort = useMemo(() => {
     const all = jobs.data ?? [];
-    if (!applied) return all;
-    return all.filter((j) => isApplication(j.status, j.applied, j.application_recorded) || j.key === picked);
-  }, [jobs.data, applied, picked]);
+    if (applied) return all.filter((j) => isApplication(j.status, j.applied, j.application_recorded) || j.key === picked);
+    if (interestedView) return all.filter((j) => j.status === "Interested" || decidedHere.has(j.key) || j.key === picked);
+    return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
+  }, [jobs.data, applied, interestedView, picked, decidedHere]);
   const shown = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
     const cutoff = Date.now() - 5 * 86_400_000;
@@ -242,7 +270,7 @@ export function Matches({ applied }: { applied: boolean }) {
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
       if (filters.workplace && j.workplace !== filters.workplace) return false;
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
-      if (filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
+      if (!interestedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
         && j.found && Date.parse(j.found) < cutoff) return false;
       if (filters.found === "run" && !fromRun(j.found, lastRun)) return false;
       if (filters.found === "day" && !withinDay(j.found)) return false;
@@ -264,9 +292,12 @@ export function Matches({ applied }: { applied: boolean }) {
   const onEdit = editJob.mutate;
   const searchRef = useRef<HTMLInputElement>(null);
   const openJob = useCallback((key: string) => setSelected(key), []);
-  const editStatus = useCallback((key: string, changes: JobEdit) => onEdit({ key, changes }), [onEdit]);
+  const editStatus = useCallback((key: string, changes: JobEdit) => {
+    if ("status" in changes) setDecidedHere((had) => (had.has(key) ? had : new Set(had).add(key)));
+    onEdit({ key, changes });
+  }, [onEdit]);
   useJobsKeyboard({
-    label: applied ? "Applied jobs" : "Your matches",
+    label,
     jobs: jobs.data ?? [],
     selected,
     onPeek: openJob,
@@ -354,7 +385,7 @@ export function Matches({ applied }: { applied: boolean }) {
   const [visibleCols, setVisibleCols] = useState<string[]>(() => loadPrefs("jobColumns", { cols: DEFAULT_JOB_COLUMNS }).cols);
   useEffect(() => savePrefs("jobColumns", { cols: visibleCols }), [visibleCols]);
   const columns = useMemo(
-    () => jobColumns(meta.data, lastRun, (key, changes) => onEdit({ key, changes }), setWriting, withFit, picks, setPicks, {
+    () => jobColumns(meta.data, lastRun, editStatus, setWriting, withFit, picks, setPicks, {
       onConvert: convertResume,
       onOpen: openTailoredResume,
       onPeek: openJob,
@@ -363,15 +394,21 @@ export function Matches({ applied }: { applied: boolean }) {
       ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
       missingAi: Boolean(ai.data && !ai.data.key_set),
-    }, order === "found").filter((column) => !column.id || visibleCols.includes(column.id) || column.id === "pick" || column.id === "title"),
-    [meta.data, lastRun, onEdit, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, visibleCols, order],
+    }, order === "found"),
+    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order],
   );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
     return shown.filter((j) => selectedKeys.has(j.key));
   }, [shown, picks]);
   const job = jobs.data?.find((j) => j.key === selected) ?? null;
-  const foldFilters = Boolean(job) || narrowWindow;
+  // UX-JOBS-001: columns leave the table in code, not by CSS, so a group row's colSpan never counts hidden columns.
+  const geometry = useJobsGeometry(Boolean(job));
+  const shownColumns = useMemo(() => {
+    const ids = columnsFor(geometry.layout, ["pick", ...visibleCols], geometry.contentWidth);
+    return columns.filter((column) => !column.id || ids.has(column.id));
+  }, [columns, geometry.layout, geometry.contentWidth, visibleCols]);
+  const foldFilters = Boolean(job) || narrowWindow || geometry.layout === "compact";
   const about = jobs.data?.find((j) => j.key === writing) ?? null;
   const chips = filterChips(filters, defaults, set);
   const prune = useQuery({ queryKey: ["prune"], queryFn: () => api<{ count: number }>("jobs/prune") });
@@ -385,18 +422,20 @@ export function Matches({ applied }: { applied: boolean }) {
   const closeMessage = useCallback(() => setWriting(null), []);
   const close = () => {
     setSelected(null);
-    if (picked) go(applied ? "applied" : "jobs");
+    if (picked) go(applied ? "applied" : "jobs", interestedView ? { view: "interested" } : {});
   };
 
   return (
     <>
       {consent.dialog}
-      <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
-      <div className="jobs-main">
+      <div className={`jobs-workspace ${job ? "has-inspector" : ""} ${geometry.sheet ? "is-sheet" : ""}`}
+        data-layout={geometry.layout} data-panel={geometry.twoColumn ? "two" : "one"}
+        style={geometry.panel ? { ["--panel-w" as string]: `${geometry.panel}px` } : undefined}>
+      <div className="jobs-main" ref={geometry.list}>
       {!applied && <ScoreUnscored />}
       <div className="toolbar jobs-toolbar" role="search">
         <span className="search-with-key">
-          <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : "Search your matches"}
+          <SearchInput inputRef={searchRef} value={filters.text} onChange={(text) => set({ text })} label={applied ? "Search applications" : interestedView ? "Search interested jobs" : "Search jobs to review"}
             placeholder="Title, company, place or stack" kbd={<Kbd>/</Kbd>} />
         </span>
         {!foldFilters && <>
@@ -465,9 +504,9 @@ export function Matches({ applied }: { applied: boolean }) {
           </Empty>
         )
       ) : (
-        <Table key={order} label={applied ? "Applied jobs" : "Your matches"} data={shown} columns={columns} rowKey={(j) => j.key} selected={selected}
+        <Table key={order} label={label} data={shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
           onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
-          rowClass={(j) => (j.open ? "" : "is-closed")}
+          rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
           groupOf={order === "found" ? (j) => {
             const id = foundGroup(j.found, lastRun);
             const group = FOUND_GROUPS.find((item) => item.id === id)!;
@@ -478,10 +517,10 @@ export function Matches({ applied }: { applied: boolean }) {
       </div>
       <QuickView size="wide" open={Boolean(job)} onClose={close} title={job?.title ?? ""}
         sub={job ? [job.company, job.region, job.posted ? `posted ${ago(job.posted)}` : `found ${ago(job.found)}`].join(" · ") : null}
-        foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => onEdit({ key: job.key, changes })}
+        foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => editStatus(job.key, changes)}
           onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}
           missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />}>
-        {job && <JobDetails job={job} applied={applied} onEdit={(changes) => onEdit({ key: job.key, changes })}
+        {job && <JobDetails job={job} applied={applied} onEdit={(changes) => editStatus(job.key, changes)}
           onMessage={() => setWriting(job.key)} onTurnedOff={close} />}
       </QuickView>
       </div>
@@ -754,7 +793,15 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
     {
-      id: "decide", header: "Decide", size: 214, enableSorting: false,
+      id: "board", header: "Board", accessorFn: (j) => j.provider ?? "", size: 110,
+      cell: (c) => <span className="cell-main board-cell">{c.row.original.provider || ""}</span>,
+    },
+    {
+      id: "posted", header: "Posted", accessorFn: (j) => j.posted ?? "", size: 96,
+      cell: (c) => <span className="cell-main num">{c.row.original.posted ? ago(c.row.original.posted) : ""}</span>,
+    },
+    {
+      id: "decide", header: "Decide", size: 260, enableSorting: false,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
@@ -806,6 +853,20 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
 }
 
 /** The sheet's foot: the one thing to do next, anchored low, and where the application stands. */
+/** D2: when you applied, for applications made outside Pathfinder. Follow-ups count from this date. */
+export function AppliedDate({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) => void }) {
+  const value = (job.applied ?? "").slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <label className="applied-date">
+      <span>Applied on</span>
+      <input type="date" value={value} max={today} aria-describedby={`applied-hint-${job.key}`}
+        onChange={(e) => { if (e.target.value && e.target.value !== value) onEdit({ applied: e.target.value }); }} />
+      <span id={`applied-hint-${job.key}`} className="sr-only">Follow-ups count from this date.</span>
+    </label>
+  );
+}
+
 export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
   job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
 }) {
@@ -813,6 +874,7 @@ export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingT
     <>
       <External href={job.url} className="button primary" log={{ key: job.key, place: "job details" }}>Open the posting <Icon name="external" /></External>
       <StatusSelect reveal job={job} meta={meta} onEdit={onEdit} />
+      {isApplication(job.status, job.applied, job.application_recorded) && job.applied && <AppliedDate job={job} onEdit={onEdit} />}
       <OutreachSelect job={job} meta={meta} onEdit={onEdit} />
       <BlockedAction
         blocked={convertBlocked}
@@ -820,9 +882,9 @@ export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingT
         label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
         reason={missingTex
           ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-          : "Convert needs an active AI. Set one under Settings, Keys."}
+          : "Convert needs an active AI. Set one under Settings, Connections."}
         actionLabel={missingTex ? "Add resume" : "Add key"}
-        onAction={() => go("settings", { tab: missingTex ? "jobs" : "keys" })}
+        onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
         onClick={onConvert}
       >
         Convert

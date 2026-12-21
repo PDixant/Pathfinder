@@ -203,7 +203,7 @@ def test_keyboard_focus_stays_in_the_open_note(tmp_path):
             inspector = page.locator(".quick-view")
             expect(inspector).to_be_visible()
             expect(page.locator(".sheet")).to_have_count(0)
-            expect(page.get_by_role("table", name="Your matches")).to_be_visible()
+            expect(page.get_by_role("table", name="To review")).to_be_visible()
             assert scroller.evaluate("el => el.scrollTop") == before
             notes = page.get_by_role("textbox", name="Your notes")
             notes.click()

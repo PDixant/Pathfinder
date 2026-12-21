@@ -1,0 +1,46 @@
+/* ================================================================ Jobs layout (Dec 2026 redesign, 08 §5)
+   The list chooses its columns in code (screens/jobs/layout.ts); nothing here hides a column, so grouped date rows
+   never keep the width of a hidden one (UX-JOBS-001). The panel width comes from the same file as --panel-w. */
+.jobs-workspace[data-layout] { gap: var(--s6); align-items: stretch; }
+.jobs-workspace[data-layout].has-inspector:not(.is-sheet) > .quick-view.is-wide {
+  flex: 0 0 var(--panel-w, 440px); width: var(--panel-w, 440px);
+  /* Docked: full height under the top bar, a hairline instead of a card, flush with the window edge. */
+  align-self: flex-start; margin-right: calc(-1 * var(--margin)); border-radius: 0;
+  box-shadow: -1px 0 0 var(--line-hair);
+}
+.jobs-workspace[data-layout] .quick-view.is-wide:focus-visible { box-shadow: -1px 0 0 var(--line-hair), inset 0 0 0 2px var(--paint); }
+/* Two-column panel content from 760 px of panel (08 §5.1). */
+.jobs-workspace[data-panel="two"] .quick-view .details-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
+.jobs-workspace[data-panel="one"] .quick-view .details-split { display: block; }
+
+/* Below 960 px the panel is a sheet over the list. */
+.jobs-workspace.is-sheet.has-inspector > .quick-view.is-wide {
+  position: fixed; top: var(--bar); right: 0; bottom: 0; width: min(560px, 100vw); max-height: none !important;
+  border-radius: 0; box-shadow: var(--e3, var(--e2)), -1px 0 0 var(--line-hair); z-index: 20;
+}
+
+/* Row layouts. Compact and Medium keep the role on one line with the company under it. */
+.jobs-workspace[data-layout="compact"] td.col-title .flags-line,
+.jobs-workspace[data-layout="medium"] td.col-title .flags-line { display: none; }
+.jobs-workspace[data-layout] th.col-title, .jobs-workspace[data-layout] td.col-title { width: auto; }
+/* Extra wide: Role caps at 720, Company 160 to 400, Board and Posted join once the caps are reached. */
+.jobs-workspace[data-layout="xwide"] td.col-title .cell-main { max-width: 720px; }
+.jobs-workspace[data-layout="xwide"] th.col-company, .jobs-workspace[data-layout="xwide"] td.col-company { min-width: 160px; max-width: 400px; }
+.data th.col-board, .data td.col-board { width: 110px; color: var(--text-secondary); text-transform: capitalize; }
+.data th.col-posted, .data td.col-posted { width: 96px; color: var(--text-tertiary); }
+
+/* A row decided this visit stays in place, quieter, until you next open Jobs. */
+.data tr.is-decided td:not(.col-decide) { opacity: 0.55; }
+.status-action.is-interested { color: var(--paint-text); }
+
+/* The line under the header: new since you last looked, then what waits elsewhere; or an end-of-review state. */
+.since-strip { display: flex; flex-direction: column; gap: var(--s2); margin: 0 0 var(--s6); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.since-strip strong { font-weight: 500; color: var(--text); }
+.since-strip .text-button { font: inherit; }
+.since-strip.is-done { padding: var(--s5) var(--s6); border-radius: var(--r-m, 8px); background: var(--fill-chip, var(--surface)); }
+.since-title { font: 400 20px/28px var(--font-display); color: var(--text); }
+.applied-date { display: inline-flex; align-items: center; gap: var(--s3); font: 400 13px/18px var(--font-sans); color: var(--text-secondary); }
+.applied-date input { font: 400 13px/18px var(--font-mono); }
+/* The window-width rules in responsive.css hide Jobs columns by CSS; under a laid-out list every cell it keeps shows. */
+.jobs-workspace[data-layout] .data :is(th, td) { display: table-cell; }
+.jobs-workspace[data-layout] .data tr.job-group td { display: table-cell; }

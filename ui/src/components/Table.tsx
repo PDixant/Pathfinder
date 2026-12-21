@@ -178,7 +178,7 @@ export function Table<T extends RowData>({
             const prev = index > 0 ? groupOf?.(rows[index - 1].original) ?? null : null;
             const header = group && group.id !== prev?.id ? (
               <tr key={`group-${group.id}`} className="job-group">
-                <td colSpan={columns.length}>
+                <td colSpan={table.getVisibleLeafColumns().length}>
                   {group.jewel && <span className="jewel" aria-label="From your last run" />}
                   <span className="job-group-label">{group.label}</span>
                   {group.detail && <span className="quiet">{group.detail}</span>}
