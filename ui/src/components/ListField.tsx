@@ -1,11 +1,11 @@
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxValue,
-} from "@/components/ui/combobox";
+import { Input } from "@/components/ui/input";
+import { PlusIcon, XIcon } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { asCsv, mergeList, parseListText, pasteCountNote } from "@/lib/listParse";
 import { toast } from "../live";
+import "./ListField.css";
 
 async function copyText(text: string) {
   try {
@@ -32,7 +32,7 @@ async function readClipboard() {
   }
 }
 
-/** Combobox chips for a settings list, with Copy, Paste a list, and Edit as text. */
+/** Independent text entry and removable tags, with Copy, Paste a list, and Edit as text. */
 export function ListField({ value, onChange, label, copyLabel, showChips = true, id }: {
   value: string[]; onChange: (v: string[]) => void; label: string; copyLabel?: string; showChips?: boolean; id?: string;
 }) {
@@ -41,6 +41,7 @@ export function ListField({ value, onChange, label, copyLabel, showChips = true,
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const skipBlur = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const name = copyLabel ?? label;
 
   function applyIncoming(raw: string, replace: boolean) {
@@ -64,6 +65,7 @@ export function ListField({ value, onChange, label, copyLabel, showChips = true,
   }
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
       addTyped(text);
@@ -144,36 +146,47 @@ export function ListField({ value, onChange, label, copyLabel, showChips = true,
           }}
         />
       ) : showChips ? (
-        <Combobox
-          multiple
-          items={value}
-          value={value}
-          onValueChange={(next) => onChange((next as string[]) ?? [])}
-        >
-          <ComboboxChips>
-            <ComboboxValue>
-              {(selected: string[]) => (
-                <>
-                  {selected.map((item) => (
-                    <ComboboxChip key={item} aria-label={item} removeProps={{ "aria-label": `Remove ${item}` }}>
-                      {item}
-                    </ComboboxChip>
-                  ))}
-                  <ComboboxChipsInput
-                    id={id}
-                    value={text}
-                    aria-label={`Add to ${name}`}
-                    placeholder="Type or paste, separated by commas"
-                    onChange={(e) => setText(e.target.value)}
-                    onKeyDown={onKey}
-                    onPaste={onPaste}
-                    onBlur={() => text.trim() && addTyped(text)}
-                  />
-                </>
-              )}
-            </ComboboxValue>
-          </ComboboxChips>
-        </Combobox>
+        <div className="list-field-editor" onBlur={(e) => {
+          // Moving between the input, Add, and remove buttons is not leaving the editor.
+          // This avoids a blur commit racing a click and overwriting a list change.
+          if (!e.currentTarget.contains(e.relatedTarget) && text.trim()) addTyped(text);
+        }}>
+          <div className="list-field-entry">
+            <Input
+              nativeInput
+              ref={inputRef}
+              id={id}
+              value={text}
+              aria-label={id ? label : `Add to ${name}`}
+              placeholder="Type or paste, separated by commas"
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKey}
+              onPaste={onPaste}
+            />
+            <Button type="button" variant="outline" className="list-field-add"
+              aria-label={`Add to ${name}`}
+              disabled={!parseListText(text).length}
+              onClick={() => { addTyped(text); inputRef.current?.focus(); }}>
+              <PlusIcon aria-hidden="true" /> Add
+            </Button>
+          </div>
+          {value.length > 0 && (
+            <div className="list-field-tags" role="group" aria-label={`${name} tags`}>
+              {value.map((item, index) => (
+                <span className="list-field-tag" key={item}>
+                  <span className="list-field-tag-label" title={item}>{item}</span>
+                  <button type="button" className="list-field-tag-remove" aria-label={`Remove ${item}`}
+                    onClick={() => {
+                      onChange(value.filter((_, i) => i !== index));
+                      inputRef.current?.focus();
+                    }}>
+                    <XIcon aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       ) : null}
       {editing && (
         <p className="hint">Commas split items. Quotes keep a comma inside one item. Pasting a spreadsheet column works too.</p>
