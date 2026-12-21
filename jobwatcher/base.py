@@ -51,7 +51,7 @@ except ImportError:  # pragma: no cover
 # nothing you've set up has to move.
 APP_NAME = "Pathfinder"
 APP_AUTHOR = "Dixant Patel"
-APP_REPO_URL = "https://github.com/PDixant/findJobApplications"
+APP_REPO_URL = "https://github.com/PDixant/Pathfinder"
 APP_ID = "PDixant.Pathfinder"  # Windows groups the taskbar button by this, with Pathfinder's own icon
 OLD_APP_NAMES = ("Job Watcher",)
 

@@ -25,7 +25,10 @@ from .base import *  # noqa: F401,F403
 from . import news, update_archive as archive
 from .config import find_git, make_my_copies
 
-OFFICIAL_REPO = "PDixant/findJobApplications"
+OFFICIAL_REPO = "PDixant/Pathfinder"
+# What the repository was called before. A clone made then still has that address, and GitHub sends
+# git on to the new one. The API and ZIP requests don't follow redirects, so they use the name above.
+FORMER_REPOS = ("PDixant/findJobApplications",)
 REPO = os.environ.get("JOBWATCHER_UPDATE_REPO", OFFICIAL_REPO)  # only ever changed for testing a fork
 if REPO != OFFICIAL_REPO:
     log.warning("Updates come from %s instead of %s (JOBWATCHER_UPDATE_REPO is set).", REPO, OFFICIAL_REPO)
@@ -128,7 +131,9 @@ def changelog_at(ref):
 
 # ----------------------------------------------------------------- checking
 def _official_origin(url):
-    allowed = (f"https://github.com/{REPO}", f"git@github.com:{REPO}", f"ssh://git@github.com/{REPO}")
+    names = (REPO, *FORMER_REPOS) if REPO == OFFICIAL_REPO else (REPO,)
+    allowed = [start + name for name in names
+               for start in ("https://github.com/", "git@github.com:", "ssh://git@github.com/")]
     return url.removesuffix(".git").casefold() in {entry.casefold() for entry in allowed}
 
 
