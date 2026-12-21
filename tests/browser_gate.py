@@ -1879,3 +1879,63 @@ def test_counts_charts_and_the_details_panel_explain_themselves_without_hover(ap
     expect(page.get_by_role("button", name="Hide the numbers").first).to_have_attribute("aria-expanded", "true")
     assert not table.evaluate("t => t.classList.contains('sr-only')")
     assert table.locator("tbody tr").count() >= 1
+
+
+def test_updater_dialogs_share_the_modal_pattern_and_never_install_here(apps, pages):
+    """B6 (presentation only): What's new, the save-changes question and the install notes use the shared Modal.
+    Every update call is answered by a route mock, so nothing is downloaded, installed or restarted."""
+    import json as _json
+    app = apps()
+    page = pages(app, (1340, 880))
+    news = {"version": "9.9.9", "news": [{"version": "9.9.9", "date": None, "title": "Fixture release",
+                                         "items": [{"kind": "new", "lead": "", "text": "A fixture change."}]}]}
+    seen = []
+    page.route("**/api/news", lambda r: r.fulfill(status=200, content_type="application/json", body=_json.dumps(news)))
+    page.route("**/api/news/seen", lambda r: (seen.append(1), r.fulfill(status=200, content_type="application/json", body="{}")))
+    info = {"current": "1.0.0", "kind": "git", "commit": "abc", "date": None, "latest": "9.9.9", "url": None, "newer": True,
+            "behind": 1, "changes": [{"sha": "f1", "message": "Fixture change"}], "can_update": True, "problem": None,
+            "installed": False, "checked": "2026-12-21T00:00:00Z", "review_id": "fixture-review"}
+    page.route(re.compile(r".*/api/update\?.*"), lambda r: r.fulfill(status=200, content_type="application/json", body=_json.dumps(info)))
+    applies = []
+
+    def apply(route):
+        applies.append(route.request.post_data_json)
+        if not applies[-1].get("save_changes"):
+            route.fulfill(status=428, content_type="application/json", body=_json.dumps({"detail": "Fixture: program files changed."}))
+        else:
+            route.fulfill(status=200, content_type="application/json",
+                          body=_json.dumps({"from": "1.0.0", "to": "9.9.9", "files": 1, "packages": False, "restart": False}))
+    page.route("**/api/update/apply", apply)
+    app.open(page)
+
+    whats = page.get_by_role("dialog", name="Pathfinder is now 9.9.9")
+    expect(whats).to_be_visible()
+    expect(whats.get_by_role("button", name="Got it")).to_be_focused()
+    for _ in range(6):
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.querySelector('[role=dialog]').contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    expect(whats).to_have_count(0)
+    assert seen
+
+    page.get_by_role("button", name="Update ready").click()
+    page.get_by_role("button", name="Update now").click()
+    ask = page.get_by_role("alertdialog", name="Update anyway?")
+    expect(ask).to_be_visible()
+    expect(ask).to_contain_text("Fixture: program files changed.")
+    expect(ask.get_by_role("button", name="Save copies and update")).to_be_focused()
+    page.mouse.click(5, 5)  # outside: the question stays
+    expect(ask).to_be_visible()
+    page.keyboard.press("Escape")  # Escape means Not now
+    expect(ask).to_have_count(0)
+    assert len(applies) == 1
+    expect(page.get_by_role("dialog", name=re.compile("Updat"))).to_have_count(0)  # back to idle, nothing installed
+
+    page.get_by_role("button", name="Update ready").click()
+    page.get_by_role("button", name="Update now").click()
+    ask.get_by_role("button", name="Save copies and update").click()
+    done = page.get_by_role("dialog", name="Updated. Open it again")
+    expect(done).to_be_visible()
+    assert applies[-1]["save_changes"] is True and applies[-1]["review_id"] == "fixture-review"
+    page.keyboard.press("Escape")  # an install in progress or done holds the window
+    expect(done).to_be_visible()
