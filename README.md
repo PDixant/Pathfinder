@@ -4,59 +4,79 @@
 
 # Pathfinder
 
-by [Dixant Patel](https://github.com/PDixant)
+**Find software roles on company job boards. Keep track of every application and follow-up.**
 
-Pathfinder checks company job boards for software roles that match your search, then helps you track applications and recruiter follow-ups. It stores your history locally and scans boards without an API key.
+Pathfinder stores your job history on your computer. Start scanning without an API key.
 
 [![tests](https://github.com/PDixant/Pathfinder/actions/workflows/tests.yml/badge.svg)](https://github.com/PDixant/Pathfinder/actions/workflows/tests.yml)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-1C4286)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-315B74?logo=python&logoColor=white)
 ![Windows · macOS · Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-34454C)
 [![Design: Kanso and Sandhyā](https://img.shields.io/badge/design-Kanso%20%C2%B7%20Sandhy%C4%81-111314)](docs/design/README.md)
 [![MIT license](https://img.shields.io/badge/license-MIT-437742)](LICENSE)
 
-[Features](#features) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Development](#development) • [Full guide](docs/GUIDE.md) • [Changelog](CHANGELOG.md)
+**[Quick Start](#quick-start)** • [Features](#features) • [Privacy](#local-data-and-privacy) • [Architecture](#architecture) • [Development](#development) • [Full guide](docs/GUIDE.md)
+
+<sub>By <a href="https://github.com/PDixant">Dixant Patel</a> · <a href="CHANGELOG.md">What’s new</a> · <a href="https://github.com/PDixant/Pathfinder/releases">Releases</a></sub>
 
 </div>
 
 ## Features
 
-- **Search setup** — Choose titles, seniority, experience and locations. Upload a [PDF resume](docs/GUIDE.md#your-resume) to extract skills locally and rank matches. Change your filters and recheck saved postings without visiting the boards again.
-- **Companies** — Manage watched boards under **Watching**, discover employers in **Find more**, review web results in **Searches** and check runs in **Activity**. Readers include Greenhouse, Lever, Ashby, Workday and individual careers sites.
-- **Jobs** — Start in **To review**, then check **Close matches** or **All saved postings**. Inspect pay, work arrangements and experience requirements where available. Mark a role **Interested** before applying or skip it.
-- **Applications** — Revisit **Interested** roles from either Jobs or Applications. Track applications in **List** or **Board**, check **Follow-ups** and review recruiter drafts in **Outreach**. **Stats** counts recorded applications even after they move to an interview, offer or rejection.
-- **Settings and Help** — Use the sidebar footer to manage connections, schedules, alerts and appearance or report a problem. The sidebar collapses, and older links redirect to the new views.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-**Coming from an earlier version?** Jobs replaces Today as the starting view. Look for Found on Google under **Companies → Searches**, Pipeline under **Applications → Board**, and Analytics under **Applications → Stats**.
+**🎯 Search setup**
 
-### Local data and privacy
+Choose titles, experience levels and locations. Add a [PDF resume](docs/GUIDE.md#your-resume) to extract skills locally and rank matches.
 
-- **On your computer** — Pathfinder stores postings, application history, notes and outreach in `postings.db`. Edit records in the app. Each run refreshes `job_tracker.xlsx` as a copy.
-- **Usage logging** — Local logging is on by default. Turn it off under **Settings → Privacy & Usage**. **Share weekly summary** defaults to off and stores only a preference. Pathfinder uploads no usage events or summaries. A legacy `AMPLITUDE_API_KEY` is ignored.
-- **Network access** — Scans contact job sites and update checks contact GitHub. Optional search services receive queries, Hunter receives company details, and ntfy receives alert details. Gmail draft creation uploads drafts and attachments to Gmail. You review and send the messages yourself.
-- **AI assistance** — Fit assessments and resume tailoring can send posting and resume content to the selected provider. For local processing, use [Ollama](https://ollama.com/download) on this computer with a [tool-capable model](https://ollama.com/search?c=tools). A remote Ollama host requires separate approval.
+</td>
+<td width="50%" valign="top">
 
-See [what leaves your computer](docs/GUIDE.md#what-leaves-your-computer), [key storage](docs/GUIDE.md#where-your-keys-are-kept) and the [security policy](SECURITY.md).
+**🏢 Companies**
 
-<!-- TODO: Add a Jobs screenshot showing the current sidebar and an open match with sample data. -->
-<!-- TODO: Add screenshots of Applications → Board, Companies → Searches and Search setup with sample data. -->
+Watch boards such as Greenhouse, Lever, Ashby and Workday. Discover employers in **Find more** and check recent runs in **Activity**.
 
-## Architecture
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
-| Layer | Implementation |
+**🔎 Jobs**
+
+Start in **To review**. Check pay, location and requirements, then mark promising roles **Interested**. Browse **Close matches** or **All saved postings** for more options.
+
+</td>
+<td width="50%" valign="top">
+
+**📋 Applications**
+
+Revisit **Interested** roles, track applications in **List** or **Board**, and check **Follow-ups**. Review drafts in **Outreach** and results in **Stats**.
+
+</td>
+</tr>
+</table>
+
+**Settings and Help** sit at the bottom of the collapsible sidebar. Manage connections, schedules, alerts and appearance there, or report a problem.
+
+<details>
+<summary><strong>Where did Today, Pipeline and Analytics go?</strong></summary>
+
+Older links redirect automatically. Jobs is now the starting view.
+
+| Previous view | Where to look |
 | --- | --- |
-| Interface | React 19, TypeScript, Tailwind CSS 4 and TanStack Query in [ui/src](ui/src). Vite 8 builds the bundled interface in [jobwatcher/ui_dist](jobwatcher/ui_dist). |
-| Desktop | [app.py](app.py) and the `pathfinder` and `jobwatcher` commands enter [desktop.py](jobwatcher/desktop.py). pywebview hosts the window, with an optional browser mode. |
-| Local API | [FastAPI](jobwatcher/server.py) runs under Uvicorn on `127.0.0.1`. API calls use a per-launch token. Live events use a separate token. |
-| Scanning | The UI, scheduler and CLI share [run_once](jobwatcher/runner.py) and a run lock. Board readers save postings before filters and ranking select matches. |
-| Storage | [store.py](jobwatcher/store.py) manages SQLite postings and [tracked.py](jobwatcher/tracked.py) manages tracked jobs. openpyxl writes the Excel tracker. |
+| Today | Jobs |
+| Found on Google | Companies → Searches |
+| Pipeline | Applications → Board |
+| Analytics | Applications → Stats |
 
-```text
-React in pywebview or browser → local API → scan runner ← CLI
-                                             ↓
-                                  board readers → SQLite → filters → tracker
-```
+**Stats** counts recorded applications even after they move to an interview, offer or rejection.
 
-**Data location** — Source installs use the project folder by default. The packaged Windows app uses `%APPDATA%\JobWatcher`. Pathfinder creates personal copies of [config.toml](config.toml) and [companies.csv](companies.csv) as `my_settings.toml` and `my_companies.csv`. See [your files](docs/GUIDE.md#your-files).
+</details>
+
+<!-- TODO: Add a current Jobs screenshot with the sidebar and a sample match. -->
+<!-- TODO: Add sample screenshots for Applications → Board, Companies → Searches and Search setup. -->
 
 ## Quick Start
 
@@ -93,13 +113,30 @@ Open **Pathfinder** from `~/Applications` on macOS or the app menu on Linux. You
 
 1. **Open Search setup.** Review the default titles and regions, optionally add a PDF resume, and save.
 2. **Check Companies → Watching.** Choose which companies to monitor, then press **Run now**.
-3. **Open Jobs.** If the results are too broad or narrow, adjust Search setup. Use **Re-filter saved postings** in the run menu to try the new rules without another scan.
+3. **Open Jobs → To review.** Mark a role **Interested** to save it for later.
+
+> [!TIP]
+> Too many matches or too few? Adjust **Search setup**, then choose **Re-filter saved postings** in the run menu to try the new rules without another scan.
 
 Scheduled scans run while Pathfinder is running. Closing the window quits by default. With the Windows tray option enabled and available, scans continue until you choose **Quit** from the tray.
 
-### Optional configuration
+## Local data and privacy
+
+> [!NOTE]
+> **On your computer** — Pathfinder stores postings, application history, notes and outreach in `postings.db`. Edit records in the app. Each run refreshes `job_tracker.xlsx` as a copy.
+
+- **Usage logging** — Local logging is on by default. Turn it off under **Settings → Privacy & Usage**. **Share weekly summary** defaults to off and stores only a preference. Pathfinder uploads no usage events or summaries. A legacy `AMPLITUDE_API_KEY` is ignored.
+- **Network access** — Scans contact job sites and update checks contact GitHub. Optional search services receive queries, Hunter receives company details, and ntfy receives alert details. Gmail draft creation uploads drafts and attachments to Gmail. You review and send the messages yourself.
+- **AI assistance** — Fit assessments and resume tailoring can send posting and resume content to the selected provider. For local processing, use [Ollama](https://ollama.com/download) on this computer with a [tool-capable model](https://ollama.com/search?c=tools). A remote Ollama host requires separate approval.
+
+See [what leaves your computer](docs/GUIDE.md#what-leaves-your-computer), [key storage](docs/GUIDE.md#where-your-keys-are-kept) and the [security policy](SECURITY.md).
+
+## Optional configuration
 
 Add keys under **Settings → Connections**. Pathfinder checks environment variables first, then the OS password store, then `.env` in the data folder. For file-based configuration, copy [.env.example](.env.example) to `.env` and keep it private.
+
+<details>
+<summary><strong>🔑 Environment variables for integrations and data storage</strong></summary>
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -114,6 +151,8 @@ Add keys under **Settings → Connections**. Pathfinder checks environment varia
 | `GMAIL_APP_PASSWORD` | No | Unset | [App password](https://myaccount.google.com/apppasswords) for that account. |
 | `NTFY_TOPIC` | No | Unset | [Phone alerts](docs/GUIDE.md#phone-alerts). Anyone who knows the topic can read them. |
 | `JOBWATCHER_HOME` | No | Platform default | Set before launch to use a different data directory. |
+
+</details>
 
 <details>
 <summary>Advanced environment overrides</summary>
@@ -130,6 +169,39 @@ Set these in the process environment before startup. Leave the network protectio
 </details>
 
 The [AI guide](docs/GUIDE.md#ai-help-claude-gemini-openai-or-free-ollama) covers provider setup. See also [Ollama documentation](https://github.com/ollama/ollama/blob/main/docs/README.md), [company discovery](docs/GUIDE.md#finding-new-companies), [LinkedIn connections](docs/GUIDE.md#people-you-know) and [recruiter emails](docs/GUIDE.md#recruiter-emails).
+
+## Appearance
+
+Choose **Kanso**, **Sandhyā** or **Utthāna** under **Settings → Appearance**. Use light or dark mode, or follow your system. Explore the original design guides below.
+
+<p align="center">
+  <a href="docs/design/Kanso-Design-Language.pdf"><img src="docs/design/cover.png" width="32%" alt="Kanso design guide (PDF)"></a>
+  &nbsp;&nbsp;
+  <a href="docs/design/Sandhya-Design-Language.pdf"><img src="docs/design/sandhya-cover.png" width="32%" alt="Sandhyā design guide (PDF)"></a>
+</p>
+
+## Architecture
+
+| Layer | Implementation |
+| --- | --- |
+| Interface | React 19, TypeScript, Tailwind CSS 4 and TanStack Query in [ui/src](ui/src). Vite 8 builds the bundled interface in [jobwatcher/ui_dist](jobwatcher/ui_dist). |
+| Desktop | [app.py](app.py) and the `pathfinder` and `jobwatcher` commands enter [desktop.py](jobwatcher/desktop.py). pywebview hosts the window, with an optional browser mode. |
+| Local API | [FastAPI](jobwatcher/server.py) runs under Uvicorn on `127.0.0.1`. API calls use a per-launch token. Live events use a separate token. |
+| Scanning | The UI, scheduler and CLI share [run_once](jobwatcher/runner.py) and a run lock. Board readers save postings before filters and ranking select matches. |
+| Storage | [store.py](jobwatcher/store.py) manages SQLite postings and [tracked.py](jobwatcher/tracked.py) manages tracked jobs. openpyxl writes the Excel tracker. |
+
+```mermaid
+flowchart LR
+    UI["Desktop or browser"] --> API["Local API"]
+    API --> R["Scan runner"]
+    CLI["CLI"] --> R
+    R --> B["Board readers"]
+    B --> DB[("SQLite")]
+    DB --> F["Filter and rank"]
+    F --> X["Excel tracker"]
+```
+
+**Data location** — Source installs use the project folder by default. The packaged Windows app uses `%APPDATA%\JobWatcher`. Pathfinder creates personal copies of [config.toml](config.toml) and [companies.csv](companies.csv) as `my_settings.toml` and `my_companies.csv`. See [your files](docs/GUIDE.md#your-files).
 
 ## Development
 
@@ -255,4 +327,4 @@ Pathfinder/
 
 [MIT](LICENSE) © 2026 [Dixant Patel](https://github.com/PDixant) · [LinkedIn](https://www.linkedin.com/in/dixantpatel)
 
-The [design guide](docs/design/README.md), [Kanso PDF](docs/design/Kanso-Design-Language.pdf) and [Sandhyā PDF](docs/design/Sandhya-Design-Language.pdf) document the themes. Kanso and [Sandhyā](docs/design/README.md#sandhyā) share the MIT license. [Utthāna](docs/design/README.md#utthāna) belongs to [Mridul Sharma](https://www.linkedin.com/in/mridulsharma9/) and is used with permission outside that license.
+[Kanso](docs/design/README.md#kanso) and [Sandhyā](docs/design/README.md#sandhyā) share the MIT license. [Utthāna](docs/design/README.md#utthāna) belongs to [Mridul Sharma](https://www.linkedin.com/in/mridulsharma9/) and is used with permission outside that license.
