@@ -44,6 +44,11 @@ button.status-badge.is-skipped:hover,
 button.status-badge.is-skipped:focus-visible {
   background: color-mix(in srgb, var(--text-secondary) 14%, var(--fill-sunken, var(--surface-sunken)));
 }
+/* Interested: a decision to prepare, not an application. Accent, never the positive green. */
+.status-badge.is-interested, .status-menu.is-interested {
+  color: var(--paint-text);
+  background: color-mix(in srgb, var(--paint) 12%, var(--fill-chip, var(--surface)));
+}
 .status-badge.is-rejected, .status-menu.is-rejected {
   color: var(--semantic-negative, var(--negative));
   background: color-mix(in srgb, var(--negative) 10%, var(--fill-chip, var(--surface)));

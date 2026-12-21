@@ -303,6 +303,27 @@ def _undo_job_edit(job, undo):
             job[k] = value
 
 
+def _set_applied_date(job, value):
+    """The date you applied, for applications made outside Pathfinder. Follow-ups count from it."""
+    when = parse_date(value)
+    if when is None:
+        raise ValueError("Applied date must be a date like 2026-12-14.")
+    if len(str(value).strip()) == 10:  # a plain date: noon UTC keeps the day the same in every time zone nearby
+        when = when.replace(hour=12)
+    now = dt.datetime.now(dt.timezone.utc)
+    if when > now + dt.timedelta(days=1):
+        raise ValueError("Applied date cannot be in the future.")
+    if not is_application(job):
+        raise ValueError("Mark the job applied before changing its date.")
+    found = parse_date(job.get("found"))
+    if found and when < found - dt.timedelta(days=60):
+        raise ValueError("Applied date is more than 60 days before Pathfinder found this job.")
+    job["applied"] = when.isoformat()
+    changed = parse_date(job.get("status_changed"))
+    if job.get("status") == "Applied" and (changed is None or changed > when):
+        job["status_changed"] = when.isoformat()  # the follow-up clock starts from the real date
+
+
 def edit_job(cfg, key, changes, *, undo=None, capture=None):
     """The app's edit of one job: status, notes and outreach. Returns the job."""
     now = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -314,7 +335,7 @@ def edit_job(cfg, key, changes, *, undo=None, capture=None):
             if not row:
                 raise KeyError(key)
             job = json.loads(row["data"])
-            group = next((k for k in UNDO_FIELDS if k in changes), None)
+            group = next((k for k in UNDO_FIELDS if k in changes), None) or ("status" if "applied" in changes else None)
             before = _edit_snapshot(job, group) if capture is not None and group else None
             if undo is not None:
                 _undo_job_edit(job, undo)
@@ -323,6 +344,8 @@ def edit_job(cfg, key, changes, *, undo=None, capture=None):
                 old_status = job.get("status") or "New"
                 if status not in STATUSES:
                     raise ValueError(f"Status must be one of {', '.join(STATUSES)}")
+                if status == "Interested" and is_application(job):
+                    raise ValueError("This job already has an application. Move it back to review instead.")
                 if status == "New":
                     job.pop("applied", None)  # resetting an application returns it to matches
                     job.pop("application_recorded", None)
@@ -333,6 +356,8 @@ def edit_job(cfg, key, changes, *, undo=None, capture=None):
                 if status != old_status:
                     job["status_changed"] = now
                 job["status"] = status
+            if "applied" in changes:
+                _set_applied_date(job, changes["applied"])
             if "notes" in changes:
                 job["notes"] = str(changes["notes"] or "")[:5000]
             if "outreach" in changes:

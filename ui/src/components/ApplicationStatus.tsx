@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./bits";
 
-export const APPLICATION_STATUSES = ["New", "Applied", "Interviewing", "Offer", "Rejected", "Skipped", "Old"];
+export const APPLICATION_STATUSES = ["New", "Interested", "Applied", "Interviewing", "Offer", "Rejected", "Skipped", "Old"];
 const APPLICATION_HISTORY = new Set(["Applied", "Interviewing", "Offer", "Rejected"]);
 
 export const isApplication = (status: string, applied?: string | null, recorded?: boolean) =>
@@ -10,6 +10,7 @@ export const isApplication = (status: string, applied?: string | null, recorded?
 
 const STAGE: Record<string, string> = {
   New: "is-new",
+  Interested: "is-interested",
   Applied: "is-applied",
   Interviewing: "is-applied",
   Offer: "is-applied",
@@ -20,7 +21,9 @@ const STAGE: Record<string, string> = {
 
 /** Other stages, then New last, so a move menu opens on the next stage rather than on clearing. */
 function stageOptions(choices: string[], current: string) {
-  const next = choices.filter((choice) => choice !== current && choice !== "New");
+  // Interested comes before applying, so an application never moves back to it (08 transitions table).
+  const next = choices.filter((choice) => choice !== current && choice !== "New"
+    && !(choice === "Interested" && APPLICATION_HISTORY.has(current)));
   if (current !== "New" && choices.includes("New")) next.push("New");
   return next;
 }
