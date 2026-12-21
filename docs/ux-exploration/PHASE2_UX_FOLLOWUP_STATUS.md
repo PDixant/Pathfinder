@@ -11,8 +11,13 @@ Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`
 | A3 Applications next-date, Board show more | done | `screens/jobs/nextDate.ts` from /api/pipeline lists; Board BATCH = 8, urgent first; Applications order remembered separately (`applicationsOrder`) |
 | A4 Skills disclosure | done | `SkillField` in `settings/fields.tsx`: summary line + "Browse suggested skills" (closed when you have skills, open when none) |
 | A7 Full-window first run | done | `Welcome.tsx`: Roles (role-group cards over current titles, levels switch), Places, Resume optional; promise aside; focus moves to each step heading; Continue gated on a title and a place |
-| A8 Misc gaps | pending (after Batch B) | |
+| A8 Misc gaps | done (partial) | Per-row next-date label on Applications. List/board filter parity and remaining empty/error states are in the report backlog |
 | B1 Narrow sheet modal | done | `components/focus.ts` (`inertOutside`, `trapTab`) + `QuickView` sheet mode; test `test_narrow_jobs_sheet_is_a_modal_dialog` |
-| B2 to B6 | pending | |
+| B2 Shortcut guard | done | `shortcutBlocked()` in `focus.ts`, used by Jobs keys, Settings `/`, Found on Google `/`, `?` |
+| B3 Skip link | done | `App.tsx` "Skip to content": focus to the list row or the h1, address unchanged |
+| B4 Target sizes | done (no failures found) | Audit on 7 screens at 1340 and 900 px; regression test `test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception` |
+| B5 Announcements, ARIA, charts | done | Row `aria-controls="job-details"`; sidebar count tips on focus; "Show the numbers" on column charts; chart fill edges 3.9:1 to 5.05:1 |
+| B6 Updater dialogs | done, separate commit | Shared `Modal`; logic and payloads untouched; mocked browser test |
+| C Cline handoff | pending | |
 
 Commands run on this checkpoint: `npx tsc --noEmit`, `npm run build`, targeted gate tests (pass), full Python suite (564 passed, 1 skipped). Note: `pytest -k "ai or tailor or convert"` alone fails two `test_server.py` tests on the #113 head too (test-order dependence); the full suite passes.
