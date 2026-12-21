@@ -629,6 +629,10 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     note.get_by_role("button", name="Undo").click()
     expect(typescript).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    # a toast never covers the unsaved-changes bar (CI caught a toast intercepting Discard)
+    assert page.evaluate("""() => { const bar = document.querySelector('.save-bar').getBoundingClientRect();
+      return [...document.querySelectorAll('.toast')].every((t) => { const r = t.getBoundingClientRect();
+        return r.bottom <= bar.top || r.top >= bar.bottom || r.right <= bar.left || r.left >= bar.right; }); }""")
     page.get_by_role("button", name="Discard").click()
     expect(typescript).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)

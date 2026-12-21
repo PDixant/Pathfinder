@@ -195,3 +195,6 @@ a.menu-item:hover { text-decoration: none; }
 .nav-item:hover .nav-tip, .nav-item:focus-visible .nav-tip { opacity: 1; visibility: visible; transition-delay: 350ms; }
 .nav-item:focus-visible .nav-tip { transition-delay: 0ms; }
 @media (prefers-reduced-motion: reduce) { .nav-tip { transition: none; } }
+/* Toasts and the Settings unsaved-changes bar both sit at the bottom centre; a toast must never cover the bar's
+   Save and Discard buttons, so the stack rises above the bar while it shows. */
+body:has(.save-bar) .toasts { bottom: calc(var(--s5) + var(--save-bar-h, 64px) + var(--s3)); }
