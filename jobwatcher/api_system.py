@@ -91,16 +91,24 @@ def register(app, ctx):
     def update(force: bool = False, target_echo: bool = False):
         return reviewed_update.check(__version__, force, supports_target=target_echo)
 
+    def changelog():
+        try:
+            return (defaults_dir() / "CHANGELOG.md").read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    @app.get("/api/news/current")
+    def current_release():
+        """Installed release notes stay available after the welcome note is dismissed."""
+        return next((r for r in news.since(changelog(), "0") if r["version"] == __version__), None)
+
     @app.get("/api/news")
     def whats_new():
         """What's new since you last looked, for the note after an update. Nothing on a first visit."""
         cfg, _ = files.config()
         if cfg is None:
             return {"version": __version__, "news": []}
-        try:
-            text = (defaults_dir() / "CHANGELOG.md").read_text(encoding="utf-8")
-        except OSError:
-            text = ""
+        text = changelog()
         seen = meta_value(cfg, "seen_version")
         if not seen and not files.state().get("last_run"):
             set_meta_value(cfg, "seen_version", __version__)  # just installed: all of it is new
