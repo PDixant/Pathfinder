@@ -5,6 +5,20 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.10.0 (2026-12-21): A simpler way to review jobs
+
+**Changed**
+
+- **Four places.** The sidebar now has Jobs, Applications, Companies and Search setup, with Settings and Help at the foot. Old links and bookmarks still open the right page. "Icons only" shrinks the sidebar to a narrow rail.
+- **Jobs.** To review shows only jobs you have not decided on, newest first, split into "New since" your last visit and "Earlier". Each job has three decisions: Interested, Applied and Skip. Keys I, A and S decide, and U moves a job back. When the new jobs are done, Jobs says so and lists what is still waiting. Skipped and Everything are their own views.
+- **The job panel** opens beside the list at a width that fits your window, so the list no longer leaves an empty band beside it. Wide panels show two columns. On small windows it opens over the list.
+- **Interested** is a new decision for jobs you want to prepare before applying. They wait in Applications › Interested and never count as applied. Press P right after marking one to open it there.
+- **Applied date.** If you applied somewhere else, set the date you applied. Follow-ups count from it.
+- **Applications** opens on List, then remembers whether you last used List or Board.
+- **Companies** opens with how many companies were read well and how many could not be read. For one that failed, fix its link in the panel, press Test now to read just that board, and save.
+- **Search setup** is its own place. While you edit, a preview shows how many jobs would leave and how many would appear, counted from postings already read.
+- **Settings.** AI and email, and Keys, are now one tab: Connections.
+
 ## 1.9.27 (2026-12-20): Security follow-up
 
 **Fixed**
