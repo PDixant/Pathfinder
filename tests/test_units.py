@@ -2445,3 +2445,24 @@ def test_applied_counts_every_application_the_same_on_board_and_stats():
     assert stats["totals"]["applied"] == board["applied_total"] == match_counts(jobs, now=now)["applications"] == 3
     assert next(b["value"] for b in stats["funnel"] if b["label"] == "Applied") == 3
     assert next(b["value"] for b in stats["funnel"] if b["label"] == "Matches") == 4  # matches still fold the repeat
+
+
+def test_opaque_website_job_is_read_and_failed_detail_is_retried(monkeypatch):
+    home = "https://recall.example/careers"
+    link = "https://recall.example/jobs/12345"
+    unrelated = "https://recall.example/jobs/12346-sales-manager"
+    pages = {home: '<a href="/jobs/12345">View opportunity</a>'
+                   '<a href="/jobs/12346-sales-manager">Sales Manager</a>'}
+    website, asked = _site(monkeypatch, pages)
+    monkeypatch.setitem(jw.SETTINGS, "website_pages", {})
+    monkeypatch.setattr(website, "sitemap_job_links", lambda *a: {})
+    result = website.fetch_website(home)
+    assert link in asked and unrelated not in asked
+    assert result["jobs"][0]["title"] == "Unverified job title"
+    assert result["partial"] and not result["complete"]
+    cache = jw.SETTINGS["website_pages"]
+    next(iter(cache.values()))["checked"] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=7)).isoformat()
+    pages[link] = '<script type="application/ld+json">{"@type":"JobPosting","title":"Frontend Developer","description":"React"}</script>'
+    result = website.fetch_website(home)
+    assert result["jobs"][0]["title"] == "Frontend Developer"
+    assert result["jobs"][0]["text"] == "React"
