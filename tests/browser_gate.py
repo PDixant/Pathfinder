@@ -1803,3 +1803,47 @@ def test_skip_link_reaches_the_list_in_one_tab(apps, pages):
     expect(skip).to_be_focused()
     page.keyboard.press("Enter")
     expect(page.get_by_role("heading", level=1, name="Settings")).to_be_focused()
+
+
+_TARGETS_JS = r"""() => {
+  const sel = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=switch], [role=checkbox], [role=tab], [role=menuitem], [tabindex]:not([tabindex="-1"])';
+  const els = [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !e.closest('[inert], .skip-link') && !(e.tagName === 'TR'); });
+  const rects = els.map(e => e.getBoundingClientRect());
+  const out = { total: els.length, small: 0, spacingOk: 0, inline: 0, fail: [] };
+  els.forEach((e, i) => {
+    const r = rects[i];
+    if (r.width >= 24 && r.height >= 24) return;
+    out.small++;
+    // inline exception: a link or text button inside a sentence of text
+    const inlineText = (e.tagName === 'A' || e.classList.contains('text-button')) && getComputedStyle(e).display.startsWith('inline') && e.parentElement && /\S/.test([...e.parentElement.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(''));
+    if (inlineText) { out.inline++; return; }
+    // spacing exception: a 24 px circle centred on the target touches no other target or circle
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const clear = rects.every((o, j) => { if (j === i) return true;
+      const ox = Math.max(o.left, Math.min(cx, o.right)), oy = Math.max(o.top, Math.min(cy, o.bottom));
+      const d = Math.hypot(cx - ox, cy - oy); const small = o.width < 24 || o.height < 24;
+      const dc = Math.hypot(cx - (o.left + o.width / 2), cy - (o.top + o.height / 2));
+      return d >= 12 && (!small || dc >= 24); });
+    if (clear) { out.spacingOk++; return; }
+    out.fail.push({ what: (e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 30), cls: (e.className || '').toString().split(' ').slice(0, 2).join('.'), w: Math.round(r.width), h: Math.round(r.height) });
+  });
+  return out;
+}"""
+
+
+def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pages):
+    """B4: WCAG 2.5.8 audit of every visible pointer target on the busiest screens, wide and narrow. A target under
+    24 by 24 px passes only when it is inline in text or a 24 px circle on it touches no other target."""
+    app = apps()
+    for size in ((1340, 880), (900, 880)):
+        page = pages(app, size)
+        app.open(page)
+        page.locator('table[aria-label="To review"] tbody tr[tabindex]').first.wait_for()
+        for h in ("#/jobs", "#/setup", "#/settings?tab=connections", "#/settings?tab=runs",
+                  "#/applications?view=list", "#/applications?view=board", "#/companies"):
+            page.evaluate("h => { location.hash = h }", h)
+            page.wait_for_timeout(700)
+            res = page.evaluate(_TARGETS_JS)
+            assert res["total"] > 5, (size, h)
+            assert not res["fail"], (size, h, res["fail"][:5])
