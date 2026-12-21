@@ -1061,3 +1061,35 @@ def test_interested_is_a_decision_with_its_own_view(apps, pages):
     with page.expect_response(_response("jobs", "PATCH")) as back:
         page.keyboard.press("u")
     assert back.value.ok and back.value.json()["status"] == "New"
+
+
+def test_applications_remembers_list_or_board_and_prepares_interested(apps, pages):
+    """A4 and 08 §6: List first, then the last of List and Board; Interested jobs wait here until applied."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Applications").click()
+    expect(_apps_tab(page, "List")).to_have_attribute("aria-current", "page")
+    _apps_tab(page, "Board").click()
+    _nav(page, "Jobs").click()
+    _nav(page, "Applications").click()
+    expect(_apps_tab(page, "Board")).to_have_attribute("aria-current", "page")
+    _apps_tab(page, "List").click()
+
+    _nav(page, "Jobs").click()
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    row.hover()
+    with page.expect_response(_response("jobs", "PATCH")):
+        row.get_by_role("button", name=f"Interested, {TITLE}").click()
+    expect(page.get_by_text(re.compile(r"Press P to prepare it now"))).to_be_visible()
+    page.keyboard.press("p")  # Prepare now, while the message shows
+    expect(page).to_have_url(re.compile(r"#/applications\?.*group=interested"))
+    expect(_apps_tab(page, "Interested")).to_have_attribute("aria-current", "page")
+    prepared = page.get_by_role("table", name="Interested").get_by_role("row").filter(has_text=TITLE)
+    expect(prepared).to_be_visible()
+    panel = page.locator(".quick-view")  # Prepare now opens the job beside the list
+    expect(panel).to_be_visible()
+    with page.expect_response(_response("jobs", "PATCH")) as applied:
+        panel.get_by_role("button", name=f"Applied, {TITLE}").click()
+    assert applied.value.ok and applied.value.json()["status"] == "Applied" and applied.value.json()["applied"]
+    expect(panel.get_by_label("Applied on")).to_be_visible()  # D2: the date is editable once applied

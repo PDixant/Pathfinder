@@ -24,20 +24,31 @@ export function CompaniesHead({ tab, actions }: { tab: CompaniesTab; actions?: R
   );
 }
 
-export type ApplicationsView = "list" | "board" | "followups" | "outreach" | "stats";
+export type ApplicationsView = "list" | "interested" | "board" | "followups" | "outreach" | "stats";
 
 export function ApplicationsTabs({ view, pick, counts = {} }: {
   view: ApplicationsView; pick?: (view: ApplicationsView) => void; counts?: Partial<Record<ApplicationsView, string>>;
 }) {
-  const choose = pick ?? ((next: ApplicationsView) => go("applications",
-    next === "followups" ? { view: "list", group: "needs-you" } : { view: next }));
+  const summary = useSummary();
+  const interested = summary.data?.jobs.interested ?? 0;
+  const choose = pick ?? ((next: ApplicationsView) => go("applications", applicationsParams(next)));
   return (
     <Tabs label="Applications views" active={view} onPick={choose} items={[
       { id: "list", label: "List", count: counts.list ?? "" },
+      { id: "interested", label: "Interested", count: interested ? n(interested) : "" },
       { id: "board", label: "Board" },
       { id: "followups", label: "Follow-ups", count: counts.followups ?? "" },
       { id: "outreach", label: NAV.outreach },
       { id: "stats", label: NAV.stats },
     ]} />
   );
+}
+
+export function applicationsParams(view: ApplicationsView): Record<string, string> {
+  if (view === "followups") return { view: "list", group: "needs-you" };
+  if (view === "interested") return { view: "list", group: "interested" };
+  if (view === "list" || view === "board") {
+    try { localStorage.setItem("pf.applicationsView", view); } catch { /* private window */ }
+  }
+  return { view };
 }

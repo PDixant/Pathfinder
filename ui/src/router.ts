@@ -38,6 +38,15 @@ export function canonical(screen: Screen, params: URLSearchParams): Route {
       if (tab === "keys" || tab === "claude") return to("settings", { tab: "connections" }, ["section"]);
       return to("settings");
     }
+    case "applications": {
+      // A4: List first, then whichever of List and Board you used last.
+      if (!p.get("view") && !p.get("group")) {
+        let last = "list";
+        try { last = localStorage.getItem("pf.applicationsView") === "board" ? "board" : "list"; } catch { /* private window */ }
+        return to("applications", { view: last });
+      }
+      return { screen, params: p };
+    }
     default: return { screen, params: p };
   }
 }
