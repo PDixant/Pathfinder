@@ -251,7 +251,9 @@ export function Meter({ used, limit, label, note }: { used: number; limit: numbe
  * Does not take focus, so the list keeps its scroll position and a note keeps its caret.
  * Escape closes it unless a menu inside is open (that menu takes the first Escape).
  */
-export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", sheet, takeFocus, children }: {
+export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", sheet, takeFocus, id, children }: {
+  /** A stable id, so the row that opens the panel can name it in aria-controls. */
+  id?: string;
   open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode;
   /** Buttons in the header, before Close. */
   actions?: ReactNode;
@@ -347,7 +349,7 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
   }, [open, title, sheet]);
   if (!open) return null;
   return (
-    <aside className={`quick-view${size === "standard" ? "" : ` is-${size}`}${modal ? " is-modal-sheet" : ""}`} ref={panel}
+    <aside id={id} className={`quick-view${size === "standard" ? "" : ` is-${size}`}${modal ? " is-modal-sheet" : ""}`} ref={panel}
       {...(modal ? { role: "dialog", "aria-modal": true, "aria-labelledby": titleId } : { "aria-label": "Details" })}
       tabIndex={takeFocus || modal ? -1 : undefined}>
       <header className="sheet-head">

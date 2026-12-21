@@ -279,19 +279,29 @@ function CompaniesPlace({ tab }: { tab: CompaniesTab }) {
 
 /** Four places, then Settings and Help at the foot. In the rail each item is an icon with a tooltip;
  *  its accessible name always carries the label and the badge. */
+/** The sidebar scrolls, so its tip is fixed to the window and placed beside the item it explains. */
+function placeTip(e: React.SyntheticEvent<HTMLElement>) {
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--tip-x", `${Math.round(r.right + 8)}px`);
+  e.currentTarget.style.setProperty("--tip-y", `${Math.round(r.top + r.height / 2)}px`);
+}
+
 function SideNav({ places, footer, screen, rail }: { places: NavItem[]; footer: NavItem[]; screen: Place; rail: boolean }) {
   const item = (it: NavItem) => {
     const on = it.screen === screen;
     const name = it.badgeLabel ? `${it.label}, ${it.badgeLabel}` : it.label;
     return (
       <button key={it.screen} type="button" className={on ? "nav-item is-active" : "nav-item"}
-        aria-current={on ? "page" : undefined} aria-label={name} title={rail ? name : it.badgeLabel}
+        aria-current={on ? "page" : undefined} aria-label={name}
+        onMouseEnter={placeTip} onFocus={placeTip}
         onClick={() => go(it.screen)}>
         <Icon name={it.icon} size={20} />
         <span className="nav-text">{it.label}</span>
         {it.count != null && <span className="num nav-badge" aria-hidden="true">{n(it.count)}</span>}
         {it.count == null && it.dot && <span className="nav-dot" aria-hidden="true" />}
         {it.warn != null && <span className="nav-warn" aria-hidden="true"><Icon name="alert" size={12} />{n(it.warn)}</span>}
+        {/* B5: what the count means, shown on keyboard focus as well as hover (a title only shows to a mouse) */}
+        {(rail || it.badgeLabel) && <span className="nav-tip" role="presentation" aria-hidden="true">{rail ? name : it.badgeLabel}</span>}
       </button>
     );
   };

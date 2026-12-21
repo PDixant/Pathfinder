@@ -1847,3 +1847,35 @@ def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pa
             res = page.evaluate(_TARGETS_JS)
             assert res["total"] > 5, (size, h)
             assert not res["fail"], (size, h, res["fail"][:5])
+
+
+def test_counts_charts_and_the_details_panel_explain_themselves_without_hover(apps, pages):
+    """B5: the open row names its panel (aria-controls), a sidebar count says what it counts on keyboard focus, and
+    every column chart can show its numbers as a visible table."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    row = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    row.click()
+    panel = page.locator("#job-details")
+    expect(panel).to_be_visible()
+    expect(row).to_have_attribute("aria-controls", "job-details")
+    assert page.locator("tr[aria-controls]").count() == 1
+    jobs = page.locator(".nav-item", has_text="Jobs")
+    label = jobs.get_attribute("aria-label")
+    jobs.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    tip = jobs.locator(".nav-tip")
+    if "," in (label or ""):
+        expect(tip).to_be_visible()
+        assert tip.inner_text() in label
+    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    toggle = page.get_by_role("button", name="Show the numbers").first
+    toggle.wait_for()
+    table = page.locator(f'#{toggle.get_attribute("aria-controls")}'.replace(":", "\\:"))
+    assert table.evaluate("t => t.classList.contains('sr-only')")
+    toggle.click()
+    expect(page.get_by_role("button", name="Hide the numbers").first).to_have_attribute("aria-expanded", "true")
+    assert not table.evaluate("t => t.classList.contains('sr-only')")
+    assert table.locator("tbody tr").count() >= 1

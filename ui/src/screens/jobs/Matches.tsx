@@ -525,7 +525,7 @@ export function Matches({ applied, view = "review", since }: {
         )
       ) : (
         <Table key={order} label={label} data={order === "next" ? byNextDate(shown, next) : shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
-          onOpen={(j) => setSelected(j.key)} initialSort={order === "next" ? [] : [{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
+          controls={job ? "job-details" : undefined} onOpen={(j) => setSelected(j.key)} initialSort={order === "next" ? [] : [{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
           groupOf={order === "next" ? (j) => {
             // A3: Follow-up due, then coming up, then no date; the header says how many and the row order says which first.
@@ -549,7 +549,7 @@ export function Matches({ applied, view = "review", since }: {
           } : undefined} />
       )}
       </div>
-      <QuickView size="wide" sheet={geometry.sheet} open={Boolean(job)} onClose={close} title={job?.title ?? ""}
+      <QuickView id="job-details" size="wide" sheet={geometry.sheet} open={Boolean(job)} onClose={close} title={job?.title ?? ""}
         sub={job ? [job.company, job.region, job.posted ? `posted ${ago(job.posted)}` : `found ${ago(job.found)}`].join(" · ") : null}
         foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => editStatus(job.key, changes)}
           onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}
