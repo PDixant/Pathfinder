@@ -46,6 +46,10 @@ export function useApplyUpdate() {
         return false;
       }
       setState("idle");
+      if (e instanceof ApiError && e.status === 400) {
+        // A manual pull can invalidate the revision still displayed in this window.
+        void client.invalidateQueries({ queryKey: ["update"] });
+      }
       toast(e instanceof Error ? e.message : "The update didn't go through. Nothing changed.", "bad");
       return false;
     }

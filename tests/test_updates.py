@@ -81,6 +81,27 @@ def _publish(maintainer, **files):
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
 
 
+def test_manual_pull_invalidates_cached_update_at_same_version(github):
+    mine, maintainer = github
+    _publish(maintainer, jobwatcher__app_dot_py="v2\n")
+    offered = updates.check("0.6.0", force=True)
+    assert offered["can_update"]
+    _git(mine, "pull", "--ff-only", "origin", "main")
+    refreshed = updates.check("0.6.0")
+    assert refreshed["base_commit"] == offered["target"]
+    assert not refreshed["newer"] and not refreshed["can_update"]
+    assert refreshed["problem"] is None
+
+
+def test_switching_branches_at_same_commit_rechecks_tracking(github):
+    mine, _ = github
+    assert updates.check("0.6.0", force=True)["problem"] is None
+    _git(mine, "checkout", "-qb", "feature")
+    assert "does not track" in updates.check("0.6.0")["problem"]
+    _git(mine, "checkout", "-q", "main")
+    assert updates.check("0.6.0")["problem"] is None
+
+
 def test_diverged_clone_never_links_to_a_local_commit(github):
     mine, maintainer = github
     _git(mine, "-c", "user.name=Local", "-c", "user.email=local@example.com",
