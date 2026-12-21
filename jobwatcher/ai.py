@@ -490,7 +490,7 @@ def _anthropic_tool_call(payload, timeout, api_key):
 def _gemini_tool_call(cfg, payload, timeout, api_key):
     tool = (payload.get("tools") or [None])[0]
     if not tool:
-        raise AIProblem("Gemini Convert needs a tool schema.")
+        raise AIProblem("Gemini resume tailoring needs a tool schema.")
     model = model_for(cfg)
     body = {
         "systemInstruction": {"parts": [{"text": str(payload.get("system") or "")}]},
@@ -808,7 +808,7 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
     """OpenAI Chat Completions tool call."""
     tool = (payload.get("tools") or [None])[0]
     if not tool:
-        raise AIProblem("OpenAI Convert needs a tool schema.")
+        raise AIProblem("OpenAI resume tailoring needs a tool schema.")
     model = model_for(cfg)
     body = {
         "model": model,
@@ -883,7 +883,7 @@ def _ollama_tool_call(cfg, payload, timeout):
     """Native Ollama /api/chat tool call. OpenAI-compat /v1 ignores num_ctx and truncates a 2-page .tex."""
     tool = (payload.get("tools") or [None])[0]
     if not tool:
-        raise AIProblem("Ollama Convert needs a tool schema.")
+        raise AIProblem("Ollama resume tailoring needs a tool schema.")
     model = model_for(cfg)
     max_tokens = int(payload.get("max_tokens") or 8192)
     body = {
@@ -929,7 +929,7 @@ def _ollama_tool_call(cfg, payload, timeout):
         if parsed:
             return parsed
     hint = (
-        f" Model {model} answered without a tool call. Convert again. "
+        f" Model {model} answered without a tool call. Tailor the resume again. "
         f"If that model cannot call tools, set AI help → Model to a tool-capable tag you already pulled."
     )
     raise AIProblem(f"Ollama didn't return an answer.{hint}")
@@ -972,7 +972,7 @@ def test_ollama(cfg=None):
         sample = ", ".join(ids[:6])
         return True, (f"Ollama is up. {configured} is not pulled, so it will use {model} "
                       f"(installed: {sample}). Set active to save that Model."), model, ids
-    return True, f"Ollama is up at {base}. Model for Convert: {model}.", model, ids
+    return True, f"Ollama is up at {base}. Model for Tailor resume: {model}.", model, ids
 
 
 def tool_call(payload, timeout=180):
@@ -1861,7 +1861,7 @@ def tailor(cfg, key):
                 return base_tex
             raise AIProblem(
                 f"{_provider_label(cfg)} didn't return resume edits or a complete LaTeX file. Try again. "
-                "If this is Ollama, Convert can recover a .tex the model put in the reply, "
+                "If this is Ollama, Tailor resume can recover a .tex the model put in the reply, "
                 "but the file still needs \\begin{document}."
             )
         return re.sub(r"(?<=\w)\s*---\s*(?=\w)", ", ", tex.replace("\u2014", ", "))  # no em dashes
@@ -1894,8 +1894,8 @@ def tailor(cfg, key):
     pdf_path, made_with, problem = None, None, None
     converted_pages = None
     if _IF_PDFTEX.search(base_tex) and not _IF_PDFTEX.search(tex) and needs_unicode_engine(tex):
-        problem = ("Converted .tex dropped the pdfLaTeX font fallback (\\ifPDFTeX). "
-                   "On Overleaf: Menu → Compiler → XeLaTeX, then Recompile, or Convert again.")
+        problem = ("The tailored .tex dropped the pdfLaTeX font fallback (\\ifPDFTeX). "
+                   "On Overleaf: Menu → Compiler → XeLaTeX, then Recompile, or tailor it again.")
     risky = unsafe_tex(tex, base_tex)
     name, exe = compiler(tex)
     if risky:
@@ -1935,10 +1935,10 @@ def tailor(cfg, key):
     tex_path.write_text(tex, encoding="utf-8")
     drift = layout_drift(base_tex, tex)
     if drift and not problem:
-        problem = "Convert changed the uploaded layout (" + "; ".join(drift) + "). Convert again, or edit the .tex."
+        problem = "Tailoring changed the uploaded layout (" + "; ".join(drift) + "). Tailor it again, or edit the .tex."
     if (base_pages and converted_pages and converted_pages != base_pages) and not problem:
-        problem = (f"Converted PDF is {converted_pages} page(s); the uploaded resume is {base_pages}. "
-                   "Convert again so the page count stays the same.")
+        problem = (f"The tailored PDF is {converted_pages} page(s); the uploaded resume is {base_pages}. "
+                   "Tailor it again so the page count stays the same.")
     tip = overleaf_compiler_tip(tex)
     if tip and not problem and not pdf_path:
         problem = tip

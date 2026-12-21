@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError, send, type Release, type UpdateInfo, type UpdateResult } from "../api";
 import { External, Jewels, Logo, Spinner, useDismiss } from "./bits";
+import { Modal } from "./Modal";
 import { APP_NAME, AUTHOR, REPO_URL } from "../brand";
 import { clearUpdateStep, toast, useLive } from "../live";
 import { go } from "../router";
@@ -98,29 +98,18 @@ function WhatChanged({ u, brief, limit }: { u: UpdateInfo; brief?: boolean; limi
 }
 
 function SaveChangesAsk({ text, answer }: { text: string; answer: (yes: boolean) => void }) {
+  // B6: the shared Modal (focus trap, inert page, Escape closes only this question). Escape and Not now both say no.
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    first.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopImmediatePropagation(); // only this question closes, not the window under it
-      answer(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [answer]);
-  return createPortal(
-    <div className="scrim">
-      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="save-changes-title" aria-describedby="save-changes-text">
-        <h2 id="save-changes-title">Update anyway?</h2>
-        <p id="save-changes-text">{text}</p>
-        <div className="card-foot" style={{ marginTop: 28 }}>
-          <button ref={first} className="button primary" onClick={() => answer(true)}>Save copies and update</button>
-          <button className="text-button" onClick={() => answer(false)}>Not now</button>
-        </div>
+  return (
+    <Modal onClose={() => answer(false)} labelledBy="save-changes-title" describedBy="save-changes-text" role="alertdialog"
+      initialFocus={first} dismissible={false}>
+      <h2 id="save-changes-title">Update anyway?</h2>
+      <p id="save-changes-text">{text}</p>
+      <div className="card-foot" style={{ marginTop: 28 }}>
+        <button ref={first} className="button primary" onClick={() => answer(true)}>Save copies and update</button>
+        <button className="text-button" onClick={() => answer(false)}>Not now</button>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 
@@ -129,31 +118,28 @@ export function UpdatingNote({ apply: { state, question, packages } }: { apply: 
   const { updateStep } = useLive();
   if (question) return <SaveChangesAsk {...question} />;
   if (state === "idle") return null;
+  // B6: while it installs and restarts nothing can be undone, so these hold the window: no Escape, no click outside.
+  // The step line is a polite status, so each step is read out as it changes.
+  const hold = () => undefined;
   if (state === "working") {
-    return createPortal(
-      <div className="scrim" role="status">
-        <div className="modal">
-          <h2>Updating Pathfinder</h2>
-          <p className="update-step"><Spinner />{updateStep || "Getting ready"}</p>
-          <p className="hint" style={{ marginTop: 16 }}>Pathfinder closes and opens again by itself when it's done. Your settings, jobs and keys stay as they are.</p>
-        </div>
-      </div>,
-      document.body,
+    return (
+      <Modal onClose={hold} labelledBy="updating-title" dismissible={false}>
+        <h2 id="updating-title">Updating Pathfinder</h2>
+        <p className="update-step" role="status"><Spinner />{updateStep || "Getting ready"}</p>
+        <p className="hint" style={{ marginTop: 16 }}>Pathfinder closes and opens again by itself when it's done. Your settings, jobs and keys stay as they are.</p>
+      </Modal>
     );
   }
-  return createPortal(
-    <div className="scrim" role="status">
-      <div className="modal">
-        <h2>{state === "restarting" ? "Updated" : "Updated. Open it again"}</h2>
-        <p>{state === "restarting"
-          ? packages
-            ? "Pathfinder closes now and opens on the new version. This one needs a few more parts installed first, so it can take a minute or two."
-            : "Pathfinder closes and opens on the new version in a few seconds. Your settings and jobs are as you left them."
-          : "Close Pathfinder and open it again to use the new version."}</p>
-        {state === "restarting" && <p style={{ marginTop: 24 }}><Jewels lit /></p>}
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Modal onClose={hold} labelledBy="updated-title" describedBy="updated-text" dismissible={false}>
+      <h2 id="updated-title">{state === "restarting" ? "Updated" : "Updated. Open it again"}</h2>
+      <p id="updated-text" role="status">{state === "restarting"
+        ? packages
+          ? "Pathfinder closes now and opens on the new version. This one needs a few more parts installed first, so it can take a minute or two."
+          : "Pathfinder closes and opens on the new version in a few seconds. Your settings and jobs are as you left them."
+        : "Close Pathfinder and open it again to use the new version."}</p>
+      {state === "restarting" && <p style={{ marginTop: 24 }}><Jewels lit /></p>}
+    </Modal>
   );
 }
 
@@ -344,22 +330,17 @@ export function UpdateBeforeRun() {
   const ask = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => asking);
   const apply = useApplyUpdate();
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!ask) return;
-    first.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && apply.state === "idle" && answer("cancel");
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [ask, apply.state]);
   if (apply.state !== "idle") return <UpdatingNote apply={apply} />;
   if (!ask) return null;
   const u = ask.info;
   const update = async () => {
     if (await apply.run(ask.info.review_id, ask.mode)) answer("update");  // if it didn't go through, the choice stays open
   };
-  return createPortal(
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && answer("cancel")}>
-      <div className="modal update-ask" role="dialog" aria-modal="true" aria-labelledby="update-ask-title">
+  // B6: the shared Modal. Escape and a click outside cancel, as before; only while nothing is installing, because
+  // during an install this component shows the UpdatingNote instead.
+  return (
+    <Modal onClose={() => { if (apply.state === "idle") answer("cancel"); }} labelledBy="update-ask-title" className="update-ask"
+      initialFocus={first}>
         <h2 id="update-ask-title">{newVersion(u)} is ready</h2>
         <p>You have {u.current}. Update before this run? Your settings, company list, jobs and keys stay as they are.</p>
         <div className="news-scroll" tabIndex={0} role="region" aria-label="What's new"><WhatChanged u={u} /></div>
@@ -380,9 +361,7 @@ export function UpdateBeforeRun() {
           )}
           <button className="text-button" onClick={() => answer("cancel")}>Cancel</button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 
@@ -393,29 +372,20 @@ export function WhatsNew() {
   const [closed, setClosed] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
   const open = Boolean(got.data?.news.length) && !closed;
-  useEffect(() => {
-    if (!open) return;
-    first.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
   if (!open || !got.data) return null;
   function close() {
     setClosed(true);
     send("news/seen", "POST", {}).then(() => client.setQueryData(["news"], { version: got.data?.version ?? "", news: [] })).catch(() => undefined);
   }
-  return createPortal(
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal update-ask" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+  // B6: the shared Modal; Escape, a click outside and Got it all mark the news seen, as before.
+  return (
+    <Modal onClose={close} labelledBy="whats-new-title" className="update-ask" initialFocus={first}>
         <h2 id="whats-new-title">Pathfinder is now {got.data.version}</h2>
         <p>Here's what's new.</p>
         <div className="news-scroll" tabIndex={0} role="region" aria-label="What's new"><News releases={got.data.news} /></div>
         <div className="card-foot" style={{ marginTop: 28 }}>
           <button ref={first} className="button primary" onClick={close}>Got it</button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

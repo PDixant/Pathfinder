@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { shortcutBlocked } from "./focus";
 import { Modal } from "./Modal";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
@@ -73,10 +74,7 @@ export function useShortcutsDialog() {
   openRef.current = open;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "?" || e.metaKey || e.ctrlKey || e.altKey || openRef.current) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-      if (document.querySelector("[aria-modal='true'], [role='menu']")) return;
+      if (e.key !== "?" || openRef.current || shortcutBlocked(e)) return;
       e.preventDefault();
       setOpen(true);
     };

@@ -36,7 +36,7 @@ const SLOT: Record<Kind, {
     accept: ".tex,application/x-tex,text/x-tex",
     label: "LaTeX resume (.tex)",
     empty: "No .tex yet",
-    hint: "Needed for Convert / Tailor. Claude rewrites this file for a posting.",
+    hint: "Needed for Tailor resume. The active AI rewrites this file for a posting.",
     upload: "Upload .tex",
     replace: "Replace .tex",
     input: "LaTeX resume file",
@@ -65,7 +65,7 @@ export function ResumeUpload() {
     if (gotKind !== kind) {
       setProblem(kind === "pdf"
         ? "Choose a PDF for this upload. Use the LaTeX box below for a .tex file."
-        : "Choose a .tex file for Convert. Use the PDF box above for your PDF resume.");
+        : "Choose a .tex file to tailor. Use the PDF box above for your PDF resume.");
       return;
     }
     setBusy(kind);
@@ -89,7 +89,7 @@ export function ResumeUpload() {
       } else if (got.kind === "tex") {
         toast(got.found.length && !r?.skills.length
           ? `LaTeX resume saved, and ${n(got.found.length)} skills read from it.`
-          : "LaTeX resume saved for Convert and Tailor.", "good");
+          : "LaTeX resume saved for Tailor resume.", "good");
       }
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "That didn't upload. Try again.");
@@ -158,7 +158,7 @@ export function ResumeUpload() {
       {slot("tex")}
       {problem && <p className="resume-problem" role="alert"><Icon name="alert" />{problem}</p>}
       <p className="hint">
-        Both files stay on this computer. Claude only sees them when you use fit scores, emails, or Convert.
+        Both files stay on this computer. The AI only sees them when you use fit scores, emails, or Tailor resume.
         Replacing one keeps the old copy in resume/previous and leaves the other upload alone.
       </p>
     </div>

@@ -1,14 +1,37 @@
 /* ================================================================ welcome */
 .welcome {
-  position: fixed; inset: 0; z-index: 60; overflow: auto; display: flex; align-items: flex-start; justify-content: center;
-  padding: clamp(var(--s6), 10vh, 100px) var(--s6) var(--s6);
-  background: color-mix(in srgb, #111 48%, transparent); animation: fade var(--dur-dialog) var(--launch);
+  /* A7 (E11): the first run fills the window */
+  position: fixed; inset: 0; z-index: 60; overflow: auto; display: flex; flex-direction: column;
+  background: var(--canvas); animation: fade var(--dur-dialog) var(--launch);
 }
-.welcome-card {
-  width: min(760px, 100%); border-radius: var(--r-l); background: var(--canvas); box-shadow: var(--e3);
-  animation: reveal var(--dur-dialog) var(--launch);
+.welcome-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s6);
+  padding: var(--s4) clamp(var(--s5), 4vw, var(--s8, 48px)); border-bottom: 1px solid var(--line-hair); }
+.welcome-top .welcome-brand { margin: 0; }
+.welcome-top .welcome-steps { margin: 0; }
+.welcome-grid { display: grid; grid-template-columns: minmax(0, 640px) minmax(240px, 340px); gap: var(--s7) clamp(var(--s6), 5vw, 72px);
+  justify-content: center; padding: clamp(var(--s6), 6vh, 72px) clamp(var(--s5), 4vw, 48px) var(--s7); }
+.welcome-count { font: 500 13px/18px var(--font-sans); color: var(--text-tertiary); margin-bottom: var(--s3); }
+.welcome-aside { align-self: start; padding: var(--s6); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--edge);
+  font: 400 14px/20px var(--font-sans); color: var(--text-secondary); display: grid; gap: var(--s4); }
+.welcome-aside .welcome-promise { color: var(--text); }
+.role-groups { border: 0; margin: 0 0 var(--s5); padding: 0; display: grid; gap: var(--s3); }
+.role-card { display: flex; gap: var(--s4); align-items: flex-start; padding: var(--s4) var(--s5); border-radius: var(--r-m);
+  box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--surface); cursor: pointer; }
+.role-card.is-on { box-shadow: inset 0 0 0 2px var(--paint-text, var(--light)); background: color-mix(in srgb, var(--light) 8%, var(--surface)); }
+.role-card input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.role-card-text { display: grid; gap: 2px; font: 400 14px/20px var(--font-sans); }
+.role-card-text strong { font-weight: 500; color: var(--text); font-size: 15px; }
+.level-switch { display: flex; gap: var(--s3); align-items: center; margin-bottom: var(--s6); font: 400 14px/20px var(--font-sans); cursor: pointer; }
+.level-switch input { width: 18px; height: 18px; flex: none; }
+.welcome-more { margin-bottom: var(--s5); }
+.welcome-more > summary { cursor: pointer; font: 500 14px/20px var(--font-sans); color: var(--text-secondary); padding: var(--s2) 0; margin-bottom: var(--s3); }
+.welcome-need { font: 500 14px/20px var(--font-sans); color: var(--text); }
+.welcome-step .num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; margin-right: 2px;
+  box-shadow: inset 0 0 0 1px var(--line-strong); font: 500 12px/1 var(--font-sans); }
+.welcome-step.is-on .num { box-shadow: none; background: var(--paint-text, var(--light)); color: var(--canvas); }
+@media (max-width: 900px) {
+  .welcome-grid { grid-template-columns: minmax(0, 1fr); }
 }
-/* dark */ :where([data-theme="dark"]) .welcome-card { background: var(--surface-raised); }
 .welcome-inner { padding: var(--s7); }
 .welcome-brand { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s6); }
 .about-app { display: flex; gap: var(--s5); align-items: center; margin-top: var(--s4); }
@@ -35,3 +58,4 @@ details.settings-section[open] > summary { margin-bottom: var(--s5); }
 .no-token h1 { font: 400 40px/44px var(--font-display); margin-bottom: var(--s4); }
 code { font-family: var(--font-mono); font-size: 0.85em; }
 
+.welcome-steps { list-style: none; padding: 0; }

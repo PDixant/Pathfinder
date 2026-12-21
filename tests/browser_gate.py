@@ -176,7 +176,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             clickable: Boolean(hit && hit.closest(".settings-nav-cat")),
         };
     })""")
-    assert len(cats) == 6, f"Settings categories missing at {size} width: {cats}"  # Search setup left; AI and Keys became Connections
+    assert len(cats) == 7, f"Settings categories missing at {size} width: {cats}"  # Search setup left; AI and Keys became Connections; Advanced added
     clipped = [t for t in cats if not t["inView"] or not t["clickable"]]
     assert not clipped, f"Settings categories clipped or not clickable at {size} width: {clipped}"
 
@@ -187,12 +187,16 @@ def test_first_launch_and_persisted_setup(apps, pages):
     app.open(page)
     welcome = page.get_by_role("dialog", name="Set up Pathfinder")
     expect(welcome).to_be_visible()
-    expect(welcome.get_by_text("Find fresh jobs before everyone else")).to_be_visible()
-    welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="What roles are you looking for, and where?")).to_be_visible()
+    # A7 (E11): a full-window first run in three steps, with the promise beside it
+    expect(welcome.get_by_text(re.compile("Find fresh jobs before everyone else"))).to_be_visible()
+    expect(welcome.get_by_role("heading", name="What roles are you looking for?")).to_be_visible()
+    assert welcome.bounding_box()["width"] >= page.viewport_size["width"] - 1
+    welcome.get_by_role("button", name="Continue").click()
+    expect(welcome.get_by_role("heading", name="Where can you work?")).to_be_visible()
+    expect(welcome.get_by_role("heading", name="Where can you work?")).to_be_focused()
     welcome.get_by_role("button", name="Back").click()
-    expect(welcome.get_by_role("heading", name="Find fresh jobs before everyone else")).to_be_visible()
-    welcome.get_by_role("button", name="Skip setup").click()
+    expect(welcome.get_by_role("heading", name="What roles are you looking for?")).to_be_visible()
+    welcome.get_by_role("button", name="Set up later").click()
     expect(welcome).not_to_be_visible()
     assert not app.api("setup").json()["needed"]
     # First launch must not require a scan to initialize the read-side tables.
@@ -219,9 +223,8 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     page = pages(app)
     app.open(page)
     welcome = page.get_by_role("dialog", name="Set up Pathfinder")
-    welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="What roles are you looking for, and where?")).to_be_visible()
-    welcome.get_by_role("button", name="Next", exact=True).click()
+    welcome.get_by_role("button", name="Continue").click()
+    welcome.get_by_role("button", name="Continue").click()
     expect(welcome.get_by_role("heading", name="Resume, if you have it")).to_be_visible()
     save = welcome.get_by_role("button", name="Save and run the first check")
     endpoint = f"{app.origin}/api/settings"
@@ -596,6 +599,10 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     page = pages(app)
     app.open(page)
     _nav(page, "Search setup").click()
+    # A4: with skills already chosen the catalogue starts closed; your skills are summarised, one button opens it
+    expect(page.locator(".skill-pill")).to_have_count(0)
+    expect(page.locator(".skill-summary")).to_contain_text(f"{len(SKILLS)} skills")
+    page.get_by_role("button", name=re.compile(r"^Browse suggested skills")).click()
     expect(page.locator(".skill-pill")).to_have_count(12)
     expect(page.get_by_role("button", name="Java", exact=True)).to_have_count(0)
     page.get_by_role("button", name=re.compile(r"^Languages")).click()
@@ -622,6 +629,10 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     note.get_by_role("button", name="Undo").click()
     expect(typescript).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    # a toast never covers the unsaved-changes bar (CI caught a toast intercepting Discard)
+    assert page.evaluate("""() => { const bar = document.querySelector('.save-bar').getBoundingClientRect();
+      return [...document.querySelectorAll('.toast')].every((t) => { const r = t.getBoundingClientRect();
+        return r.bottom <= bar.top || r.top >= bar.bottom || r.right <= bar.left || r.left >= bar.right; }); }""")
     page.get_by_role("button", name="Discard").click()
     expect(typescript).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
@@ -1003,8 +1014,8 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
         "#/pipeline?view=list": "#/applications?view=list", "#/applied": "#/applications?view=list",
         "#/pipeline?view=followups": "#/applications?view=list&group=needs-you",
         "#/outreach?c=Maple": "#/applications?c=Maple&view=outreach", "#/analytics": "#/applications?view=stats",
-        "#/settings?tab=jobs": "#/setup", "#/settings?tab=keys": "#/settings?tab=connections",
-        "#/settings?tab=claude": "#/settings?tab=connections", "#/settings?tab=appearance": "#/settings?tab=appearance",
+        "#/settings?tab=jobs": "#/setup", "#/settings?tab=keys": "#/settings?tab=connections&section=sec-keys",
+        "#/settings?tab=claude": "#/settings?tab=connections&section=sec-claude", "#/settings?tab=appearance": "#/settings?tab=appearance",
         "#/how": "#/how",
     }
     place = {"jobs": "Jobs", "applications": "Applications", "companies": "Companies", "setup": "Search setup",
@@ -1491,7 +1502,7 @@ def test_settings_is_one_grouped_list(apps, pages):
     app.open(page)
     _nav(page, "Settings").click()
     nav = page.get_by_role("navigation", name="Settings")
-    expect(nav.get_by_role("link")).to_have_count(6)
+    expect(nav.get_by_role("link")).to_have_count(7)
     expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
     expect(page.locator(".page-head [role='tablist'], .settings-tabs")).to_have_count(0)
     expect(nav.get_by_role("list", name="Sections in Connections")).to_be_visible()
@@ -1545,7 +1556,7 @@ def test_jobs_panel_puts_the_decision_first(apps, pages):
     row.get_by_role("button", name=TITLE, exact=True).click()
     panel = page.locator(".quick-view")
     expect(panel.get_by_role("button", name="Interested")).to_be_visible()
-    expect(panel.locator(".sheet-foot").get_by_role("button", name="Convert resume")).to_have_count(0)
+    expect(panel.locator(".sheet-foot").get_by_role("button", name="Tailor resume")).to_have_count(0)
     expect(panel.get_by_label(f"Outreach for {TITLE}")).to_have_count(0)
     about = panel.get_by_role("region", name="About the job")
     expect(about.locator("dt").first).to_have_text("Pay")
@@ -1667,3 +1678,391 @@ def test_list_field_entry_width_and_tag_alignment(apps, pages, size):
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
     page.get_by_role("button", name="Discard", exact=True).click()
     expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(0)
+
+
+def test_settings_deep_links_open_their_section(apps, pages):
+    """A2: ?tab=&section= opens and focuses a section; legacy links still work; unknown values fall back safely."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    nav = page.get_by_role("navigation", name="Settings")
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=connections&section=keys")
+    expect(page.locator("#sec-keys")).to_be_focused()
+    expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=keys")  # the old Keys tab
+    expect(page).to_have_url(re.compile(r"tab=connections"))
+    expect(page.locator("#sec-keys")).to_be_focused()
+    page.evaluate("h => { location.hash = h }", "#/settings?section=runs")  # legacy: section names a category
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=nonsense&section=also-nonsense")
+    expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
+    expect(page.locator("#sec-status")).to_be_visible()
+    page.evaluate("h => { location.hash = h }", "#/settings?section=sec-alerts")  # a section alone finds its category
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    expect(page.locator("#sec-alerts")).to_be_focused()
+    page.evaluate("h => { location.hash = h }", "#/setup?section=order-extras")  # a closed group opens
+    expect(page.locator("#order-extras")).to_have_attribute("open", "")
+    expect(page.locator("#order-extras > summary")).to_be_focused()
+    page.go_back()
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    # scrolling never changes the address
+    url = page.url
+    page.locator(".content").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.wait_for_timeout(200)
+    assert page.url == url
+
+
+def test_connections_rows_say_what_is_known(apps, pages):
+    """A1 and A6: one row per connection in words, Set up jumps to the keys, usage this month and the settings file."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _nav(page, "Settings").click()
+    rows = page.locator(".conn-row")
+    expect(rows).to_have_count(5)
+    web = rows.filter(has_text="Web search")
+    expect(web.locator(".conn-state")).to_have_text("Not set up")
+    expect(rows.filter(has_text="LaTeX").locator(".conn-state")).to_contain_text(re.compile("Found on this computer|Not set up"))
+    web.get_by_role("button", name="Set up Web search").click()
+    expect(page.locator("#sec-keys")).to_be_focused()
+    expect(page.get_by_role("heading", name="Usage this month")).to_be_visible()
+    expect(page.get_by_role("meter", name=re.compile("Web searches"))).to_be_visible()
+    nav = page.get_by_role("navigation", name="Settings")
+    nav.get_by_role("link", name=re.compile("^Advanced")).click()
+    expect(page.get_by_role("heading", name="Settings file")).to_be_visible()
+    expect(page.locator(".settings-forms").get_by_role("button", name="Copy TOML")).to_be_visible()
+    for width in (900, 1000, 1920):
+        page.set_viewport_size({"width": width, "height": 800})
+        nav.get_by_role("link", name=re.compile("^Connections")).click()
+        assert page.locator(".conn-row").first.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), width
+
+
+def _many_applications(page, count=20):
+    """Fictional applications for ordering and lane tests: the fixture's one application, copied with new keys."""
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        base = next(j for j in rows if j.get("title") == CLOSED)
+        made = []
+        for i in range(count):
+            j = dict(base, key=f"fixture-app-{i:02d}", title=f"Fixture application {i:02d}", company=f"Fixture Co {i % 7}",
+                     status="Applied", open=True, applied=f"2026-11-{(i % 27) + 1:02d}T12:00:00Z")
+            made.append(j)
+        rows.extend(made)
+        return route.fulfill(response=resp, json=body)
+
+    def pipeline(route):
+        resp = route.fetch()
+        body = resp.json()
+        body["follow_up_after_days"] = 14
+        body["follow_ups"] = [{"key": "fixture-app-03", "company": "Fixture Co 3", "title": "Fixture application 03", "kind": "application", "days": 20},
+                              {"key": "fixture-app-07", "company": "Fixture Co 0", "title": "Fixture application 07", "kind": "application", "days": 30}]
+        body["waiting"] = [{"key": "fixture-app-05", "company": "Fixture Co 5", "title": "Fixture application 05", "kind": "application", "days": 10},
+                           {"key": "fixture-app-09", "company": "Fixture Co 2", "title": "Fixture application 09", "kind": "application", "days": 2},
+                           {"key": "fixture-app-11", "company": "Fixture Co 4", "title": "Fixture application 11", "kind": "application", "days": "bad"}]
+        body["follow_up_count"] = 2
+        return route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+    page.route("**/api/pipeline", pipeline)
+
+
+def test_applications_next_date_order_and_board_batches(apps, pages):
+    """A3: Next date puts due follow-ups first (most overdue first), then coming up (soonest first), then no date;
+    a bad date is ignored. The Board shows 8 cards a lane with Show N more and Show fewer, and keeps the full count."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _many_applications(page)
+    app.open(page)
+    _nav(page, "Applications").click()
+    _apps_tab(page, "List").click()
+    page.get_by_role("button", name="Next date").click()
+    titles = page.locator("table.data tbody tr[tabindex] button.job-title").all_inner_texts()
+    assert titles[:4] == ["Fixture application 07", "Fixture application 03", "Fixture application 05", "Fixture application 09"], titles[:6]
+    groups = page.locator("table.data tbody tr.group-row, table.data tbody tr[class*='group']").all_inner_texts()
+    assert any("Follow-up due" in g for g in groups) and any("Coming up" in g for g in groups) and any("No date yet" in g for g in groups), groups
+    first = page.locator("table.data tbody tr[tabindex]").first
+    expect(first.locator(".next-date")).to_have_text(re.compile(r"^(Email follow-up|Follow-up) due"))  # A8: said per row
+    assert page.locator("table.data tbody tr[tabindex] .next-date").count() < len(titles)  # no-date rows stay quiet
+    page.reload()
+    expect(page.get_by_role("button", name="Next date")).to_have_attribute("aria-pressed", "true")  # remembered
+    _apps_tab(page, "Board").click()
+    lane = page.locator(".board-col").filter(has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(lane.locator(".col-head .num")).to_have_text("21")  # the fixture's own application plus 20 copies
+    expect(lane.locator(".pcard")).to_have_count(8)
+    expect(lane.locator(".pcard").first).to_contain_text("Fixture application 07")  # most overdue first
+    lane.get_by_role("button", name=re.compile(r"^Show 8 more")).click()
+    expect(lane.locator(".pcard")).to_have_count(16)
+    lane.get_by_role("button", name=re.compile(r"^Show 5 more")).click()
+    expect(lane.locator(".pcard")).to_have_count(21)
+    expect(lane.get_by_role("button", name=re.compile(r"^Show \d+ more"))).to_have_count(0)
+    lane.get_by_role("button", name="Show fewer").click()
+    expect(lane.locator(".pcard")).to_have_count(8)
+
+
+
+def test_first_run_role_groups_edit_titles_visibly(apps, pages):
+    """A7: role cards add or remove their titles in the visible list, the levels switch edits Skip titles with, and
+    Continue waits for at least one title and one place. Nothing is saved until you choose to."""
+    app = apps(fresh=True)
+    page = pages(app, (1340, 880))
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "PUT" and r.url.endswith("/api/settings") else None)
+    app.open(page)
+    welcome = page.get_by_role("dialog", name="Set up Pathfinder")
+    mobile = welcome.get_by_role("checkbox", name=re.compile("^Mobile"))
+    expect(mobile).not_to_be_checked()
+    mobile.check()
+    titles = welcome.locator(".field-stack").filter(has_text="Your job titles")
+    expect(titles).to_contain_text("React Native")
+    mobile.uncheck()
+    expect(titles).not_to_contain_text("React Native")
+    for card in welcome.locator(".role-card input").all():
+        if card.is_checked():
+            card.uncheck()
+    welcome.locator(".field-stack").filter(has_text="Your job titles").locator("button[aria-label^='Remove']").evaluate_all("bs => bs.forEach(b => b.click())")
+    expect(welcome.get_by_role("button", name="Continue")).to_be_disabled()
+    expect(welcome.get_by_text("Pick a group or add a job title to continue.")).to_be_visible()
+    welcome.get_by_role("checkbox", name=re.compile("^Full stack")).check()
+    expect(welcome.get_by_role("button", name="Continue")).to_be_enabled()
+    levels = welcome.get_by_role("switch", name=re.compile("Leave out levels"))
+    was = levels.is_checked()
+    levels.click()
+    expect(levels).to_be_checked(checked=not was)
+    assert writes == []
+
+
+def test_narrow_jobs_sheet_is_a_modal_dialog(apps, pages):
+    """B1: below 960 px the Jobs details sheet traps focus (25 Tab and 25 Shift+Tab), blocks the list behind it,
+    closes on Escape and gives focus back to the row; docked at 960 px and up it stays a non-modal region."""
+    app = apps()
+    page = pages(app, (900, 800))
+    app.open(page)
+    opener = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE).get_by_role("button", name=TITLE, exact=True)
+    opener.click()
+    sheet = page.get_by_role("dialog", name=TITLE)
+    expect(sheet).to_be_visible()
+    expect(sheet).to_have_attribute("aria-modal", "true")
+    escapes = []
+    for key in ("Tab", "Shift+Tab"):
+        for i in range(25):
+            page.keyboard.press(key)
+            if not sheet.evaluate("el => el.contains(document.activeElement)"):
+                escapes.append((key, i))
+    assert escapes == [], escapes
+    assert page.evaluate("() => !!document.querySelector('.sidenav').closest('[inert]') && !!document.querySelector('.jobs-main').closest('[inert]')")
+    box = page.locator(".sidenav .nav-item").nth(1).bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)  # Applications, behind the sheet
+    expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
+    expect(sheet).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(sheet).to_be_hidden()
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    assert row.evaluate("r => r === document.activeElement || r.contains(document.activeElement)"), "focus goes back to the job's row"
+    # resizing to the docked layout while open keeps focus in the panel and drops the modal state
+    opener.click()
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_visible()
+    page.set_viewport_size({"width": 1340, "height": 800})
+    expect(page.get_by_role("dialog", name=TITLE)).to_have_count(0)
+    panel = page.locator(".quick-view")
+    expect(panel).to_have_attribute("aria-label", "Details")
+    assert page.evaluate("() => !document.querySelector('[inert]')"), "nothing stays inert once docked"
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+
+
+def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages):
+    """B2: S (Skip) does nothing while typing, with a menu open, inside a dialog or with a modifier; after a dialog
+    closes, keyboard triage works again. No status changes until the last step."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    edits = []
+    page.on("request", lambda r: edits.append(r.url) if r.method == "PATCH" and "/api/jobs" in r.url else None)
+    app.open(page)
+    row = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    search = page.get_by_placeholder("Title, company, place or stack")
+    search.click()
+    page.keyboard.type("s")
+    expect(search).to_have_value("s")
+    search.fill("")
+    page.get_by_role("button", name="Columns").click()
+    expect(page.get_by_role("menu")).to_be_visible()
+    page.keyboard.press("s")
+    page.keyboard.press("Escape")
+    row.focus()
+    page.keyboard.press("Control+s")
+    page.keyboard.press("?")
+    dialog = page.get_by_role("dialog", name="Keyboard shortcuts")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("s")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.wait_for_timeout(200)
+    assert edits == [], edits
+    row.focus()
+    with page.expect_response(_response("jobs", "PATCH")):
+        page.keyboard.press("s")
+    expect(page.locator(".toast").filter(has_text="Skipped")).to_be_visible()
+
+
+def test_skip_link_reaches_the_list_in_one_tab(apps, pages):
+    """B3: the first Tab stop is Skip to content; it moves focus to the list on Jobs and to the heading elsewhere,
+    below the sticky top bar, and never changes the address."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    page.locator('table[aria-label="To review"] tbody tr[tabindex]').first.wait_for()
+    page.keyboard.press("Tab")
+    skip = page.get_by_role("link", name="Skip to content")
+    expect(skip).to_be_focused()
+    url = page.url
+    page.keyboard.press("Enter")
+    row = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    expect(row).to_be_focused()
+    assert page.url == url
+    bar = page.locator(".topbar").bounding_box()
+    assert row.bounding_box()["y"] >= bar["y"] + bar["height"] - 1
+    page.keyboard.press("j")  # triage keys work straight away
+    page.evaluate("h => { location.hash = h }", "#/settings")
+    page.reload()
+    page.get_by_role("heading", level=1, name="Settings").wait_for()
+    page.keyboard.press("Tab")
+    expect(skip).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", level=1, name="Settings")).to_be_focused()
+
+
+_TARGETS_JS = r"""() => {
+  const sel = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=switch], [role=checkbox], [role=tab], [role=menuitem], [tabindex]:not([tabindex="-1"])';
+  const els = [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !e.closest('[inert], .skip-link') && !(e.tagName === 'TR'); });
+  const rects = els.map(e => e.getBoundingClientRect());
+  const out = { total: els.length, small: 0, spacingOk: 0, inline: 0, fail: [] };
+  els.forEach((e, i) => {
+    const r = rects[i];
+    if (r.width >= 24 && r.height >= 24) return;
+    out.small++;
+    // inline exception: a link or text button inside a sentence of text
+    const inlineText = (e.tagName === 'A' || e.classList.contains('text-button')) && getComputedStyle(e).display.startsWith('inline') && e.parentElement && /\S/.test([...e.parentElement.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(''));
+    if (inlineText) { out.inline++; return; }
+    // spacing exception: a 24 px circle centred on the target touches no other target or circle
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const clear = rects.every((o, j) => { if (j === i) return true;
+      const ox = Math.max(o.left, Math.min(cx, o.right)), oy = Math.max(o.top, Math.min(cy, o.bottom));
+      const d = Math.hypot(cx - ox, cy - oy); const small = o.width < 24 || o.height < 24;
+      const dc = Math.hypot(cx - (o.left + o.width / 2), cy - (o.top + o.height / 2));
+      return d >= 12 && (!small || dc >= 24); });
+    if (clear) { out.spacingOk++; return; }
+    out.fail.push({ what: (e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 30), cls: (e.className || '').toString().split(' ').slice(0, 2).join('.'), w: Math.round(r.width), h: Math.round(r.height) });
+  });
+  return out;
+}"""
+
+
+def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pages):
+    """B4: WCAG 2.5.8 audit of every visible pointer target on the busiest screens, wide and narrow. A target under
+    24 by 24 px passes only when it is inline in text or a 24 px circle on it touches no other target."""
+    app = apps()
+    for size in ((1340, 880), (900, 880)):
+        page = pages(app, size)
+        app.open(page)
+        page.locator('table[aria-label="To review"] tbody tr[tabindex]').first.wait_for()
+        for h in ("#/jobs", "#/setup", "#/settings?tab=connections", "#/settings?tab=runs",
+                  "#/applications?view=list", "#/applications?view=board", "#/companies"):
+            page.evaluate("h => { location.hash = h }", h)
+            page.wait_for_timeout(700)
+            res = page.evaluate(_TARGETS_JS)
+            assert res["total"] > 5, (size, h)
+            assert not res["fail"], (size, h, res["fail"][:5])
+
+
+def test_counts_charts_and_the_details_panel_explain_themselves_without_hover(apps, pages):
+    """B5: the open row names its panel (aria-controls), a sidebar count says what it counts on keyboard focus, and
+    every column chart can show its numbers as a visible table."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    row = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    row.click()
+    panel = page.locator("#job-details")
+    expect(panel).to_be_visible()
+    expect(row).to_have_attribute("aria-controls", "job-details")
+    assert page.locator("tr[aria-controls]").count() == 1
+    jobs = page.locator(".nav-item", has_text="Jobs")
+    label = jobs.get_attribute("aria-label")
+    jobs.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    tip = jobs.locator(".nav-tip")
+    if "," in (label or ""):
+        expect(tip).to_be_visible()
+        assert tip.inner_text() in label
+    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    toggle = page.get_by_role("button", name="Show the numbers").first
+    toggle.wait_for()
+    table = page.locator(f'#{toggle.get_attribute("aria-controls")}'.replace(":", "\\:"))
+    assert table.evaluate("t => t.classList.contains('sr-only')")
+    toggle.click()
+    expect(page.get_by_role("button", name="Hide the numbers").first).to_have_attribute("aria-expanded", "true")
+    assert not table.evaluate("t => t.classList.contains('sr-only')")
+    assert table.locator("tbody tr").count() >= 1
+
+
+def test_updater_dialogs_share_the_modal_pattern_and_never_install_here(apps, pages):
+    """B6 (presentation only): What's new, the save-changes question and the install notes use the shared Modal.
+    Every update call is answered by a route mock, so nothing is downloaded, installed or restarted."""
+    import json as _json
+    app = apps()
+    page = pages(app, (1340, 880))
+    news = {"version": "9.9.9", "news": [{"version": "9.9.9", "date": None, "title": "Fixture release",
+                                         "items": [{"kind": "new", "lead": "", "text": "A fixture change."}]}]}
+    seen = []
+    page.route("**/api/news", lambda r: r.fulfill(status=200, content_type="application/json", body=_json.dumps(news)))
+    page.route("**/api/news/seen", lambda r: (seen.append(1), r.fulfill(status=200, content_type="application/json", body="{}")))
+    info = {"current": "1.0.0", "kind": "git", "commit": "abc", "date": None, "latest": "9.9.9", "url": None, "newer": True,
+            "behind": 1, "changes": [{"sha": "f1", "message": "Fixture change"}], "can_update": True, "problem": None,
+            "installed": False, "checked": "2026-12-21T00:00:00Z", "review_id": "fixture-review"}
+    page.route(re.compile(r".*/api/update\?.*"), lambda r: r.fulfill(status=200, content_type="application/json", body=_json.dumps(info)))
+    applies = []
+
+    def apply(route):
+        applies.append(route.request.post_data_json)
+        if not applies[-1].get("save_changes"):
+            route.fulfill(status=428, content_type="application/json", body=_json.dumps({"detail": "Fixture: program files changed."}))
+        else:
+            route.fulfill(status=200, content_type="application/json",
+                          body=_json.dumps({"from": "1.0.0", "to": "9.9.9", "files": 1, "packages": False, "restart": False}))
+    page.route("**/api/update/apply", apply)
+    app.open(page)
+
+    whats = page.get_by_role("dialog", name="Pathfinder is now 9.9.9")
+    expect(whats).to_be_visible()
+    expect(whats.get_by_role("button", name="Got it")).to_be_focused()
+    for _ in range(6):
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.querySelector('[role=dialog]').contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    expect(whats).to_have_count(0)
+    assert seen
+
+    page.get_by_role("button", name="Update ready").click()
+    page.get_by_role("button", name="Update now").click()
+    ask = page.get_by_role("alertdialog", name="Update anyway?")
+    expect(ask).to_be_visible()
+    expect(ask).to_contain_text("Fixture: program files changed.")
+    expect(ask.get_by_role("button", name="Save copies and update")).to_be_focused()
+    page.mouse.click(5, 5)  # outside: the question stays
+    expect(ask).to_be_visible()
+    page.keyboard.press("Escape")  # Escape means Not now
+    expect(ask).to_have_count(0)
+    assert len(applies) == 1
+    expect(page.get_by_role("dialog", name=re.compile("Updat"))).to_have_count(0)  # back to idle, nothing installed
+
+    page.get_by_role("button", name="Update ready").click()
+    page.get_by_role("button", name="Update now").click()
+    ask.get_by_role("button", name="Save copies and update").click()
+    done = page.get_by_role("dialog", name="Updated. Open it again")
+    expect(done).to_be_visible()
+    assert applies[-1]["save_changes"] is True and applies[-1]["review_id"] == "fixture-review"
+    page.keyboard.press("Escape")  # an install in progress or done holds the window
+    expect(done).to_be_visible()

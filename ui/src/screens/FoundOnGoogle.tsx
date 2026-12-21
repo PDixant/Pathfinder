@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { shortcutBlocked } from "../components/focus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { Empty, ErrorNote, External, SearchInput } from "../components/bits";
@@ -118,9 +119,7 @@ export function FoundOnGoogle({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key !== "/" || shortcutBlocked(e)) return;
       e.preventDefault();
       search.current?.focus();
     };
