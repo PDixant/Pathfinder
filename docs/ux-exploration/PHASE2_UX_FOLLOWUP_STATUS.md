@@ -1,6 +1,6 @@
 # Phase 2 UX follow-up: status checkpoint
 
-Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`, stacked on `claude/phase2-ux` (#113 head `d6f817e`). Base `main` at `9e93ebd`. Pipeline PR #111 touches only backend files, so it has no UI overlap with this branch.
+Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`, originally stacked on #113 (`d6f817e`); #113 is merged and #114 now targets `main` (`fea83ed`). Pipeline PR #111 touches only backend files, so it has no UI overlap with this branch.
 
 | Item | State | Notes |
 |---|---|---|
@@ -11,7 +11,7 @@ Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`
 | A3 Applications next-date, Board show more | done | `screens/jobs/nextDate.ts` from /api/pipeline lists; Board BATCH = 8, urgent first; Applications order remembered separately (`applicationsOrder`) |
 | A4 Skills disclosure | done | `SkillField` in `settings/fields.tsx`: summary line + "Browse suggested skills" (closed when you have skills, open when none) |
 | A7 Full-window first run | done | `Welcome.tsx`: Roles (role-group cards over current titles, levels switch), Places, Resume optional; promise aside; focus moves to each step heading; Continue gated on a title and a place |
-| A8 Misc gaps | done (partial) | Per-row next-date label on Applications. List/board filter parity and remaining empty/error states are in the report backlog |
+| A8 Misc gaps | partial | Per-row next-date label done. Remaining, next in priority (UX before more accessibility): list/Board filter parity and three empty/error states; itemised in the report §8 |
 | B1 Narrow sheet modal | done | `components/focus.ts` (`inertOutside`, `trapTab`) + `QuickView` sheet mode; test `test_narrow_jobs_sheet_is_a_modal_dialog` |
 | B2 Shortcut guard | done | `shortcutBlocked()` in `focus.ts`, used by Jobs keys, Settings `/`, Found on Google `/`, `?` |
 | B3 Skip link | done | `App.tsx` "Skip to content": focus to the list row or the h1, address unchanged |

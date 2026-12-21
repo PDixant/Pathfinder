@@ -64,7 +64,7 @@ Target size: 0 failing targets on Jobs, Search setup, Connections, Runs, Applica
 
 ## 5. Not done, and why
 
-- **A8 remainder:** list and board filter parity, and a sweep of empty and error states. Time went to Batch B; the per-row next date was the highest-value gap.
+- **A8 remainder:** see §8. Time went to Batch B; the per-row next date was the highest-value gap.
 - **Pipeline-dependent UI** (Review/Pending inventory, match and exclusion reasons, hidden counts, Companies health grouping): waiting on Cline's contracts, as the brief requires. Placement is in the handoff.
 - **`UpdateBeforeRun` browser test:** it needs the real Run now path to raise the question; the dialog shares the tested Modal and its Escape rule is unchanged in code.
 - **Backlog item 3** (narrow Settings focus) and **11** (loading states in words): unchanged; see the backlog.
@@ -84,6 +84,35 @@ Purpose: check that the follow-up changes help real people, including keyboard-o
   6. At 900 px, open a job's details and return to the list (success: focus returns to the row; no trap or escape).
 - **Measures:** task success, time, errors, Tab count for task 2, SEQ (1 to 7) after each task, SUS at the end, verbatim confusions.
 - **Analysis:** report per task; any task under 80% success or any keyboard trap is a P0 for the next round. Report numbers as observed; do not extrapolate from fewer than 5 sessions.
+
+## 8. Remaining UX work (A8), prioritised ahead of further accessibility work
+
+Ordered by user impact. None of it needs a pipeline contract; Cline-dependent work stays in `CLINE_INTEGRATION_HANDOFF.md`.
+
+### 8.1 Applications list and Board filter parity
+
+Found in code (`screens/jobs/Matches.tsx` for the list, `screens/Pipeline.tsx` for the Board):
+
+| Gap | List today | Board today | Proposed |
+|---|---|---|---|
+| Search text | Remembered (`appliedFilters`) | Local state, lost on reload or view switch | One shared, remembered search for both views |
+| Filters (closed postings, repeats, found window) | Filter chips | None; every card shows | Same chips on the Board, or a line saying "Board shows all applications" so the difference is stated, not discovered |
+| Order | Found / Match / Next date (remembered) | Lanes always urgent first | Board keeps urgent first; label it in the lane header so both views say how they sort |
+| Count | "Showing N" | "N matching" | One wording for both |
+
+Test to add: set a search and a filter on the list, switch to Board and back, reload; both views agree.
+
+### 8.2 Remaining empty and error states
+
+| Where | Gap | Proposed |
+|---|---|---|
+| Applications › Stats (`Analytics.tsx`) | No whole-page empty state: with no runs the run charts disappear silently and cards show zeros | One "No runs yet" empty state with Run now, like Activity |
+| Settings › Connections (`settings/connections.tsx`) | No error state if `/api/keys` or `/api/ai` fails; rows can only fall back to "Unknown" with no reason | An ErrorNote above the rows; rows stay "Unknown" (never an invented status) |
+| Close matches (`CloseMatches.tsx`) | Loading is a bare "Loading close matches" line, unlike the table skeletons elsewhere | Use `TableSkeleton` with the same label |
+| Board search with no results | Covered | n/a |
+| Companies, Activity, Found on Google, Outreach, Jobs | Empty and error states present | Wording review only, in the next round |
+
+Fixture tests to add: route-mock a 500 on `/api/keys`, and a fresh home with no runs on Stats.
 
 ## 7. For the next review round
 
