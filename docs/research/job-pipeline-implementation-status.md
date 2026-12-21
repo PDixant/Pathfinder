@@ -1,0 +1,16 @@
+# Job pipeline implementation — approved program
+
+Approval: all three phases, per user decision on audit PR #110. Keep preference-based acquisition; pending investigation for missing metadata; title/skills/experience mostly soft with explicit vetoes; snooze rather than disable companies; keep older eligible jobs accessible; retain open descriptions within budget; opt-in bounded public endpoint discovery; preserve unrelated features and data.
+
+## First implementation slice (draft)
+- Phase 1: Dayforce requires a consistent reported total and unique valid records before claiming completeness; partial failures are flagged. ADP/UKG keep all locations. Discovered employers are snoozed for 24h after three complete unscoped geographically irrelevant scans; unknown/partial reads don't count, manual checks and changed region policies bypass the snooze. Existing manually disabled rows are left unchanged.
+- Phase 2: do not merge opaque postings based solely on title or boilerplate; require matching URL and preserve meaningful query parameters. Cross-provider clusters must pass pairwise checks. Stack gate and resume matching share skill spelling patterns; add uppercase TS alias and configured aliases.
+- Phase 3: additive snoozed_until company field, snooze reason and run counts. No UI source or generated asset changes yet.
+- Tests added/updated to cover these changes. CI must pass before ready for review; full runtime/live validation not yet performed.
+
+## Remaining approved implementation
+- Phase 1: preference-prioritized discovery with unknown metadata queue, typed fetch outcomes across adapters, cursor/backfill and verified completeness, multiple source provenance and identity migration, static cache refresh and opt-in bounded public endpoint discovery, actual source repairs based on redacted local health.
+- Phase 2: structured location/remote/authorization/compensation/dates, explicit hard veto vs soft evidence policy, pending/review/older candidate queues and unified evaluator, retention budget and metadata refresh, remaining scoped identity/availability and tracked projection fixes, labeled recall/precision benchmark.
+- Phase 3: full reconciled scan ledger, failure/partial/pending state UI, hidden counts and clear filters, paginated review, access to older eligible roles, tests and rebuilt assets, integration and cross-platform verification.
+
+The first slice does not claim the entire three-phase program is implemented. No release, merge, dependency changes, local personal-data access or live crawl. Existing audit PR stays separate.

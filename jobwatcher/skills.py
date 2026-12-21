@@ -18,7 +18,7 @@ class ResumeProblem(Exception):
 # with = keeps its capitals ("=Go" isn't the go in "go to market").
 SKILLS = {
     # languages
-    "JavaScript": ["java script", "ES6"], "TypeScript": ["type script"], "Python": [], "Java": ["=Java"],
+    "JavaScript": ["java script", "ES6"], "TypeScript": ["type script", "=TS"], "Python": [], "Java": ["=Java"],
     "C#": ["C sharp"], "C++": ["cpp"], "Go": ["golang", "=Go,", "=Go/", "=Go)", "=/Go", "=Go and", "=and Go", "=or Go", "=in Go"],
     "Rust": ["=Rust"], "Ruby": [], "Ruby on Rails": ["=Rails", "ROR"], "PHP": [], "Laravel": [], "Kotlin": [], "Swift": ["=Swift"],
     "Scala": [], "Elixir": [], "Dart": ["=Dart"], "Flutter": [], "Perl": [], "SQL": [], "Bash": ["shell scripting"], "Solidity": [],
@@ -75,6 +75,11 @@ def _spelling(text):
 def patterns(skills):
     """[(skill, [(needle, pattern)])] for these skills: every spelling of a known one, a new one as written."""
     known = {k.lower(): k for k in SKILLS}
+    # A configured alias should resolve to the same spellings as the canonical skill.
+    for name, aliases in SKILLS.items():
+        for alias in aliases:
+            if alias.removeprefix("=").isalnum() or not alias.startswith("="):
+                known.setdefault(alias.removeprefix("=").lower(), name)
     out = []
     for skill in dict.fromkeys(str(s).strip() for s in skills):
         if skill:

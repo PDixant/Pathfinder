@@ -123,7 +123,7 @@ class Rules:
     def __init__(self, cfg):
         self.title_in = compile_titles(cfg["titles_include"])
         self.title_out = compile_titles(cfg["titles_exclude"])
-        self.stack = compile_terms(cfg["stack_keywords"])
+        self.stack = patterns(cfg["stack_keywords"])
         self.loc_out = compile_terms(cfg.get("locations_exclude", []))
         self.regions = [(r["name"], Places(r["match"])) for r in cfg["regions"]]
         self.require_stack = cfg.get("require_stack_match", True)
@@ -174,7 +174,7 @@ class Rules:
         return None
 
     def stack_for(self, title, text):
-        return all_matches(self.stack, f"{title}\n{text or ''}")
+        return mentioned(self.stack, f"{title}\n{text or ''}")
 
     def too_many_years(self, years):
         """True when a posting asks for more years than yours plus the allowance."""
@@ -197,7 +197,7 @@ def stack_in_evidence(rules, title, text):
     """Stack keywords in the title, the first 35%, or under an ask heading."""
     zones = description_zones(text)
     blob = f"{title}\n{zones['head']}\n{zones['ask']}"
-    return all_matches(rules.stack, blob)
+    return mentioned(rules.stack, blob)
 
 
 def generic_bar_ok(rules, title, text):

@@ -1453,6 +1453,8 @@ def test_the_same_job_posted_several_times_shows_once():
             {"key": "c", "company": "Cog", "title": "Java Full Stack Engineer", "open": True, "found": "2026-12-03",
              "status": "Applied"},
             {"key": "d", "company": "Cog", "title": "Data Engineer", "open": True}]
+    for job in jobs[:3]:
+        job["url"] = "https://cog.example/jobs/123"
     groups = same_job_groups(jobs, {})
     assert groups["a"] == groups["b"] == groups["c"] == ("c", 2)  # the one you applied to leads
     assert "d" not in groups
@@ -1496,7 +1498,7 @@ def test_search_skips_recruiting_agencies_and_other_sites_of_a_watched_workday_t
     assert [r["slug"] for r in added] == ["zeta"]
 
 
-def test_a_run_reads_a_shared_board_once_and_turns_off_far_away_companies(tmp_path, monkeypatch):
+def test_a_run_reads_a_shared_board_once_and_snoozes_far_away_companies(tmp_path, monkeypatch):
     from jobwatcher import runner
     from jobwatcher.filters import Rules
     from jobwatcher.store import PostingStore
@@ -1524,7 +1526,18 @@ def test_a_run_reads_a_shared_board_once_and_turns_off_far_away_companies(tmp_pa
     assert reads["xAI"] == 1 and reads["SpaceX"] == 3  # after the first run it isn't read again
     assert state["jobs"]["greenhouse:spacex:1"]["company"] == "SpaceX"
     far = {r["company"]: r for r in rows}["Faraway"]
-    assert far["enabled"] == "no" and "no jobs in your places in 3 runs" in far["notes"]
+    assert far["enabled"] == "yes" and got["Faraway"]["snoozed_until"]
+    runner.fetch_all(cfg, state, store, rows, rules, now + dt.timedelta(hours=3), dt.timedelta(days=1), None, False)
+    assert reads["Faraway"] == 3
+    # Manual check bypasses the snooze, and the next eligible role clears it.
+    boards["Faraway"] = ("lever", "faraway", ["Vancouver, BC"])
+    runner.fetch_all(cfg, state, store, rows, rules, now + dt.timedelta(hours=4), dt.timedelta(days=1), None, True)
+    assert reads["Faraway"] == 4 and not state["companies"]["Faraway"].get("snoozed_until")
+    # Repeated complete away reads snooze again, but a scheduled recheck still runs.
+    boards["Faraway"] = ("lever", "faraway", ["Lisbon, Portugal"])
+    for hour in (5, 6, 7, 32):
+        runner.fetch_all(cfg, state, store, rows, rules, now + dt.timedelta(hours=hour), dt.timedelta(days=1), None, False)
+    assert reads["Faraway"] == 8 and far["enabled"] == "yes"
     store.close()
 
 
@@ -1605,6 +1618,7 @@ def test_analytics_counts_matches_choices_runs_and_boards():
                   "open": True, "found": "2026-12-08T15:00:00+00:00"},
             "c": {"key": "c", "company": "Gamma", "title": "Web Dev", "region": "Seattle", "open": False,
                   "found": "2026-10-01T15:00:00+00:00", "status": "Interviewing"}}
+    jobs["a"]["url"] = jobs["a2"]["url"] = "https://acme.example/jobs/123"
     ranks = {"a": {"score": 9}, "a2": {"score": 1}, "b": {"score": -2}, "c": {"score": 5}}
     rows = [{"company": "Acme"}, {"company": "Beta", "region": "Found by search"}, {"company": "Gamma", "enabled": "no"}]
     runs = [{"started": "2026-12-09T10:00:00+00:00", "status": "finished", "label": "Checked every company",
@@ -2422,6 +2436,7 @@ def test_applied_counts_every_application_the_same_on_board_and_stats():
         "d": {"key": "d", "company": "Nimbus", "title": "Data Engineer", "open": True, "found": found},
         "e": {"key": "e", "company": "Nimbus", "title": "Product Engineer", "open": True, "found": found, "status": "Skipped"},
     }
+    jobs["a"]["url"] = jobs["b"]["url"] = "https://cog.example/jobs/123"
     groups = same_job_groups(jobs.values(), {})
     assert groups["a"][0] == groups["b"][0]  # a and b are one repeated posting
     stats = analytics.build(jobs, {}, [], {}, [], {}, [], now=now, days=14)

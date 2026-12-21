@@ -184,7 +184,8 @@ def check_window(cfg, state, now, since_check, hours):
 # Companies added by a run rather than by you: when one reads the same board as a company of
 # yours, it's the copy.
 ADDED_BY_RUN = ("Found by search", "From open company lists")
-AWAY_RUNS = 3  # reads in a row with no job in your places before such a company is turned off
+AWAY_RUNS = 3  # complete reads with no job in your places before temporarily snoozing
+AWAY_SNOOZE = dt.timedelta(hours=24)
 
 
 def same_board(provider, slug):
@@ -236,6 +237,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
     detections_left = float("inf") if check_all or cap <= 0 else cap
     stats = Counter()
     todo = []
+    place_policy = json.dumps([cfg.get("regions", []), cfg.get("locations_exclude", [])], sort_keys=True)
     enabled_names = {r["company"] for r in rows}
     for r in rows:
         prev = state["companies"].get(r["company"], {})
@@ -250,6 +252,11 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         # asked for, or changed in your company list since it was last tried
         again = verify or everyone or (prev.get("entry") or entry_for(r)) != entry_for(r) \
             or (prev.get("careers_url") or "") != (r.get("careers_url") or "")
+        snoozed_until = parse_date(prev.get("snoozed_until"))
+        if (not again and r.get("region") in ADDED_BY_RUN and snoozed_until and now < snoozed_until
+                and prev.get("snooze_policy") == place_policy):
+            stats["snoozed"] += 1
+            continue
         if missing and not again and last and now - last < recheck:
             stats["skipped"] += 1
             continue
@@ -393,17 +400,23 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         if res.get("system"):
             record["system"] = res["system"]
         if row.get("region") in ADDED_BY_RUN and AWAY_RUNS:
-            # A company a run added that never has a job in your places is turned off after a few reads.
-            placed = [p["locations"] for p in out["postings"] if p.get("locations")]
-            away = prev.get("away", 0) + 1 if placed and not any(rules.region_for(l) for l in placed) else 0
-            record["away"] = away
+            # Only a complete, unscoped read with known non-matching locations is evidence
+            # for reducing scan frequency. A partial/unknown read must not snooze a company.
+            postings = out["postings"]
+            placed = [p["locations"] for p in postings if p.get("locations")]
+            away = 0
+            if (res.get("complete", True) and not res.get("partial") and not res.get("places_only")
+                    and placed and len(placed) == len(postings)
+                    and not any(rules.region_for(l) or location_unclear(l, rules) for l in placed)):
+                previous_away = prev.get("away", 0) if prev.get("snooze_policy") == place_policy else 0
+                away = previous_away + 1
+            record.update(away=away, snooze_policy=place_policy, entry=entry_for(row))
             if away >= AWAY_RUNS and is_enabled(row):
-                row["enabled"] = "no"
-                row["notes"] = (f"{row.get('notes') or ''}; " if row.get("notes") else "") + \
-                    f"Turned off {today}: no jobs in your places in {AWAY_RUNS} runs"
-                csv_dirty = True
-                stats["turned_off"] += 1
-                log.info("  TURNED OFF  %s: no jobs in your places in %d runs.", company, AWAY_RUNS)
+                record["snoozed_until"] = (now + AWAY_SNOOZE).isoformat()
+                record["error"] = (record["error"] + " " if record["error"] else "") + \
+                    "No jobs in your places; next automatic check in 24 hours. You can check now."
+                stats["newly_snoozed"] += 1
+                log.info("  SNOOZED  %s: automatic recheck in 24 hours.", company)
         state["companies"][company] = record
 
     def save(batch):
@@ -895,7 +908,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     open_total = sum(1 for j in state["jobs"].values() if j.get("open"))
     summary.update(
         minutes=round((time.monotonic() - started) / 60, 1), boards_read=stats["fetched"],
-        boards_paused=stats["deferred"], requests=sum(LIMITER.counts.values()),
+        boards_paused=stats["deferred"], boards_snoozed=stats["snoozed"],
+        boards_newly_snoozed=stats["newly_snoozed"], requests=sum(LIMITER.counts.values()),
         by_site=dict(LIMITER.counts.most_common(8)), new_postings=stats["new_postings"],
         new_matches=new_jobs, open_matches=open_total, saved_open=saved_open, offline=offline,
         companies=sorted(only) if only is not None and only != "missing" else None)

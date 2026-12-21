@@ -272,3 +272,10 @@ def test_settings_preview_counts_agree_with_refilter_and_keep_interested(tmp_pat
     assert len(removed) == preview["leaving"] and "liked" not in removed
     assert preview_counts(store, jobs, rules, NOW, rules.max_age, budget=-1)["complete"] is False
     store.close()
+
+
+def test_stack_gate_uses_shared_skill_aliases_without_substring_matches():
+    rules = Rules(_cfg(stack_keywords=["React", "TypeScript", "Java", "C"]))
+    assert rules.stack_for("Frontend Developer", "ReactJS, TS and JavaScript; C++") == ["React", "TypeScript"]
+    rules = Rules(_cfg(stack_keywords=["React.js", "TS"]))
+    assert rules.stack_for("Frontend Developer", "React and TypeScript") == ["React.js", "TS"]

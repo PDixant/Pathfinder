@@ -330,7 +330,7 @@ def adp(careers, cid, cc, lang):
                 for p in (where, name):
                     if p and p not in places:
                         places.append(p)
-            jobs.append({"key": f"adp:{cid}:{jid}", "title": j.get("requisitionTitle", ""), "locations": places[:2],
+            jobs.append({"key": f"adp:{cid}:{jid}", "title": j.get("requisitionTitle", ""), "locations": list(dict.fromkeys(places)),
                          "url": f"{page_url}&jobId={quote(str(jid))}", "posted": parse_date(j.get("postDate")),
                          "text": None, "load_detail": partial(_adp_detail, cid, lang, jid)})
         skip += len(batch)
@@ -488,7 +488,7 @@ def ukg(careers, board):
                 if place:
                     places.append(place)
             url = f"{board.rstrip('/')}/OpportunityDetail?opportunityId={jid}"
-            jobs.append({"key": f"ukg:{jid}", "title": j.get("Title", ""), "locations": places[:2],
+            jobs.append({"key": f"ukg:{jid}", "title": j.get("Title", ""), "locations": list(dict.fromkeys(places)),
                          "posted": parse_date(j.get("PostedDate")), "url": url, "text": None,
                          "load_detail": partial(_page_detail, url)})
         skip += len(batch)
@@ -659,6 +659,7 @@ def dayforce(careers, board, namespace, site, locale="en-US"):
     if not token:
         return None
     jobs, seen, start, total = [], set(), 0, None
+    consistent = True
     while start < 500:
         LIMITER.wait("jobs.dayforcehcm.com")
         web = session()
@@ -670,24 +671,32 @@ def dayforce(careers, board, namespace, site, locale="en-US"):
                 headers={"X-CSRF-TOKEN": token, "Accept": "application/json", "Content-Type": "application/json"},
                 timeout=25))
         except requests.RequestException:
-            return None if start == 0 else result(careers, jobs, complete=False, note="Read through Dayforce.")
+            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
         if reply.status_code == 429:
             raise RateLimited("jobs.dayforcehcm.com asked to slow down")
         if reply.status_code >= 400 or "json" not in reply.headers.get("Content-Type", ""):
-            return None if start == 0 else result(careers, jobs, complete=False, note="Read through Dayforce.")
+            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
         try:
             data = reply.json()
         except ValueError:
-            return None if start == 0 else result(careers, jobs, complete=False, note="Read through Dayforce.")
+            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
         batch = data.get("jobPostings") if isinstance(data, dict) else None
         if not isinstance(batch, list):
-            return None if start == 0 else result(careers, jobs, complete=False, note="Read through Dayforce.")
-        if total is None:
-            total = listing_total(data.get("maxCount") or data.get("count"))
+            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
+        page_total = listing_total(data.get("maxCount"))
+        if page_total is None:
+            page_total = listing_total(data.get("count"))
+        if start == 0:
+            total = page_total
+        elif page_total is not None and page_total != total:
+            consistent = False
+        if len(batch) > 25:
+            consistent = False
         before = len(seen)
         for j in batch:
             jid = posting_id(j.get("jobPostingId")) if isinstance(j, dict) else None
             if jid is None or jid in seen:
+                consistent = False
                 continue
             seen.add(jid)
             locs = []
@@ -704,8 +713,9 @@ def dayforce(careers, board, namespace, site, locale="en-US"):
         if not batch or len(seen) == before or (total is not None and len(seen) >= total) or len(batch) < 25:
             break
         start += 25
-    complete = total is None or len(seen) >= total
-    return result(careers, jobs, complete=complete, partial=not complete, note="Read through Dayforce.")
+    complete = consistent and total is not None and len(seen) == total
+    return result(careers, jobs, complete=complete, partial=not complete,
+                  note="Read through Dayforce." if complete else "Read through Dayforce; full coverage not verified.")
 
 
 def _page_detail(url):
