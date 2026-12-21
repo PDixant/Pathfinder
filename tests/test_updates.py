@@ -5,6 +5,7 @@ import json
 import shutil
 from pathlib import Path
 import subprocess as sp
+import sys
 import zipfile
 
 import pytest
@@ -445,6 +446,22 @@ def test_a_new_version_number_alone_installs_no_packages(github):
     _publish(maintainer, pyproject_dot_toml=package.format("1.2.0", '"requests", "pypdf"'))
     assert apply_current()["packages"] is True
     updates.packages_flag().unlink()
+
+
+def test_release_help_does_not_write_notes(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "packaging" / "release.py"
+    result = sp.run([sys.executable, str(script), "--help"], cwd=tmp_path,
+                    check=True, capture_output=True, text=True)
+    assert "usage:" in result.stdout
+    assert not (tmp_path / "--help").exists()
+
+
+def test_tracked_files_are_supported_by_the_source_updater():
+    root = Path(__file__).resolve().parents[1]
+    if not (root / ".git").exists() or not find_git():
+        pytest.skip("Requires a Git checkout")
+    paths = sp.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
+    assert [path for path in paths if path and not updates.archive.source_file(path)] == []
 
 
 def test_a_release_has_this_version_and_its_notes(tmp_path):

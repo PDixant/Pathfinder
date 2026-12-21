@@ -4,9 +4,9 @@
 
 Writes the notes and prints version=... and title=... Stops with an error when the version number and
 the changelog don't agree, so a release never goes out with the wrong notes."""
+import argparse
 import importlib.util
 import re
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +38,10 @@ def release(root=ROOT):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Check the Pathfinder version and print release metadata.")
+    parser.add_argument("output", nargs="?", type=Path, help="Optional file for the release notes")
+    args = parser.parse_args()
     version, title, notes = release()
-    if len(sys.argv) > 1:
-        Path(sys.argv[1]).write_text(notes, encoding="utf-8")
+    if args.output is not None:
+        args.output.write_text(notes, encoding="utf-8")
     print(f"version={version}\ntitle={title}")
