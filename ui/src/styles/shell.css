@@ -42,7 +42,7 @@ a.nav-item { text-decoration: none; border-bottom: 0; }
 .sidenav-foot { margin: 0; padding: 12px 10px 0; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .sidenav:has(.offline-note) .sidenav-foot { padding-top: 8px; }
 
-.content { --page-max: var(--content-max); position: relative; height: 100%; overflow: auto; scroll-behavior: smooth; background: color-mix(in srgb, var(--canvas) 55%, var(--fill-canvas, var(--canvas))); }
+.content { --page-max: var(--content-max); position: relative; height: 100%; overflow: auto; background: color-mix(in srgb, var(--canvas) 55%, var(--fill-canvas, var(--canvas))); }
 .content.is-wide { --page-max: var(--content-wide); --margin: clamp(20px, 2.4vw, 40px); }
 .topbar {
   position: sticky; top: 0; z-index: 8; display: flex; align-items: center; justify-content: space-between; gap: 12px;
