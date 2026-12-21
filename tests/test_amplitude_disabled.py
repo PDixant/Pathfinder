@@ -1,6 +1,9 @@
 """Phase 0: Amplitude stays off, job opens stay local, secrets stay out of logs."""
 import ast
 import json
+import sys
+import types
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -65,11 +68,41 @@ def _assert_no_amplitude(outbound):
     assert amplitude_client.track_event("Job Opened", device_id=TOKEN) is False
 
 
+@contextmanager
+def _watch_outbound(outbound):
+    """Catch Amplitude construction and outbound HTTP even if the SDK is absent.
+
+    Core CI installs only the lean test extras, so importing ``amplitude``
+    must not be required for these checks.
+    """
+    class _Amplitude:
+        def __init__(self, *args, **kwargs):
+            outbound.init_client(*args, **kwargs)
+
+        def track(self, event):
+            outbound.track(event)
+
+    fake = types.ModuleType("amplitude")
+    fake.Amplitude = _Amplitude
+    previous = sys.modules.get("amplitude")
+    sys.modules["amplitude"] = fake
+    try:
+        with ExitStack() as stack:
+            stack.enter_context(patch("urllib.request.urlopen", outbound.urlopen))
+            if previous is not None:
+                stack.enter_context(patch.object(previous.Amplitude, "__init__", outbound.init_client))
+                stack.enter_context(patch.object(previous.Amplitude, "track", outbound.track))
+            yield
+    finally:
+        if previous is None:
+            sys.modules.pop("amplitude", None)
+        else:
+            sys.modules["amplitude"] = previous
+
+
 def test_track_event_is_noop_even_with_key():
     outbound = _Outbound()
-    with patch("amplitude.Amplitude.__init__", outbound.init_client), \
-            patch("amplitude.Amplitude.track", outbound.track), \
-            patch("urllib.request.urlopen", outbound.urlopen):
+    with _watch_outbound(outbound):
         _assert_no_amplitude(outbound)
 
 
@@ -82,9 +115,7 @@ def test_track_event_is_noop_even_with_key():
 def test_job_open_sends_nothing(cfg, local_logging, share_weekly):
     telemetry.set_options(cfg, local_logging=local_logging, share_weekly=share_weekly)
     outbound = _Outbound()
-    with patch("amplitude.Amplitude.__init__", outbound.init_client), \
-            patch("amplitude.Amplitude.track", outbound.track), \
-            patch("urllib.request.urlopen", outbound.urlopen):
+    with _watch_outbound(outbound):
         with TestClient(create_app(TOKEN, events_token=EVENTS), base_url="http://127.0.0.1",
                         headers={"X-Token": TOKEN}) as client:
             assert _open(client).json() == {"ok": True}
@@ -104,9 +135,7 @@ def test_job_open_sends_nothing(cfg, local_logging, share_weekly):
 
 def test_create_app_does_not_start_amplitude():
     outbound = _Outbound()
-    with patch("amplitude.Amplitude.__init__", outbound.init_client), \
-            patch("amplitude.Amplitude.track", outbound.track), \
-            patch("urllib.request.urlopen", outbound.urlopen):
+    with _watch_outbound(outbound):
         with TestClient(create_app(TOKEN, events_token=EVENTS), base_url="http://127.0.0.1",
                         headers={"X-Token": TOKEN}) as client:
             status = client.get("/api/telemetry").json()
