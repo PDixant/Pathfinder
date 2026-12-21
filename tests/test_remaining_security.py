@@ -2,6 +2,9 @@
 import asyncio
 import logging
 import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -184,3 +187,14 @@ def test_unsafe_tex_is_quarantined_before_compile(tmp_path, monkeypatch):
     assert (folder / "Resume_Evil_Co_Engineer.unsafe.tex").exists() or any(folder.glob("*.unsafe.tex"))
     assert not any(folder.glob("*.pdf"))
     base.unlink(missing_ok=True)
+
+
+def test_installer_loads_before_any_package_is_installed():
+    """The installer runs on a plain Python, so it can't import anything that needs requests.
+    -S leaves out site-packages, which is what a fresh computer looks like."""
+    installer = Path(__file__).resolve().parent.parent / "install" / "install.py"
+    code = ("import runpy, sys; m = runpy.run_path(sys.argv[1]); "
+            "assert m['launch_escape']().shell_quote('a b') == \"'a b'\"; "
+            "assert 'jobwatcher' not in sys.modules")
+    done = subprocess.run([sys.executable, "-S", "-c", code, str(installer)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
