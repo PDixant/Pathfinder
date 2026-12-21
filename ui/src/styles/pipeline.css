@@ -10,7 +10,7 @@
 .weeks figcaption { margin-bottom: var(--s3); }
 .week-bars { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s1); height: 64px; align-items: end; box-shadow: 0 1px 0 var(--steel); }
 .week { height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
-.week-bar { width: 100%; max-width: 20px; background: var(--paint); transition: opacity var(--quick) var(--glide); }
+.week-bar { width: 100%; max-width: 20px; background: var(--paint); transition: opacity var(--dur-control) var(--glide); }
 /* dark */ :where([data-theme="dark"]) .week-bar { background: var(--light); }
 [data-paint="infrared"] .week-bar { background: var(--text-secondary); } /* counts are never drawn in red */
 /* Pipeline weeks: earlier bars are steel; only this week takes paint. */
@@ -30,7 +30,7 @@
 
 .board-new { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: baseline; margin: 0 0 var(--s4); font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
 .board { display: flex; gap: var(--s3); align-items: stretch; overflow-x: auto; padding: var(--s1) var(--s1) var(--s4); }
-.board-col { flex: 1 1 0; min-width: 120px; min-height: 200px; padding: var(--s3); border-radius: var(--r-m); background: var(--surface-sunken); transition: box-shadow var(--quick) var(--glide); }
+.board-col { flex: 1 1 0; min-width: 120px; min-height: 200px; padding: var(--s3); border-radius: var(--r-m); background: var(--surface-sunken); transition: box-shadow var(--dur-control) var(--glide); }
 /* Empty lanes stay columns so the name, help, and drop target stay usable. */
 .board-col.is-empty { min-height: 200px; }
 .board-col.is-empty .cards { min-height: 72px; }
@@ -43,7 +43,7 @@
 .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 .pcard {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s2); padding: var(--s4) var(--s6) var(--s4) var(--s4); border-radius: var(--r-m); background: var(--fill-chip, var(--surface)); box-shadow: var(--edge), inset 0 0 0 1px var(--stroke-soft, transparent);
-  font: 400 14px/20px var(--font-sans); cursor: grab; transition: opacity var(--quick) var(--glide), box-shadow var(--quick) var(--glide);
+  font: 400 14px/20px var(--font-sans); cursor: grab; transition: opacity var(--dur-control) var(--glide), box-shadow var(--dur-control) var(--glide);
 }
 /* dark: a clear step up from the column, raised with the edge highlight */
 /* dark */ :where([data-theme="dark"]) .pcard { background: var(--fill-highlight, var(--surface-highlight)); box-shadow: var(--edge), 0 0 0 1px var(--line-hair); }
@@ -54,7 +54,7 @@
 /* the grip: six dots in the top corner say the card can be picked up */
 .pcard-grip {
   position: absolute; top: var(--s4); right: var(--s3); width: 8px; height: 14px; color: var(--text-tertiary); pointer-events: none;
-  background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 4px 5px; transition: color var(--quick) var(--glide);
+  background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 4px 5px; transition: color var(--dur-control) var(--glide);
 }
 .pcard:hover .pcard-grip { color: var(--text); }
 .pcard a, .pcard .job-title { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }

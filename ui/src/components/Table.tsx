@@ -20,6 +20,7 @@ const appTableFeatures = {
 import { Icon, Loading } from "./bits";
 import { n } from "../format";
 import { loadPrefs, savePrefs } from "../queries";
+import { scrollToElement } from "../motion";
 
 /** Column defs for the app's stock table features (TanStack Table v9). */
 export type AppColumnDef<T extends RowData, V = any> = ColumnDef<typeof appTableFeatures, T, V>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -141,7 +142,7 @@ export function Table<T extends RowData>({
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
   const turn = (page: number) => {
     setPageIndex(page - 1);
-    top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    scrollToElement(top.current, { block: "start", intent: "instant" }); // paging: no animation while reviewing
   };
 
   return (

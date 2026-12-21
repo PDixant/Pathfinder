@@ -11,6 +11,7 @@ import { go, useRoute } from "../router";
 import { FindingCompanies, siteFor } from "./FindingCompanies";
 import { safeWebUrl } from "../weblinks";
 import { RecoverLink } from "./CompanyRecovery";
+import { scrollToElement, scrollToId } from "../motion";
 
 function Result({ result }: { result: string }) {
   const info = resultInfo(result);
@@ -110,7 +111,7 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
   };
   const editCompany = () => {
     const section = document.getElementById("edit-title")?.closest("section");
-    section?.scrollIntoView({ block: "start", behavior: "smooth" });
+    scrollToElement(section, { block: "start" });
     section?.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
   };
   const closeCompany = () => {
@@ -151,7 +152,7 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
           </button>
         </div>
         <span className="toolbar-end">
-          <button type="button" className="text-button" onClick={() => document.getElementById("finding-title")?.scrollIntoView({ block: "start" })}>
+          <button type="button" className="text-button" onClick={() => scrollToId("finding-title")}>
             Finding new companies
           </button>
         </span>

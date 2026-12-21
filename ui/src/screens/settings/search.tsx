@@ -8,12 +8,13 @@ import { n } from "../../format";
 import { go } from "../../router";
 import { tidy, type SearchPreview } from "./catalog";
 import { copyText } from "./fields";
+import { scrollToElement } from "../../motion";
 
 export function editYourSearch(query: string) {
   window.setTimeout(() => {
     const box = document.getElementById("f-my_queries") as HTMLTextAreaElement | null;
     if (!box) return;
-    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollToElement(box, { block: "center" });
     box.focus({ preventScroll: true });
     const lines = box.value.split("\n");
     let at = 0;

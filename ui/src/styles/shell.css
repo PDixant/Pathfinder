@@ -1,5 +1,6 @@
 /* ================================================================ shell */
-.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; }
+/* P0-3: --nav-w is the one width of the navigation column; fixed things centred on the page (toasts, the Settings save bar) read it. */
+.shell { --nav-w: 232px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); height: 100%; }
 
 .sidenav { position: relative; z-index: 9; display: flex; flex-direction: column; min-height: 0; padding: 20px 12px; background: var(--fill-canvas, var(--canvas)); border-right: 1px solid var(--line-hair); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 0 20px 8px; }
@@ -20,7 +21,7 @@ a.nav-item { text-decoration: none; border-bottom: 0; }
   display: flex; align-items: center; justify-content: space-between; gap: var(--s3); height: 36px;
   padding: 0 10px; border: 0; border-left: 3px solid transparent; border-radius: var(--r-s); background: none; cursor: pointer;
   font: 400 15px/20px var(--font-sans); color: var(--text-secondary); text-align: left;
-  transition: color var(--quick) var(--glide), background-color var(--quick) var(--glide);
+  transition: color var(--dur-control) var(--glide), background-color var(--dur-control) var(--glide);
 }
 .nav-item.is-quiet { height: 32px; font-size: 14px; color: var(--text-tertiary); }
 .nav-item:hover { color: var(--text); background: var(--fill-sunken, var(--surface-sunken)); }
@@ -42,7 +43,7 @@ a.nav-item { text-decoration: none; border-bottom: 0; }
 .sidenav-foot { margin: 0; padding: 12px 10px 0; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .sidenav:has(.offline-note) .sidenav-foot { padding-top: 8px; }
 
-.content { --page-max: var(--content-max); position: relative; height: 100%; overflow: auto; scroll-behavior: smooth; background: color-mix(in srgb, var(--canvas) 55%, var(--fill-canvas, var(--canvas))); }
+.content { --page-max: var(--content-max); position: relative; height: 100%; overflow: auto; background: color-mix(in srgb, var(--canvas) 55%, var(--fill-canvas, var(--canvas))); }
 .content.is-wide { --page-max: var(--content-wide); --margin: clamp(20px, 2.4vw, 40px); }
 .topbar {
   position: sticky; top: 0; z-index: 8; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -157,11 +158,11 @@ a.menu-item:hover { text-decoration: none; }
 .notice > span { flex: 1; min-width: 0; }
 .notice > .icon-button { margin-left: auto; align-self: flex-start; }
 
-.toasts { position: fixed; left: 240px; right: 0; bottom: var(--s5); z-index: 50; display: flex; flex-direction: column; align-items: center; gap: var(--s3); pointer-events: none; }
+.toasts { position: fixed; left: var(--nav-w, 0px); right: 0; bottom: var(--s5); z-index: 50; display: flex; flex-direction: column; align-items: center; gap: var(--s3); pointer-events: none; }
 .toast {
-  display: flex; align-items: center; gap: var(--s4); max-width: min(560px, calc(100vw - 280px)); padding: var(--s3) var(--s3) var(--s3) var(--s5);
+  display: flex; align-items: center; gap: var(--s4); max-width: min(560px, calc(100vw - var(--nav-w, 0px) - 2 * var(--margin))); padding: var(--s3) var(--s3) var(--s3) var(--s5);
   border-radius: var(--r-m); background: var(--text); color: var(--canvas); pointer-events: auto;
-  font: 400 14px/20px var(--font-sans); animation: rise var(--considered) var(--launch);
+  font: 400 14px/20px var(--font-sans); animation: rise var(--dur-overlay-in) var(--launch);
 }
 .toast .icon { color: var(--canvas); }
 .toast.tone-bad .toast-mark { color: var(--negative); }

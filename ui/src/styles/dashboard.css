@@ -21,7 +21,7 @@
 .status-sub { font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); flex-basis: 100%; margin-top: calc(-1 * var(--s2)); }
 .stack-bar { display: flex; gap: var(--s1); height: 24px; align-items: center; }
 .stack-bar button { height: 24px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; min-width: 2px; }
-.stack-bar button > span { display: block; width: 100%; height: 8px; transition: opacity var(--quick) var(--glide); }
+.stack-bar button > span { display: block; width: 100%; height: 8px; transition: opacity var(--dur-control) var(--glide); }
 .stack-bar:hover button > span { opacity: 0.45; }
 .stack-bar:hover button:hover > span { opacity: 1; }
 .stack-bar span.tone-error { background: var(--st-error); box-shadow: none; }
@@ -54,7 +54,7 @@
 .grid-group-label { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s3); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .grid-group-label .num { color: var(--text-secondary); }
 .company-grid { display: grid; grid-template-columns: repeat(auto-fill, 10px); gap: var(--s1); }
-.company-grid .cell { width: 10px; height: 10px; border-radius: var(--r-xs); cursor: pointer; transition: background-color var(--base) var(--glide), box-shadow var(--base) var(--glide); }
+.company-grid .cell { width: 10px; height: 10px; border-radius: var(--r-xs); cursor: pointer; transition: background-color var(--dur-control) var(--glide), box-shadow var(--dur-control) var(--glide); }
 .company-grid .cell:hover { outline: 1.5px solid var(--text); outline-offset: 1px; }
 .company-grid .cell.tone-pending { box-shadow: none; }
 .is-reading .cell.tone-pending { animation: waiting 2.4s var(--glide) infinite; }

@@ -6,7 +6,7 @@
   height: var(--control-h); padding: 0 var(--s5); border-radius: var(--r-pill);
   font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; white-space: nowrap;
   background: transparent; color: var(--text); border: 0; box-shadow: inset 0 0 0 1px var(--stroke-control, var(--line-strong));
-  cursor: pointer; transition: background-color var(--quick) var(--glide), box-shadow var(--quick) var(--glide), transform var(--instant) var(--glide);
+  cursor: pointer; transition: background-color var(--dur-control) var(--glide), box-shadow var(--dur-control) var(--glide), transform var(--dur-feedback) var(--glide);
 }
 .button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--paint-text); background: color-mix(in srgb, var(--paint-soft) 18%, transparent); }
 .button:active:not(:disabled) { transform: scale(0.98); }
@@ -31,7 +31,7 @@
   font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em;
   text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
   text-decoration-color: var(--line-strong);
-  transition: text-decoration-color var(--quick) var(--glide);
+  transition: text-decoration-color var(--dur-control) var(--glide);
 }
 .text-button:hover:not(:disabled) { text-decoration-color: var(--text); }
 .text-button.danger { color: var(--negative); text-decoration-color: currentColor; }
@@ -42,7 +42,7 @@
 .icon-button {
   display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none;
   border: 0; border-radius: var(--r-pill); background: transparent; color: var(--text-secondary); cursor: pointer;
-  transition: background-color var(--quick) var(--glide), color var(--quick) var(--glide);
+  transition: background-color var(--dur-control) var(--glide), color var(--dur-control) var(--glide);
 }
 .icon-button:hover { background: var(--fill-sunken, var(--surface-sunken)); color: var(--text); }
 .icon-button:focus-visible { border-radius: var(--r-pill); }
@@ -54,7 +54,7 @@
   height: var(--control-h); padding: 0 var(--s4); border-radius: var(--r-s);
   background: var(--surface); color: var(--text); border: 1px solid var(--stroke-control, var(--line-strong));
   font: 400 16px/24px var(--font-sans); letter-spacing: 0;
-  transition: border-color var(--quick) var(--glide);
+  transition: border-color var(--dur-control) var(--glide);
 }
 :where(input, select, textarea):hover:not(:disabled):not(:focus) { border-color: var(--text-secondary); }
 :where(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
@@ -75,7 +75,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 input[type="checkbox"] {
   appearance: none; width: 20px; height: 20px; margin: 0; flex: none; cursor: pointer;
   border: 1px solid var(--stroke-control, var(--line-strong)); border-radius: var(--r-xs); background: var(--surface);
-  transition: background-color var(--instant) var(--glide), border-color var(--instant) var(--glide);
+  transition: background-color var(--dur-feedback) var(--glide), border-color var(--dur-feedback) var(--glide);
 }
 input[type="checkbox"]:checked { background: var(--positive) var(--tick) center / 20px no-repeat; border-color: var(--positive); }
 input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
@@ -85,11 +85,11 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .switch input {
   appearance: none; position: relative; width: 44px; height: 26px; margin: 0; flex: none; cursor: pointer;
   border: 0; border-radius: var(--r-pill); background: var(--line-strong);
-  transition: background-color var(--quick) var(--glide);
+  transition: background-color var(--dur-control) var(--glide);
 }
 .switch input::after {
   content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
-  background: var(--canvas); transition: transform var(--quick) var(--glide);
+  background: var(--canvas); transition: transform var(--dur-control) var(--glide);
 }
 .switch input:checked { background: var(--positive); }
 .switch input:checked::after { transform: translateX(18px); }
@@ -102,7 +102,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
   border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--stroke-control, var(--line-strong)); white-space: nowrap;
   font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary);
   background: transparent var(--chevron) no-repeat right 12px center;
-  transition: box-shadow var(--quick) var(--glide), background-color var(--quick) var(--glide);
+  transition: box-shadow var(--dur-control) var(--glide), background-color var(--dur-control) var(--glide);
 }
 .pill-select:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .pill-select.is-set { background-color: color-mix(in srgb, var(--positive) 16%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--positive) 48%, var(--line-hair)); color: var(--text); }
@@ -118,7 +118,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
   display: inline-flex; align-items: center; gap: var(--s3); height: 32px; padding: 0 var(--s5); border: 0;
   border-radius: var(--r-pill); background: transparent; color: var(--text-secondary); cursor: pointer; white-space: nowrap;
   font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em;
-  transition: background-color var(--quick) var(--glide), color var(--quick) var(--glide);
+  transition: background-color var(--dur-control) var(--glide), color var(--dur-control) var(--glide);
 }
 .segmented button:hover { color: var(--text); }
 .segmented button[aria-pressed="true"] { background: var(--fill-chip, var(--surface)); color: var(--text); box-shadow: var(--e1), var(--edge), inset 0 0 0 1px var(--stroke-soft, var(--line-hair)); }
@@ -132,7 +132,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .tabs { box-shadow: inset 0 -1px 0 var(--stroke-control, var(--line-strong)); }
 .tab {
   position: relative; height: 40px; padding: 0; border: 0; background: none; cursor: pointer;
-  font: 400 16px/24px var(--font-sans); color: var(--text-secondary); transition: color var(--quick) var(--glide);
+  font: 400 16px/24px var(--font-sans); color: var(--text-secondary); transition: color var(--dur-control) var(--glide);
 }
 .tabs > * { flex: none; white-space: nowrap; } /* on narrow screens the tabs scroll sideways rather than wrap */
 .tab:hover { color: var(--text); }
@@ -140,7 +140,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .tab .num { margin-left: var(--s3); font-weight: 400; color: var(--text-tertiary); }
 .tab-light {
   position: absolute; left: 0; bottom: 0; width: 20px; height: 2px; border-radius: 1px; background: var(--light);
-  transition: transform var(--base) var(--glide), width var(--base) var(--glide);
+  transition: transform var(--dur-control) var(--glide), width var(--dur-control) var(--glide);
 }
 
 /* badges (R2-13): sentence-case pills like Figma's Pill components and the status pills; caps stay for eyebrows only */
@@ -178,7 +178,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 
 /* progress: a 2 px line of light. Indeterminate work sweeps it across in 1200 ms */
 .line-progress { position: relative; height: 2px; background: var(--line-hair); overflow: hidden; border-radius: 1px; }
-.line-progress > span { position: absolute; inset: 0 auto 0 0; background: var(--light); transition: width var(--base) var(--glide); }
+.line-progress > span { position: absolute; inset: 0 auto 0 0; background: var(--light); transition: width var(--dur-panel) var(--glide); }
 .line-progress.is-sweep > span { width: 30%; animation: sweep 1200ms var(--glide) infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 

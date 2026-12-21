@@ -46,7 +46,7 @@ export function ClaudeHelp() {
       <h2 id="sec-claude">What Claude can see and use</h2>
       <div style={{ marginTop: 16 }}>
         <Meter label="Claude requests this month" used={a.used} limit={a.limit || 0}
-          note={a.key_set ? undefined : "No Anthropic key yet. Add it under Keys."} />
+          note={a.key_set ? undefined : "No Anthropic key yet. Add it in Connections, under Keys and accounts."} />
       </div>
       <ul className="checklist">
         <Item done={a.key_set}>{a.key_set ? "Anthropic key saved" : "No Anthropic key yet"}</Item>

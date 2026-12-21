@@ -1,6 +1,7 @@
 import { logOpen } from "../api";
 import { safeWebUrl } from "../weblinks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { scrollToElement } from "../motion";
 
 // ------------------------------------------------------------------ icons
 // Kanso icons: 24 px grid, 1.5 px stroke, butt caps, mitred joins. They support labels, never replace them
@@ -272,7 +273,7 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
     const previous = document.activeElement;
     el?.focus({ preventScroll: true });
     // Stacked under the list (narrow windows), the panel can start below the fold: bring its top into view.
-    if (el && el.getBoundingClientRect().top > window.innerHeight - 80) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (el && el.getBoundingClientRect().top > window.innerHeight - 80) scrollToElement(el, { block: "start" });
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected &&
           (document.activeElement === document.body || el?.contains(document.activeElement))) {

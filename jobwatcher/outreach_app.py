@@ -188,7 +188,7 @@ def _find_contacts(cfg, company, auto):
     o = _out()
     key_value = os.environ.get("HUNTER_API_KEY", "").strip()
     if not key_value:
-        raise OutreachProblem("Add your Hunter key in Settings, under Keys, to find contacts.")
+        raise OutreachProblem("Add your Hunter key in Settings, under Connections then Keys and accounts, to find contacts.")
     now = dt.datetime.now(dt.timezone.utc)
     jobs = [j for j in load_jobs(cfg).values() if j["company"] == company]
     cache = _cache()
@@ -397,7 +397,7 @@ def check_person(cfg, key, address):
         raise OutreachProblem("Add the person first.")
     key_value = os.environ.get("HUNTER_API_KEY", "").strip()
     if not key_value:
-        raise OutreachProblem("Add your Hunter key in Settings, under Keys, to check an address.")
+        raise OutreachProblem("Add your Hunter key in Settings, under Connections then Keys and accounts, to check an address.")
     o = _out()
     hunter = o.Hunter(key_value, load_json(STATE_PATH, {}), float(cfg["outreach"]["monthly_hunter_credit_limit"]),
                       dt.datetime.now(dt.timezone.utc))
@@ -884,7 +884,7 @@ def gmail_draft(cfg, draft_id):
     address = os.environ.get("GMAIL_ADDRESS", "").strip()
     password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
     if not (address and password):
-        raise OutreachProblem("Add your Gmail address and app password in Settings, under Keys.")
+        raise OutreachProblem("Add your Gmail address and app password in Settings, under Connections then Keys and accounts.")
     server = cfg["outreach"]["imap_server"]
     try:
         msg = o.build_message(_message_fields(cfg, d), address)

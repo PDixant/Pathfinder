@@ -100,7 +100,7 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if (typingTarget(e.target)) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest(".popover, .application-status-popover, [role='dialog']")) return;
+      if (target?.closest(".popover, .application-status-popover, [role='dialog'], [role='alertdialog']")) return;
       const now = latest.current;
       const table = document.querySelector(`table[aria-label="${CSS.escape(now.label)}"]`);
       const rows = table ? [...table.querySelectorAll<HTMLElement>("tbody tr[tabindex]")] : [];
@@ -499,7 +499,7 @@ export function Matches({ applied, view = "review", since }: {
           </Empty>
         ) : applied ? (
           <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>See matches</button>}>
-            Mark a match as applied and it appears here too; it stays on Your matches so nothing disappears.
+            Mark a match as applied and it appears here too; it stays in To review so nothing disappears.
           </Empty>
         ) : (
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
@@ -749,6 +749,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
             <span className="cell-main wraps">
               {latest && <span className="jewel" aria-label="From your last run" />}
               <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); convert.onPeek(job.key); }}>{job.title}</button>
+              {!job.open && <span className="row-state">Closed</span>}
             </span>
             <span className="cell-sub job-sub" title={[job.company, place, pay ? `${pay.range}${pay.unit ? ` ${pay.unit}` : ""}` : "", flagText(job)].filter(Boolean).join(" · ")}>
               <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>

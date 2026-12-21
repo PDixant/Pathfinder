@@ -72,7 +72,7 @@ def register(app, ctx):
         cfg = config_or_fail()
         c = outreach_app.credits(cfg)
         if not c["key_set"]:
-            raise HTTPException(400, "Add your Hunter key in Settings, under Keys, to find contacts.")
+            raise HTTPException(400, "Add your Hunter key in Settings, under Connections then Keys and accounts, to find contacts.")
         jobs_, known = files.jobs(cfg), outreach_app.looked_up(cfg)
         names = list(dict.fromkeys(jobs_[k]["company"] for k in body.get("keys") or [] if k in jobs_))
         names = [n for n in names if n not in known and n not in outreach_app.LOOKING]

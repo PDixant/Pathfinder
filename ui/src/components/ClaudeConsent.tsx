@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, send, type AiStatus } from "../api";
 import { External } from "./bits";
+import { Modal } from "./Modal";
 
 const PROVIDER: Record<string, { name: string; recipient: string; terms?: string; local?: boolean }> = {
   anthropic: { name: "Claude", recipient: "Anthropic", terms: "https://www.anthropic.com/legal/privacy" },
@@ -49,22 +49,17 @@ export function useClaudeConsent() {
     setPending(null);
   }
 
-  const dialog = pending ? createPortal(<ConsentDialog status={status} onAnswer={answer} />, document.body) : null;
+  // Rendered where the caller puts it, so a consent question asked from inside another dialog nests in that dialog.
+  const dialog = pending ? <ConsentDialog status={status} onAnswer={answer} /> : null;
   return { ensure, dialog };
 }
 
 function ConsentDialog({ status, onAnswer }: { status: AiStatus | null; onAnswer: (ok: boolean) => void }) {
-  const yes = useRef<HTMLButtonElement>(null);
+  // Focus starts on "Not now": sending data needs a deliberate choice, so a stray Enter never agrees (P0-1).
+  const notNow = useRef<HTMLButtonElement>(null);
   const copy = providerCopy(status?.provider, status?.remote_host);
-  useEffect(() => {
-    yes.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onAnswer(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onAnswer]);
   return (
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && onAnswer(false)}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+    <Modal role="alertdialog" onClose={() => onAnswer(false)} labelledBy="consent-title" initialFocus={notNow}>
         <h2 id="consent-title">Before anything goes to {copy.name}</h2>
         <p>
           {copy.local
@@ -89,10 +84,9 @@ function ConsentDialog({ status, onAnswer }: { status: AiStatus | null; onAnswer
           This is asked once; changing the active AI or removing its key stops it.
         </p>
         <div className="card-foot" style={{ marginTop: 28 }}>
-          <button ref={yes} className="button primary" onClick={() => onAnswer(true)}>Send to {copy.name}</button>
-          <button className="text-button" onClick={() => onAnswer(false)}>Not now</button>
+          <button className="button primary" onClick={() => onAnswer(true)}>Send to {copy.name}</button>
+          <button ref={notNow} className="text-button" onClick={() => onAnswer(false)}>Not now</button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

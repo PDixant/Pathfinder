@@ -280,7 +280,7 @@ def _key(cfg=None):
     name = keystore.ai_key_name(cfg=cfg)
     key = (os.environ.get(name, "") if name else "").strip()
     if not key:
-        raise AIProblem(f"Add your {_provider_label(cfg)} API key in Settings, under Keys, then Set active.")
+        raise AIProblem(f"Add your {_provider_label(cfg)} API key in Settings, under Connections then Keys and accounts, then Set active.")
     return key
 
 
@@ -471,7 +471,7 @@ def _anthropic_tool_call(payload, timeout, api_key):
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach Claude ({exc.__class__.__name__}). Check your connection.") from None
     if r.status_code == 401:
-        raise AIProblem("Anthropic rejected the API key. Check it in Settings, under Keys.")
+        raise AIProblem("Anthropic rejected the API key. Check it in Settings, under Connections then Keys and accounts.")
     if r.status_code in (429, 529):
         raise AIProblem("Claude is busy right now. Try again in a minute.")
     if r.status_code >= 300:
@@ -512,7 +512,7 @@ def _gemini_tool_call(cfg, payload, timeout, api_key):
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach Gemini ({exc.__class__.__name__}). Check your connection.") from None
     if r.status_code == 401 or r.status_code == 403:
-        raise AIProblem("Google rejected the Gemini API key. Check it in Settings, under Keys.")
+        raise AIProblem("Google rejected the Gemini API key. Check it in Settings, under Connections then Keys and accounts.")
     if r.status_code == 429:
         raise AIProblem("Gemini is rate-limited right now. Try again in a minute.")
     if r.status_code >= 300:
@@ -832,7 +832,7 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach OpenAI ({exc.__class__.__name__}). Check your connection.") from None
     if r.status_code == 401:
-        raise AIProblem("OpenAI rejected the API key. Check it in Settings, under Keys.")
+        raise AIProblem("OpenAI rejected the API key. Check it in Settings, under Connections then Keys and accounts.")
     if r.status_code == 429:
         raise AIProblem("OpenAI is rate-limited right now. Try again in a minute.")
     if r.status_code >= 300:
