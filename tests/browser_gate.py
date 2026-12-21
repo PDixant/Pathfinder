@@ -1657,6 +1657,9 @@ def test_applications_next_date_order_and_board_batches(apps, pages):
     assert titles[:4] == ["Fixture application 07", "Fixture application 03", "Fixture application 05", "Fixture application 09"], titles[:6]
     groups = page.locator("table.data tbody tr.group-row, table.data tbody tr[class*='group']").all_inner_texts()
     assert any("Follow-up due" in g for g in groups) and any("Coming up" in g for g in groups) and any("No date yet" in g for g in groups), groups
+    first = page.locator("table.data tbody tr[tabindex]").first
+    expect(first.locator(".next-date")).to_have_text(re.compile(r"^(Email follow-up|Follow-up) due"))  # A8: said per row
+    assert page.locator("table.data tbody tr[tabindex] .next-date").count() < len(titles)  # no-date rows stay quiet
     page.reload()
     expect(page.get_by_role("button", name="Next date")).to_have_attribute("aria-pressed", "true")  # remembered
     _apps_tab(page, "Board").click()

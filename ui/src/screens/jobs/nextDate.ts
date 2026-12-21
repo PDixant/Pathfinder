@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Job, type Pipeline } from "../../api";
 
@@ -51,5 +52,5 @@ export function nextLabel(d: NextDate | undefined): string {
 
 export function useNextDates(enabled: boolean) {
   const q = useQuery({ queryKey: ["pipeline"], queryFn: ({ signal }) => api<Pipeline>("pipeline", { signal }), enabled });
-  return nextDates(q.data);
+  return useMemo(() => nextDates(q.data), [q.data]); // one Map per answer, so tables do not rebuild every render
 }

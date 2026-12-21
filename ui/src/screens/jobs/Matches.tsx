@@ -22,7 +22,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
-import { byNextDate, useNextDates } from "./nextDate";
+import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import { openWebUrl } from "../../weblinks";
 
@@ -401,8 +401,8 @@ export function Matches({ applied, view = "review", since }: {
       ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
       missingAi: Boolean(ai.data && !ai.data.key_set),
-    }, order === "found"),
-    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order],
+    }, order === "found", applied ? next : undefined),
+    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
   );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
@@ -731,7 +731,7 @@ type ConvertResume = {
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
   onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void,
-  convert: ConvertResume, byDay = false): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+  convert: ConvertResume, byDay = false, next?: Map<string, NextDate>): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
@@ -777,6 +777,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               {pay && !payColumn && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
               <Flags job={job} part="info" />
             </span>
+            {/* A8: on Applications, each row says its next date, the same words the Next date groups use */}
+            {next?.get(job.key) && <span className={`next-date is-${next.get(job.key)!.group}`}>{nextLabel(next.get(job.key))}</span>}
             <Flags job={job} part="warn" />
           </span>
         );
