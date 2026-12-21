@@ -29,14 +29,16 @@ export const LABELS: Record<string, string> = {
 export const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
 
 export type TabId = "jobs" | "search" | "runs" | "connections" | "appearance" | "privacy" | "updates";
-export const TABS: { id: TabId; label: string; sections: string[] }[] = [
-  { id: "jobs", label: "Search setup", sections: ["resume", "jobs", "places", "ranking"] },
-  { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
-  { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts"] },
-  { id: "connections", label: "Connections", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
-  { id: "appearance", label: "Appearance", sections: [] },
-  { id: "privacy", label: "Privacy & Usage", sections: [] },
-  { id: "updates", label: "Updates", sections: [] },
+/** Phase 2 UX (Option B, Figma E10 "Settings, connections first"): Settings is one grouped list of categories, Connections
+ *  first, so it opens on what unlocks features. Each category keeps its `?tab=` address. Search setup is its own place. */
+export const TABS: { id: TabId; label: string; hint: string; sections: string[] }[] = [
+  { id: "jobs", label: "Search setup", hint: "Which jobs, where, and your resume", sections: ["resume", "jobs", "places", "ranking"] },
+  { id: "connections", label: "Connections", hint: "AI, web search, people lookup and keys", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
+  { id: "search", label: "Finding companies", hint: "Web searches and company lists", sections: ["search", "explore", "career_sites"] },
+  { id: "runs", label: "Runs and alerts", hint: "When checks run and how you hear", sections: ["schedule", "tracker", "alerts"] },
+  { id: "appearance", label: "Appearance", hint: "Theme and density", sections: [] },
+  { id: "privacy", label: "Privacy and usage", hint: "What stays on this computer", sections: [] },
+  { id: "updates", label: "Updates", hint: "Version and release notes", sections: [] },
 ];
 
 /** Extra Settings cards that are not rows in the config field catalog. */
