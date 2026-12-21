@@ -1742,3 +1742,37 @@ def test_narrow_jobs_sheet_is_a_modal_dialog(apps, pages):
     assert page.evaluate("() => !document.querySelector('[inert]')"), "nothing stays inert once docked"
     page.keyboard.press("Escape")
     expect(panel).to_have_count(0)
+
+
+def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages):
+    """B2: S (Skip) does nothing while typing, with a menu open, inside a dialog or with a modifier; after a dialog
+    closes, keyboard triage works again. No status changes until the last step."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    edits = []
+    page.on("request", lambda r: edits.append(r.url) if r.method == "PATCH" and "/api/jobs" in r.url else None)
+    app.open(page)
+    row = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    search = page.get_by_placeholder("Title, company, place or stack")
+    search.click()
+    page.keyboard.type("s")
+    expect(search).to_have_value("s")
+    search.fill("")
+    page.get_by_role("button", name="Columns").click()
+    expect(page.get_by_role("menu")).to_be_visible()
+    page.keyboard.press("s")
+    page.keyboard.press("Escape")
+    row.focus()
+    page.keyboard.press("Control+s")
+    page.keyboard.press("?")
+    dialog = page.get_by_role("dialog", name="Keyboard shortcuts")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("s")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.wait_for_timeout(200)
+    assert edits == [], edits
+    row.focus()
+    with page.expect_response(_response("jobs", "PATCH")):
+        page.keyboard.press("s")
+    expect(page.locator(".toast").filter(has_text="Skipped")).to_be_visible()

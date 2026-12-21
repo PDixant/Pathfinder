@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { shortcutBlocked } from "../components/focus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type SettingField, type SettingsData,
@@ -294,9 +295,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key !== "/" || shortcutBlocked(e)) return;
       e.preventDefault();
       searchBox.current?.focus();
     };

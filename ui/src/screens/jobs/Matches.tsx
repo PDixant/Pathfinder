@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { shortcutBlocked } from "../../components/focus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, logOpen, send, type Job, type JobDetailsData, type JobEdit, type Meta, type Tailored } from "../../api";
 import { ActiveFilterStrip, type FilterChip } from "../../components/ActiveFilterStrip";
@@ -98,10 +99,8 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
   latest.current = { label, jobs, selected, onPeek, onEdit };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-      if (typingTarget(e.target)) return;
+      if (shortcutBlocked(e) || typingTarget(e.target)) return; // B2: typing, IME, modifiers, menus, popovers, dialogs
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest(".popover, .application-status-popover, [role='dialog'], [role='alertdialog']")) return;
       const now = latest.current;
       const table = document.querySelector(`table[aria-label="${CSS.escape(now.label)}"]`);
       const rows = table ? [...table.querySelectorAll<HTMLElement>("tbody tr[tabindex]")] : [];
