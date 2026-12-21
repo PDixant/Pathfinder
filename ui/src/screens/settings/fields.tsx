@@ -221,6 +221,7 @@ export function SkillField({ value, onChange }: { value: string[]; onChange: (v:
   latest.current = value;
   const [query, setQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [browsing, setBrowsing] = useState(() => value.length === 0); // new users see the suggestions straight away
   const [hi, setHi] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const chosen = new Set(value);
@@ -306,10 +307,15 @@ export function SkillField({ value, onChange }: { value: string[]; onChange: (v:
 
   const yours = value.filter((s) => !KNOWN_SKILLS.has(s));
   const groups = yours.length ? [...SKILL_GROUPS, { id: "yours", label: "Also yours", skills: yours }] : SKILL_GROUPS;
+  const shownSkills = value.slice(0, 8).join(", ");
   return (
     <div className="skill-field" ref={box}>
       <ListField value={value} onChange={onChange} label="Your skills" showChips={false} />
-      <p className="hint">{n(value.length)} {value.length === 1 ? "skill" : "skills"}. Core stack stays open. Search a preset, type a new skill, or open a group.</p>
+      {/* A4: with skills already chosen, the catalogue starts closed behind one button; the list of yours stays in view. */}
+      <p className="hint skill-summary">
+        <span className="num">{n(value.length)} {value.length === 1 ? "skill" : "skills"}</span>
+        {value.length > 0 ? <>: {shownSkills}{value.length > 8 && <span className="quiet"> and {n(value.length - 8)} more</span>}</> : ". Search a preset, type a new skill, or browse the suggestions."}
+      </p>
       <div className="skill-search">
         <input
           aria-label="Find or add a skill"
@@ -351,6 +357,12 @@ export function SkillField({ value, onChange }: { value: string[]; onChange: (v:
           </ul>
         )}
       </div>
+      <Button type="button" variant="ghost" size="sm" className="skill-browse" aria-expanded={browsing} aria-controls="skill-catalogue"
+        onClick={() => setBrowsing((open) => !open)}>
+        <Icon name={browsing ? "down" : "right"} size={14} />
+        {browsing ? "Hide suggested skills" : `Browse suggested skills (${n(groups.length)} groups)`}
+      </Button>
+      {browsing && <div id="skill-catalogue" className="skill-catalogue">
       {groups.map((g) => {
         const count = g.skills.filter((s) => chosen.has(s)).length;
         const isCore = g.id === "core";
@@ -397,6 +409,7 @@ export function SkillField({ value, onChange }: { value: string[]; onChange: (v:
           </div>
         );
       })}
+      </div>}
     </div>
   );
 }

@@ -70,6 +70,8 @@ type Props<T extends RowData> = {
   rowKey: (row: T) => string;
   selected?: string | null;
   onOpen?: (row: T) => void;
+  /** B5: id of the details panel the selected row opens; set on that row as aria-controls while it is shown. */
+  controls?: string;
   initialSort?: SortingState;
   rowClass?: (row: T) => string;
   sortable?: boolean;
@@ -105,7 +107,7 @@ const moveRow = (row: HTMLElement, delta: number) => {
 
 export function Table<T extends RowData>({
   data, columns, rowKey, selected, onOpen, initialSort = [], rowClass, sortable = true, flexColumn = "title", label, paged = false,
-  keys = "row", groupOf,
+  keys = "row", groupOf, controls,
 }: Props<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [size, setSize] = usePageSize();
@@ -190,6 +192,7 @@ export function Table<T extends RowData>({
             <tr key={row.id} data-key={row.id} className={`${row.id === selected ? "is-selected" : ""} ${rowClass ? rowClass(row.original) : ""}`}
               tabIndex={onOpen ? 0 : undefined}
               aria-selected={onOpen ? row.id === selected : undefined}
+              aria-controls={controls && row.id === selected ? controls : undefined}
               onClick={(e) => {
                 // links open the posting; the inline controls edit in place
                 if ((e.target as HTMLElement).closest("a, select, input, textarea, button, label")) return;

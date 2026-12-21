@@ -6,10 +6,11 @@ import type { ReactNode, RefObject } from "react";
  *  inert and cannot be clicked, Escape closes the top dialog only (nested dialogs work), and focus goes back to the
  *  control that opened it. The markup keeps Pathfinder's own `.scrim` and `.modal` classes, so it looks as before.
  *  `role` is "alertdialog" for a question the person must answer. */
-export function Modal({ open = true, onClose, labelledBy, className, role = "dialog", initialFocus, dismissible = true, children }: {
+export function Modal({ open = true, onClose, labelledBy, describedBy, className, role = "dialog", initialFocus, dismissible = true, children }: {
   open?: boolean;
   onClose: () => void;
   labelledBy: string;
+  describedBy?: string;
   className?: string;
   role?: "dialog" | "alertdialog";
   initialFocus?: RefObject<HTMLElement | null>;
@@ -22,6 +23,7 @@ export function Modal({ open = true, onClose, labelledBy, className, role = "dia
       <Dialog.Portal>
         <Dialog.Viewport className="scrim">
           <Dialog.Popup className={className ? `modal ${className}` : "modal"} role={role} aria-modal="true" aria-labelledby={labelledBy}
+            aria-describedby={describedBy}
             initialFocus={initialFocus}>
             {children}
           </Dialog.Popup>

@@ -62,10 +62,10 @@ function publishWork() {
     return;
   }
   const label = state.batch
-    ? `Converting ${state.batch.current} of ${state.batch.total}`
+    ? `Tailoring resume ${state.batch.current} of ${state.batch.total}`
     : state.company
-      ? `Converting ${state.company}`
-      : "Converting resume";
+      ? `Tailoring resume for ${state.company}`
+      : "Tailoring resume";
   const share = state.batch
     ? Math.min(0.99, (state.batch.current - 1 + state.soft) / state.batch.total)
     : state.soft;
@@ -127,9 +127,9 @@ export function useConvert(): ConvertState {
 
 export function convertProgressLabel(c: ConvertState): string | null {
   if (!c.key) return null;
-  if (c.batch) return `Converting ${c.batch.current} of ${c.batch.total}`;
-  if (c.company) return `Converting ${c.company}`;
-  return "Converting resume";
+  if (c.batch) return `Tailoring resume ${c.batch.current} of ${c.batch.total}`;
+  if (c.company) return `Tailoring resume for ${c.company}`;
+  return "Tailoring resume";
 }
 
 function enqueue(jobs: Job[], opts: { openSaved: OpenSaved; after?: () => void | Promise<void> }) {
@@ -170,8 +170,8 @@ async function pump() {
           const tip = saved.overleaf || saved.problem;
           toast(
             tip
-              ? `Converted resume saved for ${item.job.company} as ${name}. ${tip}`
-              : `Converted resume saved for ${item.job.company} as ${name}.`,
+              ? `Tailored resume saved for ${item.job.company} as ${name}. ${tip}`
+              : `Tailored resume saved for ${item.job.company} as ${name}.`,
             tip && !saved.pdf ? "bad" : "good",
             {
               label: saved.pdf ? "Open PDF" : "Open resume",
@@ -181,7 +181,7 @@ async function pump() {
         }
       } catch (e) {
         fail += 1;
-        lastError = e instanceof Error ? e.message : "That resume didn't convert. Try again in a minute.";
+        lastError = e instanceof Error ? e.message : "That resume wasn't tailored. Try again in a minute.";
         if (ok + fail === 1 && !queue.length) toast(lastError, "bad");
       }
       done += 1;
@@ -204,13 +204,13 @@ async function pump() {
   if (ok && !fail) {
     toast(
       ok === 1
-        ? "Converted 1 resume into your Tailored resumes folder."
-        : `Converted ${ok} resumes into your Tailored resumes folder.`,
+        ? "Tailored 1 resume into your Tailored resumes folder."
+        : `Tailored ${ok} resumes into your Tailored resumes folder.`,
       "good",
       openAction,
     );
-  } else if (ok) toast(`Converted ${ok}, ${fail} failed.`, "bad", openAction);
-  else toast(lastError || "None of those resumes converted. Try one at a time.", "bad");
+  } else if (ok) toast(`Tailored ${ok}, ${fail} failed.`, "bad", openAction);
+  else toast(lastError || "None of those resumes were tailored. Try one at a time.", "bad");
 }
 
 export async function convertOne(
@@ -218,13 +218,13 @@ export async function convertOne(
   opts: { openSaved: OpenSaved; after?: () => void | Promise<void> },
 ): Promise<void> {
   if (alreadyQueued(job.key)) {
-    toast(state.key === job.key ? "That resume is already converting." : "That resume is already in the Convert queue.", "info");
+    toast(state.key === job.key ? "That resume is already being tailored." : "That resume is already waiting to be tailored.", "info");
     return;
   }
   const waiting = state.busy;
   enqueue([job], opts);
   if (waiting) {
-    toast(`Queued Convert for ${job.title}. ${queue.length} waiting.`, "info");
+    toast(`Queued: tailor resume for ${job.title}. ${queue.length} waiting.`, "info");
     return;
   }
   await pump();
@@ -238,11 +238,11 @@ export async function convertMany(
   const waiting = state.busy;
   const added = enqueue(jobs, opts);
   if (!added) {
-    toast("Those resumes are already converting or waiting.", "info");
+    toast("Those resumes are already being tailored or waiting.", "info");
     return;
   }
   if (waiting) {
-    toast(`Queued ${added} more Convert${added === 1 ? "" : "s"}. ${queue.length} waiting.`, "info");
+    toast(`Queued ${added} more ${added === 1 ? "resume" : "resumes"} to tailor. ${queue.length} waiting.`, "info");
     return;
   }
   await pump();

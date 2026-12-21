@@ -183,3 +183,25 @@
 .region-words { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2) var(--s4); }
 .region-summary { flex: 1 1 320px; min-width: 0; font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
 .region-summary .num { color: var(--text); font-weight: 500; }
+
+/* A1 (E10): one row per connection; the state is words plus an icon, never colour alone */
+.conn-list { list-style: none; margin: 0; padding: 0; }
+.conn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s3) var(--s5);
+  padding: var(--s4) 0; border-top: 1px solid var(--line-hair); }
+.conn-row:first-child { border-top: 0; }
+.conn-what { display: grid; gap: 2px; min-width: 0; font: 400 14px/20px var(--font-sans); }
+.conn-what strong { font-weight: 500; color: var(--text); }
+.conn-unlocks { color: var(--text-secondary); }
+.conn-state { display: inline-flex; align-items: center; gap: var(--s2); height: 26px; padding: 0 var(--s3); border-radius: var(--r-pill);
+  font: 500 13px/18px var(--font-sans); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-secondary); white-space: nowrap; }
+.conn-state.is-found, .conn-state.is-saved { color: var(--text); }
+.conn-state.is-found .icon, .conn-state.is-saved .icon { color: var(--positive); }
+.usage-meters { display: grid; gap: var(--s5); margin-top: var(--s3); }
+@media (max-width: 720px) {
+  .conn-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .conn-row .conn-state { grid-column: 1; justify-self: start; }
+}
+/* A4: the skill catalogue behind one disclosure */
+.skill-summary .num { color: var(--text); font-weight: 500; }
+.skill-browse { margin: var(--s2) 0; gap: var(--s2); }
+.skill-catalogue { display: grid; gap: var(--s2); }

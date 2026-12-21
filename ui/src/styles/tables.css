@@ -246,3 +246,9 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .more-facts[open] > summary { margin-bottom: var(--s2); }
 /* Phase 2 UX: in a narrow Found column the posted age wraps instead of being cut off ("Posted 30 days a") */
 .data td.col-found .found-posted { white-space: normal; overflow-wrap: anywhere; }
+/* A3: Board lanes show a batch at a time */
+.lane-more { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s4) 0 0 var(--s2); }
+.lane-more .quiet { font-weight: 400; }
+/* A8: an application's next date, under its company line */
+.next-date { display: block; margin-top: 2px; font: 500 12px/16px var(--font-sans); color: var(--text-secondary); }
+.next-date.is-due { color: var(--paint-text, var(--text)); }

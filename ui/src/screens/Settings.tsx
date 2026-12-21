@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { shortcutBlocked } from "../components/focus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type SettingField, type SettingsData,
@@ -24,10 +25,11 @@ import {
   skillNames, tidy, type PanelId, type SearchPreview, type SettingsPreview, type TabId,
 } from "./settings/catalog";
 import { LeaveDialog } from "./settings/LeaveDialog";
-import { SettingsNav, SettingsTools, jumpToSection, railItems, useScrollSpy } from "./settings/chrome";
+import { SettingsNav, SettingsTools, jumpToSection, railItems, settingsTarget, useScrollSpy } from "./settings/chrome";
 import { PlainWords } from "./settings/plain";
 import { Field, copyText, saveShortcut } from "./settings/fields";
 import { QueryHelp, SearchList, editYourSearch } from "./settings/search";
+import { ConnectionRows, UsageThisMonth } from "./settings/connections";
 import { Appearance, PrivacyUsage } from "./settings/appearance";
 import { Background, Keys } from "./settings/keys";
 import { scrollToId } from "../motion";
@@ -39,9 +41,10 @@ export { KeyRow } from "./settings/keys";
 export function Settings({ place = "settings" }: { place?: "setup" | "settings" }) {
   const client = useQueryClient();
   const route = useRoute();
-  const tabParam = route.params.get("tab") ?? route.params.get("section");
   const tabs = placeTabs(place);
-  const tab: TabId = place === "setup" ? "jobs" : tabs.some((t) => t.id === tabParam) ? (tabParam as TabId) : tabs[0].id;
+  const target = settingsTarget(route.params, tabs.map((t) => t.id));
+  const tab: TabId = place === "setup" ? "jobs" : target.tab;
+  const linkedSection = target.section;
   const focusBuilder = route.params.get("focus") === "builder";
   const settingsRequest = useRef(0);
   const settings = useQuery({
@@ -253,7 +256,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
 
   const hitsByTab = useMemo(() => {
     const counts: Record<TabId, number> = {
-      jobs: 0, search: 0, runs: 0, connections: 0, appearance: 0, privacy: 0, updates: 0,
+      jobs: 0, search: 0, runs: 0, connections: 0, appearance: 0, privacy: 0, updates: 0, advanced: 0,
     };
     if (!querying) return counts;
     for (const t of tabs) {
@@ -292,9 +295,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key !== "/" || shortcutBlocked(e)) return;
       e.preventDefault();
       searchBox.current?.focus();
     };
@@ -348,6 +349,17 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
   // Phase 2 UX (P1-2): the marker follows the scroll; a pick marks at once and moves focus to the section heading.
   const [currentSection, setCurrentSection] = useScrollSpy(rail.map((r) => r.id), !querying && Boolean(settings.data));
   const pickSection = (sectionId: string) => { setCurrentSection(sectionId); jumpToSection(sectionId); };
+  // A2: a deep link opens its section once per address (back and forward included); scrolling never changes the route.
+  const linkedKey = `${place}|${tab}|${linkedSection ?? ""}`;
+  const jumpedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkedSection || !settings.data || querying || jumpedFor.current === linkedKey) return;
+    jumpedFor.current = linkedKey;
+    const t = window.setTimeout(() => pickSection(linkedSection), 60); // after the sections render
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedKey, settings.data, querying]);
+  useEffect(() => { if (!linkedSection) jumpedFor.current = null; }, [linkedSection]);
   const order = (sid: string) => (tab === "jobs" ? ["jobs", "places", "resume", "ranking"].indexOf(sid) : 0);
   const extrasChanged = ["resume", "jobs", "ranking"].reduce((sum, sid) => sum + Object.keys(changes[sid] ?? {})
     .filter((k) => sid === "ranking" || (sid === "resume" && k !== "skills") || (sid === "jobs" && !JOB_DAILY.has(k))).length, 0);
@@ -370,15 +382,15 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
               />
               <Kbd>/</Kbd>
             </label>
-            <SettingsTools onCopy={copyToml} copying={copying} />
+            {place === "setup" && <SettingsTools onCopy={copyToml} copying={copying} />}
           </div>
         </div>
         {place === "setup" ? (
           <p className="lede">Decide which jobs Pathfinder brings you. Job titles and places are needed; your resume and skills
             are optional and help rank what you see. Edits apply when you save; until then the preview shows what would change.</p>
         ) : (
-          <p className="lede">Pathfinder works without any of these. Each connection adds something specific. Everything is saved in
-            my_settings.toml on this computer, and runs use your changes from their next start.</p>
+          <p className="lede">Connections, runs, appearance and the settings file. Everything is saved in my_settings.toml on this
+            computer, and runs use your changes from their next start.</p>
         )}
         {querying && (
           <p className="hint settings-match-count">{n(matchCount)} matching</p>
@@ -428,6 +440,16 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             </Empty>
           ) : (
             <>
+          {tab === "connections" && panelShown("status") && <ConnectionRows onSetUp={() => pickSection("sec-keys")} />}
+          {tab === "connections" && panelShown("usage") && <UsageThisMonth />}
+          {tab === "advanced" && panelShown("settings_file") && (
+            <section className="card settings-section" aria-labelledby="sec-settings-file">
+              <h2 id="sec-settings-file">Settings file</h2>
+              <p className="hint section-lead">Everything in Search setup and Settings is saved in my_settings.toml in your Pathfinder folder.
+                It is yours alone: updates never change it. Copy it to keep a backup or to move to another computer.</p>
+              <SettingsTools onCopy={copyToml} copying={copying} />
+            </section>
+          )}
           {tab === "connections" && panelShown("claude_help") && <ClaudeHelp />}
           {visibleSections.filter((s) => querying || tab !== "jobs" || s.id !== "ranking")
             .sort((a, b) => order(a.id) - order(b.id)).map((s) => (
