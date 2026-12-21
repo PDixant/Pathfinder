@@ -17,3 +17,6 @@ The first slice does not claim the entire three-phase program is implemented. No
 
 ## Second slice — recover opaque career links
 - Keep named-title preferences, read opaque candidate links with generic labels, use sitemap dates for priority, refresh cache after 24h and retry failures after 6h. Cancelled reads restore previous cache entries; existing safety and per-site caps preserved. Added fixture regression. First commit CI passed; this slice requires CI.
+
+## Third slice — retain open posting descriptions
+- Scan runner retains untracked open descriptions within a default 64 MiB compressed budget. Tracked descriptions are exempt, closed rows keep configured age retention, and keep_days=0 preserves unlimited retention. Low-level callers retain legacy age policy unless opting in. Added regression test; CI pending. Budget is not yet configurable; automatic re-enrichment of every evicted older posting remains outstanding.

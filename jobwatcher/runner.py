@@ -779,7 +779,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         rows = [r for r in rows if r["company"] in set(only)]
 
     keep_days = float(cfg.get("keep_postings_days", 5))
-    store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days)
+    # 64 MiB compressed untracked open text; tracked descriptions are protected.
+    store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days,
+                         open_text_budget_bytes=64 * 1024 * 1024)
     prepare_catchup(state, store, now)
     share = megabytes = 0
     try:
@@ -853,8 +855,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             store.export_csv(BASE / csv_name, state["jobs"], hours=hours_kept, now=now)
         gone, dropped = store.prune(keep_days, state["jobs"], now)
         if gone or dropped:
-            log.info("Saved postings trimmed to %g days: %d taken-down postings deleted, %d older descriptions "
-                     "dropped (their postings are kept so they never come back as new).", keep_days, gone, dropped)
+            log.info("Saved postings cleanup: %d taken-down postings deleted, %d descriptions evicted "
+                     "under the retention policy (open posting records remain).", gone, dropped)
         share, megabytes = store.free_share()
         saved_total, saved_open = store.counts()
     finally:
