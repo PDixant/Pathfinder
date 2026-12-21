@@ -1776,3 +1776,30 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     with page.expect_response(_response("jobs", "PATCH")):
         page.keyboard.press("s")
     expect(page.locator(".toast").filter(has_text="Skipped")).to_be_visible()
+
+
+def test_skip_link_reaches_the_list_in_one_tab(apps, pages):
+    """B3: the first Tab stop is Skip to content; it moves focus to the list on Jobs and to the heading elsewhere,
+    below the sticky top bar, and never changes the address."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    page.locator('table[aria-label="To review"] tbody tr[tabindex]').first.wait_for()
+    page.keyboard.press("Tab")
+    skip = page.get_by_role("link", name="Skip to content")
+    expect(skip).to_be_focused()
+    url = page.url
+    page.keyboard.press("Enter")
+    row = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    expect(row).to_be_focused()
+    assert page.url == url
+    bar = page.locator(".topbar").bounding_box()
+    assert row.bounding_box()["y"] >= bar["y"] + bar["height"] - 1
+    page.keyboard.press("j")  # triage keys work straight away
+    page.evaluate("h => { location.hash = h }", "#/settings")
+    page.reload()
+    page.get_by_role("heading", level=1, name="Settings").wait_for()
+    page.keyboard.press("Tab")
+    expect(skip).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", level=1, name="Settings")).to_be_focused()

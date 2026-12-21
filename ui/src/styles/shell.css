@@ -182,3 +182,8 @@ a.menu-item:hover { text-decoration: none; }
 .hint { font: 400 14px/20px var(--font-sans); color: var(--text-tertiary); }
 .hint + .hint { margin-top: var(--s3); }
 
+/* B3: skip link, off-screen until it has keyboard focus */
+.skip-link { position: fixed; left: var(--s4); top: var(--s3); z-index: 90; padding: var(--s3) var(--s5); border-radius: var(--r-pill);
+  background: var(--surface-raised, var(--surface)); color: var(--text); box-shadow: var(--e3, var(--edge)); font: 500 14px/20px var(--font-sans);
+  text-decoration: none; transform: translateY(-200%); }
+.skip-link:focus, .skip-link:focus-visible { transform: none; }

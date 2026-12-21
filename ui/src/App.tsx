@@ -31,6 +31,17 @@ const PAINT: Partial<Record<Place, string>> = { applications: "nori", settings: 
 /** A place in the sidebar (08 §7 nav item): a number, a dot, or a warning count, each with an accessible name. */
 type NavItem = { screen: Place; label: string; icon: string; count?: number; dot?: boolean; warn?: number; badgeLabel?: string };
 
+function skipToContent(e: React.MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault(); // the address is the router's, so the link never changes it
+  const page = document.querySelector<HTMLElement>("#main-content .page");
+  const target = page?.querySelector<HTMLElement>("table.data tbody tr.is-selected, table.data tbody tr[tabindex]")
+    ?? page?.querySelector<HTMLElement>("h1");
+  if (!target) return;
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "nearest" });
+}
+
 export function App() {
   const route = useRoute();
   const paint = useSyncExternalStore(onPaintChange, currentPaint);
@@ -146,6 +157,9 @@ export function App() {
     // R2-17: a paint picked in Appearance colours the whole shell. The per-screen paint (the "screen" choice) now tints
     // only the page body, so the sidebar, the top bar and every primary button keep one paint, as Figma draws them.
     <div className={rail ? "shell is-rail" : "shell"} data-paint={paint === "screen" ? undefined : paint}>
+      {/* B3: the first Tab stop. It moves focus (not just the scroll) to the list on Jobs and Applications, or to the
+          page heading elsewhere; hidden until focused, so it adds no everyday stop. */}
+      <a className="skip-link" href="#main-content" onClick={skipToContent}>Skip to content</a>
       <aside className="sidenav" aria-label="Sidebar">
         <div className="brand">
           <Logo size={32} lit={running || busyElsewhere || converting} />
@@ -159,7 +173,7 @@ export function App() {
         <p className="sidenav-foot nav-text">Runs on this computer only</p>
       </aside>
 
-      <main className="content is-wide" ref={content}>
+      <main className="content is-wide" ref={content} id="main-content">
         <header className="topbar">
           <span className="topbar-crumb">{crumbFor(route.screen, route.params)}</span>
           <div className="topbar-end">
