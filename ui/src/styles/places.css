@@ -50,3 +50,7 @@
 .draft-preview h3 { font: 500 13px/18px var(--font-sans); color: var(--text); margin: var(--s4) 0 var(--s2); }
 .draft-preview ul { margin: 0; padding-left: var(--s6); }
 .draft-preview strong { font-weight: 500; color: var(--text); }
+.draft-preview-headline { display: block; font: 400 24px/30px var(--font-display); color: var(--text); margin-bottom: var(--s2); }
+.draft-preview-delta { display: block; margin-top: var(--s2); }
+.draft-preview-delta .is-up { color: var(--positive); margin-right: var(--s4); }
+.draft-preview-delta .is-down { color: var(--negative); }

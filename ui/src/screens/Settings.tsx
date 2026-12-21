@@ -551,7 +551,10 @@ function DraftPreview({ counts, waiting }: { counts?: PreviewCounts | null; wait
       ) : (
         <>
           <p className="draft-preview-counts">
+            <span className="draft-preview-headline">{n(counts.before)} to {n(counts.after)} jobs to review</span>
+            <span className="sr-only">. </span>
             To review: <strong className="num">{n(counts.before)}</strong> now, <strong className="num">{n(counts.after)}</strong> with these settings.
+            {" "}<span className="draft-preview-delta"><span className="is-up">+{n(counts.appearing)} would appear</span> <span className="is-down">{n(counts.leaving)} would leave</span></span>
           </p>
           {counts.leaving > 0 && (
             <div>
