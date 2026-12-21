@@ -72,7 +72,7 @@ export const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[
   { id: "privacy", tab: "privacy",
     hay: "privacy usage local usage log share weekly summary install id telemetry analytics amplitude" },
   { id: "updates", tab: "updates",
-    hay: "updates check for updates whats new version release" },
+    hay: "updates check for updates whats new version release notes update history changelog previous updates github" },
 ];
 
 export function matchesWords(hay: string, text: string) {

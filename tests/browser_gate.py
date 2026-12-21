@@ -54,6 +54,20 @@ def _response(path, method="GET"):
     return lambda r: urlsplit(r.url).path == f"/api/{path}" and r.request.method == method
 
 
+def test_updates_show_installed_release_and_history_link(apps, pages):
+    app = apps()
+    release = app.api("news/current").json()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Updates").click()
+    history = page.get_by_role("region", name="Update history")
+    expect(history).to_contain_text(release["version"])
+    expect(history.get_by_role("listitem")).to_have_text([item["text"] for item in release["items"]])
+    expect(history.get_by_role("link", name="View previous updates on GitHub")).to_have_attribute(
+        "href", "https://github.com/PDixant/Pathfinder/releases")
+
+
 def test_today_settings_and_activity_fill_the_window(apps, pages):
     """Those screens use the window like Jobs, and a narrower window does not overflow."""
     app = apps()
