@@ -1520,7 +1520,7 @@ def test_jobs_panel_puts_the_decision_first(apps, pages):
     row.get_by_role("button", name=TITLE, exact=True).click()
     panel = page.locator(".quick-view")
     expect(panel.get_by_role("button", name="Interested")).to_be_visible()
-    expect(panel.get_by_role("button", name="Tailor resume")).to_have_count(0)
+    expect(panel.locator(".sheet-foot").get_by_role("button", name="Convert resume")).to_have_count(0)
     expect(panel.get_by_label(f"Outreach for {TITLE}")).to_have_count(0)
     about = panel.get_by_role("region", name="About the job")
     expect(about.locator("dt").first).to_have_text("Pay")

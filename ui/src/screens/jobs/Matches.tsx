@@ -916,7 +916,7 @@ export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingT
         onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
         onClick={onConvert}
       >
-        Tailor resume
+        Convert resume
       </BlockedAction>}
     </>
   );
