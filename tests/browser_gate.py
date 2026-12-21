@@ -1048,10 +1048,13 @@ def test_sidebar_and_section_navigation(apps, pages, theme):
     page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
     items = page.locator(".settings-rail-item")
     expect(items).to_have_count(5)
+    expect(items.first).to_be_visible()
     bottom = page.locator(".topbar").evaluate("e => e.getBoundingClientRect().bottom")
     for fraction in (0, 0.5, 1):
         page.locator(".content").evaluate("(e, f) => e.scrollTop = f * (e.scrollHeight - e.clientHeight)", fraction)
-        assert items.first.bounding_box()["y"] >= bottom
+        expect(items.first).to_be_visible()
+        box = items.first.bounding_box()
+        assert box is not None and box["y"] >= bottom, (fraction, box, bottom)
         expect(items.last).to_be_in_viewport(ratio=1)
     for index, target in enumerate(("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites")):
         items.nth(index).click()
