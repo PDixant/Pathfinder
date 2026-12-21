@@ -1946,3 +1946,116 @@ def test_updater_dialogs_share_the_modal_pattern_and_never_install_here(apps, pa
     assert applies[-1]["save_changes"] is True and applies[-1]["review_id"] == "fixture-review"
     page.keyboard.press("Escape")  # an install in progress or done holds the window
     expect(done).to_be_visible()
+
+
+def _application_mix(page):
+    """Fictional mix for List and Board parity: open, closed and repeat applications, Interested, Skipped, and a
+    Skipped job that was applied to (an application on both sides, P-09). Built from the fixture's own application."""
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        base = next(j for j in rows if j.get("title") == CLOSED)
+        def make(key, title, **kw):
+            rows.append(dict(base, key=key, title=title, company="Mixco", same_as=None, **kw))
+        for i in range(12):
+            make(f"mix-app-{i:02d}", f"Mix applied {i:02d}", status="Applied", open=True, applied=f"2026-11-{i + 1:02d}T12:00:00Z")
+        for i in range(3):
+            make(f"mix-closed-{i:02d}", f"Mix closed {i:02d}", status="Applied", open=False, applied=f"2026-10-{i + 1:02d}T12:00:00Z")
+        for i in range(2):
+            make(f"mix-repeat-{i:02d}", f"Mix repeat {i:02d}", status="Applied", open=True, applied="2026-11-20T12:00:00Z")
+            rows[-1]["same_as"] = "mix-app-00"
+        for i in range(2):
+            make(f"mix-int-{i:02d}", f"Mix interested {i:02d}", status="Interested", open=True, applied=None, application_recorded=False)
+        make("mix-skip-00", "Mix skipped 00", status="Skipped", open=True, applied=None, application_recorded=False)
+        make("mix-withdrawn-00", "Mix withdrawn 00", status="Skipped", open=True, applied="2026-11-02T12:00:00Z")
+        return route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+
+
+def test_applications_list_and_board_share_filters_counts_and_order(apps, pages):
+    """Phase 2 UX completion: search, closed, repeat and found filters are one saved state for List and Board, kept
+    across view switches and reloads; both views say "Showing N of M" with a named unit and state their order;
+    Board lanes restart at 8 cards when a filter changes."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _application_mix(page)
+    app.open(page)
+    _nav(page, "Applications").click()
+    _apps_tab(page, "List").click()
+    list_count = page.locator(".jobs-meta .jobs-count")
+    expect(list_count).to_have_text("Showing 19 of 19 applications")  # P-09: repeats and the applied-then-skipped job count
+    expect(page.locator(".jobs-order-note")).to_have_text("Newest found first")
+    expect(_apps_tab(page, "List")).to_contain_text("19")
+    page.get_by_role("button", name="Next date").click()
+    expect(page.locator(".jobs-order-note")).to_contain_text("Follow-ups due first")
+    page.get_by_role("button", name="Newest", exact=True).click()
+
+    _apps_tab(page, "Board").click()
+    board_count = page.locator(".board-meta .jobs-count")
+    expect(board_count).to_have_text("Showing 22 of 22 jobs on the board, 19 of them applications")
+    expect(page.locator(".board-meta")).to_contain_text("follow-ups due first")
+    applied = page.locator(".board-col").filter(has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(applied.locator(".pcard")).to_have_count(8)
+    applied.get_by_role("button", name=re.compile(r"^Show 8 more")).click()
+    expect(applied.locator(".pcard")).to_have_count(16)
+
+    # search on the Board: the lane restarts at its first batch, says "of", and the List has the same search
+    search = page.get_by_label("Search applications")
+    search.fill("Mix closed")
+    expect(board_count).to_have_text("Showing 3 of 22 jobs on the board, 3 of them applications")
+    expect(applied.locator(".col-head .num")).to_have_text("3 of 18")
+    expect(applied.locator(".pcard")).to_have_count(3)
+    _apps_tab(page, "List").click()
+    expect(page.get_by_label("Search applications")).to_have_value("Mix closed")
+    expect(list_count).to_have_text("Showing 3 of 19 applications")
+    page.reload()
+    expect(page.get_by_label("Search applications")).to_have_value("Mix closed")
+    expect(list_count).to_have_text("Showing 3 of 19 applications")
+    page.get_by_label("Search applications").fill("")
+
+    # closed postings hidden on the List: the Board hides them too (3 closed copies and the fixture's own closed one)
+    page.get_by_role("button", name=re.compile(r"^More filters")).click()
+    page.get_by_role("checkbox", name="Show closed postings").uncheck()
+    page.keyboard.press("Escape")
+    expect(list_count).to_have_text("Showing 15 of 19 applications")
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_role("checkbox", name="Show closed postings")).not_to_be_checked()
+    expect(board_count).to_have_text("Showing 18 of 22 jobs on the board, 15 of them applications")
+    expect(applied.locator(".pcard")).to_have_count(8)  # a filter change starts the lane again
+
+    # repeat postings folded on the Board: the List follows
+    page.get_by_role("checkbox", name="Show every posting of the same job").uncheck()
+    expect(board_count).to_have_text("Showing 16 of 22 jobs on the board, 13 of them applications")
+    _apps_tab(page, "List").click()
+    expect(list_count).to_have_text("Showing 13 of 19 applications")
+
+    # nothing fits: the Board says so and Clear filters brings everything back, on both views
+    _apps_tab(page, "Board").click()
+    page.get_by_label("Search applications").fill("zz no such job")
+    empty = page.locator(".empty").filter(has_text="Nothing on the board fits these filters")
+    expect(empty).to_be_visible()
+    empty.get_by_role("button", name="Clear filters").click()
+    expect(board_count).to_have_text("Showing 22 of 22 jobs on the board, 19 of them applications")
+    _apps_tab(page, "List").click()
+    expect(list_count).to_have_text("Showing 19 of 19 applications")
+
+    # the found window is the same saved choice in both views, and both counts follow it
+    page.get_by_label("Found").select_option("day")
+    listed = list_count.inner_text()
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_label("Found")).to_have_value("day")
+    shown = int(re.match(r"Showing (\d+) of", board_count.inner_text()).group(1))
+    assert int(re.search(r"(\d+) of them", board_count.inner_text()).group(1)) == int(re.match(r"Showing (\d+)", listed).group(1))
+    assert shown <= 22
+    page.get_by_label("Found").select_option("")
+
+
+def test_board_names_list_filters_it_does_not_apply(apps, pages):
+    """A List-only filter (here Level) has no meaning on the Board, so the Board says so instead of ignoring it silently."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    page.evaluate("""() => localStorage.setItem('jw.appliedFilters', JSON.stringify({ level: 'Senior', text: '' }))""")
+    page.evaluate("h => { location.hash = h }", "#/applications?view=board")
+    expect(page.locator(".board-meta")).to_contain_text("List filters for Level don't apply on the Board.")

@@ -11,7 +11,7 @@ import { FitBadge, flagText, Flags, MatchCell, WORKPLACES } from "../../componen
 import { toast, useLatestRun } from "../../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
-import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when, withinDay } from "../../format";
+import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when } from "../../format";
 import { justInterested, loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
 import { columnsFor, useJobsGeometry } from "./layout";
 import { go, useRoute } from "../../router";
@@ -22,11 +22,20 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
+import { passesShared, searchText, searchWords } from "../applications/filters";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import { openWebUrl } from "../../weblinks";
 
 // ------------------------------------------------------------------ your matches
+
+/** How the List is ordered, in words, under its count (Phase 2 UX completion). */
+const ORDER_NOTES: Record<"match" | "found" | "fit" | "next", string> = {
+  found: "Newest found first",
+  match: "Highest match score first",
+  fit: "Highest AI fit score first",
+  next: "Follow-ups due first (most overdue first), then coming up (soonest first), then no date",
+};
 
 export type Filters = {
   text: string; regions: string[]; level: string; status: string; outreach: string; fit: string; workplace: string;
@@ -259,11 +268,12 @@ export function Matches({ applied, view = "review", since }: {
     return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
   }, [jobs.data, applied, interestedView, skippedView, picked, decidedHere]);
   const shown = useMemo(() => {
-    const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
-    const cutoff = Date.now() - 5 * 86_400_000;
+    // Phase 2 UX completion: search, closed, repeats and the found window use the rule the Board uses
+    // (screens/applications/filters.ts); the rest are the List's own filters.
+    const words = searchWords(filters.text);
+    const ctx = { keep: picked, lastRun, recentApplies: !interestedView && !skippedView, withStage: applied };
     return cohort.filter((j) => {
-      if (!filters.closed && !j.open && j.key !== picked) return false;
-      if (!filters.repeats && j.same_as && j.key !== picked) return false;
+      if (!passesShared(j, filters, ctx, [])) return false;
       if (filters.regions.length) {
         const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
         if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return false;
@@ -277,15 +287,12 @@ export function Matches({ applied, view = "review", since }: {
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
       if (filters.workplace && j.workplace !== filters.workplace) return false;
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
-      if (!interestedView && !skippedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
-        && j.found && Date.parse(j.found) < cutoff) return false;
-      if (filters.found === "run" && !fromRun(j.found, lastRun)) return false;
-      if (filters.found === "day" && !withinDay(j.found)) return false;
-      if (!words.length) return true;
-      const hay = `${j.title} ${j.company} ${j.locations.join(" ")} ${j.stack.join(" ")}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
+      return !words.length || words.every((w) => searchText(j, ctx.withStage).includes(w));
     });
-  }, [cohort, filters, picked, lastRun]);
+  }, [cohort, filters, picked, lastRun, interestedView, skippedView, applied]);
+
+  const applicationTotal = useMemo(
+    () => cohort.filter((j) => isApplication(j.status || "New", j.applied, j.application_recorded)).length, [cohort]);
 
   // A posting you just opened shows as opened without waiting for the next refresh.
   const client = useQueryClient();
@@ -473,9 +480,16 @@ export function Matches({ applied, view = "review", since }: {
       ) : null}
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <div className="jobs-meta">
-        <span className="num jobs-count">{filters.found === "recent"
+        {applied ? (
+          // Phase 2 UX completion: the same definition as the Board. M is every application record (P-09: repeats
+          // count), N is what the filters leave; the order is named, so a sort is never silent.
+          <span className="jobs-count-stack">
+            <span className="num jobs-count">Showing {n(shown.length)} of {n(applicationTotal)} {applicationTotal === 1 ? "application" : "applications"}</span>
+            <span className="jobs-order-note">{ORDER_NOTES[order]}</span>
+          </span>
+        ) : <span className="num jobs-count">{filters.found === "recent"
           ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
-          : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>
+          : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>}
         {/* R2-10: the count and the pick hint share one line; with jobs ticked the pick bar wraps to its own row */}
         <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
           onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
