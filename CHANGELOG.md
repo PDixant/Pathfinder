@@ -5,6 +5,21 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.26 (2026-12-20): Safer links, files, and local services
+
+**Fixed**
+
+- **Links** open only ordinary http and https addresses. Unsafe stored links stay on the record and are not opened.
+- **The local app** answers only this computer, sends a stricter browser policy, and includes the live-events token when a second window or the browser opens Pathfinder.
+- **Resume uploads** stop at 4.5 MB, including when the size header is missing or wrong. Tailored LaTeX is escaped, compiled in a temporary folder, and kept aside when it adds risky commands.
+- **Secret files** are written privately in one step. Logs and problem reports also redact exception text. Spreadsheet exports keep formula-looking text as text; your saved company list stays exact.
+- **Ollama and phone alerts** accept a local address or https, and reject credentials or extra path pieces in the alert topic. An address that is not allowed is explained in Settings. Installer and startup launchers quote unusual folder names.
+- **Drafts** use the active AI provider. Careers-page hops stop on a loop. Contact ranking ignores email capitalisation. The Windows install command in the README is valid PowerShell again.
+
+**Removed**
+
+- The unused Amplitude package. Pathfinder still does not send product analytics.
+
 ## 1.9.25 (2026-12-20): Usage stays on this computer
 
 **Changed**

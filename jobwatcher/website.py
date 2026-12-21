@@ -407,7 +407,7 @@ def job_search_link(parsed, page_url):
     return best
 
 
-def fetch_website(url, host=None, auto=False, _hop=0):
+def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
     """A company's own careers site. If the page is really a Greenhouse, Lever, Ashby,
     Workable, SmartRecruiters or Workday board, that board is read instead (and the company is
     switched to it). Otherwise job pages that publish standard job details are read, a few new
@@ -415,6 +415,11 @@ def fetch_website(url, host=None, auto=False, _hop=0):
     careers = url.strip()
     if "://" not in careers:
         careers = "https://" + careers
+    seen = set() if _seen is None else _seen
+    marker = clean_url(careers)
+    if marker in seen or _hop > 2:
+        return None
+    seen.add(marker)
     problem = address_problem(careers)
     if problem:
         raise BlockedAddress(f"Careers page not read: {problem}")
@@ -485,7 +490,7 @@ def fetch_website(url, host=None, auto=False, _hop=0):
         # Nothing to read here: follow the page's "Search jobs" link (one step) and read that instead.
         nxt = job_search_link(parsed, final)
         if nxt and robots_allow(nxt):
-            r = fetch_website(nxt, host, auto, _hop=1)
+            r = fetch_website(nxt, host, auto, _hop=_hop + 1, _seen=seen)
             hop_note = (r or {}).get("note") or ""
             if r is not None and (r.get("jobs") or r.get("switch_to") or hop_note.startswith("Read through")):
                 r["note"] = (f"Jobs read from {nxt}, linked from the careers page. " + hop_note).strip()

@@ -18,6 +18,7 @@ Your settings and data stay where they are. Run it again any time to repair or u
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -45,6 +46,16 @@ def configure(root):
 
 
 configure(Path(__file__).resolve().parent.parent)
+
+
+def launch_escape():
+    """jobwatcher/launch_escape.py, loaded by path. Importing it through the jobwatcher package
+    would run that package's __init__, which needs requests, before anything is installed."""
+    spec = importlib.util.spec_from_file_location(
+        "pathfinder_launch_escape", ROOT / "jobwatcher" / "launch_escape.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def step(text):
@@ -215,6 +226,7 @@ def install(minimal=False):
         sys.exit("This is the Microsoft Store version of Python, which Pathfinder can't use: it keeps the\n"
                  "files Pathfinder sets up in a private copy the rest of Windows can't see.\n"
                  "Double-click \"Install Pathfinder\" instead; it installs the python.org version if needed.")
+    escape = launch_escape()
     made = {"shortcuts": [], "command": None, "commands": [], "path_entry": None, "minimal": minimal}
     try:  # shortcuts from an earlier install, under the old name, go once the new ones are made
         before = json.loads(MANIFEST.read_text(encoding="utf-8")).get("shortcuts", []) if MANIFEST.exists() else []
@@ -265,7 +277,7 @@ def install(minimal=False):
         (bundle / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
         (bundle / "Contents" / "Resources").mkdir(parents=True, exist_ok=True)
         launcher = bundle / "Contents" / "MacOS" / "jobwatcher"
-        launcher.write_text(f'#!/bin/sh\ncd "{ROOT}"\nexec "{app_exe}"\n')
+        launcher.write_text(f"#!/bin/sh\ncd {escape.shell_quote(ROOT)}\nexec {escape.shell_quote(app_exe)}\n")
         launcher.chmod(0o755)
         shutil.copy2(icon_png, bundle / "Contents" / "Resources" / "icon.png")
         (bundle / "Contents" / "Info.plist").write_text(
@@ -285,8 +297,8 @@ def install(minimal=False):
         apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications"
         apps.mkdir(parents=True, exist_ok=True)
         entry = apps / "jobwatcher.desktop"
-        entry.write_text(f"[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{app_exe}\"\n"
-                         f"Path={ROOT}\nIcon={icon_png}\nCategories=Office;\nTerminal=false\n")
+        entry.write_text(f"[Desktop Entry]\nType=Application\nName={NAME}\nExec={escape.desktop_exec_arg(app_exe)}\n"
+                         f"Path={escape.desktop_path(ROOT)}\nIcon={escape.desktop_path(icon_png)}\nCategories=Office;\nTerminal=false\n")
         made["shortcuts"].append(str(entry))
         print(f"   {entry}")
         here = ROOT / f"{NAME}.desktop"  # the same launcher, at the top of this folder

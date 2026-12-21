@@ -118,13 +118,23 @@ def _call(port, token, path, method="GET"):
         return json.loads(r.read() or b"null")
 
 
+def launch_url(port, token, events_token=None):
+    """Local window URL. Live events need the separate events token when it is known."""
+    url = f"http://127.0.0.1:{port}/#token={token}"
+    if events_token:
+        url += f"&events={events_token}"
+    return url
+
+
 def running_instance():
-    """The app already open on this computer, if any: (port, token)."""
+    """The app already open on this computer, if any: (port, token, events_token or None)."""
     try:
         info = json.loads(instance_file().read_text(encoding="utf-8"))
         port, token = int(info["port"]), str(info["token"])
+        events = info.get("events")
+        events_token = str(events) if events else None
         if (_call(port, token, "ping") or {}).get("app") == "jobwatcher":
-            return port, token
+            return port, token, events_token
     except Exception:
         pass
     return None
@@ -223,9 +233,9 @@ def open_app(argv):
         if open_one:
             if (args.startup or args.tray) and not args.browser:
                 return None  # at sign-in, leave the existing window or tray as it is
-            port, token = open_one
+            port, token, events_token = open_one
             if args.browser:
-                webbrowser.open(f"http://127.0.0.1:{port}/#token={token}")
+                webbrowser.open(launch_url(port, token, events_token))
             else:
                 _call(port, token, "window/focus", "POST")
             say("Pathfinder is already open; brought it to the front.")
@@ -245,22 +255,19 @@ def open_app(argv):
         server.should_exit = True
         return fail(f"The app's local server did not start on port {port}.")
 
-    from .keys import private_file
+    from .keys import write_private
 
     events_token = app.state.events_token
     marker = instance_file()
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"port": port, "token": token, "events": events_token, "pid": os.getpid()}),
-                      encoding="utf-8")
-    private_file(marker)
-    url = f"http://127.0.0.1:{port}/#token={token}&events={events_token}"
+    write_private(marker, json.dumps({"port": port, "token": token, "events": events_token, "pid": os.getpid()}))
+    url = launch_url(port, token, events_token)
     runs = app.state.runs
     log.info("Pathfinder app opened (data folder: %s).", BASE)
 
     try:
         if args.dev:
             say(f"API ready on port {port}. In the ui folder run `npm run dev`, then open:\n"
-                f"    http://localhost:5173/#token={token}\nPress Ctrl+C to stop.")
+                f"    http://localhost:5173/#token={token}&events={events_token}\nPress Ctrl+C to stop.")
             wait_forever()
         elif args.browser:
             say(f"Opening Pathfinder in your browser. Keep this window open while you use it.\n    {url}\n"
@@ -353,6 +360,9 @@ def open_window(url, app, runs, base, start_hidden=False):
     from .base import APP_NAME
     use_own_taskbar_icon()
     tray = Tray(app, runs) if keep_in_tray() and Tray.available() else None
+    settings = getattr(webview, "settings", None)
+    if isinstance(settings, dict):
+        settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     window = webview.create_window(APP_NAME, url, width=1340, height=880, min_size=(1000, 640),
                                    background_color="#FDFBF2", text_select=True,
                                    hidden=bool(start_hidden and tray))

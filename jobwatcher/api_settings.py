@@ -18,6 +18,30 @@ from . import settings as settings_module
 from . import server as _srv
 from .server import _prune_after_settings
 
+RESUME_LIMIT = skills_module.MAX_BYTES
+
+
+async def _read_resume_bytes(request: Request):
+    """Read an upload without trusting Content-Length alone."""
+    raw_length = request.headers.get("content-length")
+    if raw_length not in (None, ""):
+        try:
+            declared = int(raw_length)
+        except ValueError:
+            raise HTTPException(400, "That upload length is not valid. Choose the resume file again.") from None
+        if declared < 0:
+            raise HTTPException(400, "That upload length is not valid. Choose the resume file again.")
+        if declared > RESUME_LIMIT:
+            raise HTTPException(413, "That file is larger than 4.5 MB. Save a smaller copy and choose that.")
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > RESUME_LIMIT:
+            raise HTTPException(413, "That file is larger than 4.5 MB. Save a smaller copy and choose that.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 def register(app, ctx):
 
     files = ctx.files
@@ -61,9 +85,7 @@ def register(app, ctx):
         if chosen != filename or not chosen or chosen in (".", ".."):
             raise HTTPException(400, "Choose the resume file again from your computer.")
         filename = chosen
-        if int(request.headers.get("content-length") or 0) > 20_000_000:
-            raise HTTPException(400, "That file is larger than 4.5 MB. Save a smaller copy and choose that.")
-        data = await request.body()
+        data = await _read_resume_bytes(request)
         try:
             kind, text = skills_module.read_resume(filename, data)
             found = skills_module.skills_in(text)

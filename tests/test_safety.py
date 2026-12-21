@@ -4,6 +4,7 @@ import http.server
 import os
 import socket
 import threading
+from pathlib import Path
 
 import pytest
 import requests
@@ -284,7 +285,8 @@ def test_fontspec_convert_writes_tex_program_and_uses_xelatex(tmp_path, monkeypa
 
     def run(cmd, **kwargs):
         ran.append(cmd)
-        (work / "Resume_Clera_Senior_Product_Engineer.pdf").write_bytes(b"%PDF-ok")
+        cwd = Path(kwargs.get("cwd") or work)
+        (cwd / "Resume_Clera_Senior_Product_Engineer.pdf").write_bytes(b"%PDF-ok")
         return Ok()
 
     monkeypatch.setattr(ai.subprocess, "run", run)
@@ -359,3 +361,30 @@ def test_only_a_real_password_store_counts(monkeypatch):
     SecretService.__module__ = "keyring.backends.SecretService"
     SecretService.__name__ = "Keyring"
     assert not keys._secure(Plaintext()) and keys._secure(SecretService())
+
+
+def test_tex_literal_escapes_untrusted_characters():
+    from jobwatcher import ai
+    raw = r"A\B{C}%$#&_^~"
+    escaped = ai.tex_literal(raw)
+    assert "\\textbackslash{}" in escaped
+    assert r"\{C\}" in escaped
+    assert r"\%" in escaped and r"\$" in escaped and r"\#" in escaped
+    assert r"\&" in escaped and r"\_" in escaped
+    assert r"\textasciicircum{}" in escaped and r"\textasciitilde{}" in escaped
+    header = r"\textbf{Name} \hfill Toronto, ON} \par"
+    assert r"Evil\%\{City\}" in ai.retarget_header_locations(header, [r"Evil%{City}"])
+
+
+def test_compiler_env_drops_secrets_and_wildcard_tex_vars(monkeypatch):
+    from jobwatcher import ai
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
+    monkeypatch.setenv("TEXINPUTS", "/usr/share/texmf")
+    monkeypatch.setenv("TEXSECRET", "nope")
+    monkeypatch.setenv("HOME_ROOT", "/tmp")
+    env = ai._compiler_env()
+    assert "ANTHROPIC_API_KEY" not in env
+    assert env.get("TEXINPUTS") == "/usr/share/texmf"
+    assert "TEXSECRET" not in env
+    assert "HOME_ROOT" not in env
+    assert env["shell_escape"] == "f"

@@ -17,8 +17,15 @@ Say what you found and how to make it happen. You'll get a reply within a week, 
 - **Keys** go in your computer's password store (Windows Credential Manager, macOS Keychain, or a Linux secret
   service). Without one, Pathfinder asks before saving a key in `.env`, a file only your account can read.
 - **Websites:** Pathfinder only reads public websites, and refuses addresses on your own network.
+- **Links:** posting, company and help links open only `http` and `https` addresses. Other stored values stay
+  on the record and are shown as text.
+- **The local app** listens on this computer only. Another website cannot use your app token, and the window
+  loads its own scripts and styles.
 - **Claude** sees a posting, your resume and `about_me.md` only when you turn on AI help, after you agree, and
-  postings are marked as untrusted text so instructions inside them aren't followed.
+  postings are marked as untrusted text so instructions inside them aren't followed. Tailored LaTeX is checked
+  before a PDF is built.
+- **Ollama** may run on this computer over HTTP. An Ollama or ntfy address on another computer must use HTTPS
+  and cannot include a user name or password.
 - **Usage log:** allowlisted product events can stay on this computer for Analytics. Pathfinder does not send
   those events, the app token, or other keys to Amplitude or another analytics service.
 - **Problem reports** are filled in for you to read before you submit them on GitHub, with keys, passwords and

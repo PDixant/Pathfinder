@@ -21,6 +21,7 @@ import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
+import { openWebUrl } from "../../weblinks";
 
 // ------------------------------------------------------------------ your matches
 
@@ -141,7 +142,7 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
       if (e.key === "o" || e.key === "O") {
         e.preventDefault();
         logOpen(job.key, "keyboard");
-        window.open(job.url, "_blank", "noopener,noreferrer");
+        openWebUrl(job.url);
       }
     };
     window.addEventListener("keydown", onKey);

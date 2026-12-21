@@ -77,8 +77,13 @@ export function FindingCompanies() {
       toast("Couldn't copy. Use Save as spreadsheet instead.", "bad");
     }
   };
+  const csvCell = (value: string) => {
+    const text = String(value ?? "");
+    const guarded = /^[\s\ufeff]*[=+\-@]/.test(text) || /[\t\r\n]/.test(text) ? `'${text}` : text;
+    return /[",\n]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+  };
   const saveList = () => {
-    const csv = ["Company", ...found].join("\n");
+    const csv = ["Company", ...found.map(csvCell)].join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -313,7 +318,11 @@ export function MissingBoards({ card = false }: { card?: boolean }) {
   }
 
   async function copy() {
-    const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const cell = (v: string) => {
+      const text = String(v ?? "");
+      const guarded = /^[\s\ufeff]*[=+\-@]/.test(text) || /[\t\r\n]/.test(text) ? `'${text}` : text;
+      return /[",\n]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+    };
     const lines = [["Company", "Region", "Why", "Job system", "Careers page", "Home page"].join(","),
       ...rows.map((m) => [m.company, m.region, m.why, m.system, m.careers_url, m.home_page].map((v) => cell(v ?? "")).join(","))];
     try {

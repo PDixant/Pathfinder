@@ -49,7 +49,7 @@ Most job sites show you a posting a day or more after it goes up, next to everyo
 **Windows** — open **PowerShell**, paste, press Enter (downloads `main`, then runs the installer):
 
 ```powershell
-$root = Join-Path $env:USERPROFILE "pathfinder-src"); New-Item -ItemType Directory -Force -Path $root | Out-Null; $zip = Join-Path $env:TEMP "pathfinder.zip"; Invoke-WebRequest -Uri "https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip" -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $root -Force; Set-Location (Join-Path $root "findJobApplications-main"); cmd /c "`"Install Pathfinder.bat`""
+$root = Join-Path $env:USERPROFILE "pathfinder-src"; New-Item -ItemType Directory -Force -Path $root | Out-Null; $zip = Join-Path $env:TEMP "pathfinder.zip"; Invoke-WebRequest -Uri "https://github.com/PDixant/findJobApplications/archive/refs/heads/main.zip" -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $root -Force; Set-Location (Join-Path $root "findJobApplications-main"); cmd /c "`"Install Pathfinder.bat`""
 ```
 
 **Mac or Linux** — open **Terminal**, paste, press Enter (needs **Python 3.10+** on PATH; downloads `main`, then runs `install.sh`):
