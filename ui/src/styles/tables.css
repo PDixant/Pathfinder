@@ -43,7 +43,11 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .data tbody tr.is-selected td:first-child::before {
   content: ""; position: absolute; left: 0; top: 50%; width: 2px; height: 20px; margin-top: -10px; border-radius: 1px; background: var(--light);
 }
-.data tbody tr.is-closed td > * { opacity: 0.55; }
+/* P0-5 (D-7, A-02): a closed posting reads quieter through the secondary text colour and says "Closed" in words; no opacity,
+   so every pair keeps its contrast on each theme's own row background. */
+.data tbody tr.is-closed td, .data tbody tr.is-closed td .cell-main { color: var(--text-secondary); }
+.row-state { display: inline-block; margin-left: var(--s2); padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-pill);
+  font: 500 12px/18px var(--font-sans); color: var(--text-secondary); white-space: nowrap; vertical-align: 1px; }
 .data tbody tr:focus-visible { outline-offset: -2px; border-radius: 0; }
 .cell-stack { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

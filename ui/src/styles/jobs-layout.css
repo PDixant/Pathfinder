@@ -36,8 +36,9 @@
 .data th.col-board, .data td.col-board { width: 110px; color: var(--text-secondary); text-transform: capitalize; }
 .data th.col-posted, .data td.col-posted { width: 96px; color: var(--text-tertiary); }
 
-/* A row decided this visit stays in place, quieter, until you next open Jobs. */
-.data tr.is-decided td:not(.col-decide) { opacity: 0.55; }
+/* A row decided this visit stays in place, quieter, until you next open Jobs. P0-5 (D-7): quieter means the secondary
+   text colour, never opacity; its Decide cell still names the new status in words. */
+.data tbody tr.is-decided td:not(.col-decide), .data tbody tr.is-decided td:not(.col-decide) .cell-main { color: var(--text-secondary); }
 .status-action.is-interested { color: var(--paint-text); }
 
 /* The line under the header: new since you last looked, then what waits elsewhere; or an end-of-review state. */
