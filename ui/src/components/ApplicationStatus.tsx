@@ -21,7 +21,9 @@ const STAGE: Record<string, string> = {
 
 /** Other stages, then New last, so a move menu opens on the next stage rather than on clearing. */
 function stageOptions(choices: string[], current: string) {
-  const next = choices.filter((choice) => choice !== current && choice !== "New");
+  // Interested comes before applying, so an application never moves back to it (08 transitions table).
+  const next = choices.filter((choice) => choice !== current && choice !== "New"
+    && !(choice === "Interested" && APPLICATION_HISTORY.has(current)));
   if (current !== "New" && choices.includes("New")) next.push("New");
   return next;
 }

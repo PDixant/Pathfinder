@@ -126,3 +126,10 @@ def test_seen_route_returns_the_previous_visit(tmp_path, monkeypatch):
         second = client.post("/api/jobs/seen").json()
         assert first["previous"] is None and second["previous"] == first["now"]
         assert client.post("/api/jobs/seen", headers={"X-Token": "wrong"}).status_code in (401, 403)
+
+
+def test_an_application_never_moves_back_to_interested(cfg):
+    tracked.add_job(cfg, "a", _job("a", status="Applied", applied="2026-12-01T00:00:00+00:00"))
+    with pytest.raises(ValueError):
+        tracked.edit_job(cfg, "a", {"status": "Interested"})
+    assert tracked.load_jobs(cfg)["a"]["status"] == "Applied"

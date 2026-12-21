@@ -341,6 +341,8 @@ def edit_job(cfg, key, changes, *, undo=None, capture=None):
                 old_status = job.get("status") or "New"
                 if status not in STATUSES:
                     raise ValueError(f"Status must be one of {', '.join(STATUSES)}")
+                if status == "Interested" and is_application(job):
+                    raise ValueError("This job already has an application. Move it back to review instead.")
                 if status == "New":
                     job.pop("applied", None)  # resetting an application returns it to matches
                     job.pop("application_recorded", None)
