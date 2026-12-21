@@ -51,7 +51,7 @@ export function ClaudeHelp() {
       <ul className="checklist">
         <Item done={a.key_set}>{a.key_set ? "Anthropic key saved" : "No Anthropic key yet"}</Item>
         <Item done={a.resume_tex_found}>
-          {a.resume_tex_found ? `Base resume found (${a.resume_tex})` : "No LaTeX resume yet, so tailoring is off. Upload your .tex under Which jobs"}
+          {a.resume_tex_found ? `Base resume found (${a.resume_tex})` : "No LaTeX resume yet, so tailoring is off. Upload your .tex in Search setup"}
         </Item>
         <Item done={a.rules_found}>{a.rules_found ? "Your resume rules found" : "No rules file, so the built-in resume rules are used"}</Item>
         <Item done={Boolean(a.latex)}>

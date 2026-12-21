@@ -108,7 +108,7 @@ export function useRunActions() {
   return { start, cancel, busy, checking: false };
 }
 
-const SEARCH_KEY_REASON = "Needs a search key. Add one under Settings, Keys.";
+const SEARCH_KEY_REASON = "Needs a search key. Add one under Settings, Connections.";
 
 const RUN_MENU: { mode: RunMode | "last"; label: string; what: string }[] = [
   { mode: "full", label: "Run now", what: "Read every watched board, then find matches" },

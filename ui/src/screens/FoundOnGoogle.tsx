@@ -102,7 +102,7 @@ function GoogleChecks() {
   );
 }
 
-export function FoundOnGoogle() {
+export function FoundOnGoogle({ embedded = false }: { embedded?: boolean }) {
   const [text, setText] = useState("");
   const [kind, setKind] = useState<Kind | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -193,10 +193,11 @@ export function FoundOnGoogle() {
 
   return (
     <>
-      <header className="page-head google-page-head">
-        <h1>Found on Google</h1>
-        <p className="page-meta google-step-note">Step 2 of the morning, after Your matches</p>
-      </header>
+      {!embedded && (
+        <header className="page-head google-page-head">
+          <h1>Found on Google</h1>
+        </header>
+      )}
       <GoogleChecks />
       <section className="google-results" aria-labelledby="google-results-title">
         {/* R2-20: the visible heading labels the section once results show; this copy only stands in before that */}

@@ -30,7 +30,7 @@ function outreachHash(includeSkipped: boolean, company?: string) {
   return `#/outreach${query ? `?${query}` : ""}`;
 }
 
-export function Outreach() {
+export function Outreach({ embedded = false }: { embedded?: boolean }) {
   const route = useRoute();
   const includeSkipped = route.params.get("skipped") === "1";
   const data = useOutreach(includeSkipped);
@@ -52,8 +52,8 @@ export function Outreach() {
 
   return (
     <>
-      <header className="page-head">
-        <h1>Outreach</h1>
+      <header className={embedded ? "page-head is-embedded" : "page-head"}>
+        {embedded ? <h2 className="sr-only">Outreach</h2> : <h1>Outreach</h1>}
         {skipped > 0 && (
           <div className="head-actions">
             <button type="button" className="button small" aria-pressed={includeSkipped}

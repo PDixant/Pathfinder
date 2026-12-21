@@ -460,8 +460,8 @@ export function Matches({ applied }: { applied: boolean }) {
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
             action={<button className="button primary" onClick={() => start("full")} disabled={busy}>Run now</button>}>
             {summary.data?.last_run
-              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, and none fit your settings. Check Close matches, All saved postings, or Which jobs.`
-              : "Matches appear here after a run finds postings that fit your settings."}
+              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, and none fit your settings. Check Close matches, All saved postings, or Search setup.`
+              : "Matches appear here after the first run."}
           </Empty>
         )
       ) : (
@@ -787,7 +787,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
                 className={`button small convert-resume ${blocked ? "needs-tex" : ""}`}
                 label={convert.missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
                 reason={convert.missingTex
-                  ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+                  ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
                   : "Convert needs an active AI. Set one under Settings, Keys."}
                 actionLabel={convert.missingTex ? "Add resume" : "Add key"}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
@@ -819,7 +819,7 @@ export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingT
         className="button small"
         label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
         reason={missingTex
-          ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+          ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
           : "Convert needs an active AI. Set one under Settings, Keys."}
         actionLabel={missingTex ? "Add resume" : "Add key"}
         onAction={() => go("settings", { tab: missingTex ? "jobs" : "keys" })}

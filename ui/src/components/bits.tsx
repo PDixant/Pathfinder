@@ -21,6 +21,14 @@ const PATHS: Record<string, ReactNode> = {
   info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.5V9" /></>,
   people: <><circle cx="9" cy="8.5" r="3.5" /><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" /><path d="M16 5.5a3 3 0 0 1 0 6M18 14.5c1.8.6 3 2.4 3 5" /></>,
   filter: <path d="M4 6h16M7 12h10M10 18h4" />,
+  // Places (Dec 2026 redesign): shown alone only in the rail, where each has a tooltip and an accessible name.
+  jobs: <><path d="M4.75 6.75H19.25M4.75 12H19.25M4.75 17.25H13.25" /></>,
+  applications: <><path d="M6.75 3.75H17.25V20.25H6.75Z" /><path d="M9.5 12.25 11.25 14 14.75 10.5" /></>,
+  companies: <><path d="M4.75 20.25V7.75L11.25 4.75V20.25" /><path d="M11.25 9.75H19.25V20.25" /><path d="M3.75 20.25H20.25" /></>,
+  setup: <><path d="M4.75 7.25H19.25M4.75 16.75H19.25" /><circle cx="9" cy="7.25" r="2" /><circle cx="15" cy="16.75" r="2" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M12 3.75V6.25M12 17.75V20.25M3.75 12H6.25M17.75 12H20.25M6.2 6.2 7.95 7.95M16.05 16.05 17.8 17.8M6.2 17.8 7.95 16.05M16.05 7.95 17.8 6.2" /></>,
+  help: <><circle cx="12" cy="12" r="8.5" /><path d="M9.75 9.5a2.25 2.25 0 1 1 3.2 2.05c-.6.3-.95.8-.95 1.45v.5M12 16.25V17.5" /></>,
+  rail: <><path d="M3.75 4.75H20.25V19.25H3.75Z" /><path d="M9.25 4.75V19.25" /></>,
 };
 
 export function Icon({ name, size = 16, label }: { name: keyof typeof PATHS | string; size?: number; label?: string }) {

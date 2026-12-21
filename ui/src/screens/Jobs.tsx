@@ -21,7 +21,9 @@ export function JobsScreen({ view }: { view: "jobs" | "close" }) {
     <>
       <header className="page-head with-tabs">
         <h1>Jobs</h1>
-        <PostedWindows />
+        {summary.data && !summary.data.last_run
+          ? <p className="page-meta jobs-windows">No runs yet. Check Search setup and your resume, then press Run now. The first check reads every watched company.</p>
+          : <PostedWindows />}
         <JobsTabs view={view} yourMatches={summary.data ? n(yourMatchesCount(summary.data) ?? 0) : ""}
           closeMatches={close.data ? n(close.data.jobs.length) : ""} />
       </header>
@@ -38,8 +40,9 @@ export function AppliedJobs() {
 export function PostingsScreen() {
   return (
     <>
-      <header className="page-head">
-        <h1>{NAV.postings}</h1>
+      <header className="page-head with-tabs">
+        <h1>{NAV.jobs}</h1>
+        <JobsTabs view="all" yourMatches="" closeMatches="" />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       <Postings />
@@ -53,11 +56,12 @@ type CloseMatch = {
 };
 
 /** R2-12: the same underline tabs as Applications and Stats (R2 02 draws Jobs with underline tabs). */
-function JobsTabs({ view, yourMatches, closeMatches }: { view: "jobs" | "close"; yourMatches: string; closeMatches: string }) {
+function JobsTabs({ view, yourMatches, closeMatches }: { view: "jobs" | "close" | "all"; yourMatches: string; closeMatches: string }) {
   return (
-    <Tabs label="Jobs views" active={view} onPick={(id) => go(id)} items={[
+    <Tabs label="Jobs views" active={view} onPick={(id) => go("jobs", id === "jobs" ? {} : { view: id })} items={[
       { id: "jobs", label: "Your matches", count: yourMatches },
       { id: "close", label: "Close matches", count: closeMatches },
+      { id: "all", label: NAV.allPostings },
     ]} />
   );
 }

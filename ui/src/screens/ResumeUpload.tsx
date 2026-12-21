@@ -82,7 +82,7 @@ export function ResumeUpload() {
           { label: "Re-filter now", run: () => { start("refilter"); } });
       }
       if (got.years_offer) {
-        toast(`Your resume looks like about ${n(got.years_offer)} years of experience. Set that under Which jobs if it is right.`, "info",
+        toast(`Your resume looks like about ${n(got.years_offer)} years of experience. Set that in Search setup if it is right.`, "info",
           { label: "Open years", run: () => { window.location.hash = "#/settings?tab=jobs"; } });
       } else if (got.kind === "pdf" && !got.readable) {
         setProblem("PDF saved, but no skills could be read from it. If it's a scan or a picture, export it again as text, or add your skills below.");

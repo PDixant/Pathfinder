@@ -1015,7 +1015,7 @@ def request_tool(cfg, payload, timeout=180, *, automatic=False):
             used = int(get_meta(db, month, "0"))
             limit = int(cfg["ai"]["monthly_limit"])
             if limit and used >= limit:
-                raise AIProblem(f"This month's limit of {limit} AI requests is used up (Settings, AI help).")
+                raise AIProblem(f"This month's limit of {limit} AI requests is used up (Settings, Connections).")
             set_meta(db, month, str(used + 1))
     finally:
         db.close()
@@ -1033,7 +1033,7 @@ def request_tool(cfg, payload, timeout=180, *, automatic=False):
 def _check_budget(cfg):
     limit = int(cfg["ai"]["monthly_limit"])
     if limit and used_this_month(cfg) >= limit:
-        raise AIProblem(f"This month's limit of {limit} AI requests is used up (Settings, AI help).")
+        raise AIProblem(f"This month's limit of {limit} AI requests is used up (Settings, Connections).")
 
 
 # ----------------------------------------------------------------- inputs
@@ -1081,7 +1081,7 @@ def fit(cfg, key, *, automatic=False):
     job, text = _posting(cfg, key)
     resume, about = _resume_block(cfg), _about(cfg)
     if not resume and not about:
-        raise AIProblem(f"{_provider_label(cfg)} needs your resume (upload it in Settings, Which jobs) or about_me.md to judge fit.")
+        raise AIProblem(f"{_provider_label(cfg)} needs your resume (upload it in Search setup) or about_me.md to judge fit.")
     content = [resume] if resume else []
     content.append({"type": "text", "text": (
         posting_block(job, text) + "\n\n"
@@ -1790,8 +1790,8 @@ def tailor(cfg, key):
     base = Path(a["resume_tex"])
     base = base if base.is_absolute() else BASE / base
     if not base.exists():
-        raise AIProblem(f"There's no {base.name} yet. Upload your LaTeX resume (.tex) in Settings, Which jobs "
-                        "(or set its name under Settings, AI help) to make tailored resumes.")
+        raise AIProblem(f"There's no {base.name} yet. Upload your LaTeX resume (.tex) in Search setup "
+                        "(or set its name under Settings, Connections) to make tailored resumes.")
     rules_path = BASE / a["resume_rules"]
     rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else DEFAULT_RESUME_RULES
     about = _about(cfg)

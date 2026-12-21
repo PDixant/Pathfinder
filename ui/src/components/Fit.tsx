@@ -154,8 +154,8 @@ export function GapList({ gaps }: { gaps: GapBrief | null | undefined }) {
   const partial = gaps.partial ?? [];
   const empty =
     gaps.state === "no_text" ? "The description wasn't downloaded, so there's nothing to compare yet."
-      : gaps.state === "empty_resume" ? "Your resume file has no readable text (a scan with no text layer). Upload a text PDF or .tex, or add skills under Settings → Which jobs."
-        : gaps.state === "no_skills" ? "Add skills under Settings → Which jobs (or upload a resume Pathfinder can read) to see what's missing."
+      : gaps.state === "empty_resume" ? "Your resume file has no readable text (a scan with no text layer). Upload a text PDF or .tex, or add skills in Search setup."
+        : gaps.state === "no_skills" ? "Add skills in Search setup (or upload a resume Pathfinder can read) to see what's missing."
           : null;
   const listed = gaps.have.length + partial.length + gaps.missing.length + gaps.wish.length + gaps.unknown.length;
   const showLists = gaps.state === "ok" || listed > 0;

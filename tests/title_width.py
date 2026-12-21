@@ -26,7 +26,7 @@ HEIGHT = 800
 
 
 def _nav(page, name: str):
-    return page.get_by_role("navigation", name="Screens").get_by_role("button", name=name)
+    return page.get_by_role("complementary", name="Sidebar").get_by_role("button", name=name)
 
 
 def _title_width(page) -> float:
@@ -54,7 +54,7 @@ def measure() -> list[dict]:
                     page = context.new_page()
                     page.set_default_timeout(15000)
                     app.open(page)
-                    page.get_by_role("navigation", name="Screens").wait_for()
+                    page.get_by_role("complementary", name="Sidebar").wait_for()
                     _nav(page, "Jobs").click()
                     page.get_by_role("table", name="Your matches").wait_for()
                     page.get_by_text(TITLE, exact=True).wait_for()

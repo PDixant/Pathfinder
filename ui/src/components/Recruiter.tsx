@@ -139,8 +139,8 @@ export function PickBar({ shown, picked, setPicked, onConvertPicked, converting,
           className="button small primary"
           label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
           reason={missingTex
-            ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
-            : "Convert needs an active AI. Set one under Settings, Keys."}
+            ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
+            : "Convert needs an active AI. Set one under Settings, Connections."}
           actionLabel={missingTex ? "Add resume" : "Add key"}
           onAction={() => go("settings", { tab: missingTex ? "jobs" : "keys" })}
           onClick={() => { if (!busy) void onConvertPicked(best); }}

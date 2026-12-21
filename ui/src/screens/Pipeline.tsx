@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
-import { Empty, ErrorNote, External, Icon, QuickView, SearchInput, Skeleton, StatTile, Tabs, useTip } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, QuickView, SearchInput, Skeleton, StatTile, useTip } from "../components/bits";
 import { FitBadge } from "../components/Fit";
 import { MessageDialog } from "../components/Recruiter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -9,6 +9,7 @@ import { day, n, plural } from "../format";
 import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go, useRoute } from "../router";
+import { ApplicationsTabs, type ApplicationsView } from "../components/PlaceTabs";
 import { AppliedJobs, JobDetails } from "./Jobs";
 
 function matchesQuery(job: { title: string; company: string; region?: string; level?: string; status?: string }, text: string) {
@@ -44,10 +45,9 @@ export function Pipeline() {
   const edit = useEditJob();
   const route = useRoute();
   const viewFromRoute = (): "board" | "followups" | "list" => {
-    if (route.screen === "applied" || route.params.get("view") === "list") return "list";
-    if (route.params.get("view") === "followups") return "followups";
+    if (route.params.get("group") === "needs-you") return "followups";
     if (route.params.get("view") === "board") return "board";
-    return "board";
+    return "list"; // A4: Applications opens on List
   };
   const [view, setView] = useState<"board" | "followups" | "list">(viewFromRoute);
   const [text, setText] = useState("");
@@ -61,10 +61,9 @@ export function Pipeline() {
     const job = route.params.get("job");
     if (job) setPicked(job);
   }, [route.screen, route.params]);
-  const pickView = (next: "board" | "followups" | "list") => {
-    setView(next);
-    if (next === "list") go("applied");
-    else go("pipeline", next === "followups" ? { view: "followups" } : next === "board" ? { view: "board" } : {});
+  const pickView = (next: ApplicationsView) => {
+    if (next === "list" || next === "board" || next === "followups") setView(next);
+    go("applications", next === "followups" ? { view: "list", group: "needs-you" } : { view: next });
   };
   const lanes = useMemo(
     () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New" && status !== "Old"),
@@ -117,11 +116,10 @@ export function Pipeline() {
       <header className="page-head with-tabs">
         <h1>Applications</h1>
         <p className="lede">Where each application stands. Drag a card to another column, or use Move to. Cards open the job.</p>
-        <Tabs label="Applications views" active={view} onPick={pickView} items={[
-          { id: "followups", label: "Follow-ups", count: p ? n(dueCount) : "" },
-          { id: "board", label: "Board" },
-          { id: "list", label: "List", count: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "" },
-        ]} />
+        <ApplicationsTabs view={view} pick={pickView} counts={{
+          followups: p ? n(dueCount) : "",
+          list: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "",
+        }} />
       </header>
       <hr className="character" />
       {view !== "list" && (

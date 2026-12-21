@@ -63,7 +63,7 @@ const columns: AppColumnDef<Company, any>[] = [ // eslint-disable-line @typescri
     cell: (c) => <span className="quiet" title={when(c.row.original.checked)}>{ago(c.row.original.checked)}</span> },
 ];
 
-export function Companies() {
+export function Companies({ embedded = false }: { embedded?: boolean }) {
   const companies = useCompanies();
   const route = useRoute();
   const result = route.params.get("result");
@@ -119,8 +119,8 @@ export function Companies() {
 
   return (
     <>
-      <header className="page-head">
-        <h1>Companies</h1>
+      <header className={embedded ? "page-head is-embedded" : "page-head"}>
+        {embedded ? <h2 className="sr-only">Watching</h2> : <h1>Companies</h1>}
         <div className="head-actions">
           <button className="button" disabled={locked} onClick={() => actions.start("career_pages")}
             title="For every company with no job board, or a careers page showing nothing readable: checks the open company list, then searches for its board or careers page (one search each, up to your monthly limit), then reads what it finds.">
@@ -174,7 +174,7 @@ export function Companies() {
           {company && <CompanyDetails c={company} locked={locked} />}
         </QuickView>
       </div>
-      <FindingCompanies />
+      {!embedded && <FindingCompanies />}
     </>
   );
 }

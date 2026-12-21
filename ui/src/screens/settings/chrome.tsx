@@ -30,21 +30,21 @@ export function railItems(tab: TabId, querying: boolean): { id: string; label: s
     { id: "sec-background", label: "Background" },
     { id: "sec-alerts", label: "Phone alerts" },
   ];
-  if (tab === "claude") return [
+  if (tab === "connections") return [
     { id: "sec-claude", label: "AI help" },
     { id: "sec-ai", label: "Models" },
     { id: "sec-outreach", label: "Recruiter emails" },
     { id: "sec-connections", label: "People you know" },
+    { id: "sec-keys", label: "Keys and accounts" },
   ];
-  if (tab === "keys") return [{ id: "sec-keys", label: "Keys and accounts" }];
   if (tab === "appearance") return [{ id: "sec-appearance", label: "Appearance" }];
   if (tab === "privacy") return [{ id: "sec-privacy", label: "Privacy" }];
   if (tab === "updates") return [{ id: "sec-updates", label: "Updates" }];
   return [];
 }
 
-export function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
-  tab: TabId; querying: boolean; hitsByTab: Record<TabId, number>;
+export function SettingsTabs({ tabs, tab, querying, hitsByTab, changedIn }: {
+  tabs: typeof TABS; tab: TabId; querying: boolean; hitsByTab: Record<TabId, number>;
   changedIn: (t: (typeof TABS)[number]) => number;
 }) {
   // R2-05: below 1180 px the tab row scrolls sideways; keep the current tab in view
@@ -63,7 +63,7 @@ export function SettingsTabs({ tab, querying, hitsByTab, changedIn }: {
         <Tabs value={tab} onValueChange={(next) => go("settings", { tab: String(next) })}>
           <div className="settings-tab-scroll" ref={scroller}>
           <TabsList variant="underline" className="settings-tab-list tabs">
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const count = querying
                 ? (hitsByTab[t.id] ? n(hitsByTab[t.id]) : undefined)
                 : (changedIn(t) ? `${changedIn(t)} changed` : undefined);

@@ -352,7 +352,7 @@ export function ResumePanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.resume_tex_found
-            ? "Upload your LaTeX resume (.tex) in Settings, under Which jobs, and the active AI retargets headline and skills for this posting, and sets the header location to the posting city that matches your Places. A remote posting keeps your uploaded locations."
+            ? "Upload your LaTeX resume (.tex) in Search setup, and the active AI retargets headline and skills for this posting, and sets the header location to the posting city that matches your Places. A remote posting keeps your uploaded locations."
             : "The active AI keeps your uploaded page count and bullet wording, retargets headline and skills for this posting, sets the header location to the posting city that matches your Places, and saves a .tex. A remote posting keeps your uploaded locations. Pathfinder compiles the PDF when LaTeX is installed."}
         </p>
       )}
@@ -362,7 +362,7 @@ export function ResumePanel({ job }: { job: Job }) {
           className="button small"
           label={ai.data && !ai.data.resume_tex_found ? "Convert needs your .tex resume" : "Convert needs an active AI"}
           reason={ai.data && !ai.data.resume_tex_found
-            ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Settings, Which jobs."
+            ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
             : "Convert needs an active AI. Set one under Settings, Keys."}
           actionLabel={ai.data && !ai.data.resume_tex_found ? "Add resume" : "Add key"}
           onAction={() => go("settings", { tab: ai.data && !ai.data.resume_tex_found ? "jobs" : "keys" })}
