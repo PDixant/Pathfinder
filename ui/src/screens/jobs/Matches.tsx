@@ -100,7 +100,7 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if (typingTarget(e.target)) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest(".popover, .application-status-popover, [role='dialog']")) return;
+      if (target?.closest(".popover, .application-status-popover, [role='dialog'], [role='alertdialog']")) return;
       const now = latest.current;
       const table = document.querySelector(`table[aria-label="${CSS.escape(now.label)}"]`);
       const rows = table ? [...table.querySelectorAll<HTMLElement>("tbody tr[tabindex]")] : [];

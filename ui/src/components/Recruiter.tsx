@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, send, type Draft, type Job, type HunterCredits, type ContactPerson, type Guesses, type JobRecruiter } from "../api";
 import { ago, day, n, plural } from "../format";
@@ -9,6 +8,7 @@ import { attempt, DraftForm, ExecutiveNote, useRefresh } from "../screens/Outrea
 import { ErrorNote, External, Icon, Skeleton, Spinner } from "./bits";
 import { BlockedAction } from "./BlockedAction";
 import { useClaudeConsent } from "./ClaudeConsent";
+import { Modal } from "./Modal";
 
 const copyEmail = (email: string) =>
   navigator.clipboard.writeText(email).then(() => toast(`${email} copied.`, "good"), () => toast(`Copying didn't work. The address is ${email}`, "bad"));
@@ -227,32 +227,11 @@ export function MessageDialog({ job, onClose }: { job: Job; onClose: () => void 
     queryFn: () => api<JobRecruiter>(`jobs/recruiter?key=${encodeURIComponent(job.key)}`),
     refetchInterval: (q) => (q.state.data?.looking ? 2000 : false),
   });
-  const box = useRef<HTMLDivElement>(null);
   const consent = useClaudeConsent();
-  const asking = Boolean(consent.dialog);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    box.current?.focus();
-    return () => before?.focus?.();
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (asking) return; // Claude's question is on top and takes Escape
-      if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); }
-      if (e.key !== "Tab" || !box.current) return;
-      const stops = [...box.current.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), input, textarea")];
-      const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
-      if (document.activeElement === edge || document.activeElement === box.current && e.shiftKey) {
-        e.preventDefault();
-        (e.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, asking]);
-  return createPortal(
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal message" role="dialog" aria-modal="true" aria-labelledby="message-title" ref={box} tabIndex={-1}>
+  // P0-1: focus, the Tab loop, Escape (the consent question on top takes it first), the inert page and focus return
+  // come from Modal, so the hand-written key handler and focus restore are gone.
+  return (
+    <Modal onClose={onClose} labelledBy="message-title" className="message">
         {consent.dialog}
         <header className="message-head">
           <div>
@@ -263,9 +242,7 @@ export function MessageDialog({ job, onClose }: { job: Job; onClose: () => void 
         </header>
         <ErrorNote error={data.error} />
         {data.data ? <Steps job={job} data={data.data} ensure={consent.ensure} /> : !data.error && <Skeleton height={180} />}
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 
