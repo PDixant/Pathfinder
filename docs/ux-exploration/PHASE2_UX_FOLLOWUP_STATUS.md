@@ -18,6 +18,6 @@ Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`
 | B4 Target sizes | done (no failures found) | Audit on 7 screens at 1340 and 900 px; regression test `test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception` |
 | B5 Announcements, ARIA, charts | done | Row `aria-controls="job-details"`; sidebar count tips on focus; "Show the numbers" on column charts; chart fill edges 3.9:1 to 5.05:1 |
 | B6 Updater dialogs | done, separate commit | Shared `Modal`; logic and payloads untouched; mocked browser test |
-| C Cline handoff | pending | |
+| C Cline handoff | done | `CLINE_INTEGRATION_HANDOFF.md` |
 
-Commands run on this checkpoint: `npx tsc --noEmit`, `npm run build`, targeted gate tests (pass), full Python suite (564 passed, 1 skipped). Note: `pytest -k "ai or tailor or convert"` alone fails two `test_server.py` tests on the #113 head too (test-order dependence); the full suite passes.
+Final head: typecheck, two byte-identical builds (ui_dist committed), Python suite 564 passed 1 skipped, browser gate 48 passed, pyflakes and diff check clean, axe 0 violations in 20 states. Full results in `PHASE2_UX_FOLLOWUP_REPORT.md` §2.
