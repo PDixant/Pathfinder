@@ -14,6 +14,7 @@ POSTINGS_SCHEMA = """
     CREATE INDEX IF NOT EXISTS postings_open ON postings(open);
     CREATE INDEX IF NOT EXISTS postings_open_posted ON postings(open, posted);
     CREATE INDEX IF NOT EXISTS postings_open_seen ON postings(open, first_seen);
+    CREATE INDEX IF NOT EXISTS postings_review_order ON postings(open, first_seen DESC, key);
 """
 
 

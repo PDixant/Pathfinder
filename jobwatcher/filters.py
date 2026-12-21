@@ -85,11 +85,10 @@ def split_locations(locations):
 
 
 def disambiguate_ca(places):
-    """CA is Canada next to a Canadian city, and is not California on a bare Remote, CA."""
-    joined = " ".join(places)
-    canada, us = bool(_CANADA.search(joined)), bool(_US.search(joined))
+    """Resolve CA within each location alternative; do not borrow another city's country."""
     out = []
     for place in places:
+        canada, us = bool(_CANADA.search(place)), bool(_US.search(place))
         if re.search(r"(?<![A-Za-z])CA(?![A-Za-z])", place):
             if canada and not us:
                 place = re.sub(r"(?<![A-Za-z])CA(?![A-Za-z])", "Canada", place)
@@ -259,7 +258,9 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if not region:
         remote = (not kept) or any(_REMOTE.search(l) for l in kept)
         misses.append(("region", locations))
-        if not remote:
+        # The review inventory must not treat incomplete listing metadata as
+        # conclusive evidence that the detail has no eligible alternative.
+        if not remote and not (review and pending):
             return {"code": "region", "detail": locations, "match": None, "misses": misses,
                     "pending": pending, "hard": True}
     if pending:
@@ -405,6 +406,8 @@ def close_miss(rules, title, locations, text):
         if len(misses) == 1 and misses[0][0] == "region" and location_unclear(locations, rules):
             return misses[0]
         return None
+    if _work_reject(rules, title, locations, text):
+        return None
     stack = rules.stack_for(title, text)
     skills = mentioned(rules.resume, f"{title}\n{text}") if rules.resume else []
     if rules.require_stack and not stack:
@@ -420,27 +423,27 @@ def close_miss(rules, title, locations, text):
     elif rules.min_skills > 0 and len(skills) < rules.min_skills - 1:
         return None
     years = years_required(text)
-    if rules.too_many_years(years):
+    if rules.skip_too_many_years and rules.too_many_years(years):
         if rules.years_hard(years):
             return None
         misses.append(("years", f"Asks for {years:g}+ years; you set {rules.my_years:g}"))
     return misses[0] if len(misses) == 1 else None
 
 
-def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ranker=None, cap=CLOSE_CAP):
+def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ranker=None, cap=CLOSE_CAP, *, disabled=()):
     """Open, untracked jobs from the last `days` days that miss Your matches by one soft check
     and would score Good or Strong if that check passed. Newest or highest counterfactual first.
     Capped. Nothing is downloaded."""
     from .ranking import Ranker
     ranker = ranker or Ranker({"ranking": {"enabled": True}, "regions": [], "resume": {}})
-    skip = set(skip)
+    skip, disabled = set(skip), set(disabled)
     window = dt.timedelta(days=days)
     out = []
     rows = store.open_recent_postings(now - window) if hasattr(store, "open_recent_postings") else store.open_postings()
     candidates = []
     for r in rows:
         key = r["key"]
-        if key in tracked or key in skip or not rules.title_ok(r["title"]):
+        if key in tracked or key in skip or r["company"] in disabled or not rules.title_ok(r["title"]):
             continue
         posted = parse_date(r["posted"])
         appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))

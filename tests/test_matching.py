@@ -306,3 +306,52 @@ def test_review_inventory_preserves_pending_multi_miss_and_older_jobs(tmp_path):
         assert sum(page["page_counts"].values()) + sum(page2["page_counts"].values()) == 4
     finally:
         store.close()
+
+
+def test_location_alternatives_do_not_lend_country_context():
+    from jobwatcher.filters import disambiguate_ca
+    assert disambiguate_ca(["Toronto CA", "Seattle WA"]) == ["Toronto Canada", "Seattle WA"]
+    assert disambiguate_ca(["San Francisco CA", "Toronto ON"]) == ["San Francisco CA", "Toronto ON"]
+    assert disambiguate_ca(["Toronto ON", "Remote CA"]) == ["Toronto ON", "Remote"]
+    rules = Rules(_cfg(regions=[{"name": "Canada", "match": ["Canada"]}],
+                       locations_exclude=[]))
+    assert rules.region_for(["Seattle, WA; Toronto, CA"]) == "Canada"
+    assert rules.region_for(["Seattle, WA; Remote - Canada"]) == "Canada"
+
+
+def test_review_does_not_hard_exclude_unenriched_location():
+    from jobwatcher.filters import inspect_posting
+    rules = Rules(_cfg(regions=[{"name": "Canada", "match": ["Canada"]}],
+                       locations_exclude=["India"]))
+    row = _row(locations=json.dumps(["Seattle, WA"]), has_text=0)
+    result = inspect_posting(row, lambda key: None, rules, NOW, rules.max_age, review=True)
+    assert result["pending"] and not result["hard"]
+    assert {code for code, _ in result["misses"]} == {"region", "no_text"}
+    explicit = _row(locations=json.dumps(["India"]), has_text=0)
+    assert inspect_posting(explicit, lambda key: None, rules, NOW, rules.max_age, review=True)["hard"]
+    assert check_posting(row, lambda key: None, rules, NOW, rules.max_age)[2] is None
+
+
+def test_close_matches_respect_explicit_work_vetoes_and_disabled_companies(tmp_path):
+    cfg = _cfg(reject_no_sponsorship=True, resume={"skills": ["React", "TypeScript", "JavaScript"],
+                                                   "min_skills": 3})
+    rules = Rules(cfg)
+    good = "Requirements:\nReact and TypeScript for the product UI.\n"
+    assert jw.filters.close_miss(rules, "Frontend Developer", ["Toronto"], good)[0] == "resume"
+    assert jw.filters.close_miss(rules, "Frontend Developer", ["Toronto"],
+                                 good + "We will not sponsor a visa.") is None
+    class FixedRanker:
+        def read_text(self, text, title):
+            return {}
+        def score(self, job, sig):
+            return {"score": 9 if job["company"] == "Disabled" else 6, "reasons": []}
+    store = PostingStore(tmp_path / "close.db")
+    try:
+        for company in ("Disabled", "Enabled"):
+            store.save_board(company, company, "test", [
+                dict(key=company, title="Frontend Developer", url="https://example.test/job",
+                     locations=["Toronto"], posted=NOW, text=good)], NOW, True, False)
+        found = find_close_matches(store, {}, rules, NOW, ranker=FixedRanker(), cap=1, disabled={"Disabled"})
+        assert [j["company"] for j in found] == ["Enabled"]
+    finally:
+        store.close()

@@ -71,3 +71,10 @@ No private company rows, credentials or individual job records are reproduced he
 | U03 | found.py:132–167 _verdict; api_reading.py:698–721 | Pending integrated verification |
 | U04 | store.py:108–116; filters.py:366–376; api_reading.py:298–354; ranking.py:312–324 | Pending integrated verification |
 | O01 | runner.py:371–391, :895–903; api_reading.py:746–770; eval.py:57–188 | Pending integrated verification |
+
+
+## Sixth slice — location alternatives, review safety and close-match consistency
+- Integrated foundation head 8c9ca8b passed the executed GitHub checks (Windows and Ubuntu Python matrices, dependencies, secrets, changes). Frontend/browser/source install were skipped on that run.
+- Resolve ambiguous CA within each location alternative, not from a different city in the list. Unenriched outside-region records can be pending in the broader review inventory; explicit excluded locations remain vetoes, and the ordinary precise matching queue is unchanged by the pending rule.
+- Close matches now respects the existing work-authorization/on-site vetoes and experience preference mode. Disabled companies are removed before ranking and the result cap. Add an additive SQLite index matching the review inventory's sort order to reduce sorting at large inventory sizes.
+- Added regression fixtures. Await CI at this commit. Full structured location/remote eligibility, unified evaluator, persistent pagination, and review UI are not complete. PR #113's UX work is separate and not modified.
