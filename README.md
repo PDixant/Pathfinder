@@ -22,8 +22,8 @@ Pathfinder checks company job boards for software roles that match your search, 
 
 - **Search setup** — Choose titles, seniority, experience and locations. Upload a [PDF resume](docs/GUIDE.md#your-resume) to extract skills locally and rank matches. Change your filters and recheck saved postings without visiting the boards again.
 - **Companies** — Manage watched boards under **Watching**, discover employers in **Find more**, review web results in **Searches** and check runs in **Activity**. Readers include Greenhouse, Lever, Ashby, Workday and individual careers sites.
-- **Jobs** — Compare **Your matches**, **Close matches** and **All saved postings**. Inspect pay, work arrangements and experience requirements where available. Mark a role **Interested** before applying or skip it.
-- **Applications** — Switch between **List** and **Board**, check **Follow-ups**, and review recruiter drafts in **Outreach**. **Stats** counts recorded applications even after they move to an interview, offer or rejection.
+- **Jobs** — Start in **To review**, then check **Close matches** or **All saved postings**. Inspect pay, work arrangements and experience requirements where available. Mark a role **Interested** before applying or skip it.
+- **Applications** — Revisit **Interested** roles from either Jobs or Applications. Track applications in **List** or **Board**, check **Follow-ups** and review recruiter drafts in **Outreach**. **Stats** counts recorded applications even after they move to an interview, offer or rejection.
 - **Settings and Help** — Use the sidebar footer to manage connections, schedules, alerts and appearance or report a problem. The sidebar collapses, and older links redirect to the new views.
 
 **Coming from an earlier version?** Jobs replaces Today as the starting view. Look for Found on Google under **Companies → Searches**, Pipeline under **Applications → Board**, and Analytics under **Applications → Stats**.
