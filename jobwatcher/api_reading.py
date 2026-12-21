@@ -858,6 +858,52 @@ def register(app, ctx):
                      len(out["removed"]), REMOVED_FILE)
         return {"count": len(out["removed"]), "file": REMOVED_FILE, "companies": out["removed"]}
 
+    @app.post("/api/companies/check")
+    def check_company(name: str, body: dict = Body(default={})):
+        """D8, Test now: read one company's board with the link you are editing, and say what it found.
+        Nothing is saved: not the company list, not the board cache, not any posting. Uses the run's board limiter."""
+        from .boards import load_company
+        from .safeweb import address_problem
+        cfg = config_or_fail()
+        row = next((r for r in load_company_rows(cfg) if r["company"] == name), None)
+        if row is None:
+            raise HTTPException(404, "That company is not in your company list.")
+        trial = dict(row)
+        for k in ("board", "slug", "careers_url"):
+            if k in body:
+                trial[k] = str(body[k] or "").strip()
+        if trial.get("board"):
+            trial["board"] = trial["board"].lower()
+            if trial["board"] not in BOARD_CHOICES:
+                raise HTTPException(400, f"Board must be one of {', '.join(BOARD_CHOICES)}.")
+        url = trial.get("careers_url") or ""
+        if url and not url.startswith("http"):
+            url = trial["careers_url"] = "https://" + url
+        if url:
+            problem = address_problem(url)
+            if problem:
+                raise HTTPException(400, f"That link can't be read: {problem}")
+        entry = entry_for(trial)
+        scratch = {"resolved": {}, "companies": {}}  # a throwaway state: the real cache stays as it was
+        try:
+            loaded = load_company(entry, scratch)
+            if loaded is None and url and not entry.startswith("website:"):
+                loaded = load_company(f"website:{url}", scratch)
+        except RateLimited as exc:
+            raise HTTPException(429, f"That board asked Pathfinder to slow down. Try again later. ({exc})")
+        except Exception as exc:  # noqa: BLE001 - the reason is shown to you, never a stack trace
+            log.info("Test now for %s failed: %s", name, exc)
+            return {"ok": False, "reason": "Reading that board failed. Check the link, or try Find the board again."}
+        if loaded is None:
+            return {"ok": False, "reason": "No job board was found with this link."}
+        provider, result = loaded
+        jobs = (result or {}).get("jobs") or []
+        titles = [str(j.get("title") or "")[:120] for j in jobs[:5]]
+        resolved = next(iter(scratch["resolved"].values()), {})
+        return {"ok": bool(jobs), "provider": provider, "slug": resolved.get("slug") or trial.get("slug") or "",
+                "jobs": len(jobs), "sample": titles,
+                "reason": "" if jobs else "The board was found but listed no jobs right now."}
+
     @app.patch("/api/companies")
     def edit_company(name: str, body: dict = Body(...)):
         cfg = config_or_fail()

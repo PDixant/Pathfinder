@@ -10,6 +10,7 @@ import { useRunActions } from "../components/RunControls";
 import { go, useRoute } from "../router";
 import { FindingCompanies, siteFor } from "./FindingCompanies";
 import { safeWebUrl } from "../weblinks";
+import { RecoverLink } from "./CompanyRecovery";
 
 function Result({ result }: { result: string }) {
   const info = resultInfo(result);
@@ -132,6 +133,7 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       {adding && <AddCompanies disabled={locked} onClose={() => setAdding(false)} />}
+      {companies.data && !neverRun && <HealthStrip companies={companies.data} problems={problems} />}
       <div className="toolbar" role="search">
         <SearchInput value={text} onChange={setText} label="Search companies" placeholder="Name, region, notes or board" />
         <div className="segmented" role="group" aria-label="Last run result">
@@ -209,6 +211,7 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
           <p>{c.home_page ? <External href={c.home_page}>Open its home page</External> : <External href={siteFor(c)}>Search the web for it</External>}
             {" "}to find its careers page, then paste it into <strong>Careers page</strong> under Edit below.</p>
         )}
+        {["NO JOBS READ", "NOT FOUND", "ERROR", "PARTIAL"].includes(shown) && !c.from_config && <RecoverLink c={c} disabled={locked} />}
         <p className="file-actions">
           {c.enabled && !c.from_config && (
             <button type="button" className="button small" disabled={locked} onClick={() => actions.start("check", c.company)}>Check this company now</button>
@@ -277,6 +280,28 @@ function CompanySignal({ c }: { c: Company }) {
         {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v ?? "Not known"}</dd></div>)}
       </dl>
       {!c.score && <p className="hint" style={{ marginTop: 12 }}>No signal yet: {missing.length ? `${missing.join(", ")} not known` : "not enough facts"}.</p>}
+    </section>
+  );
+}
+
+/** 08 §8: health first. How many were read, how many could not be, how many are paused; the problems are one click. */
+function HealthStrip({ companies, problems }: { companies: Company[]; problems: boolean }) {
+  const failed = companies.filter((c) => c.enabled && ["NO JOBS READ", "NOT FOUND", "ERROR"].includes(shownResult(c))).length;
+  const read = companies.filter((c) => c.enabled && ["OK", "SAME BOARD", "PARTIAL"].includes(shownResult(c))).length;
+  const paused = companies.filter((c) => !c.enabled).length;
+  return (
+    <section className={`health-strip ${failed ? "has-issues" : ""}`} aria-label="Company health">
+      <p>
+        <strong className="num">{n(read)}</strong> read well
+        {failed ? <> · <strong className="num">{n(failed)}</strong> could not be read</> : null}
+        {paused ? <> · <span className="num">{n(paused)}</span> paused</> : null}
+      </p>
+      {failed > 0 && (
+        <button type="button" className="button small" aria-pressed={problems}
+          onClick={() => go("companies", problems ? {} : { problems: "1" })}>
+          {problems ? "Show every company" : `Fix ${failed === 1 ? "it" : "them"}`}
+        </button>
+      )}
     </section>
   );
 }

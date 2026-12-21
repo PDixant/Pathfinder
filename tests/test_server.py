@@ -1265,3 +1265,26 @@ def test_you_can_apply_to_a_match_while_the_run_goes_on(client, monkeypatch):
     assert run["status"] == "finished" and len(run["new"]) == 2  # each is announced once
     jobs = {j["key"]: j for j in client.get("/api/jobs").json()}
     assert jobs[new[0]["key"]]["status"] == "Applied" and jobs[new[1]["key"]]["status"] == "New"
+
+
+def test_test_now_reads_one_board_and_saves_nothing(client):
+    """D8: Test now reports what a link finds, without touching the company list or the board cache."""
+    before = (HOME / "companies.csv").read_text(encoding="utf-8-sig")
+    state_before = (HOME / "state.json").read_text(encoding="utf-8") if (HOME / "state.json").exists() else None
+    r = client.post("/api/companies/check", params={"name": "Maple Co"}, json={"board": "greenhouse", "slug": "maple"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True and body["provider"] == "greenhouse" and body["jobs"] >= 1 and body["sample"]
+    missing = client.post("/api/companies/check", params={"name": "Maple Co"}, json={"board": "lever", "slug": "nothing"}).json()
+    assert missing["ok"] is False and missing["reason"]
+    assert client.post("/api/companies/check", params={"name": "Nobody"}, json={}).status_code == 404
+    assert client.post("/api/companies/check", params={"name": "Maple Co"}, json={"board": "fax"}).status_code == 400
+    import jobwatcher.safeweb as safeweb
+    with pytest.MonkeyPatch.context() as strict:
+        strict.setattr(safeweb, "ALLOW_PRIVATE", False)  # the suite allows local fake sites; real use does not
+        local = client.post("/api/companies/check", params={"name": "Maple Co"}, json={"careers_url": "http://127.0.0.1:8080/jobs"})
+    assert local.status_code == 400  # private addresses are refused, as everywhere else
+    assert client.post("/api/companies/check", params={"name": "Maple Co"}, json={}, headers={"X-Token": "wrong"}).status_code in (401, 403)
+    assert (HOME / "companies.csv").read_text(encoding="utf-8-sig") == before
+    after = (HOME / "state.json").read_text(encoding="utf-8") if (HOME / "state.json").exists() else None
+    assert after == state_before

@@ -29,3 +29,16 @@
 .shell.is-rail .nav-warn .icon { display: none; }
 .shell.is-rail .nav-dot { position: absolute; top: 7px; right: 9px; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .shell { transition: none; } }
+
+/* Companies (08 §8): health first, and the recovery panel. */
+.health-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4);
+  margin: 0 0 var(--s6); padding: var(--s4) var(--s5); border-radius: var(--r-m, 8px); background: var(--fill-chip, var(--surface));
+  font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
+.health-strip strong { font-weight: 500; color: var(--text); }
+.health-strip.has-issues { box-shadow: inset 3px 0 0 var(--negative); }
+.recover-link { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line-hair); }
+.recover-link h3 { font: 500 14px/20px var(--font-sans); margin-bottom: var(--s4); }
+.recover-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s4); }
+.recover-fields .recover-wide { grid-column: 1 / -1; }
+.recover-result { margin-top: var(--s4); }
+.recover-result ul { margin: var(--s3) 0 0; padding-left: var(--s6); }
