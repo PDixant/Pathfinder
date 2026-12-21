@@ -5,6 +5,13 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.25 (2026-12-20): Usage stays on this computer
+
+**Changed**
+
+- Pathfinder no longer sends product analytics. Local usage charts and job-open counts are unchanged.
+- Privacy wording in Settings and the guide now matches that behavior.
+
 ## 1.9.24 (2026-12-19): Career pages Pathfinder can read
 
 **Added**

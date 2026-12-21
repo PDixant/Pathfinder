@@ -889,8 +889,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         use_app_for_edits(load_config())  # from now on the app is where you edit
     except ConfigError:
         pass  # the window shows the settings problem
-    from .amplitude_client import get_client
-    get_client()  # one shared Amplitude client for this process (no-op without AMPLITUDE_API_KEY)
+    remember_secret(token)
+    remember_secret(events_token)
     try:
         telemetry.record(load_config(), "app_session_started", {"trigger": "launch"})
     except Exception:

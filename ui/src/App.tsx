@@ -64,7 +64,7 @@ export function App() {
     }).catch(() => { /* best effort */ });
   }, [route.screen]);
 
-  // Soft invite to share weekly summary (dismissible; after 5 opens or 3 active days).
+  // Soft invite to review the local usage log (dismissible; after 5 opens or 3 active days).
   const telemetry = useQuery({
     queryKey: ["telemetry"],
     queryFn: () => api<{ should_prompt?: boolean; share_weekly?: boolean }>("telemetry"),
@@ -193,10 +193,10 @@ export function App() {
               <Icon name="info" size={20} />
               <div>
                 <span>
-                  Pathfinder keeps a private usage log on this computer. Later you can opt in to share a weekly
-                  summary of allowlisted counts, never résumé or job text. Review it in Settings.
+                  Pathfinder keeps a private usage log on this computer. Nothing is uploaded. You can preview,
+                  export or clear it in Settings.
                 </span>
-                <button className="text-button" onClick={() => go("settings", { tab: "privacy" })}>Review &amp; turn on</button>
+                <button className="text-button" onClick={() => go("settings", { tab: "privacy" })}>Review privacy settings</button>
                 <button
                   className="text-button"
                   onClick={() => {

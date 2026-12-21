@@ -43,7 +43,6 @@ def register(app, ctx):
     config_or_fail = ctx.config_or_fail
     started_on = ctx.started_on
     ranked = ctx.ranked
-    token = ctx.token
 
     def company_rows_now(cfg):
         """Company rows with any edits still waiting to be written."""
@@ -450,9 +449,6 @@ def register(app, ctx):
         log_open(cfg, key, place, job.get("company") or str(body.get("company") or ""),
                  job.get("title") or str(body.get("title") or ""))
         telemetry.record_job_open(cfg, place, job_key=key)
-        from .amplitude_client import track_event
-        # device_id: this process's app token (urlsafe, ≥5 chars); no authenticated user id.
-        track_event("Job Opened", device_id=str(token))
         return {"ok": True}
 
     @app.get("/api/opened")

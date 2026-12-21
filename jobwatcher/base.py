@@ -662,8 +662,16 @@ class Busy(Exception):
 
 # ----------------------------------------------------------------- keep secrets out of logs
 SECRET_NAMES = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "SERPER_API_KEY", "BRAVE_API_KEY",
-                "SERPAPI_API_KEY", "HUNTER_API_KEY", "GMAIL_APP_PASSWORD", "NTFY_TOPIC")
+                "SERPAPI_API_KEY", "HUNTER_API_KEY", "GMAIL_APP_PASSWORD", "NTFY_TOPIC", "AMPLITUDE_API_KEY")
 _SECRET_PARAM = re.compile(r"((?:api_key|apikey|token|key|password)=)[^&\s\"']+", re.I)
+_RUNTIME_SECRETS = []
+
+
+def remember_secret(value):
+    """Keep a process secret so later log lines can redact it. Never logs the value."""
+    value = str(value or "").strip()
+    if len(value) >= 6 and value not in _RUNTIME_SECRETS:
+        _RUNTIME_SECRETS.append(value)
 
 
 def redact(text):
@@ -675,6 +683,8 @@ def redact(text):
             text = text.replace(value, "****")
             if name == "GMAIL_APP_PASSWORD":
                 text = text.replace(value.replace(" ", ""), "****")
+    for value in _RUNTIME_SECRETS:
+        text = text.replace(value, "****")
     return _SECRET_PARAM.sub(r"\1****", text)
 
 

@@ -1,7 +1,8 @@
 """Privacy-first product telemetry: local events and weekly rollups.
 
 Local SQLite always records allowlisted events (when local logging is on) so Analytics
-can grow without the network. Sharing a weekly summary is opt-in and off by default.
+can grow without the network. A weekly-summary preference is stored locally and off by default.
+Nothing here uploads that summary.
 Nothing here sends résumé text, about_me, job descriptions, company names, URLs, or keys.
 """
 from __future__ import annotations
