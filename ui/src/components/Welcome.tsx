@@ -15,7 +15,7 @@ type Draft = {
   titles: string[]; skip_titles: string[]; must_mention: string[]; region: RegionValue[]; times: string[];
 };
 
-const STEPS = ["Welcome", "Your search", "Resume"];
+const STEPS = ["Welcome", "Roles and places", "Resume, optional"]; // Phase 2 UX: Figma E11 step names
 
 function SimplePlaces({ value, onChange }: { value: RegionValue[]; onChange: (v: RegionValue[]) => void }) {
   const update = (i: number, patch: Partial<RegionValue>) => onChange(value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -35,7 +35,7 @@ function SimplePlaces({ value, onChange }: { value: RegionValue[]; onChange: (v:
         onClick={() => onChange([...value, { name: "", color: "", match: [] }])}>
         Add a place
       </Button>
-      <p className="hint">Name the cities, regions, or countries you want. Remote jobs also count. Colours and exact-code rules stay in Settings.</p>
+      <p className="hint">Name the cities, regions, or countries you want. Remote jobs also count. Colours and exact-code rules are in Search setup.</p>
     </div>
   );
 }
@@ -122,31 +122,32 @@ export function Welcome({ companies, onDone }: { companies: number; onDone: () =
     <>
       <h2>Find fresh jobs before everyone else</h2>
       <p>Pathfinder reads the job boards of {n(companies)} companies straight from the source, several times a day,
-        and keeps the postings that fit you. A few choices make it yours. You can change any of them later in Settings.</p>
+        and keeps the postings that fit you. Two short steps make it yours; you can change anything later in Search setup.</p>
     </>,
     <>
-      <h2 className="small">Which jobs, and where?</h2>
-      <p>A job title has to contain one of your titles, none of the words you skip, and sit in one of your places.
-        Stack keywords are optional.</p>
+      <h2 className="small">What roles are you looking for, and where?</h2>
+      <p>Pathfinder keeps a job when its title contains one of your job titles and none of the words you skip, and it is
+        in one of your places. Stack keywords are optional.</p>
       <div className="field-stack">Job titles
         <ListField value={draft.titles} onChange={(titles) => set({ titles })} label="job titles" /></div>
       <div className="field-stack">Skip titles with
         <ListField value={draft.skip_titles} onChange={(skip_titles) => set({ skip_titles })} label="skip titles" /></div>
       <div className="field-stack">Places
         <SimplePlaces value={draft.region} onChange={(region) => set({ region })} /></div>
-      <div className="field-stack">Stack keywords
+      <div className="field-stack">Stack keywords (optional)
         <ListField value={draft.must_mention} onChange={(must_mention) => set({ must_mention })} label="skills" /></div>
     </>,
     <>
-      <h2 className="small">Resume, if you have it</h2>
-      <p>A PDF helps ranking. A .tex file is only needed later for Convert. You can upload either one now or later in Settings.</p>
+      <h2 className="small">Your resume, if you have it</h2>
+      <p>A PDF helps rank your matches. A .tex file is only needed later, to tailor a resume to a job. Upload either one now, or
+        later in Search setup.</p>
       <ResumeUpload />
     </>,
   ];
 
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-label="Set up Pathfinder" ref={overlay}>
-      {/* R2 19: a 760 px dialog over Today on a scrim, not a full page */}
+      {/* R2 19: a 760 px dialog over Jobs on a scrim, not a full page */}
       <div className="welcome-card">
       <div className="welcome-inner">
         <p className="welcome-brand">
