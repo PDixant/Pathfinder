@@ -13,9 +13,14 @@
 }
 .nav-footer { flex: none; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line-hair); }
 .nav-rail-toggle { color: var(--text-tertiary); font-size: 14px; }
+/* Help is wrapped by its menu; the other footer buttons stretch directly in the flex column. */
+.sidenav .help-menu.in-nav { align-self: stretch; min-width: 0; }
+.sidenav .help-menu.in-nav .nav-item { width: 100%; box-sizing: border-box; }
 
-.shell { transition: grid-template-columns 160ms var(--glide); }
-.shell.is-rail { grid-template-columns: 56px minmax(0, 1fr); }
+.shell { transition: grid-template-columns var(--dur-panel) var(--glide); }
+/* A responsive Jobs table switches its real column set. Do not animate the available width through several breakpoints. */
+.shell:has(.jobs-workspace[data-layout]) { transition: none; }
+.shell.is-rail { --nav-w: 56px; }
 .shell.is-rail .sidenav { padding-left: 6px; padding-right: 6px; }
 .shell.is-rail .brand { padding-left: 4px; }
 .shell.is-rail .brand-text,

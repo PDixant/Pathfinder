@@ -1,5 +1,6 @@
+import { Modal } from "./Modal";
 import { SUPPORT_URL } from "../brand";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
@@ -156,12 +157,7 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
   const [i, setI] = useState<IdeaFields>({ title: "", idea: "", why: "" });
   const first = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    first.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, kind]);
+  // Focus, Escape, the inert page and focus return are the Modal's job (P0-1).
 
   const ready = kind === "problem" ? Boolean(p.title.trim() && p.what.trim()) : Boolean(i.title.trim() && i.idea.trim());
   const { link, cut } = useMemo(() => {
@@ -171,8 +167,7 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
   const repo = info.data?.repo ?? "PDixant/Pathfinder";
 
   return (
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal feedback" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
+    <Modal onClose={onClose} labelledBy="feedback-title" className="feedback" initialFocus={first}>
         <h2 id="feedback-title">{kind === "problem" ? "Report a problem" : "Suggest a feature"}</h2>
         <p className="feedback-lede">
           {kind === "problem"
@@ -258,7 +253,6 @@ function FeedbackDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) 
           <button type="button" className="text-button" onClick={onClose}>Cancel</button>
         </div>
         {info.isError && <p className="hint">Couldn't read the app details. You can still continue; they just won't be included.</p>}
-      </div>
-    </div>
+    </Modal>
   );
 }

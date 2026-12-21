@@ -1023,6 +1023,131 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
     expect(page.locator(".shell")).not_to_have_class(re.compile(r"\bis-rail\b"))
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_sidebar_and_section_navigation(apps, pages, theme):
+    app = apps()
+    app.api("appearance", "PUT", json={"theme": theme})
+    page = pages(app)
+    page.emulate_media(reduced_motion="reduce")
+    app.open(page)
+    help_button = _nav(page, "Help")
+    for width in (232, 56):
+        expect(page.locator(".sidenav")).to_have_css("width", f"{width}px")
+        help_button.hover()
+        centers = page.locator(".nav-item > svg").evaluate_all(
+            "icons => icons.map(i => {const r = i.getBoundingClientRect(); return r.x + r.width / 2})")
+        assert len(centers) >= 7 and max(centers) - min(centers) <= 1, centers
+        help_button.press("Enter")
+        expect(page.get_by_role("menuitem", name=re.compile("What's new"))).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(help_button).to_be_focused()
+        page.locator(".nav-rail-toggle").click()
+
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
+    items = page.locator(".settings-rail-item")
+    expect(items).to_have_count(5)
+    bottom = page.locator(".topbar").evaluate("e => e.getBoundingClientRect().bottom")
+    for fraction in (0, 0.5, 1):
+        page.locator(".content").evaluate("(e, f) => e.scrollTop = f * (e.scrollHeight - e.clientHeight)", fraction)
+        assert items.first.bounding_box()["y"] >= bottom
+        expect(items.last).to_be_in_viewport(ratio=1)
+    for index, target in enumerate(("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites")):
+        items.nth(index).click()
+        y = page.locator("#" + target).bounding_box()["y"]
+        assert bottom <= y < 800, (target, y)
+    page.set_viewport_size({"width": 1340, "height": 220})
+    items.first.focus()
+    for _ in range(4):
+        page.keyboard.press("Tab")
+    expect(items.last).to_be_focused()
+    expect(items.last).to_be_in_viewport(ratio=1)
+    page.set_viewport_size({"width": 1180, "height": 800})
+    expect(page.locator(".settings-rail")).to_have_css("position", "static")
+    expect(page.locator(".settings-rail")).to_have_css("overflow-y", "visible")
+
+
+def test_chart_alignment(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _open(page, "Stats")
+    page.locator("button.hbar-label").first.wait_for()
+    for width in (390, 900, 1000, 1280, 1340, 1920, 2560):
+        page.set_viewport_size({"width": width, "height": 850})
+        assert page.evaluate("""() => [...document.querySelectorAll('.an-card, .hbars li, .an-legend')]
+          .every(e => e.scrollWidth <= e.clientWidth + 1)"""), width
+        assert page.locator(".hbars").evaluate_all("""charts => charts.length && charts.every(chart => {
+          const left = chart.getBoundingClientRect().left;
+          const start = chart.querySelector('.hbar-track').getBoundingClientRect().left;
+          return [...chart.children].every(row => {
+            const [label, track, value] = row.children;
+            const bar = track.getBoundingClientRect(), text = label.getBoundingClientRect();
+            return getComputedStyle(label).textAlign === 'left' && Math.abs(text.left - left) < 1 &&
+              Math.abs(bar.left - start) < 1 && bar.width > 0 && text.right <= value.getBoundingClientRect().left &&
+              (bar.top >= text.bottom || (text.width <= 200 && text.right <= bar.left));
+          });
+        })"""), width
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_jobs_panel_frames(apps, pages, motion):
+    app = apps()
+    page = pages(app)
+    page.emulate_media(reduced_motion=motion)
+    app.open(page)
+    title = page.get_by_role("row").filter(has_text=TITLE).locator("button.job-title")
+    title.wait_for()
+    for width in (959, 960, 1340, 1599, 1600, 2560):
+        page.set_viewport_size({"width": width, "height": 900})
+        for opening in (True, False):
+            page.evaluate("""() => {
+              window.samples = [];
+              const sample = () => {
+                const q = s => document.querySelector(s);
+                const rect = s => q(s)?.getBoundingClientRect();
+                const panel = rect('.quick-view'), table = rect('.jobs-workspace table');
+                const row = rect('button.job-title'), content = q('.content');
+                const count = document.querySelectorAll('.jobs-workspace thead th').length;
+                const span = q('.jobs-workspace .job-group td')?.colSpan;
+                samples.push([!!panel, rect('.sidenav').width, table.x, table.width, panel?.width,
+                              row.x, row.y, count, span, content.scrollWidth - content.clientWidth]);
+                window.frame = requestAnimationFrame(sample);
+              };
+              sample();
+            }""")
+            if opening:
+                title.click()
+                panel = page.locator(".quick-view")
+                expect(panel).to_be_visible()
+                if width < 960:
+                    expect(panel).to_have_css("position", "fixed")
+                else:
+                    assert panel.bounding_box()["x"] >= title.bounding_box()["x"] + title.bounding_box()["width"]
+                if motion == "reduce":
+                    expect(panel).to_have_css("animation-name", "none")
+            else:
+                page.keyboard.press("Escape")
+                expect(page.locator(".quick-view")).to_have_count(0)
+            page.wait_for_function("open => samples.filter(s => s[0] === open).length >= 15", arg=opening)
+            frames = page.evaluate("() => { cancelAnimationFrame(frame); return samples }")
+            changed = [f for f in frames if f[0] == opening]
+            assert frames[-len(changed):] == changed
+            assert all(f == changed[-1] for f in changed), (width, opening, changed)
+            assert all((span is None or span == count) and overflow <= 1
+                       for *_, count, span, overflow in changed), changed
+
+    # On resize, the old sheet top must not determine the newly docked panel height.
+    page.set_viewport_size({"width": 959, "height": 850})
+    title.click()
+    expect(panel).to_have_css("position", "fixed")
+    page.set_viewport_size({"width": 960, "height": 850})
+    expect(panel).to_have_css("position", "sticky")
+    assert panel.evaluate("e => e.getBoundingClientRect().bottom <= innerHeight")
+    panel.get_by_role("button", name="Close details").click()
+    expect(panel).to_have_count(0)
+
+
 def test_jobs_panel_geometry_and_no_dead_band(apps, pages):
     """UX-JOBS-001 and 08 §5: P = clamp(440, round8(0.38 × M), 880); the list's cells fill the table, panel open or closed."""
     app = apps()
@@ -1049,7 +1174,7 @@ def test_jobs_panel_geometry_and_no_dead_band(apps, pages):
               return { table: tr.width, used, group: group ? group.getBoundingClientRect().width : null,
                        panel: panel ? panel.getBoundingClientRect().width : 0, nav, scroll: document.querySelector('.content').scrollWidth - document.querySelector('.content').clientWidth };
             }""")
-            assert m["table"] - m["used"] < 2, (width, open_panel, m)  # no dead band
+            assert abs(m["table"] - m["used"]) < 2, (width, open_panel, m)  # no dead band
             if m["group"] is not None:
                 assert abs(m["group"] - m["table"]) < 2, (width, open_panel, m)
             assert m["scroll"] <= 1, (width, open_panel, m)  # no sideways scroll
@@ -1113,3 +1238,186 @@ def test_applications_remembers_list_or_board_and_prepares_interested(apps, page
         panel.get_by_role("button", name=f"Applied, {TITLE}").click()
     assert applied.value.ok and applied.value.json()["status"] == "Applied" and applied.value.json()["applied"]
     expect(panel.get_by_label("Applied on")).to_be_visible()  # D2: the date is editable once applied
+
+
+# ---------------------------------------------------------------- Phase 2 P0 (accessibility and motion)
+_IN_MODAL = """() => { const ds = [...document.querySelectorAll('[role=dialog][aria-modal=true],[role=alertdialog][aria-modal=true]')];
+  const d = ds[ds.length - 1]; return { open: !!d, inside: !!d && d.contains(document.activeElement),
+    name: d ? (document.getElementById(d.getAttribute('aria-labelledby') || '')?.textContent || '').trim() : null }; }"""
+
+
+def _contained(page, presses=25):
+    """Tab and Shift+Tab never leave the top dialog: indexes of any press that did."""
+    out = []
+    for key in ("Tab", "Shift+Tab"):
+        for i in range(presses):
+            page.keyboard.press(key)
+            if not page.evaluate(_IN_MODAL)["inside"]:
+                out.append((key, i))
+    return out
+
+
+def _ai_asks_first(page, sent):
+    """A fictional active AI that has not been agreed to; any write is answered here, so nothing is consented or sent."""
+    status = {"key_set": True, "provider": "anthropic", "used": 0, "limit": 0, "model": "fixture-model", "score_new_matches": False,
+              "resume_tex": "", "resume_tex_found": False, "latex": None, "rules_found": False, "unscored": 0, "scoring": False,
+              "consented": None, "automatic_consent": None, "remote_host": None}
+
+    def handle(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if request.method != "GET" and (path.startswith("/api/ai") or path.startswith("/api/outreach") or "/fit" in path):
+            sent.append(path)
+            return route.fulfill(status=403, json={"detail": "blocked in this test"})
+        if path == "/api/ai":
+            return route.fulfill(json=status)
+        return route.fallback()
+    page.route("**/api/**", handle)
+
+
+def test_report_a_problem_keeps_focus_inside_and_returns_it(apps, pages):
+    """P0-1: Tab and Shift+Tab stay in the dialog, the page behind can't be used, Escape and Cancel give focus back."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    help_button = page.get_by_role("button", name="Help")
+    for close in ("Escape", "Cancel"):
+        help_button.click()
+        page.get_by_role("menuitem", name="Report a problem").click()
+        dialog = page.get_by_role("dialog", name="Report a problem")
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_label("In a few words")).to_be_focused()
+        assert _contained(page) == []
+        page.keyboard.press("/")  # the Jobs search shortcut does nothing behind a dialog
+        assert page.evaluate(_IN_MODAL)["inside"]
+        hit = page.evaluate("""() => { const r = document.querySelector('.sidenav .nav-item').getBoundingClientRect();
+          return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.sidenav'); }""")
+        assert not hit, "the sidebar can still be clicked behind the dialog"
+        if close == "Escape":
+            page.keyboard.press("Escape")
+        else:
+            dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_be_hidden()
+        expect(help_button).to_be_focused()
+
+
+def test_ai_consent_question_is_contained_and_never_agrees_by_itself(apps, pages):
+    """P0-1: the consent question is an alert dialog that starts on Not now, keeps focus, nests over Message, and
+    Escape closes only the top dialog. Nothing is agreed or sent."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    sent = []
+    _ai_asks_first(page, sent)
+    app.open(page)
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    panel = page.locator(".quick-view")
+    score = panel.get_by_role("button", name="Score my fit")
+    score.click()
+    question = page.get_by_role("alertdialog", name=re.compile("Before anything goes to"))
+    expect(question).to_be_visible()
+    expect(question.get_by_role("button", name="Not now")).to_be_focused()
+    assert _contained(page) == []
+    page.keyboard.press("Escape")
+    expect(question).to_be_hidden()
+    expect(score).to_be_focused()
+    score.click()
+    expect(question).to_be_visible()
+    question.get_by_role("button", name="Not now").click()
+    expect(question).to_be_hidden()
+    expect(score).to_be_focused()
+    assert sent == []
+
+
+def test_reduced_motion_jumps_without_animation(apps, pages):
+    """P0-2: with reduced motion, a programmatic jump has no in-between scroll positions; without it, it may glide."""
+    app = apps()
+    page = pages(app, (1340, 640))
+    app.open(page)
+    trace = """async () => { const c = document.querySelector('.content'); const before = c.scrollTop; const seen = [];
+      document.querySelector('.settings-rail-item:last-of-type, .settings-rail button:last-child').click();
+      for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); seen.push(Math.round(c.scrollTop)); }
+      const end = seen[seen.length - 1]; return { moved: end !== before, between: new Set(seen.filter(v => v !== before && v !== end)).size }; }"""
+    for reduce, expect_between in (("reduce", False), ("no-preference", True)):
+        page.emulate_media(reduced_motion=reduce)  # changed while the app is open: read at the moment of the jump
+        _nav(page, "Search setup").click()
+        page.locator(".settings-rail-item").first.wait_for()
+        page.evaluate("document.querySelector('.content').scrollTo(0, 0)")
+        result = page.evaluate(trace)
+        assert result["moved"], result
+        assert (result["between"] > 0) == expect_between, (reduce, result)
+    # Companies › Edit asked for a smooth jump outright; under reduced motion it now lands at once
+    page.emulate_media(reduced_motion="reduce")
+    _nav(page, "Companies").click()
+    page.locator("table.data tbody tr[tabindex]").first.click()
+    edit = page.get_by_role("button", name="Edit", exact=True)
+    edit.wait_for()
+    page.evaluate("document.querySelector('.content').scrollTo(0, 0)")
+    jump = page.evaluate("""async () => { const c = document.querySelector('.content'); const before = c.scrollTop; const seen = [];
+      [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit').click();
+      for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); seen.push(Math.round(c.scrollTop)); }
+      const end = seen[seen.length - 1]; return { moved: end !== before, between: new Set(seen.filter(v => v !== before && v !== end)).size }; }""")
+    assert jump["moved"] and jump["between"] == 0, jump
+
+
+def test_toasts_and_save_bar_centre_on_the_page_with_the_rail(apps, pages):
+    """P0-3: one navigation width drives the toast and the Settings save bar, with the full sidebar and with icons only."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    centres = """() => { const c = document.querySelector('.content').getBoundingClientRect(); const mid = (r) => r && Math.round(r.left + r.width / 2);
+      return { content: mid(c), toast: mid(document.querySelector('.toast')?.getBoundingClientRect()), save: mid(document.querySelector('.save-bar')?.getBoundingClientRect()) }; }"""
+    for rail in (False, True):
+        if rail:
+            page.get_by_role("button", name="Icons only").click()
+            expect(page.locator(".shell.is-rail")).to_have_count(1)
+        _nav(page, "Jobs").click()
+        first = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+        first.focus()
+        with page.expect_response(_response("jobs", "PATCH")):
+            page.keyboard.press("s")
+        toast = page.locator(".toast").filter(has_text="Skipped").last
+        expect(toast).to_be_visible()
+        box, content = toast.bounding_box(), page.evaluate(centres)["content"]
+        assert abs(box["x"] + box["width"] / 2 - content) <= 2, (rail, box, content)
+        with page.expect_response(_response("jobs", "PATCH")):
+            toast.get_by_role("button", name="Undo").click()
+        _nav(page, "Search setup").click()
+        combo = page.get_by_role("combobox", name="Job titles", exact=True)
+        combo.fill("Fixture developer")
+        combo.press("Enter")
+        expect(page.locator(".save-bar")).to_be_visible()
+        at = page.evaluate(centres)
+        assert abs(at["save"] - at["content"]) <= 2, (rail, at)
+        page.locator(".save-bar").get_by_role("button", name=re.compile("Discard|Undo|Cancel")).first.click()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_closed_and_decided_rows_stay_readable(apps, pages, theme):
+    """P0-5: closed and just-decided rows are quieter through colour and words, never opacity, and keep 4.5:1."""
+    app = apps()
+    page = pages(app, (1600, 900))
+    page.emulate_media(color_scheme=theme)
+    app.open(page)
+    readable = """(cls) => { const parse = (c) => { const p = c.match(/[\\d.]+/g).map(Number);
+        return c.startsWith('color(') ? p.map((v, i) => (i < 3 ? v * 255 : v)) : p; };  // color(srgb 0-1 ...) from color-mix
+      const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const bg = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; const p = parse(c); if (p.length < 4 || p[3] === 1) return p; } return [255, 255, 255]; };
+      const rows = [...document.querySelectorAll('table.data tbody tr.' + cls)]; let worst = Infinity, faded = 0;
+      for (const tr of rows) for (const el of tr.querySelectorAll('.cell-main, .cell-sub, .job-title, .row-state')) {
+        if (el.closest('.col-decide') || !el.textContent.trim()) continue;
+        for (let e = el; e && e !== tr.parentElement; e = e.parentElement) if (Number(getComputedStyle(e).opacity) < 1) faded++;
+        const a = lum(parse(getComputedStyle(el).color)), b = lum(bg(el)); worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)); }
+      return { rows: rows.length, worst, faded }; }"""
+    first = page.locator('table[aria-label="To review"] tbody tr[tabindex]').first
+    first.focus()
+    with page.expect_response(_response("jobs", "PATCH")):
+        page.keyboard.press("s")  # decided in this visit: the row stays where it was
+    page.mouse.move(5, 5)
+    decided = page.evaluate(readable, "is-decided")
+    assert decided["rows"] == 1 and decided["faded"] == 0 and decided["worst"] >= 4.5, decided
+    _open_applied(page)
+    closed_row = page.get_by_role("table", name="Applied jobs").get_by_role("row").filter(has_text=CLOSED)
+    expect(closed_row.locator(".row-state")).to_have_text("Closed")
+    closed = page.evaluate(readable, "is-closed")
+    assert closed["rows"] >= 1 and closed["faded"] == 0 and closed["worst"] >= 4.5, closed

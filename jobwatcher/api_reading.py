@@ -535,7 +535,7 @@ def register(app, ctx):
         this month's Claude limit allows)."""
         cfg = config_or_fail()
         if not keystore.ai_key_set(cfg):
-            raise HTTPException(400, "Add and Set active an AI key in Settings, under Keys.")
+            raise HTTPException(400, "Add and Set active an AI key in Settings, under Connections then Keys and accounts.")
         if not ai.consented(cfg):
             raise HTTPException(400, ai.CONSENT_NEEDED)
         unscored = [j for j in files.jobs(cfg).values() if j.get("open") and not j.get("fit")]

@@ -73,6 +73,16 @@
   --glide: cubic-bezier(0.4, 0, 0.2, 1);
   --brake: cubic-bezier(0.4, 0, 1, 1);
   --instant: 80ms; --quick: 140ms; --base: 220ms; --considered: 360ms; --grand: 560ms;
+  /* P0-8 (M-01): what a duration is for, capped so no theme makes feedback slow. Each reads that theme's Kanso step
+     and is held inside the approved range (Sandhya light's 600 ms base becomes 180 ms on a control, for instance).
+     Under reduced motion responsive.css removes movement; nothing here waits on an animation. */
+  --dur-feedback: clamp(60ms, var(--instant), 120ms);
+  --dur-control: clamp(100ms, var(--quick), 180ms);
+  --dur-overlay-in: clamp(160ms, var(--base), 240ms);
+  --dur-overlay-out: clamp(100ms, var(--quick), 160ms);
+  --dur-panel: clamp(180ms, var(--base), 240ms);
+  --dur-dialog: clamp(240ms, var(--considered), 360ms);
+  --dur-page: clamp(100ms, var(--quick), 180ms);
 
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23606D71' stroke-width='1.5' stroke-linejoin='miter'/%3E%3C/svg%3E");
   --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.2 8.4 13.5 15 6.8' fill='none' stroke='%23FDFBF2' stroke-width='1.8' stroke-linejoin='miter'/%3E%3C/svg%3E");

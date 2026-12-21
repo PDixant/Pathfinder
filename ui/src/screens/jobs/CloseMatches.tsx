@@ -36,7 +36,7 @@ export function CloseMatches() {
     try {
       await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
       dropCloseMatch(job.key);
-      toast("Added to Your matches.", "good");
+      toast("Added. It's in To review now.", "good");
       setSelected(null);
       refreshAfterCloseMatch();
     } catch (err) {
@@ -79,7 +79,7 @@ export function CloseMatches() {
   return (
     <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
       <div className="jobs-main close-matches">
-        <p className="hint">These missed Your matches by one check. Add one to keep it, or mark Not for me.</p>
+        <p className="hint">These missed To review by one check. Add one to keep it, or mark Not for me.</p>
         <ul className="close-list">
           {jobs.map((item) => (
             <li key={item.key} className={item.key === selected ? "is-selected" : ""}>
@@ -89,7 +89,7 @@ export function CloseMatches() {
                 <p className="quiet">{item.why}</p>
               </div>
               <span>
-                <button className="button" disabled={busy === item.key} onClick={() => void add(item)}>Add to Your matches</button>
+                <button className="button" disabled={busy === item.key} onClick={() => void add(item)}>Add to To review</button>
                 <button className="text-button" disabled={busy === item.key} onClick={() => void skip(item)}>Not for me</button>
                 <button className="text-button" onClick={() => void turnOff(item)}>Turn off {item.company}</button>
               </span>
@@ -101,7 +101,7 @@ export function CloseMatches() {
         sub={job ? [job.company, job.region || job.locations.join("; ")].filter(Boolean).join(" · ") : null}
         foot={job && <>
           <External href={job.url} className="button primary" log={{ key: job.key, place: "close matches" }}>Open the posting <Icon name="external" /></External>
-          <button className="button" disabled={busy === job.key} onClick={() => void add(job)}>Add to Your matches</button>
+          <button className="button" disabled={busy === job.key} onClick={() => void add(job)}>Add to To review</button>
           <button className="text-button" disabled={busy === job.key} onClick={() => void skip(job)}>Not for me</button>
           <button className="text-button" onClick={() => void turnOff(job)}>Turn off {job.company}</button>
         </>}>

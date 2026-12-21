@@ -62,7 +62,7 @@
   :root { --margin: 20px; --bar: 56px; }
   .table-wrap { overflow-x: auto; }
   .data th { position: static; } /* inside the sideways scroller the names can't stick, so they sit still */
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .shell, .shell.is-rail { --nav-w: 0px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } /* the navigation sits on top */
   .sidenav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: var(--s3) var(--s5); border-right: 0; border-bottom: 1px solid var(--line-hair); }
   .brand { height: 40px; padding: 0; }
   .nav { flex-direction: row; flex-wrap: wrap; margin: 0; }

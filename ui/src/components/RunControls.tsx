@@ -227,7 +227,7 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
     return (
       <div className="run-control is-running" ref={box} role="status" aria-live="polite">
         <button type="button" className="run-progress" onClick={() => go("dashboard")}
-          title={["See this run on Today", left].filter(Boolean).join(". ")}>
+          title={["See this run in Jobs", left].filter(Boolean).join(". ")}>
           <span className="run-progress-text">
             {phaseText(run)}
             {counts && <span className="num quiet"> · {counts}</span>}

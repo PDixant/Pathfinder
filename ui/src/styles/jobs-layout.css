@@ -2,8 +2,15 @@
    The list chooses its columns in code (screens/jobs/layout.ts); nothing here hides a column, so grouped date rows
    never keep the width of a hidden one (UX-JOBS-001). The panel width comes from the same file as --panel-w. */
 .jobs-workspace[data-layout] { gap: var(--s6); align-items: stretch; }
+/* At 960px the measured list is already docked, even though generic workspaces still stack. */
+.jobs-workspace[data-layout].has-inspector:not(.is-sheet) { flex-direction: row; }
+/* Animate only the newly mounted panel's opacity, never the table or the flex basis. */
+@media (prefers-reduced-motion: no-preference) {
+  .jobs-workspace[data-layout] > .quick-view.is-wide { animation: jobs-inspector-in var(--dur-panel) var(--launch) both; }
+  @keyframes jobs-inspector-in { from { opacity: 0; } to { opacity: 1; } }
+}
 .jobs-workspace[data-layout].has-inspector:not(.is-sheet) > .quick-view.is-wide {
-  flex: 0 0 var(--panel-w, 440px); width: var(--panel-w, 440px);
+  position: sticky; top: var(--bar); flex: 0 0 var(--panel-w, 440px); width: var(--panel-w, 440px);
   /* Docked: full height under the top bar, a hairline instead of a card, flush with the window edge. */
   align-self: flex-start; margin-right: calc(-1 * var(--margin)); border-radius: 0;
   box-shadow: -1px 0 0 var(--line-hair);
@@ -29,8 +36,9 @@
 .data th.col-board, .data td.col-board { width: 110px; color: var(--text-secondary); text-transform: capitalize; }
 .data th.col-posted, .data td.col-posted { width: 96px; color: var(--text-tertiary); }
 
-/* A row decided this visit stays in place, quieter, until you next open Jobs. */
-.data tr.is-decided td:not(.col-decide) { opacity: 0.55; }
+/* A row decided this visit stays in place, quieter, until you next open Jobs. P0-5 (D-7): quieter means the secondary
+   text colour, never opacity; its Decide cell still names the new status in words. */
+.data tbody tr.is-decided td:not(.col-decide), .data tbody tr.is-decided td:not(.col-decide) .cell-main { color: var(--text-secondary); }
 .status-action.is-interested { color: var(--paint-text); }
 
 /* The line under the header: new since you last looked, then what waits elsewhere; or an end-of-review state. */

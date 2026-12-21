@@ -2,7 +2,6 @@
 import argparse
 import csv
 import datetime as dt
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,8 @@ import time
 from urllib.parse import urlsplit
 
 import requests
+
+from fixture_isolation import isolate_test_process, sanitized_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "fixture-only"
@@ -46,10 +47,7 @@ class FixtureApp:
         return response
 
     def start(self):
-        env = os.environ.copy()
-        for key in ("SERPER_API_KEY", "BRAVE_API_KEY", "SERPAPI_API_KEY", "HUNTER_API_KEY",
-                    "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "ANTHROPIC_API_KEY"):
-            env.pop(key, None)
+        env = sanitized_environment(os.environ)
         env.update(JOBWATCHER_HOME=str(self.home), HOME=str(self.home), XDG_CONFIG_HOME=str(self.home))
         with self.log_path.open("a", encoding="utf-8") as log:
             self.process = subprocess.Popen(
@@ -92,39 +90,6 @@ class FixtureApp:
 
     def open(self, page):
         page.goto(f"{self.origin}/#token={TOKEN}&events={TOKEN}")
-
-
-def _loopback_only():
-    """Block outbound Internet even if a fixture accidentally reaches a real adapter."""
-    connect, connect_ex, resolve = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
-
-    def local(host):
-        if host not in (None, "localhost") and not (
-            isinstance(host, str) and _is_loopback(host)
-        ):
-            raise RuntimeError(f"Browser fixture blocked non-loopback networking: {host!r}")
-
-    def checked(fn):
-        def invoke(sock, address):
-            if sock.family in (socket.AF_INET, socket.AF_INET6):
-                local(address[0])
-            return fn(sock, address)
-        return invoke
-
-    def lookup(host, *args, **kwargs):
-        local(host)
-        return resolve(host, *args, **kwargs)
-
-    socket.socket.connect = checked(connect)
-    socket.socket.connect_ex = checked(connect_ex)
-    socket.getaddrinfo = lookup
-
-
-def _is_loopback(host):
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 def _seed(home, size, fresh, invalid):
@@ -198,7 +163,7 @@ def _seed(home, size, fresh, invalid):
 
 def _serve(args):
     sys.path.insert(0, str(ROOT))
-    _loopback_only()
+    isolate_test_process()
     import uvicorn
     from jobwatcher import server
     from jobwatcher.base import CANCEL, emit, part_of_run

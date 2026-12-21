@@ -98,7 +98,7 @@ export function PlainWords({ summary, saved, dirty, problem, onSearches }: {
         {s.on ? (
           <>
             <p className="plain-value"><OnOff on>On, {s.per_day} a day through {s.provider}</OnOff></p>
-            {!s.key && <p className="plain-value" style={{ marginTop: 4 }}><OnOff on={false} bad>No {s.provider} key yet. Add it under Keys.</OnOff></p>}
+            {!s.key && <p className="plain-value" style={{ marginTop: 4 }}><OnOff on={false} bad>No {s.provider} key yet. Add it in Connections, under Keys and accounts.</OnOff></p>}
             <p className="plain-note">
               {s.searches ? `${n(s.searches)} ${s.searches === 1 ? "search" : "searches"} a run, up to ${n(s.queries)} queries. ` : "Nothing to search yet. Pick a job site or add searches of your own. "}
               At most {n(s.monthly_limit)} a month, each looking back over {s.look_back}.{" "}

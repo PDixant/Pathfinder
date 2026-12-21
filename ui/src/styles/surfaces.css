@@ -10,7 +10,7 @@
 .popover {
   position: absolute; z-index: 30; min-width: 240px; padding: var(--s3); border-radius: var(--r-s);
   background: var(--surface-raised); box-shadow: var(--e2), 0 0 0 1px var(--line-hair);
-  animation: rise var(--base) var(--launch);
+  animation: rise var(--dur-overlay-in) var(--launch);
 }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .menu-item {

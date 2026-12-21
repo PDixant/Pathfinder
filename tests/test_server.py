@@ -859,10 +859,12 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
     assert maple["pay"]["min"] == 120000 and maple["pay"]["currency"] == "CAD"
     assert maple["workplace"] == "hybrid" and maple["fit"] is None and maple["connections"] == 0
 
-    # Claude: no key, then a fake answer
-    r = client.post("/api/jobs/fit", params={"key": maple["key"]})
-    assert r.status_code == 400 and "API key" in r.json()["detail"] and "Anthropic" in r.json()["detail"]
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    # Clear all AI credentials and install the mock before even the no-key request.
+    # The process-wide guard is a second line of defence, including server threads.
+    from jobwatcher import keys
+    for name in keys.KEYS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(keys, "_keyring", lambda: None)
     calls = []
 
     def fake(payload, timeout=180):
@@ -875,6 +877,10 @@ def test_signals_fit_tailor_and_pipeline(client, monkeypatch):
         return {"tex": "\\documentclass{article}\\begin{document}Sam \u2014 Lee\\end{document}",
                 "verdict": "APPLY", "numbers_to_find": ["users served"], "notes": "Moved React first."}
     monkeypatch.setattr(ai, "tool_call", fake)
+    r = client.post("/api/jobs/fit", params={"key": maple["key"]})
+    assert r.status_code == 400 and "API key" in r.json()["detail"] and "Anthropic" in r.json()["detail"]
+    assert not calls
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     from jobwatcher.config import load_config
     from jobwatcher.tracked import connect, set_meta
     db = connect(load_config())

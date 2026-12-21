@@ -2,11 +2,11 @@
 .welcome {
   position: fixed; inset: 0; z-index: 60; overflow: auto; display: flex; align-items: flex-start; justify-content: center;
   padding: clamp(var(--s6), 10vh, 100px) var(--s6) var(--s6);
-  background: color-mix(in srgb, #111 48%, transparent); animation: fade var(--grand) var(--launch);
+  background: color-mix(in srgb, #111 48%, transparent); animation: fade var(--dur-dialog) var(--launch);
 }
 .welcome-card {
   width: min(760px, 100%); border-radius: var(--r-l); background: var(--canvas); box-shadow: var(--e3);
-  animation: reveal var(--considered) var(--launch);
+  animation: reveal var(--dur-dialog) var(--launch);
 }
 /* dark */ :where([data-theme="dark"]) .welcome-card { background: var(--surface-raised); }
 .welcome-inner { padding: var(--s7); }
@@ -26,7 +26,7 @@
 details.settings-section > summary { cursor: pointer; font: 500 17px/24px var(--font-sans); }
 details.settings-section[open] > summary { margin-bottom: var(--s5); }
 .welcome-actions .skip { margin-right: auto; }
-.welcome-body.enter > * { animation: reveal var(--considered) var(--launch) both; }
+.welcome-body.enter > * { animation: reveal var(--dur-dialog) var(--launch) both; }
 .welcome-body.enter > *:nth-child(2) { animation-delay: 40ms; }
 .welcome-body.enter > *:nth-child(3) { animation-delay: 80ms; }
 .welcome-body.enter > *:nth-child(4) { animation-delay: 120ms; }

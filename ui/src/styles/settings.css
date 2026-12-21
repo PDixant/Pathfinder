@@ -17,7 +17,7 @@
 .chips-input {
   display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; width: 100%; min-height: 44px; padding: 5px;
   border: 1px solid var(--line-strong); border-radius: var(--r-s); background: var(--surface); cursor: text;
-  transition: border-color var(--quick) var(--glide);
+  transition: border-color var(--dur-control) var(--glide);
 }
 /* dark */ :where([data-theme="dark"]) .chips-input { background: var(--surface-raised); }
 .chips-input:hover:not(:focus-within) { border-color: var(--text-secondary); }
@@ -100,10 +100,10 @@
 .plain-files code { font: 400 12px/18px var(--font-mono); color: var(--text-secondary); }
 
 .save-bar {
-  position: fixed; bottom: var(--s5); left: calc(240px + var(--margin)); right: var(--margin); z-index: 12; max-width: 720px; margin: 0 auto;
+  position: fixed; bottom: var(--s5); left: calc(var(--nav-w, 0px) + var(--margin)); right: var(--margin); z-index: 12; max-width: 720px; margin: 0 auto;
   display: flex; gap: var(--s5); align-items: center; padding: var(--s3) var(--s3) var(--s3) var(--s6);
   border-radius: var(--r-pill); background: var(--surface-raised); box-shadow: var(--e2), 0 0 0 1px var(--line-hair);
-  animation: rise var(--considered) var(--launch);
+  animation: rise var(--dur-overlay-in) var(--launch);
 }
 .save-bar > span { margin-right: auto; font: 500 14px/20px var(--font-sans); }
 .saved-note { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; }

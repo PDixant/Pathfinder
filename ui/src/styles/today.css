@@ -225,9 +225,18 @@
 .settings-tab-list [data-slot="tabs-tab"] { height: 40px; }
 .settings-layout { grid-template-columns: 180px minmax(0, 1fr) 300px; }
 .settings-layout.no-plain { grid-template-columns: 180px minmax(0, 1fr); }
-.settings-rail { display: flex; flex-direction: column; align-items: stretch; gap: 2px; position: sticky; top: var(--s6); overflow: visible; padding: 2px; }
-.settings-rail-item { justify-content: flex-start; width: 100%; white-space: normal; text-align: left; height: auto; min-height: 32px; }
+/* The content scrollport also contains the sticky top bar. Keep the rail and its focus rings below it. */
+.settings-rail {
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px; position: sticky;
+  top: calc(var(--bar) + var(--s3)); max-block-size: calc(100dvh - var(--bar) - var(--s5));
+  overflow-y: auto; padding: 4px; scroll-padding-block: 4px; overscroll-behavior-y: contain;
+}
+.settings-rail-item { justify-content: flex-start; width: 100%; white-space: normal; text-align: left; height: auto; min-height: 32px; flex-shrink: 0; }
 .settings-rail-item { color: var(--text-secondary); }
+/* These are the destinations of the section rail and field/search jumps. */
+.settings-forms :where([id^="sec-"], [id^="f-"], #search-builder, #search-list, #order-extras) {
+  scroll-margin-block-start: calc(var(--bar) + var(--s4));
+}
 .settings-rail-item:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .settings-rail-item[aria-current="true"] { color: var(--text); font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); box-shadow: inset 2px 0 0 var(--paint-text, var(--light)); }
 .field[data-slot="field"] {
@@ -282,7 +291,7 @@
 @media (max-width: 1180px) {
   .settings-layout, .settings-layout.no-plain { grid-template-columns: minmax(0, 1fr); }
   /* R2-05: the rail becomes one row of compact chips above the form instead of a full-width stacked list */
-  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--s2); }
+  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--s2); max-block-size: none; overflow: visible; overscroll-behavior-y: auto; }
   .settings-rail-item { width: auto; min-height: var(--control-h-sm); padding-inline: var(--s4); border-radius: var(--r-pill); }
   .settings-rail-item[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
 }

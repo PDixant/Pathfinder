@@ -9,6 +9,8 @@ import threading
 import pytest
 from pathlib import Path
 
+from fixture_isolation import isolate_test_process
+
 _CI = os.environ.get("GITHUB_ACTIONS") == "true"
 _HEARTBEAT_SECONDS = 60
 
@@ -16,9 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(tempfile.mkdtemp(prefix="jobwatcher-test-"))
 os.environ["JOBWATCHER_HOME"] = str(HOME)
 os.environ["PATHFINDER_ALLOW_PRIVATE_SITES"] = "1"  # the fake careers sites run on this computer
-for key in ("SERPER_API_KEY", "BRAVE_API_KEY", "SERPAPI_API_KEY", "HUNTER_API_KEY",
-            "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "ANTHROPIC_API_KEY"):
-    os.environ.pop(key, None)
+isolate_test_process()
 sys.path.insert(0, str(ROOT))
 
 # The shipped settings, made fast for tests: no pause between requests to the local test sites.
