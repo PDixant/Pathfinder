@@ -47,6 +47,10 @@
 .data td.col-decide .application-status.status-triage, .data td.col-decide .status-triage .status-actions, .data td.col-decide .status-triage.is-revealed .status-actions { flex-wrap: nowrap; }
 .data td.col-decide .status-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .data td.col-do .do-cell { flex-wrap: nowrap; gap: var(--s2); }
+/* Tailor resume and Find recruiter fit the column's 252 px. If a font sets them wider, the recruiter
+   label shortens with an ellipsis instead of running past the table. */
+.data td.col-do .do-cell > .recruiter-find { flex: 0 1 auto; min-width: 0; }
+.data td.col-do .recruiter-find .recruiter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .data td.col-decide .application-status.status-triage, .data td.col-decide .status-triage .status-actions { gap: 4px; }
 .jobs-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); margin: 0 0 var(--s3); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .jobs-meta .pick-hint { margin: 0; }
