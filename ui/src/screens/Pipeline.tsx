@@ -22,7 +22,9 @@ function matchesQuery(job: { title: string; company: string; region?: string; le
 
 /** Stages on the board. New stays in Jobs, so it is not a lane. */
 const FALLBACK_LANES = ["Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
-const LIMIT: Record<string, number> = { Skipped: 12, Rejected: 12 };
+/** A3 (08 Task 6): a lane shows its first BATCH cards, most urgent first, then "Show N more" in steps of BATCH.
+ *  Nothing is dropped: the lane count is always the full count, and moves work on any card. */
+const BATCH = 8;
 const FOLLOW_CAP = 3;
 const HELP: Record<string, string> = {
   Applied: "Waiting to hear back.",
@@ -55,7 +57,7 @@ export function Pipeline() {
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [openLanes, setOpenLanes] = useState<Record<string, boolean>>({});
+  const [shownIn, setShownIn] = useState<Record<string, number>>({});
   const [picked, setPicked] = useState<string | null>(route.params.get("job"));
   const [writing, setWriting] = useState<string | null>(null);
   useLayoutEffect(() => {
@@ -72,6 +74,8 @@ export function Pipeline() {
     [meta.data?.statuses],
   );
 
+  const p = stats.data;
+  const due = useMemo(() => new Map((p?.follow_ups ?? []).map((f) => [f.key, f])), [p]);
   const columns = useMemo(() => {
     const out: Record<string, Job[]> = Object.fromEntries(lanes.map((s) => [s, []]));
     out.New = [];
@@ -82,10 +86,12 @@ export function Pipeline() {
       (out[s] ??= []).push(j);
     }
     for (const s of lanes) {
-      out[s]?.sort((a, b) => (b.applied ?? b.found ?? "").localeCompare(a.applied ?? a.found ?? ""));
+      out[s]?.sort((a, b) => (Number(due.has(b.key)) - Number(due.has(a.key)))
+        || ((due.get(b.key)?.days ?? 0) - (due.get(a.key)?.days ?? 0))
+        || (b.applied ?? b.found ?? "").localeCompare(a.applied ?? a.found ?? "") || a.key.localeCompare(b.key));
     }
     return out;
-  }, [jobs.data, lanes, text]);
+  }, [jobs.data, lanes, text, due]);
 
   const boardCount = useMemo(
     () => lanes.reduce((sum, status) => sum + (columns[status]?.length ?? 0), 0),
@@ -104,9 +110,7 @@ export function Pipeline() {
     setOver(null);
   };
 
-  const p = stats.data;
   const dueCount = p?.follow_up_count ?? p?.follow_ups.length ?? 0;
-  const due = new Map((p?.follow_ups ?? []).map((f) => [f.key, f]));
   // R2-02: a job posted several times counts once, as on Jobs, Today and Stats (counts.py). The New lane kept repeats,
   // so the board said 40 where the folded number is 14.
   const fresh = (columns.New ?? []).filter((j) => !j.same_as).length;
@@ -178,8 +182,8 @@ export function Pipeline() {
             <div className="board" role="list" aria-label="Applications by status">
               {lanes.map((status) => {
                 const list = columns[status] ?? [];
-                const cap = LIMIT[status] ?? Infinity;
-                const limit = openLanes[status] ? Infinity : cap;
+                const limit = shownIn[status] ?? BATCH;
+                const more = Math.max(0, list.length - limit);
                 const empty = list.length === 0;
                 return (
                   <div key={status} role="listitem" aria-labelledby={`col-${status}`}
@@ -192,7 +196,7 @@ export function Pipeline() {
                       <span className="num">{n(list.length)}</span>
                     </header>
                     <p className="col-help">{HELP[status] ?? " "}</p>
-                    <ul className="cards">
+                    <ul className="cards" id={`cards-${status}`}>
                       {list.slice(0, limit).map((j) => (
                         <li key={j.key} className={`pcard ${dragging === j.key ? "is-dragging" : ""}${picked === j.key ? " is-selected" : ""}`} draggable
                           title="Drag to another column, or use Move to"
@@ -222,11 +226,21 @@ export function Pipeline() {
                         </li>
                       ))}
                     </ul>
-                    {list.length > cap && !openLanes[status] && (
-                      <button type="button" className="text-button" style={{ marginTop: 12, marginLeft: 4 }}
-                        onClick={() => setOpenLanes((open) => ({ ...open, [status]: true }))}>
-                        Show all {n(list.length)}
-                      </button>
+                    {(more > 0 || limit > BATCH) && (
+                      <div className="lane-more">
+                        {more > 0 && (
+                          <button type="button" className="text-button" aria-controls={`cards-${status}`}
+                            onClick={() => setShownIn((was) => ({ ...was, [status]: limit + BATCH }))}>
+                            Show {n(Math.min(BATCH, more))} more <span className="quiet">of {n(more)}</span>
+                          </button>
+                        )}
+                        {limit > BATCH && (
+                          <button type="button" className="text-button" aria-controls={`cards-${status}`}
+                            onClick={() => setShownIn((was) => ({ ...was, [status]: BATCH }))}>
+                            Show fewer
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 );

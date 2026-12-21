@@ -21,6 +21,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
+import { byNextDate, useNextDates } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import { openWebUrl } from "../../weblinks";
 
@@ -239,11 +240,14 @@ export function Matches({ applied, view = "review", since }: {
   }, [preferences, filters, route.params]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   // Newest first unless you pick Best match, which is remembered.
-  const [order, setOrder] = useState<"match" | "found" | "fit">(() => {
-    const by = loadPrefs("jobOrder", { by: "found" }).by;
-    return by === "match" || by === "fit" ? by : "found";
+  // A3: Applications remember their own order, and can sort by the next follow-up date.
+  const orderKey = applied ? "applicationsOrder" : "jobOrder";
+  const [order, setOrder] = useState<"match" | "found" | "fit" | "next">(() => {
+    const by = loadPrefs(orderKey, { by: "found" }).by;
+    return by === "match" || by === "fit" || (applied && by === "next") ? by : "found";
   });
-  const orderBy = (by: "match" | "found" | "fit") => { setOrder(by); savePrefs("jobOrder", { by }); };
+  const orderBy = (by: "match" | "found" | "fit" | "next") => { setOrder(by); savePrefs(orderKey, { by }); };
+  const next = useNextDates(applied);
   const { start, busy } = useRunActions();
 
   // Decided this visit: the row stays where it was, marked, so nothing jumps under the cursor (08 §6).
@@ -456,6 +460,7 @@ export function Matches({ applied, view = "review", since }: {
             <SegmentedControlItem aria-pressed={order === "found"} data-pressed={order === "found" ? "" : undefined} onClick={() => orderBy("found")}>Newest</SegmentedControlItem>
             <SegmentedControlItem aria-pressed={order === "match"} data-pressed={order === "match" ? "" : undefined} onClick={() => orderBy("match")}>Best match</SegmentedControlItem>
             {withFit && <SegmentedControlItem aria-pressed={order === "fit"} data-pressed={order === "fit" ? "" : undefined} onClick={() => orderBy("fit")}>Fit</SegmentedControlItem>}
+            {applied && <SegmentedControlItem aria-pressed={order === "next"} data-pressed={order === "next" ? "" : undefined} onClick={() => orderBy("next")}>Next date</SegmentedControlItem>}
           </SegmentedControl>
           <ColumnsMenu visible={visibleCols} withFit={withFit} onChange={setVisibleCols} />
         </span>
@@ -520,10 +525,17 @@ export function Matches({ applied, view = "review", since }: {
           </Empty>
         )
       ) : (
-        <Table key={order} label={label} data={shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
-          onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
+        <Table key={order} label={label} data={order === "next" ? byNextDate(shown, next) : shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
+          onOpen={(j) => setSelected(j.key)} initialSort={order === "next" ? [] : [{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
-          groupOf={order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
+          groupOf={order === "next" ? (j) => {
+            // A3: Follow-up due, then coming up, then no date; the header says how many and the row order says which first.
+            const d = next.get(j.key);
+            const id = d?.group ?? "none";
+            const count = shown.filter((row) => (next.get(row.key)?.group ?? "none") === id).length;
+            const label = id === "due" ? "Follow-up due" : id === "soon" ? "Coming up" : "No date yet";
+            return { id, label, jewel: id === "due", detail: `${n(count)} ${count === 1 ? "application" : "applications"}` };
+          } : order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
             // R4: New since your last check, then Earlier, still to review.
             const fresh = Boolean(j.found && Date.parse(j.found) > Date.parse(since));
             const id = fresh ? "since" : "earlier";

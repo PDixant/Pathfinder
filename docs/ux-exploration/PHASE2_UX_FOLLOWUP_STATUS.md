@@ -8,7 +8,7 @@ Agent handoff file, updated after each batch. Branch `claude/phase2-ux-followup`
 | A2 Settings deep links | done | `settingsTarget()` in `settings/chrome.tsx`; tests `test_settings_deep_links_open_their_section` |
 | A1 Connection rows | done | `settings/connections.tsx`; states are Not set up / Key saved, not checked / Found on this computer |
 | A6 Usage this month, Advanced | done | Usage is a Connections section; Advanced holds the settings file tools (removed from the Settings header) |
-| A3 Applications next-date, Board show more | next | |
+| A3 Applications next-date, Board show more | done | `screens/jobs/nextDate.ts` from /api/pipeline lists; Board BATCH = 8, urgent first; Applications order remembered separately (`applicationsOrder`) |
 | A4 Skills disclosure | pending | |
 | A7 Full-window first run | pending | |
 | A8 Misc gaps | pending | |

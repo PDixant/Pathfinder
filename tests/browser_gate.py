@@ -1604,3 +1604,63 @@ def test_connections_rows_say_what_is_known(apps, pages):
         page.set_viewport_size({"width": width, "height": 800})
         nav.get_by_role("link", name=re.compile("^Connections")).click()
         assert page.locator(".conn-row").first.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), width
+
+
+def _many_applications(page, count=20):
+    """Fictional applications for ordering and lane tests: the fixture's one application, copied with new keys."""
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        base = next(j for j in rows if j.get("title") == CLOSED)
+        made = []
+        for i in range(count):
+            j = dict(base, key=f"fixture-app-{i:02d}", title=f"Fixture application {i:02d}", company=f"Fixture Co {i % 7}",
+                     status="Applied", open=True, applied=f"2026-11-{(i % 27) + 1:02d}T12:00:00Z")
+            made.append(j)
+        rows.extend(made)
+        return route.fulfill(response=resp, json=body)
+
+    def pipeline(route):
+        resp = route.fetch()
+        body = resp.json()
+        body["follow_up_after_days"] = 14
+        body["follow_ups"] = [{"key": "fixture-app-03", "company": "Fixture Co 3", "title": "Fixture application 03", "kind": "application", "days": 20},
+                              {"key": "fixture-app-07", "company": "Fixture Co 0", "title": "Fixture application 07", "kind": "application", "days": 30}]
+        body["waiting"] = [{"key": "fixture-app-05", "company": "Fixture Co 5", "title": "Fixture application 05", "kind": "application", "days": 10},
+                           {"key": "fixture-app-09", "company": "Fixture Co 2", "title": "Fixture application 09", "kind": "application", "days": 2},
+                           {"key": "fixture-app-11", "company": "Fixture Co 4", "title": "Fixture application 11", "kind": "application", "days": "bad"}]
+        body["follow_up_count"] = 2
+        return route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+    page.route("**/api/pipeline", pipeline)
+
+
+def test_applications_next_date_order_and_board_batches(apps, pages):
+    """A3: Next date puts due follow-ups first (most overdue first), then coming up (soonest first), then no date;
+    a bad date is ignored. The Board shows 8 cards a lane with Show N more and Show fewer, and keeps the full count."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _many_applications(page)
+    app.open(page)
+    _nav(page, "Applications").click()
+    _apps_tab(page, "List").click()
+    page.get_by_role("button", name="Next date").click()
+    titles = page.locator("table.data tbody tr[tabindex] button.job-title").all_inner_texts()
+    assert titles[:4] == ["Fixture application 07", "Fixture application 03", "Fixture application 05", "Fixture application 09"], titles[:6]
+    groups = page.locator("table.data tbody tr.group-row, table.data tbody tr[class*='group']").all_inner_texts()
+    assert any("Follow-up due" in g for g in groups) and any("Coming up" in g for g in groups) and any("No date yet" in g for g in groups), groups
+    page.reload()
+    expect(page.get_by_role("button", name="Next date")).to_have_attribute("aria-pressed", "true")  # remembered
+    _apps_tab(page, "Board").click()
+    lane = page.locator(".board-col").filter(has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(lane.locator(".col-head .num")).to_have_text("21")  # the fixture's own application plus 20 copies
+    expect(lane.locator(".pcard")).to_have_count(8)
+    expect(lane.locator(".pcard").first).to_contain_text("Fixture application 07")  # most overdue first
+    lane.get_by_role("button", name=re.compile(r"^Show 8 more")).click()
+    expect(lane.locator(".pcard")).to_have_count(16)
+    lane.get_by_role("button", name=re.compile(r"^Show 5 more")).click()
+    expect(lane.locator(".pcard")).to_have_count(21)
+    expect(lane.get_by_role("button", name=re.compile(r"^Show \d+ more"))).to_have_count(0)
+    lane.get_by_role("button", name="Show fewer").click()
+    expect(lane.locator(".pcard")).to_have_count(8)
