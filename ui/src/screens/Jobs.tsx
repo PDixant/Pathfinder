@@ -112,7 +112,7 @@ function SinceStrip({ summary, previous }: { summary: Summary; previous: string 
   const elsewhere = [
     interested ? <button key="i" type="button" className="text-button" onClick={() => go("jobs", { view: "interested" })}>{n(interested)} interested</button> : null,
     needsYou ? <button key="a" type="button" className="text-button" onClick={() => go("applications", { view: "list", group: "needs-you" })}>{n(needsYou)} {needsYou === 1 ? "application needs" : "applications need"} you</button> : null,
-    issues ? <button key="c" type="button" className="text-button" onClick={() => go("companies")}>{n(issues)} {issues === 1 ? "company" : "companies"} could not be read</button> : null,
+    issues ? <button key="c" type="button" className="text-button" onClick={() => go("companies", { problems: "1" })}>{n(issues)} {issues === 1 ? "company" : "companies"} could not be read</button> : null,
   ].filter(Boolean);
   const join = (parts: React.ReactNode[]) => parts.flatMap((part, i) => (i ? [<span key={`s${i}`} aria-hidden="true"> · </span>, part] : [part]));
   if (toReview === 0) {
