@@ -87,7 +87,7 @@ export function News({ releases, brief, limit = 99 }: { releases: Release[]; bri
 /** What changed: the news when there is some, else the plain list of changes. */
 function WhatChanged({ u, brief, limit }: { u: UpdateInfo; brief?: boolean; limit?: number }) {
   if (u.news?.length) return <News releases={u.news} brief={brief} limit={limit} />;
-  const shown = u.changes.slice(0, 5);
+  const shown = brief ? u.changes.slice(0, 5) : u.changes;
   if (!shown.length) return <p className="hint">Small fixes.</p>;
   return (
     <ul className="update-list">
@@ -203,6 +203,33 @@ export function UpdateNotice() {
 
 /** Settings: the version you have, what's new, and the Update button. */
 export function UpdatesPanel() {
+  const release = useQuery({
+    queryKey: ["current-release"], queryFn: () => api<Release | null>("news/current"), staleTime: Infinity,
+  });
+  const date = release.data?.date;
+  return (
+    <>
+      <UpdateStatus />
+      <section className="card settings-section" aria-labelledby="sec-update-history">
+        <h2 id="sec-update-history">Update history</h2>
+        {release.isPending ? <p className="hint">Loading release notes…</p>
+          : release.data?.items.length ? (
+            <>
+              <p className="hint">Installed release{date && <> · <time dateTime={date}>
+                {new Date(date + "T00:00:00").toLocaleDateString(undefined, { dateStyle: "long" })}
+              </time></>}</p>
+              <News releases={[release.data]} />
+            </>
+          ) : <p className="hint">Release notes for this version are unavailable.</p>}
+        <div className="card-foot">
+          <External href={`${REPO_URL}/releases`}>View previous updates on GitHub</External>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function UpdateStatus() {
   const client = useQueryClient();
   const update = useUpdate();
   const apply = useApplyUpdate();

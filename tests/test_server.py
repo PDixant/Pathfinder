@@ -1028,6 +1028,10 @@ def test_whats_new_shows_once_after_an_update(client):
     assert "1.7.0" in [r["version"] for r in client.get("/api/news").json()["news"]]
     client.post("/api/news/seen")
     assert client.get("/api/news").json()["news"] == []
+    installed = client.get("/api/news/current").json()
+    assert installed == first["news"][0]
+    assert installed["items"] and installed["date"]
+    assert client.get("/api/news").json()["news"] == []
 
 
 def test_a_repeating_log_line_is_kept_once():
