@@ -127,8 +127,10 @@ export type Run = {
 export type Summary = {
   last_run: string | null;
   last_check: string | null;
-  jobs: { tracked: number; open: number; new_24h: number; matches?: number; applications?: number; open_including_applications?: number; your_matches?: number };
-  companies: { listed: number; enabled: number; results: Record<string, number> };
+  jobs: { tracked: number; open: number; new_24h: number; matches?: number; applications?: number; open_including_applications?: number; your_matches?: number;
+    /** Dec 2026 redesign (08 §3.4): one rule per count, read by every badge. */
+    to_review?: number; interested?: number; needs_you?: number; new_since_seen?: number | null; last_seen?: string | null };
+  companies: { listed: number; enabled: number; results: Record<string, number>; issues?: number };
   postings: { total: number; open: number };
   usage: {
     month: string;
@@ -142,6 +144,8 @@ export type Summary = {
 };
 
 export type Job = {
+  /** open, closed, or unknown when its company could not be read last time */
+  availability?: "open" | "closed" | "unknown";
   /** who to write to there; null until the company is looked up */
   recruiter: ({ state: "found"; by_name: boolean; looked_up: boolean } & Pick<ContactPerson, "name" | "position" | "email" | "kind" | "verification" | "executive" | "source">)
     | { state: "none" } | { state: "looking" } | null;

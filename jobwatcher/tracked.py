@@ -315,6 +315,9 @@ def _set_applied_date(job, value):
         raise ValueError("Applied date cannot be in the future.")
     if not is_application(job):
         raise ValueError("Mark the job applied before changing its date.")
+    found = parse_date(job.get("found"))
+    if found and when < found - dt.timedelta(days=60):
+        raise ValueError("Applied date is more than 60 days before Pathfinder found this job.")
     job["applied"] = when.isoformat()
     changed = parse_date(job.get("status_changed"))
     if job.get("status") == "Applied" and (changed is None or changed > when):

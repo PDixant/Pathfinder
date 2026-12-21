@@ -133,3 +133,10 @@ def test_an_application_never_moves_back_to_interested(cfg):
     with pytest.raises(ValueError):
         tracked.edit_job(cfg, "a", {"status": "Interested"})
     assert tracked.load_jobs(cfg)["a"]["status"] == "Applied"
+
+
+def test_applied_date_not_long_before_the_job_was_found(cfg):
+    tracked.add_job(cfg, "a", _job("a", status="Applied", applied="2026-12-20T09:00:00+00:00"))
+    with pytest.raises(ValueError):
+        tracked.edit_job(cfg, "a", {"applied": "2026-09-01"})
+    assert tracked.edit_job(cfg, "a", {"applied": "2026-11-01"})["applied"].startswith("2026-11-01")

@@ -18,7 +18,7 @@ from .runstate import CLOCKS, clocks
 from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
-from .counts import issue_count, match_counts, needs_you_count, new_since, your_matches_count
+from .counts import FAILED_RESULTS, issue_count, match_counts, needs_you_count, new_since, your_matches_count
 from .filters import find_close_matches, level_for
 from .spreadsheet import csv_text
 from . import analytics
@@ -299,6 +299,7 @@ def register(app, ctx):
     def jobs(request: Request):
         cfg = config_or_fail()
         scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in files.company_rows(cfg)}
+        unread = {name for name, c in files.state().get("companies", {}).items() if c.get("result") in FAILED_RESULTS}
         tracked = listing_jobs(cfg)
         years_rules = Rules(cfg)
         found, history, opened, ranks = ranked(cfg, tracked)
@@ -340,6 +341,8 @@ def register(app, ctx):
                 "level": j.get("level", ""), "stack": j.get("stack") or [], "provider": j.get("provider", ""),
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
+                # D5: open, but its company's last read failed, so Pathfinder cannot say it is still posted.
+                "availability": ("closed" if not j.get("open") else "unknown" if j.get("company") in unread else "open"),
                 "catchup": bool(j.get("catchup")),
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
                 **({"application_recorded": True} if j.get("application_recorded") else {}),
