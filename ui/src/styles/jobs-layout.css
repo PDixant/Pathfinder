@@ -52,3 +52,16 @@
 .jobs-workspace[data-layout] th.col-title, .jobs-workspace[data-layout] td.col-title { min-width: 220px; }
 /* Decide holds the stage, Interested, Applied, Skip and Move on one line. */
 .jobs-workspace[data-layout] th.col-decide, .jobs-workspace[data-layout] td.col-decide { width: 320px !important; min-width: 320px; }
+
+/* R5a/R5b: the end of a review. A heading, one line, and what still waits elsewhere. */
+.review-done { margin: var(--s5) 0 var(--s7); max-width: 720px; }
+.review-done-title { font: 400 36px/44px var(--font-display); color: var(--text); letter-spacing: -0.005em; }
+.review-done-detail { margin-top: var(--s3); font: 400 15px/22px var(--font-sans); color: var(--text-secondary); }
+.review-done-card { margin-top: var(--s5); padding: var(--s4) var(--s5); border-radius: var(--r-m, 8px);
+  background: var(--surface); box-shadow: 0 0 0 1px var(--line-hair); }
+.review-done-eyebrow { font: 500 11px/16px var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
+.review-done-card ul { list-style: none; margin: var(--s3) 0 0; padding: 0; }
+.review-done-card li { display: flex; align-items: center; justify-content: space-between; gap: var(--s5);
+  padding: var(--s3) 0; font: 400 14px/20px var(--font-sans); color: var(--text); }
+.review-done-card li + li { border-top: 1px solid var(--line-hair); }
+.since-strip:not(.is-done) { padding: var(--s3) var(--s4); border-radius: var(--r-m, 8px); box-shadow: 0 0 0 1px var(--line-hair); }

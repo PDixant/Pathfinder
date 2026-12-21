@@ -201,9 +201,12 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   return chips;
 }
 
-export function Matches({ applied, view = "review" }: { applied: boolean; view?: "review" | "interested" }) {
+export function Matches({ applied, view = "review", since }: {
+  applied: boolean; view?: "review" | "interested" | "skipped"; since?: string | null;
+}) {
   const interestedView = !applied && view === "interested";
-  const label = applied ? "Applied jobs" : interestedView ? "Interested" : "To review";
+  const skippedView = !applied && view === "skipped";
+  const label = applied ? "Applied jobs" : interestedView ? "Interested" : skippedView ? "Skipped" : "To review";
   // R2-06: at 1100 px and below (and beside the job panel) Found and Region fold into Filters (n), so the toolbar keeps one row
   const narrowWindow = useMediaQuery("(max-width: 1100px)");
   const jobs = useJobs();
@@ -249,8 +252,9 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
     const all = jobs.data ?? [];
     if (applied) return all.filter((j) => isApplication(j.status, j.applied, j.application_recorded) || j.key === picked);
     if (interestedView) return all.filter((j) => j.status === "Interested" || decidedHere.has(j.key) || j.key === picked);
+    if (skippedView) return all.filter((j) => j.status === "Skipped" || decidedHere.has(j.key) || j.key === picked);
     return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
-  }, [jobs.data, applied, interestedView, picked, decidedHere]);
+  }, [jobs.data, applied, interestedView, skippedView, picked, decidedHere]);
   const shown = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
     const cutoff = Date.now() - 5 * 86_400_000;
@@ -270,7 +274,7 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
       if (filters.workplace && j.workplace !== filters.workplace) return false;
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
-      if (!interestedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
+      if (!interestedView && !skippedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
         && j.found && Date.parse(j.found) < cutoff) return false;
       if (filters.found === "run" && !fromRun(j.found, lastRun)) return false;
       if (filters.found === "day" && !withinDay(j.found)) return false;
@@ -509,7 +513,14 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
         <Table key={order} label={label} data={shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
           onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
-          groupOf={order === "found" ? (j) => {
+          groupOf={order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
+            // R4: New since your last check, then Earlier, still to review.
+            const fresh = Boolean(j.found && Date.parse(j.found) > Date.parse(since));
+            const id = fresh ? "since" : "earlier";
+            const count = shown.filter((row) => Boolean(row.found && Date.parse(row.found) > Date.parse(since)) === fresh).length;
+            const at = new Date(since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+            return { id, label: fresh ? `New since ${at}` : "Earlier, still to review", jewel: fresh, detail: n(count) };
+          } : order === "found" ? (j) => {
             const id = foundGroup(j.found, lastRun);
             const group = FOUND_GROUPS.find((item) => item.id === id)!;
             const count = shown.filter((row) => foundGroup(row.found, lastRun) === id).length;

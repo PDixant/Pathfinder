@@ -29,7 +29,7 @@ function useLastSeen() {
 }
 
 /** Jobs: To review, Interested, Close matches, All saved postings (Dec 2026 redesign). */
-export function JobsScreen({ view }: { view: "jobs" | "close" | "interested" }) {
+export function JobsScreen({ view }: { view: "jobs" | "close" | "skipped" }) {
   const summary = useSummary();
   const previous = useLastSeen();
   const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
@@ -41,12 +41,12 @@ export function JobsScreen({ view }: { view: "jobs" | "close" | "interested" }) 
           ? <p className="page-meta jobs-windows">No runs yet. Check Search setup and your resume, then press Run now. The first check reads every watched company.</p>
           : <PostedWindows />}
         <JobsTabs view={view} yourMatches={summary.data ? n(summary.data.jobs.to_review ?? yourMatchesCount(summary.data) ?? 0) : ""}
-          interested={summary.data?.jobs.interested ? n(summary.data.jobs.interested) : ""}
           closeMatches={close.data ? n(close.data.jobs.length) : ""} />
       </header>
       <hr className="character" style={{ marginBottom: 24 }} />
-      {view === "jobs" && summary.data?.last_run && <SinceStrip summary={summary.data} previous={previous} />}
-      {view === "close" ? <CloseMatches /> : <Matches applied={false} view={view === "interested" ? "interested" : "review"} />}
+      {view === "jobs" && summary.data && (summary.data.last_run || (summary.data.jobs.to_review ?? 0) > 0)
+        && <SinceStrip summary={summary.data} previous={previous} />}
+      {view === "close" ? <CloseMatches /> : <Matches applied={false} view={view === "skipped" ? "skipped" : "review"} since={previous} />}
     </>
   );
 }
@@ -74,14 +74,14 @@ type CloseMatch = {
 };
 
 /** R2-12: the same underline tabs as Applications and Stats (R2 02 draws Jobs with underline tabs). */
-function JobsTabs({ view, yourMatches, interested = "", closeMatches }: {
-  view: "jobs" | "close" | "all" | "interested"; yourMatches: string; interested?: string; closeMatches: string;
+function JobsTabs({ view, yourMatches, closeMatches }: {
+  view: "jobs" | "close" | "all" | "skipped"; yourMatches: string; closeMatches: string;
 }) {
   return (
     <Tabs label="Jobs views" active={view} onPick={(id) => go("jobs", id === "jobs" ? {} : { view: id })} items={[
       { id: "jobs", label: NAV.yourMatches, count: yourMatches },
-      { id: "interested", label: "Interested", count: interested },
       { id: "close", label: "Close matches", count: closeMatches },
+      { id: "skipped", label: "Skipped" },
       { id: "all", label: NAV.allPostings },
     ]} />
   );
@@ -110,32 +110,48 @@ function SinceStrip({ summary, previous }: { summary: Summary; previous: string 
   const needsYou = jobs.needs_you ?? 0;
   const issues = summary.companies.issues ?? 0;
   const elsewhere = [
-    interested ? <button key="i" type="button" className="text-button" onClick={() => go("jobs", { view: "interested" })}>{n(interested)} interested</button> : null,
+    interested ? <button key="i" type="button" className="text-button" onClick={() => go("applications", { view: "list", group: "interested" })}>{n(interested)} interested, not applied</button> : null,
     needsYou ? <button key="a" type="button" className="text-button" onClick={() => go("applications", { view: "list", group: "needs-you" })}>{n(needsYou)} {needsYou === 1 ? "application needs" : "applications need"} you</button> : null,
     issues ? <button key="c" type="button" className="text-button" onClick={() => go("companies", { problems: "1" })}>{n(issues)} {issues === 1 ? "company" : "companies"} could not be read</button> : null,
   ].filter(Boolean);
   const join = (parts: React.ReactNode[]) => parts.flatMap((part, i) => (i ? [<span key={`s${i}`} aria-hidden="true"> · </span>, part] : [part]));
+  const sinceTime = previous ? new Date(previous).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  const waiting = [
+    needsYou ? { k: "a", text: `${n(needsYou)} ${needsYou === 1 ? "application needs" : "applications need"} you`, label: "Open Applications",
+      go: () => go("applications", { view: "list", group: "needs-you" }) } : null,
+    interested ? { k: "i", text: `${n(interested)} interested ${interested === 1 ? "job" : "jobs"} to prepare`, label: "Prepare",
+      go: () => go("applications", { view: "list", group: "interested" }) } : null,
+    issues ? { k: "c", text: `${n(issues)} ${issues === 1 ? "company" : "companies"} could not be read`, label: "Fix",
+      go: () => go("companies", { problems: "1" }) } : null,
+  ].filter((x): x is { k: string; text: string; label: string; go: () => void } => Boolean(x));
+  const done = (title: string, detail: string, earlier: number) => (
+    <section className="review-done" aria-label="Review status">
+      <h2 className="review-done-title">{title}</h2>
+      <p className="review-done-detail">{detail}</p>
+      {(waiting.length > 0 || earlier > 0) && (
+        <div className="review-done-card">
+          <p className="review-done-eyebrow">Still waiting, if you have time</p>
+          <ul>
+            {waiting.map((w) => <li key={w.k}><span>{w.text}</span><button type="button" className="text-button" onClick={w.go}>{w.label}</button></li>)}
+            {earlier > 0 && <li><span>{n(earlier)} earlier {earlier === 1 ? "job" : "jobs"} you have not decided on</span>
+              <button type="button" className="text-button" onClick={() => document.querySelector<HTMLElement>('table[aria-label="To review"] tbody tr[tabindex]')?.focus()}>Review earlier</button></li>}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
   if (toReview === 0) {
-    return (
-      <section className="since-strip is-done" aria-label="Review status">
-        <p className="since-title">Nothing to review</p>
-        <p className="since-detail">Every job found so far has a decision. The next run adds new ones here.{elsewhere.length ? " " : ""}{join(elsewhere)}</p>
-      </section>
-    );
+    return done("Nothing to review", "Every job found so far has a decision. The next run adds new ones here.", 0);
   }
   if (fresh === 0 && previous) {
-    return (
-      <section className="since-strip is-done" aria-label="Review status">
-        <p className="since-title">You are through everything new</p>
-        <p className="since-detail">{n(toReview)} earlier {toReview === 1 ? "job is" : "jobs are"} still undecided below.{elsewhere.length ? " " : ""}{join(elsewhere)}</p>
-      </section>
-    );
+    return done("You are through everything new", `Nothing new since ${sinceTime}. The new jobs are done, not your search.`, toReview);
   }
   return (
     <section className="since-strip" aria-label="Review status">
       <p className="since-detail">
         {join([
-          <span key="n"><strong className="num">{n(fresh || toReview)}</strong> {fresh ? "new since you last looked" : "to review"}</span>,
+          <span key="t">{previous ? `Since your last check, ${sinceTime}` : "To review"}</span>,
+          <span key="n"><strong className="num">{n(fresh || toReview)}</strong> {fresh ? "new" : "undecided"}</span>,
           ...elsewhere,
         ])}
       </p>
