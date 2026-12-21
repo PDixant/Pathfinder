@@ -121,7 +121,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
-        "Search setup": page.get_by_role("combobox", name="Job titles", exact=True),
+        "Search setup": page.get_by_role("textbox", name="Job titles", exact=True),
     }
 
     def check_width(label):
@@ -438,7 +438,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert imported.value.ok
     expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
     expect(page.get_by_role("button", name="Replace .tex")).to_be_visible()
-    titles = page.get_by_role("combobox", name="Job titles", exact=True)
+    titles = page.get_by_role("textbox", name="Job titles", exact=True)
     with page.expect_response(_response("settings/preview", "POST")) as preview:
         titles.fill("Fixture developer")
         titles.press("Enter")
@@ -803,25 +803,24 @@ def test_active_filters_stay_visible(apps, pages):
 def test_jobs_text_contrast_and_density(apps, pages):
     """Rendered ink stays readable in light, dark, and Sandhyā, and density tokens still apply."""
     app = apps()
-    page = pages(app)
-    app.open(page)
-    _nav(page, "Jobs").click()
-    expect(page.get_by_role("table", name="To review")).to_be_visible()
-    # Theme swaps animate color. Sample the settled ink, not a frame in the middle.
-    page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
     samples = (
         ("light", "screen", 7, 4.5),
         ("dark", "screen", 7, 4.5),
         ("dark", "sandhya", 7, 4.5),
     )
     for theme, paint, primary, secondary in samples:
-        page.evaluate("""([theme, paint]) => {
-          const root = document.documentElement;
-          root.setAttribute("data-theme", theme);
-          root.setAttribute("data-theme-choice", theme);
-          root.setAttribute("data-paint-choice", paint);
-        }""", [theme, paint])
+        # Seed the persisted appearance before opening the page. App's startup
+        # query reapplies those preferences, so direct DOM overrides can race it.
+        app.api("appearance", "PUT", json={"theme": theme, "paint": paint})
+        page = pages(app)
+        app.open(page)
+        expect(page.get_by_role("table", name="To review")).to_be_visible()
+        # Sample settled ink, not a frame in a theme transition.
+        page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
         expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        expect(page.locator("html")).to_have_attribute("data-theme-choice", theme)
+        expect(page.locator("html")).to_have_attribute("data-paint-choice", paint)
+        page.evaluate("() => document.fonts.ready.then(() => true)")
         reading = page.evaluate(CONTRAST_SAMPLE)
         _require_contrast(reading["heading"], primary, f"{paint} {theme} heading")
         _require_contrast(reading["header"], secondary, f"{paint} {theme} column header")
@@ -1056,17 +1055,25 @@ def test_sidebar_and_section_navigation(apps, pages, theme):
         page.locator(".nav-rail-toggle").click()
 
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
-    items = page.locator(".settings-rail-item")
-    expect(items).to_have_count(5)
+    category = page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies"))
+    category.click()
+    # Connections also has five items. Wait for the new route, not the old list.
+    expect(category).to_have_attribute("aria-current", "page")
+    items = page.locator('.settings-nav-sections[aria-label="Sections in Finding companies"] .settings-rail-item')
+    expect(items).to_have_text(["Web search", "Search builder", "Your searches", "Open company lists", "Careers websites"])
+    for target in ("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites"):
+        expect(page.locator("#" + target)).to_be_visible()
+    page.evaluate("() => document.fonts.ready.then(() => true)")
     bottom = page.locator(".topbar").evaluate("e => e.getBoundingClientRect().bottom")
     for fraction in (0, 0.5, 1):
         page.locator(".content").evaluate("(e, f) => e.scrollTop = f * (e.scrollHeight - e.clientHeight)", fraction)
-        assert items.first.bounding_box()["y"] >= bottom
+        expect(items.first).to_be_visible()
+        box = items.first.evaluate("e => {const r = e.getBoundingClientRect(); return {y: r.y, height: r.height};}")
+        assert box["height"] > 0 and box["y"] >= bottom, (fraction, box, bottom)
         expect(items.last).to_be_in_viewport(ratio=1)
     for index, target in enumerate(("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites")):
         items.nth(index).click()
-        y = page.locator("#" + target).bounding_box()["y"]
+        y = page.locator("#" + target).evaluate("e => e.getBoundingClientRect().y")
         assert bottom <= y < 800, (target, y)
     page.set_viewport_size({"width": 1340, "height": 220})
     items.first.focus()
@@ -1347,14 +1354,31 @@ def test_reduced_motion_jumps_without_animation(apps, pages):
     page = pages(app, (1340, 640))
     app.open(page)
     trace = """async () => { const c = document.querySelector('.content'); const before = c.scrollTop; const seen = [];
-      document.querySelector('.settings-rail-item:last-of-type, .settings-rail button:last-child').click();
+      document.querySelector('.settings-rail[aria-label="Sections in Search setup"] .settings-rail-item:last-child').click();
       for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); seen.push(Math.round(c.scrollTop)); }
       const end = seen[seen.length - 1]; return { moved: end !== before, between: new Set(seen.filter(v => v !== before && v !== end)).size }; }"""
     for reduce, expect_between in (("reduce", False), ("no-preference", True)):
         page.emulate_media(reduced_motion=reduce)  # changed while the app is open: read at the moment of the jump
         _nav(page, "Search setup").click()
-        page.locator(".settings-rail-item").first.wait_for()
-        page.evaluate("document.querySelector('.content').scrollTo(0, 0)")
+        expect(page.get_by_role("textbox", name="Job titles", exact=True)).to_be_visible()
+        expect(page.locator("#order-extras")).to_be_visible()
+        expect(page.get_by_role("button", name="More matching options", exact=True)).to_be_visible()
+        # The rail renders before the settings data. Stabilize the loaded layout and
+        # reset instantly so late content/scroll anchoring isn't mistaken for animation.
+        page.evaluate("""async () => {
+            await document.fonts.ready;
+            const c = document.querySelector('.content');
+            c.scrollTo({top: 0, behavior: 'instant'});
+            let previous = '', stable = 0;
+            for (let i = 0; i < 120 && stable < 5; i++) {
+                await new Promise(r => requestAnimationFrame(r));
+                const target = document.querySelector('#order-extras').getBoundingClientRect();
+                const now = [c.scrollHeight, c.scrollTop, target.top, target.height].join(',');
+                stable = now === previous ? stable + 1 : 0;
+                previous = now;
+            }
+            if (stable < 5 || c.scrollTop !== 0) throw new Error('Settings layout did not settle at the top');
+        }""")
         result = page.evaluate(trace)
         assert result["moved"], result
         assert (result["between"] > 0) == expect_between, (reduce, result)
@@ -1395,7 +1419,7 @@ def test_toasts_and_save_bar_centre_on_the_page_with_the_rail(apps, pages):
         with page.expect_response(_response("jobs", "PATCH")):
             toast.get_by_role("button", name="Undo").click()
         _nav(page, "Search setup").click()
-        combo = page.get_by_role("combobox", name="Job titles", exact=True)
+        combo = page.get_by_role("textbox", name="Job titles", exact=True)
         combo.fill("Fixture developer")
         combo.press("Enter")
         expect(page.locator(".save-bar")).to_be_visible()
@@ -1558,6 +1582,101 @@ def test_empty_views_say_what_belongs_there(apps, pages):
     expect(page.get_by_text("Nothing marked Interested", exact=True)).to_be_visible()
     page.get_by_role("button", name="Open To review").click()
     expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
+
+
+@pytest.mark.parametrize("size", ["phone", "desktop"])
+def test_list_field_entry_width_and_tag_alignment(apps, pages, size):
+    """A growing list never takes width from the entry row; add/remove keep existing list semantics."""
+    app = apps()
+    page = pages(app, SIZES[size])
+    app.open(page)
+    _nav(page, "Search setup").click()
+    field = page.locator(".list-field").filter(has=page.get_by_role("button", name="Copy Job titles", exact=True))
+    titles = field.get_by_role("textbox", name="Job titles", exact=True)
+    add = field.get_by_role("button", name="Add to Job titles", exact=True)
+    tags = field.locator(".list-field-tag")
+
+    field.get_by_role("button", name="Edit as text", exact=True).click()
+    # Base UI's enclosing FieldLabel can supply the accessible name of the
+    # replacement textarea. Scope to the actual textarea in this list field.
+    editor = field.locator('textarea[data-slot="textarea"]')
+    expect(editor).to_be_visible()
+    expect(editor).not_to_have_value("")
+    editor.fill("")
+    field.get_by_role("button", name="Done", exact=True).click()
+    expect(titles).to_be_visible()
+    expect(tags).to_have_count(0)
+    expect(add).to_be_disabled()
+
+    def geometry():
+        return titles.evaluate("""el => {
+            const input = el.getBoundingClientRect();
+            const editor = el.closest('.list-field-editor').getBoundingClientRect();
+            return {width: input.width, x: input.left - editor.left, y: input.top - editor.top};
+        }""")
+
+    baseline = geometry()
+    assert baseline["width"] > 80, baseline
+    for previous, count in ((0, 1), (1, 10), (10, 30), (30, 100)):
+        titles.fill(", ".join(f"Fixture title {i}" for i in range(previous, count)))
+        if count == 1:
+            titles.press("Enter")
+        else:
+            add.click()
+        expect(tags).to_have_count(count)
+        expect(titles).to_have_value("")
+        expect(titles).to_be_focused()
+        for dimension, expected in baseline.items():
+            assert abs(geometry()[dimension] - expected) <= 1, (size, count, dimension, geometry(), baseline)
+
+    titles.fill("fixture title 0")
+    add.click()
+    expect(tags).to_have_count(100)  # case-insensitive duplicate
+    titles.evaluate("""el => {
+        const data = new DataTransfer();
+        data.setData('text/plain', '"Toronto, Ontario", Fixture pasted');
+        el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+    }""")
+    expect(tags).to_have_count(102)
+    expect(field.get_by_role("button", name="Remove Toronto, Ontario", exact=True)).to_be_visible()
+
+    long_title = "Long" * 80
+    titles.fill(long_title)
+    add.click()
+    expect(tags).to_have_count(103)
+    layout = field.locator(".list-field-tags").evaluate("""list => {
+        const bounds = list.getBoundingClientRect();
+        const center = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+        return [...list.querySelectorAll('.list-field-tag')].every(tag => {
+            const r = tag.getBoundingClientRect();
+            const label = tag.querySelector('.list-field-tag-label');
+            const remove = tag.querySelector('.list-field-tag-remove');
+            const icon = remove.querySelector('svg');
+            return r.right <= bounds.right + 1 && r.left >= bounds.left - 1
+                && Math.abs(center(label) - center(remove)) <= 1
+                && Math.abs(center(icon) - center(remove)) <= 1;
+        });
+    }""")
+    assert layout, (size, "tag overflow or misaligned remove icon")
+
+    for name in ("Fixture title 0", "Fixture title 50", long_title):
+        field.get_by_role("button", name=f"Remove {name}", exact=True).click()
+        expect(field.get_by_role("button", name=f"Remove {name}", exact=True)).to_have_count(0)
+    expect(tags).to_have_count(100)
+    expect(field.get_by_role("button", name="Remove Fixture title 51", exact=True)).to_be_visible()
+
+    # Clicking Add must not race the input's existing commit-on-blur behavior.
+    titles.fill("Fixture last")
+    add.click()
+    expect(tags).to_have_count(101)
+    expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(1)
+    titles.fill("Fixture blur")
+    field.get_by_role("button", name="Copy Job titles", exact=True).focus()
+    expect(field.get_by_role("button", name="Remove Fixture blur", exact=True)).to_have_count(1)
+
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("button", name="Discard", exact=True).click()
+    expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(0)
 
 
 def test_settings_deep_links_open_their_section(apps, pages):
@@ -1765,11 +1884,17 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     page.keyboard.type("s")
     expect(search).to_have_value("s")
     search.fill("")
-    page.get_by_role("button", name="Columns").click()
+    columns = page.get_by_role("button", name="Columns")
+    columns.click()
     expect(page.get_by_role("menu")).to_be_visible()
     page.keyboard.press("s")
     page.keyboard.press("Escape")
+    # The menu is still mounted during its exit transition. The shortcut guard
+    # intentionally blocks keys while a layer exists, even after it is hidden.
+    expect(page.locator('[role="menu"]')).to_have_count(0)
+    expect(columns).to_be_focused()
     row.focus()
+    expect(row).to_be_focused()
     page.keyboard.press("Control+s")
     page.keyboard.press("?")
     dialog = page.get_by_role("dialog", name="Keyboard shortcuts")
@@ -1777,9 +1902,11 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     page.keyboard.press("s")
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
+    expect(page.locator('[aria-modal="true"]')).to_have_count(0)
     page.wait_for_timeout(200)
     assert edits == [], edits
     row.focus()
+    expect(row).to_be_focused()
     with page.expect_response(_response("jobs", "PATCH")):
         page.keyboard.press("s")
     expect(page.locator(".toast").filter(has_text="Skipped")).to_be_visible()
