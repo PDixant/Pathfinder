@@ -244,7 +244,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
   }, [settings.data, current.sections, tab]);
   const showSearches = () => {
     go("settings", { tab: "search" });
-    window.setTimeout(() => document.getElementById("search-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+    window.setTimeout(() => document.getElementById("search-list")?.scrollIntoView({ block: "start" }), 120);
   };
 
   const fieldHay = (sectionTitle: string, tabLabel: string, f: SettingField) =>
@@ -398,7 +398,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             {rail.map((item) => (
               <Button key={item.id} type="button" variant="ghost" size="sm" className="settings-rail-item"
                 aria-current={(railPick && rail.some((r) => r.id === railPick) ? railPick : rail[0]?.id) === item.id ? "true" : undefined}
-                onClick={() => { setRailPick(item.id); document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+                onClick={() => { setRailPick(item.id); document.getElementById(item.id)?.scrollIntoView({ block: "start" }); }}>
                 {item.label}
               </Button>
             ))}

@@ -248,7 +248,7 @@ export function Meter({ used, limit, label, note }: { used: number; limit: numbe
  * Does not take focus, so the list keeps its scroll position and a note keeps its caret.
  * Escape closes it unless a menu inside is open (that menu takes the first Escape).
  */
-export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", takeFocus, children }: {
+export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", sheet, takeFocus, children }: {
   open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode;
   /** Buttons in the header, before Close. */
   actions?: ReactNode;
@@ -257,6 +257,8 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
    * wide: the job inspector on Jobs (R2 04), grows up to 648 px and keeps the list at least 400 px wide.
    */
   size?: "standard" | "drawer" | "wide";
+  /** Refit after the Jobs panel switches between fixed sheet and docked layout. */
+  sheet?: boolean;
   /** Move focus into the panel when it opens and give it back when it closes (Companies). */
   takeFocus?: boolean;
   children: ReactNode;
@@ -309,7 +311,7 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
       watch?.disconnect();
       el.style.maxHeight = "";
     };
-  }, [open, title]);
+  }, [open, title, sheet]);
   if (!open) return null;
   return (
     <aside className={`quick-view${size === "standard" ? "" : ` is-${size}`}`} aria-label="Details" ref={panel} tabIndex={takeFocus ? -1 : undefined}>
