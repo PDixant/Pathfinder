@@ -71,7 +71,6 @@ export function Analytics() {
   const d = q.data;
   const pipeline = usePipeline();
   const p = pipeline.data;
-  const matches = d?.funnel.find((b) => b.label === "Matches")?.value ?? 0;
   return (
     <>
       <div className="an-head">
@@ -93,7 +92,8 @@ export function Analytics() {
             {/* R2 16: matches, applications, replies and follow-ups. Good or Strong rides on Open matches; postings
                 opened stay in the funnel and in Your usage. Every number comes from the tracker; none are estimated. */}
             <Tile label="Open matches" value={d.totals.open_matches} ratio={[`${n(d.totals.good)} Good or Strong`, ratioOf(d.totals.good, d.totals.open_matches, "of open")].filter(Boolean).join(", ")} />
-            <Tile label="Applied" value={d.totals.applied} ratio={ratioOf(d.totals.applied, matches, "of matches")} />
+            {/* P-09: every application record, repeat postings included, the same number as the Board */}
+            <Tile label="Applied" value={d.totals.applied} ratio="every posting you applied to" />
             {p && <Tile label="Heard back" value={p.heard_back}
               ratio={p.response_rate == null ? null : `${p.response_rate}% of applications`} />}
             {p && <Tile label="Follow-ups due" value={p.follow_ups.length} ratio={p.follow_ups.length ? null : "None today"} />}

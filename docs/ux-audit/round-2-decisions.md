@@ -49,8 +49,7 @@ Every number below was traced to its source on the demo data (90 tracked posting
 | **Still New** | Applications board link | Snapshot, any date | Open, status New, folded (`Pipeline.tsx`) | 14 (was 40 before folding) |
 | **Open matches** | Stats tile | Snapshot, any date | Open, status New or Old, not an application, folded (`analytics.build`; same as `counts.match_counts["open"]`) | 25 |
 | **Shortlisted** | Applications board | Snapshot | Open jobs whose AI fit verdict is Apply (`pipeline_stats.fit.APPLY`); 0 without an AI key | 0 |
-| **Applied** | Applications board | Lifetime | Every posting with an application status (Applied, Interviewing, Offer, Rejected) or an application date (`tracked.is_application`), not folded | 18 |
-| **Applied** | Stats tile and funnel | Lifetime | Postings with status Applied, Interviewing, Offer or Rejected, **folded** (`analytics.build`) | 16 |
+| **Applied** | Applications board, Stats tile and funnel | Lifetime | Every application record: a posting with an application status (Applied, Interviewing, Offer, Rejected) or an application date (`tracked.is_application`). Repeat postings are **not** folded, because each application is something you did. One function: `counts.applications_count` | 18 |
 | **Heard back** | Applications board, Stats | Lifetime | Applications now Interviewing, Offer or Rejected (`pipeline_stats`) | 6 |
 
 Why they disagreed:
@@ -58,7 +57,7 @@ Why they disagreed:
 - The board's "40 still New" counted repeat postings; that was a defect against the folding rule and is fixed (14).
 - "Shortlisted 0" is the AI Apply verdict, not the Shortlisted status. The name is kept (an earlier tested decision); its note now reads "open, AI fit says Apply".
 
-**Open decision for Dox (P-09, not changed):** Applied is 18 on the board and 16 on Stats because Stats folds repeat postings and the board does not. An application is an action on a posting, so the recommendation is to count every posting applied to (18) in both places, which means changing `analytics.build`. Left as is until Dox agrees.
+**P-09, decided:** Applied counts every application record, repeat postings included, on the Board and on Stats (18 in the demo). Both read `counts.applications_count`; a test checks that the Board, Stats tile, Stats funnel and `match_counts` agree. Matches still fold repeats.
 
 ## Round 2 implementation updates
 
@@ -67,4 +66,4 @@ Why they disagreed:
 | D-03 | Retired by R2-05. Between 721 and 1180 px the Settings tabs stay on one row and scroll sideways; the active tab is scrolled into view. Phone widths keep the wrapped rows so every tab stays in view. |
 | D-04 | Narrowed by R2-17. The screen paint now tints only the page content, so Run now and the top bar stay blue on every screen. A paint the person picks in Appearance still applies to the whole window. |
 | D-12 | Kept after the R2-11 review. Figma's `Tag/New` is a dark 20 px pill; on almost every row it would add more weight than the current quiet label, and the label is what four browser tests read for the row status. Dropping it would save about 34 px of the Decide column, which R2-06 already recovered by folding Found and Region into Filters below 1100 px. |
-| P-09 | Still open: Applied 18 (Board) against 16 (Stats). Recommendation: count every posting applied to, so 18 in both places, which needs a change in `analytics.build`. |
+| P-09 | Decided by Dox: count every application record, repeats included, so Board and Stats both show 18. Done in a follow-up change. |
