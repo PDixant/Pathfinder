@@ -19,7 +19,7 @@ from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
 from .counts import FAILED_RESULTS, issue_count, match_counts, needs_you_count, new_since, your_matches_count
-from .filters import find_close_matches, level_for
+from .filters import find_close_matches, level_for, review_inventory_page
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, outreach_app, referrals
@@ -378,6 +378,32 @@ def register(app, ctx):
                                       skip=skipped, ranker=ranker)
             off = turned_off_companies(cfg)
             return {"jobs": [row for row in rows if row.get("company") not in off]}
+        finally:
+            store.close()
+
+    @app.get("/api/review-inventory")
+    def review_inventory(offset: int = 0, limit: int = 100):
+        """Explain saved open postings, without contacting providers."""
+        cfg = config_or_fail()
+        path = db_path(cfg)
+        if not path.exists():
+            return {"jobs": [], "page_counts": {}, "total_open": 0, "scanned": 0,
+                    "offset": max(0, offset), "next_offset": None}
+        from .store import PostingStore
+        store = PostingStore(path, cfg.get("keep_postings_days", 5))
+        try:
+            db = connect(cfg)
+            try:
+                raw = get_meta(db, "close_matches_skipped", "[]")
+                skipped = json.loads(raw) if raw else []
+                if not isinstance(skipped, list):
+                    skipped = []
+            except ValueError:
+                skipped = []
+            finally:
+                db.close()
+            return review_inventory_page(store, files.jobs(cfg), Rules(cfg), dt.datetime.now(dt.timezone.utc),
+                                         offset=offset, limit=limit, disabled=turned_off_companies(cfg), skipped=skipped)
         finally:
             store.close()
 

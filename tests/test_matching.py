@@ -279,3 +279,30 @@ def test_stack_gate_uses_shared_skill_aliases_without_substring_matches():
     assert rules.stack_for("Frontend Developer", "ReactJS, TS and JavaScript; C++") == ["React", "TypeScript"]
     rules = Rules(_cfg(stack_keywords=["React.js", "TS"]))
     assert rules.stack_for("Frontend Developer", "React and TypeScript") == ["React.js", "TS"]
+
+
+def test_review_inventory_preserves_pending_multi_miss_and_older_jobs(tmp_path):
+    from jobwatcher.filters import review_inventory_page
+    rules = Rules(_cfg(titles_include=["Frontend Developer"], titles_exclude=["Sales"], stack_keywords=["React"],
+                       resume={"skills": ["React", "TypeScript"], "min_skills": 2}))
+    store = PostingStore(tmp_path / "review.db")
+    try:
+        base = {"locations": ["Toronto, ON"], "posted": NOW - dt.timedelta(days=30), "url": "https://example.test/jobs"}
+        jobs = [dict(base, key="older", title="Frontend Developer", text="React and TypeScript"),
+                dict(base, key="multi", title="UI Specialist", text="React"),
+                dict(base, key="pending", title="Unverified job title", locations=[], text=None),
+                dict(base, key="excluded", title="Sales Manager", text="React and TypeScript")]
+        store.save_board("fixture", "Acme", "test", jobs, NOW, True, False)
+        page = review_inventory_page(store, {}, rules, NOW, limit=2)
+        assert page["total_open"] == 4 and page["next_offset"] == 2 and page["scanned"] == 2
+        page2 = review_inventory_page(store, {}, rules, NOW, offset=page["next_offset"], limit=2)
+        results = {j["key"]: j for j in page["jobs"] + page2["jobs"]}
+        assert results["older"]["outcome"] == "eligible"
+        assert results["multi"]["outcome"] == "review"
+        assert {r["code"] for r in results["multi"]["reasons"]} >= {"title", "resume"}
+        assert results["pending"]["outcome"] == "pending"
+        assert results["excluded"]["outcome"] == "excluded"
+        assert page2["next_offset"] is None
+        assert sum(page["page_counts"].values()) + sum(page2["page_counts"].values()) == 4
+    finally:
+        store.close()

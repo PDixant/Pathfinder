@@ -133,6 +133,13 @@ class PostingStore:
             (stamp, stamp),
         ).fetchall()
 
+    def open_inventory_page(self, offset=0, limit=100):
+        """Stable order for a live page of saved open rows."""
+        return self.db.execute(
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+            " text IS NOT NULL AS has_text FROM postings WHERE open=1"
+            " ORDER BY first_seen DESC, key LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+
     def posting(self, key):
         return self.db.execute(
             "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"

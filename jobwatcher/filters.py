@@ -228,21 +228,24 @@ def _work_reject(rules, title, locations, text):
     return None
 
 
-def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False):
+def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False, *, review=False):
     """Every check for one posting: first fail, all misses, pending text, and a match if it fits.
     catchup: the first time a newly readable company is shown, older postings still count."""
     misses = []
     title = r["title"]
     if not rules.title_ok(title):
-        return {"code": "title", "detail": title, "match": None, "misses": [("title", title)],
-                "pending": False, "hard": True}
+        if not review or rules.skipped_title(title):
+            return {"code": "title", "detail": title, "match": None, "misses": [("title", title)],
+                    "pending": False, "hard": True}
+        if title != "Unverified job title":
+            misses.append(("title", title))
     posted = parse_date(r["posted"])
     appeared = posted or (None if r["baseline"] and not catchup else parse_date(r["first_seen"]))
-    if appeared is None:
+    if appeared is None and not review:
         return {"code": "undated", "detail": None, "match": None, "misses": [("undated", None)],
                 "pending": False, "hard": True}
-    older = now - appeared > max_age or (window_start and appeared < window_start)
-    if older and not catchup:
+    older = bool(appeared and (now - appeared > max_age or (window_start and appeared < window_start)))
+    if older and not catchup and not review:
         return {"code": "old", "detail": appeared, "match": None, "misses": [("old", appeared)],
                 "pending": False, "hard": True}
     locations = json.loads(r["locations"] or "[]")
@@ -252,7 +255,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
                 "pending": False, "hard": True}
     region = rules.region_for(locations)
     text = text_of(r["key"]) if r["has_text"] else None
-    pending = text is None and (rules.require_stack or rules.min_skills > 0)
+    pending = text is None and (review or rules.require_stack or rules.min_skills > 0)
     if not region:
         remote = (not kept) or any(_REMOTE.search(l) for l in kept)
         misses.append(("region", locations))
@@ -272,10 +275,10 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if rules.min_skills > 0 and len(skills) < rules.min_skills:
         misses.append(("resume", skills))
     years = years_required(text)
-    if rules.skip_too_many_years and rules.years_hard(years):
+    if not review and rules.skip_too_many_years and rules.years_hard(years):
         return {"code": "years", "detail": years, "match": None, "misses": misses + [("years", years)],
                 "pending": False, "hard": True}
-    if rules.skip_too_many_years and rules.too_many_years(years):
+    if (review or rules.skip_too_many_years) and rules.too_many_years(years):
         misses.append(("years", years))
     blocked = _work_reject(rules, title, locations, text)
     if blocked:
@@ -466,6 +469,46 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
                     "rank": rank, "described": text is not None})
     out.sort(key=lambda n: ((n.get("rank") or {}).get("score") or 0, n["appeared"]), reverse=True)
     return out[:cap]
+
+
+def review_inventory_page(store, tracked, rules, now, *, offset=0, limit=100, disabled=(), skipped=()):
+    """Bounded page of all saved open rows with explicit review outcomes.
+
+    The main review cohort remains precise. Offset is over the live inventory,
+    not a top-N candidate cap. No network calls or data changes.
+    """
+    disabled, skipped = set(disabled), set(skipped)
+    offset, limit = max(0, offset), max(1, min(200, limit))
+    rows = store.open_inventory_page(offset, limit)
+    texts = store.texts_of([r["key"] for r in rows if r["has_text"]])
+    jobs = []
+    counts = Counter()
+    for r in rows:
+        key = r["key"]
+        report = inspect_posting(r, texts.get, rules, now, rules.max_age, review=True)
+        reasons = [{"code": code, "text": why_not(code, detail, rules, rules.max_age)}
+                   for code, detail in report["misses"]]
+        if key in tracked:
+            outcome = "tracked"
+        elif r["company"] in disabled or key in skipped:
+            outcome = "excluded"
+            reasons.append({"code": "user_choice", "text": "Company disabled or candidate skipped by you"})
+        elif report["hard"]:
+            outcome = "excluded"
+        elif report["pending"] or r["title"] == "Unverified job title":
+            outcome = "pending"
+        elif report["match"]:
+            outcome = "eligible"
+        else:
+            outcome = "review"
+        counts[outcome] += 1
+        jobs.append({"key": key, "company": r["company"], "title": r["title"], "provider": r["provider"],
+                     "url": r["url"], "locations": json.loads(r["locations"] or "[]"), "posted": r["posted"],
+                     "first_seen": r["first_seen"], "outcome": outcome, "reasons": reasons,
+                     "described": bool(r["has_text"])})
+    total = store.counts()[1]
+    return {"jobs": jobs, "page_counts": dict(counts), "total_open": total, "scanned": len(rows),
+            "offset": offset, "next_offset": offset + len(rows) if rows and offset + len(rows) < total else None}
 
 
 def unacted(job):

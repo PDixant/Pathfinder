@@ -20,3 +20,8 @@ The first slice does not claim the entire three-phase program is implemented. No
 
 ## Third slice — retain open posting descriptions
 - Scan runner retains untracked open descriptions within a default 64 MiB compressed budget. Tracked descriptions are exempt, closed rows keep configured age retention, and keep_days=0 preserves unlimited retention. Low-level callers retain legacy age policy unless opting in. Added regression test; CI pending. Budget is not yet configurable; automatic re-enrichment of every evicted older posting remains outstanding.
+
+## Fourth slice — review inventory API
+- Added /api/review-inventory: bounded pages (up to 200 rows) of all saved open postings with tracked, eligible, review, pending and excluded outcomes, reasons from the shared evaluator, page counts and continuation. Old postings and multiple soft misses are visible in this API, with explicit vetoes retained. Legacy To review and Close matches remain unchanged pending UI integration. Live offset pagination is not a fixed scan snapshot. Added fixture tests; CI pending.
+
+Still outstanding: source registry, general durable provider pagination, typed fetch outcomes, structured geography/authorization, full candidate queue UI, configurable storage budget, opt-in endpoint discovery and actual source repair, runtime recall baseline, full stage ledger. No release or claim of complete rollout.
