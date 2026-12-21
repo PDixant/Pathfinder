@@ -7,6 +7,7 @@ so you can see why a company's jobs can't be read.
 """
 from __future__ import annotations
 
+from . import acquisition as _acq
 from .base import *  # noqa: F401,F403
 
 ORACLE = re.compile(r"https://([\w.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/([a-z]{2}(?:-[A-Z]{2})?)/sites/([\w-]+)")
@@ -191,23 +192,30 @@ def _date(value):
 # ----------------------------------------------------------------- Amazon
 def amazon(careers):
     jobs = {}
-    for term in SETTINGS["search_terms"][:6]:
-        for offset in range(0, 300, 100):
+    evidence = _acq.current()
+    terms = SETTINGS["search_terms"]
+    state = evidence.state("amazon-terms", careers) if evidence else {}
+    start = state.get("start", 0) % max(1, len(terms))
+    state["start"] = (start + 6) % max(1, len(terms))
+    if evidence:
+        evidence.scope = "keywords"
+    for term in (terms[start:] + terms[:start])[:6]:
+        def page(offset, term=term):
             data = get_json("https://www.amazon.jobs/en/search.json",
                             {"base_query": term, "result_limit": 100, "offset": offset, "sort": "recent"})
-            batch = (data or {}).get("jobs") or []
-            for j in batch:
-                jid = str(j.get("id_icims") or j.get("id") or "")
-                if not jid:
-                    continue
-                place = j.get("normalized_location") or j.get("location") or ""
-                text = "\n\n".join(html_to_text(j.get(f) or "") for f in
-                                   ("description", "basic_qualifications", "preferred_qualifications") if j.get(f))
-                jobs[jid] = {"key": f"amazon:{jid}", "title": j.get("title", ""), "locations": [place] if place else [],
-                             "url": "https://www.amazon.jobs" + (j.get("job_path") or f"/en/jobs/{jid}"),
-                             "posted": _date(j.get("posted_date")), "text": text or None}
-            if len(batch) < 100:
-                break
+            return (data.get("jobs"), data.get("hits")) if isinstance(data, dict) else None
+
+        scan = scan_recent(page, lambda _: None, lambda j: j.get("id_icims") or j.get("id"),
+                           100, max_pages=3, scope=("amazon", term))
+        if scan is None:
+            continue
+        for jid, j in scan[0].items():
+            place = j.get("normalized_location") or j.get("location") or ""
+            text = "\n\n".join(html_to_text(j.get(f) or "") for f in
+                               ("description", "basic_qualifications", "preferred_qualifications") if j.get(f))
+            jobs[jid] = {"key": f"amazon:{jid}", "title": j.get("title", ""), "locations": [place] if place else [],
+                         "url": "https://www.amazon.jobs" + (j.get("job_path") or f"/en/jobs/{jid}"),
+                         "posted": _date(j.get("posted_date")), "text": text or None}
     if not jobs:
         return None
     return result(careers, list(jobs.values()), complete=False,
@@ -228,7 +236,8 @@ def oracle(careers, host, lang, site):
         item = items[0]
         return item.get("requisitionList"), listing_total(item.get("TotalJobsCount"))
 
-    scan = scan_recent(page, lambda _: None, lambda r: r.get("Id"), 200, max_pages=5)
+    scan = scan_recent(page, lambda _: None, lambda r: r.get("Id"), 200, max_pages=5,
+                       scope=("oracle", host, site, lang))
     if scan is None:
         return None
     requisitions, complete, _, _ = scan
@@ -262,7 +271,8 @@ def eightfold(careers, base, domain):
             return None
         return data.get("positions"), listing_total(data.get("count"))
 
-    scan = scan_recent(page, lambda _: None, lambda r: r.get("id"), 100, max_pages=10)
+    scan = scan_recent(page, lambda _: None, lambda r: r.get("id"), 100, max_pages=10,
+                       scope=("eightfold", base, domain))
     if scan is None:
         return None
     positions, complete, _, _ = scan
@@ -294,53 +304,41 @@ def adp(careers, cid, cc, lang):
     public list the page itself loads. Descriptions come one job at a time, only for jobs that
     could match."""
     params = {"cid": cid, "lang": lang, "locale": lang}
-    jobs, seen, skip = [], set(), 0
-    expected, consistent, complete = None, True, False
+    jobs = []
     page_url = ("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"
                 f"?cid={quote(cid)}&ccId={quote(cc)}&lang={quote(lang)}&type=MP&selectedMenuKey=CurrentOpenings")
-    for _ in range(10):
+
+    def page(skip):
         data = get_json(ADP_API, {**params, "$top": 100, "$skip": skip})
         if not isinstance(data, dict):
-            return None if skip == 0 else result(careers, jobs, complete=False)
+            return None
         batch = data.get("jobRequisitions")
         if not isinstance(batch, list):
-            return None if skip == 0 else result(careers, jobs, complete=False)
+            return None
         meta = data.get("meta")
         total = listing_total(meta.get("totalNumber")) if isinstance(meta, dict) else None
-        if total is None or len(batch) > 100:
-            consistent = False
-        elif expected is None:
-            expected = total
-        elif total != expected:
-            consistent = False
-        for j in batch:
-            jid = posting_id(j.get("itemID")) if isinstance(j, dict) else None
-            if jid is None or jid in seen:
-                consistent = False
-                continue
-            seen.add(jid)
-            places = []
-            for loc in j.get("requisitionLocations") or []:
-                name = (loc.get("nameCode") or {}).get("shortName")
-                addr = loc.get("address") or {}
-                where = ", ".join(x for x in (addr.get("cityName"),
-                                              (addr.get("countrySubdivisionLevel1") or {}).get("codeValue"),
-                                              (addr.get("country") or {}).get("codeValue") or addr.get("countryCode"))
-                                  if isinstance(x, str) and x)
-                for p in (where, name):
-                    if p and p not in places:
-                        places.append(p)
-            jobs.append({"key": f"adp:{cid}:{jid}", "title": j.get("requisitionTitle", ""), "locations": list(dict.fromkeys(places)),
-                         "url": f"{page_url}&jobId={quote(str(jid))}", "posted": parse_date(j.get("postDate")),
-                         "text": None, "load_detail": partial(_adp_detail, cid, lang, jid)})
-        skip += len(batch)
-        # A page cap, missing total, or changed/overlapping pages are not proof that
-        # an unseen requisition was removed.
-        if consistent and skip == expected:
-            complete = True
-            break
-        if not batch or (not consistent and len(batch) < 100) or (expected is not None and skip > expected):
-            break
+        return batch, total
+
+    scan = scan_recent(page, lambda _: None, lambda j: j.get("itemID"), 100,
+                       max_pages=10, scope=("adp", cid, cc, lang))
+    if scan is None:
+        return None
+    postings, complete, _, _ = scan
+    for jid, j in postings.items():
+        places = []
+        for loc in j.get("requisitionLocations") or []:
+            name = (loc.get("nameCode") or {}).get("shortName")
+            addr = loc.get("address") or {}
+            where = ", ".join(x for x in (addr.get("cityName"),
+                                          (addr.get("countrySubdivisionLevel1") or {}).get("codeValue"),
+                                          (addr.get("country") or {}).get("codeValue") or addr.get("countryCode"))
+                              if isinstance(x, str) and x)
+            for p in (where, name):
+                if p and p not in places:
+                    places.append(p)
+        jobs.append({"key": f"adp:{cid}:{jid}", "title": j.get("requisitionTitle", ""), "locations": list(dict.fromkeys(places)),
+                     "url": f"{page_url}&jobId={quote(str(jid))}", "posted": parse_date(j.get("postDate")),
+                     "text": None, "load_detail": partial(_adp_detail, cid, lang, jid)})
     return result(careers, jobs, complete=complete)
 
 
@@ -358,44 +356,45 @@ def _page(url):
 
 # ----------------------------------------------------------------- Phenom
 def phenom(careers, base, locale="/us/en"):
-    jobs, seen, start, total = [], set(), 0, None
+    jobs = []
     keywords = (parse_qs(urlparse(careers).query).get("keywords") or [""])[0].strip()
-    tokens = [w for w in re.findall(r"[a-z0-9]+", keywords.lower()) if len(w) > 2]
     body = {
         "lang": "en_global", "deviceType": "desktop", "country": "global",
         "pageName": "search-results", "ddoKey": "refineSearch", "from": 0, "jobs": True,
         "counts": True, "size": 50, "siteType": "external", "keywords": keywords,
         "global": True, "selected_fields": {},
     }
-    scanned = 0
-    for _ in range(20):
+    if keywords and _acq.current():
+        _acq.current().scope = "keywords"
+
+    def page(start):
         data = post_json(f"{base.rstrip('/')}/widgets", {**body, "from": start})
         refine = data.get("refineSearch") if isinstance(data, dict) else None
         batch = ((refine or {}).get("data") or {}).get("jobs") if isinstance(refine, dict) else None
         if not isinstance(batch, list):
-            return None if start == 0 else result(careers, jobs, complete=False)
-        if total is None:
-            total = listing_total(refine.get("totalHits"))
-        for j in batch:
-            jid = posting_id(j.get("jobId") or j.get("reqId")) if isinstance(j, dict) else None
-            if jid is None or jid in seen:
-                continue
-            seen.add(jid)
-            scanned += 1
-            if tokens and not all(tok in json.dumps(j).lower() for tok in tokens):
-                continue
-            loc = j.get("location") or j.get("cityStateCountry") or ""
-            job_url = f"{base.rstrip('/')}{locale}/job/{jid}"
-            jobs.append({
-                "key": f"phenom:{urlparse(base).netloc}:{jid}", "title": j.get("title", ""),
-                "locations": [loc] if loc else [], "posted": _date(j.get("postedDate") or j.get("dateCreated")),
-                "url": job_url, "text": None,
-                "load_detail": partial(_page_detail, job_url),
-            })
-        start += len(batch)
-        if not batch or (total is not None and start >= total) or len(batch) < 50:
-            break
-    complete = total is not None and scanned >= total
+            return None
+        return batch, refine.get("totalHits")
+
+    scan = scan_recent(page, lambda _: None, lambda j: j.get("jobId") or j.get("reqId"), 50,
+                       max_pages=20, scope=("phenom", base, locale, keywords))
+    if scan is None:
+        return None
+    postings, complete, _, _ = scan
+    for jid, j in postings.items():
+        loc = j.get("location") or j.get("cityStateCountry") or ""
+        places = [loc] if isinstance(loc, str) and loc else []
+        for extra in j.get("multi_location") or j.get("locations") or []:
+            name = extra.get("location") if isinstance(extra, dict) else extra
+            if isinstance(name, str) and name and name not in places:
+                places.append(name)
+        job_url = f"{base.rstrip('/')}{locale}/job/{jid}"
+        jobs.append({
+            "key": f"phenom:{urlparse(base).netloc}:{jid}", "title": j.get("title", ""),
+            "locations": places, "posted": _date(j.get("postedDate") or j.get("dateCreated")),
+            "url": job_url, "text": None,
+            "load_detail": partial(_page_detail, job_url),
+        })
+    complete = complete and not keywords
     return result(careers, jobs, complete=complete, partial=not complete, note="Read through Phenom.")
 
 
@@ -418,7 +417,7 @@ def jazzhr(careers, board):
         jobs.append({"key": f"jazzhr:{jid}", "title": title, "locations": [], "url": url,
                      "posted": None, "text": None, "load_detail": partial(_page_detail, url)})
     if jobs or re.search(r"no job openings", text, re.I):
-        return result(careers, jobs, complete=True, note="Read through JazzHR.")
+        return result(careers, jobs, complete=False, partial=True, note="Read through JazzHR.")
     return None
 
 
@@ -438,7 +437,7 @@ def jobvite(careers, slug):
             url = f"https://jobs.jobvite.com{url}"
         jobs.append({"key": f"jobvite:{slug}:{jid}", "title": title, "locations": [], "url": url,
                      "posted": None, "text": None, "load_detail": partial(_page_detail, url)})
-    return result(careers, jobs, complete=True, note="Read through Jobvite.") if jobs else None
+    return result(careers, jobs, complete=False, partial=True, note="Read through Jobvite.") if jobs else None
 
 
 # ----------------------------------------------------------------- Teamtailor
@@ -456,14 +455,15 @@ def teamtailor(careers, host):
             jobs.append({"key": f"teamtailor:{host}:{link}", "title": title, "locations": [],
                          "url": link, "posted": posted, "text": None,
                          "load_detail": partial(_page_detail, link)})
-    return result(careers, jobs, complete=True, note="Read through Teamtailor.") 
+    return result(careers, jobs, complete=False, partial=True, note="Read through Teamtailor.")
 
 
 # ----------------------------------------------------------------- UKG
 def ukg(careers, board):
-    jobs, seen, skip, total = [], set(), 0, None
+    jobs = []
     api = board.rstrip("/") + "/JobBoardView/LoadSearchResults"
-    for _ in range(10):
+
+    def page(skip):
         data = post_json(api, {
             "opportunitySearch": {"Top": 50, "Skip": skip, "QueryString": "",
                                   "OrderBy": [{"Value": "postedDateDesc", "PropertyName": "PostedDate", "Ascending": False}]},
@@ -472,29 +472,26 @@ def ukg(careers, board):
         })
         batch = data.get("opportunities") if isinstance(data, dict) else None
         if not isinstance(batch, list):
-            return None if skip == 0 else result(careers, jobs, complete=False)
-        if total is None:
-            total = listing_total(data.get("totalCount") or data.get("TotalCount"))
-        for j in batch:
-            jid = posting_id(j.get("Id")) if isinstance(j, dict) else None
-            if jid is None or jid in seen:
-                continue
-            seen.add(jid)
-            places = []
-            for loc in j.get("Locations") or []:
-                addr = loc.get("Address") or {}
-                place = ", ".join(x for x in (addr.get("City"), (addr.get("State") or {}).get("Code"),
-                                              (addr.get("Country") or {}).get("Name")) if x)
-                if place:
-                    places.append(place)
-            url = f"{board.rstrip('/')}/OpportunityDetail?opportunityId={jid}"
-            jobs.append({"key": f"ukg:{jid}", "title": j.get("Title", ""), "locations": list(dict.fromkeys(places)),
-                         "posted": parse_date(j.get("PostedDate")), "url": url, "text": None,
-                         "load_detail": partial(_page_detail, url)})
-        skip += len(batch)
-        if not batch or (total is not None and skip >= total) or len(batch) < 50:
-            break
-    complete = total is not None and len(jobs) >= total
+            return None
+        return batch, data.get("totalCount", data.get("TotalCount"))
+
+    scan = scan_recent(page, lambda _: None, lambda j: j.get("Id"), 50,
+                       max_pages=10, scope=("ukg", board))
+    if scan is None:
+        return None
+    postings, complete, _, _ = scan
+    for jid, j in postings.items():
+        places = []
+        for loc in j.get("Locations") or []:
+            addr = loc.get("Address") or {}
+            place = ", ".join(x for x in (addr.get("City"), (addr.get("State") or {}).get("Code"),
+                                          (addr.get("Country") or {}).get("Name")) if x)
+            if place:
+                places.append(place)
+        url = f"{board.rstrip('/')}/OpportunityDetail?opportunityId={jid}"
+        jobs.append({"key": f"ukg:{jid}", "title": j.get("Title", ""), "locations": list(dict.fromkeys(places)),
+                     "posted": parse_date(j.get("PostedDate")), "url": url, "text": None,
+                     "load_detail": partial(_page_detail, url)})
     return result(careers, jobs, complete=complete, partial=not complete, note="Read through UKG.")
 
 
@@ -522,13 +519,18 @@ def paylocity(careers, board):
         jobs.append({"key": f"paylocity:{jid}", "title": j.get("JobTitle", ""),
                      "locations": [loc] if loc else [], "posted": parse_date(j.get("PublishedDate")),
                      "url": url, "text": html_to_text(j.get("Description") or "") or None})
-    return result(careers, jobs, complete=True, note="Read through Paylocity.") if jobs else None
+    return result(careers, jobs, complete=False, partial=True, note="Read through Paylocity.") if jobs else None
 
 
 # ----------------------------------------------------------------- SAP SuccessFactors
 def successfactors(careers, base):
     jobs, seen = [], set()
-    for start in range(0, 250, 25):
+    evidence = _acq.current()
+    progress = evidence.state("sap", base) if evidence else {}
+    start = progress.get("start", 0)
+    if evidence:
+        evidence.scope = "search"
+    for _ in range(10):
         url = f"{base.rstrip('/')}/search/" + (f"?startrow={start}" if start else "")
         page = _page(url)
         if page is None:
@@ -563,8 +565,15 @@ def successfactors(careers, base):
                 jobs.append({"key": f"successfactors:{key}", "title": title, "locations": [],
                              "url": link, "posted": None, "text": None,
                              "load_detail": partial(_page_detail, link)})
-        if batch < 25:
+        if evidence:
+            evidence.page(batch)
+        if batch == 0:
+            progress.clear()
             break
+        start += batch
+        progress["start"] = start
+    if evidence and progress:
+        evidence.continuation = True
     return result(careers, jobs, complete=False, partial=True, note="Read through SAP SuccessFactors.") if jobs else None
 
 
@@ -585,7 +594,7 @@ def recruitee(careers, slug):
         jobs.append({"key": f"recruitee:{slug}:{jid}", "title": j.get("title", ""),
                      "locations": [loc] if loc else [], "posted": posted,
                      "url": url, "text": html_to_text(j.get("description") or "") or None})
-    return result(careers, jobs, complete=True, note="Read through Recruitee.")
+    return result(careers, jobs, complete=False, partial=True, note="Read through Recruitee.")
 
 
 # ----------------------------------------------------------------- Pinpoint
@@ -610,7 +619,7 @@ def pinpoint(careers, slug):
         jobs.append({"key": f"pinpoint:{slug}:{jid}", "title": j.get("title", ""),
                      "locations": [loc] if loc else [], "posted": parse_date(j.get("published_at") or j.get("created_at")),
                      "url": url, "text": text})
-    return result(careers, jobs, complete=True, note="Read through Pinpoint.")
+    return result(careers, jobs, complete=False, partial=True, note="Read through Pinpoint.")
 
 
 # ----------------------------------------------------------------- Comeet
@@ -647,9 +656,9 @@ def comeet(careers, board):
         text_bits = [html_to_text(d.get("value") or "") for d in details if isinstance(d, dict)]
         url = j.get("url_comeet_hosted_page") or j.get("url_active_page") or f"{board.rstrip('/')}/{jid}"
         jobs.append({"key": f"comeet:{jid}", "title": j.get("name", ""),
-                     "locations": [place] if place else [], "posted": parse_date(j.get("time_updated")),
+                     "locations": [place] if place else [], "updated": j.get("time_updated"), "posted": None,
                      "url": url, "text": " ".join(t for t in text_bits if t) or None})
-    return result(careers, jobs, complete=True, note="Read through Comeet.")
+    return result(careers, jobs, complete=False, partial=True, note="Read through Comeet.")
 
 
 # ----------------------------------------------------------------- Dayforce
@@ -658,9 +667,9 @@ def dayforce(careers, board, namespace, site, locale="en-US"):
     token = csrf.get("csrfToken") if isinstance(csrf, dict) else None
     if not token:
         return None
-    jobs, seen, start, total = [], set(), 0, None
-    consistent = True
-    while start < 500:
+    jobs = []
+
+    def page(start):
         LIMITER.wait("jobs.dayforcehcm.com")
         web = session()
         try:
@@ -671,49 +680,40 @@ def dayforce(careers, board, namespace, site, locale="en-US"):
                 headers={"X-CSRF-TOKEN": token, "Accept": "application/json", "Content-Type": "application/json"},
                 timeout=25))
         except requests.RequestException:
-            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
+            _acq.failed("retryable")
+            return None
         if reply.status_code == 429:
+            _acq.failed("rate_limited")
             raise RateLimited("jobs.dayforcehcm.com asked to slow down")
         if reply.status_code >= 400 or "json" not in reply.headers.get("Content-Type", ""):
-            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
+            _acq.http_failure(reply.status_code)
+            return None
         try:
             data = reply.json()
         except ValueError:
-            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
+            return None
         batch = data.get("jobPostings") if isinstance(data, dict) else None
         if not isinstance(batch, list):
-            return None if start == 0 else result(careers, jobs, complete=False, partial=True, note="Dayforce read interrupted; full coverage not verified.")
-        page_total = listing_total(data.get("maxCount"))
-        if page_total is None:
-            page_total = listing_total(data.get("count"))
-        if start == 0:
-            total = page_total
-        elif page_total is not None and page_total != total:
-            consistent = False
-        if len(batch) > 25:
-            consistent = False
-        before = len(seen)
-        for j in batch:
-            jid = posting_id(j.get("jobPostingId")) if isinstance(j, dict) else None
-            if jid is None or jid in seen:
-                consistent = False
-                continue
-            seen.add(jid)
-            locs = []
-            for loc in j.get("postingLocations") or []:
-                place = loc.get("formattedAddress") if isinstance(loc, dict) else loc
-                if place:
-                    locs.append(place)
-            if j.get("hasVirtualLocation"):
-                locs.append("Remote")
-            jobs.append({"key": f"dayforce:{namespace}:{jid}", "title": (j.get("jobTitle") or "").strip(),
-                         "locations": locs, "posted": parse_date(j.get("postingStartTimestampUTC")),
-                         "url": f"{board.rstrip('/')}/jobs/{jid}",
-                         "text": html_to_text(j.get("jobDescription") or "") or None})
-        if not batch or len(seen) == before or (total is not None and len(seen) >= total) or len(batch) < 25:
-            break
-        start += 25
-    complete = consistent and total is not None and len(seen) == total
+            return None
+        return batch, data.get("maxCount")
+
+    scan = scan_recent(page, lambda _: None, lambda j: j.get("jobPostingId"), 25,
+                       max_pages=20, scope=("dayforce", board, namespace, site, locale))
+    if scan is None:
+        return None
+    postings, complete, _, _ = scan
+    for jid, j in postings.items():
+        locs = []
+        for loc in j.get("postingLocations") or []:
+            place = loc.get("formattedAddress") if isinstance(loc, dict) else loc
+            if place:
+                locs.append(place)
+        if j.get("hasVirtualLocation"):
+            locs.append("Remote")
+        jobs.append({"key": f"dayforce:{namespace}:{jid}", "title": (j.get("jobTitle") or "").strip(),
+                     "locations": locs, "posted": parse_date(j.get("postingStartTimestampUTC")),
+                     "url": f"{board.rstrip('/')}/jobs/{jid}",
+                     "text": html_to_text(j.get("jobDescription") or "") or None})
     return result(careers, jobs, complete=complete, partial=not complete,
                   note="Read through Dayforce." if complete else "Read through Dayforce; full coverage not verified.")
 
