@@ -25,9 +25,9 @@
 .stack-bar:hover button > span { opacity: 0.45; }
 .stack-bar:hover button:hover > span { opacity: 1; }
 .stack-bar span.tone-error { background: var(--st-error); box-shadow: none; }
-.legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin: var(--s4) 0 0; padding: 0; }
+.legend { list-style: none; display: flex; flex-wrap: wrap; justify-content: flex-start; text-align: left; gap: var(--s2) var(--s4); margin: var(--s3) 0 0; padding: 0; }
 .legend button, .legend span.item {
-  display: inline-flex; align-items: center; gap: var(--s3); height: 32px; padding: 0; border: 0; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: var(--s3); height: 32px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
   font: 400 14px/20px var(--font-sans); color: var(--text-secondary);
 }
 .legend span.item { cursor: default; }

@@ -528,7 +528,7 @@ export function Matches({ applied, view = "review", since }: {
           } : undefined} />
       )}
       </div>
-      <QuickView size="wide" open={Boolean(job)} onClose={close} title={job?.title ?? ""}
+      <QuickView size="wide" sheet={geometry.sheet} open={Boolean(job)} onClose={close} title={job?.title ?? ""}
         sub={job ? [job.company, job.region, job.posted ? `posted ${ago(job.posted)}` : `found ${ago(job.found)}`].join(" · ") : null}
         foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => editStatus(job.key, changes)}
           onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}

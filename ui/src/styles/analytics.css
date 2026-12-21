@@ -2,9 +2,9 @@
    Fills use semantic colours. Sumi's dark accent is paper, so these bars do not use it. */
 .an-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin: 0 0 var(--s8); }
 .an-ratio { display: block; margin-top: var(--s1); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
-.an-section { margin: var(--s8) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
-.an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
-.an-card { display: grid; gap: var(--s3); align-content: start; min-width: 0;
+.an-section { margin: var(--s7) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
+.an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.an-card { display: grid; gap: var(--s2); align-content: start; min-width: 0; padding: var(--s5); container-type: inline-size;
   --an-strong: var(--positive); --an-tier: var(--info); --an-fair: var(--caution); --an-weak: var(--steel);
   --an-count: var(--info); --an-total: color-mix(in srgb, var(--steel) 70%, var(--surface)); }
 .an-card.wide { grid-column: 1 / -1; }
@@ -16,16 +16,22 @@
 .an-columns .week-bar { position: relative; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--an-count); overflow: hidden; }
 .an-columns .week-bar.is-yield { background: var(--an-total); }
 .an-columns .week-good { position: absolute; left: 0; right: 0; bottom: 0; background: var(--an-strong); }
-.an-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); margin: 0;
+.an-legend { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; text-align: left; gap: var(--s1) var(--s3); margin: 0;
   font: 400 12px/16px var(--font-sans); color: var(--text-tertiary); }
 .an-swatch { display: inline-block; width: 12px; height: 8px; margin-right: var(--s2); border-radius: 0 2px 2px 0;
   vertical-align: -1px; background: var(--an-count); }
 .an-swatch.is-yield { background: var(--an-strong); }
 .an-swatch.is-total { background: var(--an-total); }
 .hbars { display: grid; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
-.hbars li { display: grid; grid-template-columns: minmax(96px, 34%) 1fr auto; gap: var(--s3); align-items: center; cursor: default; }
-.hbar-label { font: 400 14px/18px var(--font-sans); color: var(--text-secondary); overflow-wrap: anywhere; } /* wraps to two lines instead of cutting off (UI-019) */
-.hbar-track { position: relative; height: 12px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 35%, transparent); }
+.hbars li { display: grid; grid-template-columns: minmax(0, clamp(96px, 25%, 200px)) minmax(0, 1fr) auto; gap: var(--s3); align-items: center; cursor: default; }
+.hbars .hbar-label { min-width: 0; text-align: left; justify-self: stretch; font: 400 14px/18px var(--font-sans); color: var(--text-secondary); overflow-wrap: anywhere; }
+.hbar-track { position: relative; min-width: 0; height: 12px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 35%, transparent); }
+/* A narrow card gets readable labels and values above a full-width track, not a squeezed chart. */
+@container (max-width: 360px) {
+  .hbars li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); }
+  .hbar-track { grid-column: 1 / -1; grid-row: 2; }
+  .hbar-value { grid-column: 2; grid-row: 1; }
+}
 .hbar-fill { position: absolute; inset: 0 auto 0 0; height: 100%; border-radius: 0 4px 4px 0; background: var(--an-count);
   transition: opacity var(--quick) var(--glide); }
 .hbar-fill.is-total { background: var(--an-total); }
@@ -38,9 +44,11 @@
 .hbar-value { min-width: 3ch; text-align: right; font: 400 14px/20px var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hbar-value .quiet { font-weight: 400; }
 .an-foot { margin-top: var(--s6); }
+@media (max-width: 1100px) {
+  .an-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 720px) {
   .an-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .an-grid { grid-template-columns: 1fr; }
 }
 
 

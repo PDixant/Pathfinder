@@ -1009,6 +1009,131 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
     expect(page.locator(".shell")).not_to_have_class(re.compile(r"\bis-rail\b"))
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_sidebar_and_section_navigation(apps, pages, theme):
+    app = apps()
+    app.api("appearance", "PUT", json={"theme": theme})
+    page = pages(app)
+    page.emulate_media(reduced_motion="reduce")
+    app.open(page)
+    help_button = _nav(page, "Help")
+    for width in (232, 56):
+        expect(page.locator(".sidenav")).to_have_css("width", f"{width}px")
+        help_button.hover()
+        centers = page.locator(".nav-item > svg").evaluate_all(
+            "icons => icons.map(i => {const r = i.getBoundingClientRect(); return r.x + r.width / 2})")
+        assert len(centers) >= 7 and max(centers) - min(centers) <= 1, centers
+        help_button.press("Enter")
+        expect(page.get_by_role("menuitem", name=re.compile("What's new"))).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(help_button).to_be_focused()
+        page.locator(".nav-rail-toggle").click()
+
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
+    items = page.locator(".settings-rail-item")
+    expect(items).to_have_count(5)
+    bottom = page.locator(".topbar").evaluate("e => e.getBoundingClientRect().bottom")
+    for fraction in (0, 0.5, 1):
+        page.locator(".content").evaluate("(e, f) => e.scrollTop = f * (e.scrollHeight - e.clientHeight)", fraction)
+        assert items.first.bounding_box()["y"] >= bottom
+        expect(items.last).to_be_in_viewport(ratio=1)
+    for index, target in enumerate(("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites")):
+        items.nth(index).click()
+        y = page.locator("#" + target).bounding_box()["y"]
+        assert bottom <= y < 800, (target, y)
+    page.set_viewport_size({"width": 1340, "height": 220})
+    items.first.focus()
+    for _ in range(4):
+        page.keyboard.press("Tab")
+    expect(items.last).to_be_focused()
+    expect(items.last).to_be_in_viewport(ratio=1)
+    page.set_viewport_size({"width": 1180, "height": 800})
+    expect(page.locator(".settings-rail")).to_have_css("position", "static")
+    expect(page.locator(".settings-rail")).to_have_css("overflow-y", "visible")
+
+
+def test_chart_alignment(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _open(page, "Stats")
+    page.locator("button.hbar-label").first.wait_for()
+    for width in (390, 900, 1000, 1280, 1340, 1920, 2560):
+        page.set_viewport_size({"width": width, "height": 850})
+        assert page.evaluate("""() => [...document.querySelectorAll('.an-card, .hbars li, .an-legend')]
+          .every(e => e.scrollWidth <= e.clientWidth + 1)"""), width
+        assert page.locator(".hbars").evaluate_all("""charts => charts.length && charts.every(chart => {
+          const left = chart.getBoundingClientRect().left;
+          const start = chart.querySelector('.hbar-track').getBoundingClientRect().left;
+          return [...chart.children].every(row => {
+            const [label, track, value] = row.children;
+            const bar = track.getBoundingClientRect(), text = label.getBoundingClientRect();
+            return getComputedStyle(label).textAlign === 'left' && Math.abs(text.left - left) < 1 &&
+              Math.abs(bar.left - start) < 1 && bar.width > 0 && text.right <= value.getBoundingClientRect().left &&
+              (bar.top >= text.bottom || (text.width <= 200 && text.right <= bar.left));
+          });
+        })"""), width
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_jobs_panel_frames(apps, pages, motion):
+    app = apps()
+    page = pages(app)
+    page.emulate_media(reduced_motion=motion)
+    app.open(page)
+    title = page.get_by_role("row").filter(has_text=TITLE).locator("button.job-title")
+    title.wait_for()
+    for width in (959, 960, 1340, 1599, 1600, 2560):
+        page.set_viewport_size({"width": width, "height": 900})
+        for opening in (True, False):
+            page.evaluate("""() => {
+              window.samples = [];
+              const sample = () => {
+                const q = s => document.querySelector(s);
+                const rect = s => q(s)?.getBoundingClientRect();
+                const panel = rect('.quick-view'), table = rect('.jobs-workspace table');
+                const row = rect('button.job-title'), content = q('.content');
+                const count = document.querySelectorAll('.jobs-workspace thead th').length;
+                const span = q('.jobs-workspace .job-group td')?.colSpan;
+                samples.push([!!panel, rect('.sidenav').width, table.x, table.width, panel?.width,
+                              row.x, row.y, count, span, content.scrollWidth - content.clientWidth]);
+                window.frame = requestAnimationFrame(sample);
+              };
+              sample();
+            }""")
+            if opening:
+                title.click()
+                panel = page.locator(".quick-view")
+                expect(panel).to_be_visible()
+                if width < 960:
+                    expect(panel).to_have_css("position", "fixed")
+                else:
+                    assert panel.bounding_box()["x"] >= title.bounding_box()["x"] + title.bounding_box()["width"]
+                if motion == "reduce":
+                    expect(panel).to_have_css("animation-name", "none")
+            else:
+                page.keyboard.press("Escape")
+                expect(page.locator(".quick-view")).to_have_count(0)
+            page.wait_for_function("open => samples.filter(s => s[0] === open).length >= 15", arg=opening)
+            frames = page.evaluate("() => { cancelAnimationFrame(frame); return samples }")
+            changed = [f for f in frames if f[0] == opening]
+            assert frames[-len(changed):] == changed
+            assert all(f == changed[-1] for f in changed), (width, opening, changed)
+            assert all((span is None or span == count) and overflow <= 1
+                       for *_, count, span, overflow in changed), changed
+
+    # On resize, the old sheet top must not determine the newly docked panel height.
+    page.set_viewport_size({"width": 959, "height": 850})
+    title.click()
+    expect(panel).to_have_css("position", "fixed")
+    page.set_viewport_size({"width": 960, "height": 850})
+    expect(panel).to_have_css("position", "sticky")
+    assert panel.evaluate("e => e.getBoundingClientRect().bottom <= innerHeight")
+    panel.get_by_role("button", name="Close details").click()
+    expect(panel).to_have_count(0)
+
+
 def test_jobs_panel_geometry_and_no_dead_band(apps, pages):
     """UX-JOBS-001 and 08 §5: P = clamp(440, round8(0.38 × M), 880); the list's cells fill the table, panel open or closed."""
     app = apps()
@@ -1035,7 +1160,7 @@ def test_jobs_panel_geometry_and_no_dead_band(apps, pages):
               return { table: tr.width, used, group: group ? group.getBoundingClientRect().width : null,
                        panel: panel ? panel.getBoundingClientRect().width : 0, nav, scroll: document.querySelector('.content').scrollWidth - document.querySelector('.content').clientWidth };
             }""")
-            assert m["table"] - m["used"] < 2, (width, open_panel, m)  # no dead band
+            assert abs(m["table"] - m["used"]) < 2, (width, open_panel, m)  # no dead band
             if m["group"] is not None:
                 assert abs(m["group"] - m["table"]) < 2, (width, open_panel, m)
             assert m["scroll"] <= 1, (width, open_panel, m)  # no sideways scroll

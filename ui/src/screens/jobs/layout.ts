@@ -75,14 +75,19 @@ export function useJobsGeometry(panelOpen: boolean) {
 
   const list = useRef<HTMLDivElement>(null);
   const [contentWidth, setContentWidth] = useState(1000);
+  // Measure again when the shell commits the forced rail. navWidth already predicts
+  // that width on the preceding render, before the list actually gains the space.
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    const measure = () => setContentWidth(Math.round(el.getBoundingClientRect().width));
+    const measure = () => {
+      const width = Math.round(el.getBoundingClientRect().width);
+      setContentWidth((previous) => previous === width ? previous : width);
+    };
     measure();
     const watch = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     watch?.observe(el);
     return () => watch?.disconnect();
-  }, []);
+  }, [panelOpen, panel, sheet, rail, windowWidth]);
   return { list, panel, sheet, layout: rowLayout(contentWidth), contentWidth, twoColumn: panel >= TWO_COLUMN_PANEL };
 }
