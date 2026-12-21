@@ -15,7 +15,7 @@ pytest.register_assert_rewrite("browser_fixture")
 from browser_fixture import TOKEN
 pytest_plugins = ("browser_fixture",)
 
-ROW = 'table[aria-label="Your matches"] tbody tr[tabindex]'
+ROW = 'table[aria-label="To review"] tbody tr[tabindex]'
 SAMPLES = 5
 BURST_EDITS = 8
 BURST_INTERVAL_MS = 100

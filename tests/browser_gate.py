@@ -130,7 +130,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         if screen in loaded:
             expect(loaded[screen]).to_be_visible()
         if screen == "Jobs":
-            for name, table in (("Your matches", "Your matches"), ("Close matches", None)):
+            for name, table in (("To review", "To review"), ("Close matches", None)):
                 _tab(page, name).click()
                 if table:
                     expect(page.get_by_role("table", name=table)).to_be_visible()
@@ -239,7 +239,7 @@ def test_edit_and_apply_during_scan_then_cancel_and_reconnect(apps, pages):
     offline = page.get_by_text("Reconnecting to the app")
     expect(offline).to_be_hidden(timeout=15000)
     _nav(page, "Jobs").click()
-    matches = page.get_by_role("table", name="Your matches")
+    matches = page.get_by_role("table", name="To review")
     expect(matches.get_by_text(TITLE, exact=True)).to_be_visible()
     expect(matches.get_by_text(OLDER, exact=True)).to_have_count(0)
     page.locator(".run-control").get_by_role("button", name="Run now").click()
@@ -441,7 +441,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     page = pages(app, (1440, 900))
     app.open(page)
     _nav(page, "Jobs").click()
-    matches = page.get_by_role("table", name="Your matches")
+    matches = page.get_by_role("table", name="To review")
     row = matches.get_by_role("row").filter(has_text=TITLE)
     expect(row).to_be_visible()
     expect(page.get_by_text("Mark applied", exact=True)).to_have_count(0)
@@ -476,7 +476,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     page.keyboard.press("k")
     expect(row).to_be_focused()
     page.keyboard.press("/")
-    search = page.get_by_role("searchbox", name="Search your matches")
+    search = page.get_by_role("searchbox", name="Search jobs to review")
     expect(search).to_be_focused()
     page.keyboard.press("a")
     expect(search).to_have_value("a")
@@ -500,7 +500,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     expect(matches).to_be_visible()
     assert scroller.evaluate("el => el.scrollTop") == before
     boxes = page.evaluate("""() => {
-        const tableEl = document.querySelector('table[aria-label="Your matches"]');
+        const tableEl = document.querySelector('table[aria-label="To review"]');
         const viewEl = document.querySelector('.quick-view');
         const table = tableEl.getBoundingClientRect();
         const view = viewEl.getBoundingClientRect();
@@ -682,7 +682,7 @@ def test_status_rest_affordance(apps, pages):
     app.open(page)
     _nav(page, "Jobs").click()
     generation = status_contract()["generation"]
-    matches = page.get_by_role("table", name="Your matches")
+    matches = page.get_by_role("table", name="To review")
     new_row = matches.get_by_role("row").filter(has_text=TITLE)
     expect(new_row).to_be_visible()
     _leave_row(page)
@@ -735,8 +735,8 @@ def test_active_filters_stay_visible(apps, pages):
     generation = filter_contract()["generation"]
     _assert_jobs_toolbars(page, generation)
     _nav(page, "Jobs").click()
-    _tab(page, "Your matches").click()
-    expect(page.get_by_role("searchbox", name="Search your matches")).to_be_visible()
+    _tab(page, "To review").click()
+    expect(page.get_by_role("searchbox", name="Search jobs to review")).to_be_visible()
     expect(page.get_by_text("Last 5 days", exact=True).first).to_be_visible()
     _choose_level(page, "Mid")
     if generation == "legacy":
@@ -776,7 +776,7 @@ def test_jobs_text_contrast_and_density(apps, pages):
     page = pages(app)
     app.open(page)
     _nav(page, "Jobs").click()
-    expect(page.get_by_role("table", name="Your matches")).to_be_visible()
+    expect(page.get_by_role("table", name="To review")).to_be_visible()
     # Theme swaps animate color. Sample the settled ink, not a frame in the middle.
     page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
     samples = (
@@ -854,7 +854,7 @@ def _reveal_triage(row):
 
 def _assert_jobs_toolbars(page, generation):
     labels = (
-        ("Your matches", "Search your matches"),
+        ("To review", "Search jobs to review"),
     )
     for tab, label in labels:
         _tab(page, tab).click()
@@ -1002,3 +1002,62 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
         expect(_nav(page, name)).to_be_visible()  # the name survives in the rail
     _nav(page, "Show labels").click()
     expect(page.locator(".shell")).not_to_have_class(re.compile(r"\bis-rail\b"))
+
+
+def test_jobs_panel_geometry_and_no_dead_band(apps, pages):
+    """UX-JOBS-001 and 08 §5: P = clamp(440, round8(0.38 × M), 880); the list's cells fill the table, panel open or closed."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    table = page.get_by_role("table", name="To review")
+    expect(table).to_be_visible()
+    for width in (1000, 1280, 1340, 1600, 1920, 2560):
+        page.set_viewport_size({"width": width, "height": 900})
+        for open_panel in (False, True):
+            if open_panel:
+                table.get_by_role("row").filter(has_text=TITLE).locator("button.job-title").click()
+                expect(page.locator(".quick-view")).to_be_visible()
+                page.wait_for_timeout(250)
+            m = page.evaluate("""() => {
+              const t = document.querySelector('table[aria-label="To review"]');
+              const tr = t.getBoundingClientRect();
+              const heads = [...t.querySelectorAll('thead th')].filter(th => th.getBoundingClientRect().width > 0);
+              const used = heads.reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+              const group = t.querySelector('tbody tr.job-group td');
+              const panel = document.querySelector('.quick-view');
+              const nav = document.querySelector('.sidenav').getBoundingClientRect().width;
+              return { table: tr.width, used, group: group ? group.getBoundingClientRect().width : null,
+                       panel: panel ? panel.getBoundingClientRect().width : 0, nav, scroll: document.querySelector('.content').scrollWidth - document.querySelector('.content').clientWidth };
+            }""")
+            assert m["table"] - m["used"] < 2, (width, open_panel, m)  # no dead band
+            if m["group"] is not None:
+                assert abs(m["group"] - m["table"]) < 2, (width, open_panel, m)
+            assert m["scroll"] <= 1, (width, open_panel, m)  # no sideways scroll
+            if open_panel:
+                assert m["nav"] == (56 if width < 1600 else 232), (width, m)
+                expected = min(880, max(440, round(0.38 * (width - m["nav"]) / 8) * 8))
+                assert abs(m["panel"] - expected) <= 1, (width, expected, m)
+                page.keyboard.press("Escape")
+                expect(page.locator(".quick-view")).to_have_count(0)
+
+
+def test_interested_is_a_decision_with_its_own_view(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    _nav(page, "Jobs").click()
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    row.hover()
+    with page.expect_response(_response("jobs", "PATCH")) as saved:
+        row.get_by_role("button", name=f"Interested, {TITLE}").click()
+    assert saved.value.ok and saved.value.json()["status"] == "Interested"
+    expect(page.get_by_text(re.compile(r"Press P to prepare it now"))).to_be_visible()
+    expect(row.locator(".status-badge", has_text="Interested")).to_be_visible()  # stays in place this visit
+    _tab(page, "Interested").click()
+    interested = page.get_by_role("table", name="Interested").get_by_role("row").filter(has_text=TITLE)
+    expect(interested).to_be_visible()
+    interested.focus()
+    with page.expect_response(_response("jobs", "PATCH")) as back:
+        page.keyboard.press("u")
+    assert back.value.ok and back.value.json()["status"] == "New"

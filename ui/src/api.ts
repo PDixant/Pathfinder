@@ -330,7 +330,7 @@ export function resultInfo(result: string) {
 
 // ------------------------------------------------------------------ editing
 
-export type JobEdit = Partial<Pick<Job, "status" | "notes" | "outreach">>;
+export type JobEdit = Partial<Pick<Job, "status" | "notes" | "outreach">> & { applied?: string };
 export type JobUndo = {
   group: "status" | "outreach";
   before: Record<string, string | number | boolean | null>;

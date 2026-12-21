@@ -30,7 +30,7 @@ def _nav(page, name: str):
 
 
 def _title_width(page) -> float:
-    cell = page.locator('table[aria-label="Your matches"] th.col-title')
+    cell = page.locator('table[aria-label="To review"] th.col-title')
     cell.wait_for(state="attached")
     width = cell.evaluate("el => el.getBoundingClientRect().width")
     return float(width)
@@ -56,7 +56,7 @@ def measure() -> list[dict]:
                     app.open(page)
                     page.get_by_role("complementary", name="Sidebar").wait_for()
                     _nav(page, "Jobs").click()
-                    page.get_by_role("table", name="Your matches").wait_for()
+                    page.get_by_role("table", name="To review").wait_for()
                     page.get_by_text(TITLE, exact=True).wait_for()
                     for width in WIDTHS:
                         page.set_viewport_size({"width": width, "height": HEIGHT})
