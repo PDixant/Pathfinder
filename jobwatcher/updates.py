@@ -284,6 +284,14 @@ def _check(current, force):
     checked = parse_date(data.get("checked")) if isinstance(data.get("checked"), str) else None
     fresh = (data.get("kind") == how and data.get("current") == current and checked and
              dt.timedelta() <= dt.datetime.now(dt.timezone.utc) - checked < CHECK_EVERY)
+    # A manual pull can change HEAD without changing the release number.
+    if fresh and not force and how == "git":
+        try:
+            _git_upstream()
+            head = _out(git("rev-parse", "--verify", "HEAD"))
+            fresh = bool(head and head == data.get("base_commit"))
+        except UpdateProblem:
+            fresh = False
     if force or not fresh:
         try:
             found = (_check_git() if how == "git" else _check_download() if how == "download"
