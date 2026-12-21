@@ -262,9 +262,13 @@ def _key(cfg=None):
 
 def ollama_base(cfg=None):
     """OpenAI-compatible base URL for Ollama (…/v1)."""
+    from .config import ConfigError
     from .destinations import service_base
     raw = str(((cfg or {}).get("ai") or {}).get("ollama_base") or DEFAULT_OLLAMA_BASE).strip()
-    return service_base(raw, what="The Ollama address", default=DEFAULT_OLLAMA_BASE)
+    try:
+        return service_base(raw, what="The Ollama address", default=DEFAULT_OLLAMA_BASE)
+    except ConfigError as exc:  # saved by an older version, or typed into the settings file
+        raise AIProblem(f"{exc} Change it in Settings, under AI help.") from None
 
 
 def chat_completions_url(cfg=None, provider=None):
@@ -324,7 +328,10 @@ def model_for(cfg, provider=None):
 
 def list_ollama_models(cfg=None, timeout=8):
     """Tags reported by the local Ollama OpenAI-compatible /models endpoint."""
-    base = ollama_base(cfg)
+    try:
+        base = ollama_base(cfg)
+    except AIProblem:
+        return []
     try:
         r = requests.get(f"{base}/models", timeout=timeout, allow_redirects=False)
     except requests.RequestException:
@@ -911,7 +918,10 @@ def test_ollama(cfg=None):
     tag would be used — callers that activate Ollama should persist that pick.
     """
     cfg = cfg or {}
-    base = ollama_base(cfg)
+    try:
+        base = ollama_base(cfg)
+    except AIProblem as exc:
+        return False, str(exc), model_for(cfg, "ollama"), []
     configured = str((cfg.get("ai") or {}).get("model") or "").strip()
     try:
         r = requests.get(f"{base}/models", timeout=8, allow_redirects=False)
@@ -1793,7 +1803,7 @@ def tailor(cfg, key):
             try:
                 pdf_out = folder / f"{stem}.pdf"
                 pdf_out.unlink(missing_ok=True)  # don't treat an old PDF as this compile's output
-                with tempfile.TemporaryDirectory(prefix="pathfinder-tex-") as tmp:
+                with tempfile.TemporaryDirectory(prefix="pathfinder-tex-", ignore_cleanup_errors=True) as tmp:
                     work = Path(tmp)
                     work_tex = work / tex_path.name
                     work_pdf = work / f"{stem}.pdf"

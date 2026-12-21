@@ -54,17 +54,22 @@ UI_DIR = Path(__file__).resolve().parent / "ui_dist"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
-def _allowed_origin(origin):
-    """Allow the app window and the local Vite dev server. Reject every other Origin."""
+DEV_UI_PORT = 5173
+
+
+def _allowed_origin(origin, port=None, dev=False):
+    """Allow the app window (this server's own port) and, with --dev, the local Vite server.
+    Reject every other Origin, including other programs' pages on this computer."""
     try:
         from urllib.parse import urlsplit
         parsed = urlsplit(origin)
+        origin_port = parsed.port
     except ValueError:
         return False
     if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
         return False
     host = (parsed.hostname or "").strip("[]")
-    return host in ALLOWED_HOSTS
+    return host in ALLOWED_HOSTS and (origin_port == port or (dev and origin_port == DEV_UI_PORT))
 
 
 def _content_security_policy(dev=False):
@@ -968,7 +973,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         if host not in ALLOWED_HOSTS:
             return JSONResponse({"detail": "This server only answers the Pathfinder window."}, 403)
         origin = request.headers.get("origin")
-        if origin and not _allowed_origin(origin):
+        if origin and not _allowed_origin(origin, request.url.port, dev):
             return JSONResponse({"detail": "This server only answers the Pathfinder window."}, 403)
         if request.url.path.startswith("/api/"):
             header = request.headers.get("x-token") or ""

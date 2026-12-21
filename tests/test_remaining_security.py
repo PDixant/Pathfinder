@@ -12,7 +12,7 @@ from starlette.requests import Request
 
 from jobwatcher.api_settings import _read_resume_bytes
 from jobwatcher.destinations import ntfy_topic, service_base, settings_path
-from jobwatcher.launch_escape import desktop_exec_arg, shell_quote
+from jobwatcher.launch_escape import desktop_exec_arg, desktop_path, shell_quote
 from jobwatcher.spreadsheet import csv_text
 
 
@@ -71,7 +71,66 @@ def test_launcher_escaping_covers_shell_and_desktop_entries():
     assert shell_quote('/tmp/Path Finder/$HOME') == "'/tmp/Path Finder/$HOME'"
     escaped = desktop_exec_arg('/tmp/Path Finder/$HOME/`x`%"')
     assert escaped.startswith('"') and escaped.endswith('"')
-    assert "%%" in escaped and "\\$" in escaped and "\\`" in escaped and '\\"' in escaped
+    assert "%%" in escaped
+
+
+def _read_desktop_value(value):
+    """What a desktop reads from the file: \\\\ is one backslash, anything unknown is an error."""
+    out, i = [], 0
+    while i < len(value):
+        if value[i] == "\\":
+            out.append({"\\": "\\", "n": "\n", "r": "\r", "t": "\t", "s": " "}[value[i + 1]])
+            i += 2
+        else:
+            out.append(value[i])
+            i += 1
+    return "".join(out)
+
+
+@pytest.mark.parametrize("folder", ["/t/a b", "/t/a$b", "/t/a%b", '/t/a"b', "/t/a`b", "/t/a\\b", "/t/a'b"])
+def test_desktop_entry_values_survive_the_round_trip(folder):
+    import shlex
+
+    argv = shlex.split(_read_desktop_value(desktop_exec_arg(folder)).replace("\\$", "$").replace("\\`", "`"))
+    assert [a.replace("%%", "%") for a in argv] == [folder]
+    assert _read_desktop_value(desktop_path(folder)) == folder
+
+
+def test_a_saved_unsafe_ollama_address_is_explained_not_a_crash():
+    from jobwatcher import ai
+
+    cfg = {"ai": {"ollama_base": "http://192.168.1.20:11434/v1"}}
+    with pytest.raises(ai.AIProblem, match="https"):
+        ai.ollama_base(cfg)
+    assert ai.list_ollama_models(cfg) == []
+    ok, message, _model, ids = ai.test_ollama(cfg)
+    assert not ok and "https" in message and ids == []
+
+
+def test_only_the_apps_own_origin_is_accepted():
+    from jobwatcher.server import _allowed_origin
+
+    assert _allowed_origin("http://127.0.0.1:8765", 8765)
+    assert _allowed_origin("http://localhost:5173", 8765, dev=True)
+    for origin in ("http://localhost:5173", "http://127.0.0.1:9999", "https://evil.example:8765",
+                   "null", "http://localhost:bad"):
+        assert not _allowed_origin(origin, 8765)
+
+
+def test_a_failed_private_write_leaves_nothing_behind(tmp_path, monkeypatch):
+    from jobwatcher import keys
+
+    target = tmp_path / ".env"
+    target.write_text("KEEP=1\n", encoding="utf-8")
+
+    def locked(*_args):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(keys.os, "replace", locked)
+    with pytest.raises(PermissionError):
+        keys.write_private(target, "KEY=secret\n")
+    assert target.read_text(encoding="utf-8") == "KEEP=1\n"
+    assert [p.name for p in tmp_path.iterdir()] == [".env"]
 
 
 def test_company_storage_keeps_formula_text_exact(tmp_path):

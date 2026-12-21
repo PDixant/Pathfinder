@@ -160,7 +160,9 @@ def test_guard(client):
     # A web page that points a made-up host name at 127.0.0.1 (DNS rebinding) is refused.
     assert client.get("/api/summary", headers={"Host": "attacker.example"}).status_code == 403
     assert client.get("/api/summary", headers={"Origin": "https://attacker.example"}).status_code == 403
-    assert client.get("/api/summary", headers={"Origin": "http://localhost:5173"}).status_code == 200
+    # The interface's dev server is let in only with --dev; the app's own page always is.
+    assert client.get("/api/summary", headers={"Origin": "http://localhost:5173"}).status_code == 403
+    assert client.get("/api/summary", headers={"Origin": str(client.base_url).rstrip("/")}).status_code == 200
     page = client.get("/")
     assert page.status_code == 200
     assert "default-src 'self'" in page.headers["content-security-policy"]

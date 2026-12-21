@@ -245,8 +245,7 @@ def write_private(path, text, encoding="utf-8"):
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp = Path(tmp_name)
     try:
-        if os.name == "posix":
-            os.fchmod(fd, 0o600)
+        # mkstemp makes the file 0600 from the start; fdopen owns fd from here and closes it once
         with os.fdopen(fd, "w", encoding=encoding) as handle:
             handle.write(text)
             handle.flush()
@@ -254,10 +253,6 @@ def write_private(path, text, encoding="utf-8"):
         os.replace(tmp, path)
         private_file(path)
     except Exception:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
         tmp.unlink(missing_ok=True)
         raise
 
