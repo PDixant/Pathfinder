@@ -408,9 +408,16 @@ export function Regions({ value, onChange }: { value: RegionValue[]; onChange: (
     [next[i], next[i + by]] = [next[i + by], next[i]];
     onChange(next);
   };
+  // Phase 2 UX: each place shows a one-line summary of its words; the chips open on request (and for a new, empty place).
+  const [openCards, setOpenCards] = useState<Set<number>>(() => new Set());
+  const toggle = (i: number) => setOpenCards((was) => { const next = new Set(was); if (next.has(i)) next.delete(i); else next.add(i); return next; });
   return (
     <div className="regions">
-      {value.map((r, i) => (
+      {value.map((r, i) => {
+        const open = openCards.has(i) || r.match.length === 0;
+        const shown = r.match.slice(0, 6).join(", ");
+        const more = r.match.length - Math.min(6, r.match.length);
+        return (
         <div key={i} className="region-card" style={{ ["--region-color" as string]: hex(r.color || "EDEDED") }}>
           <div className="region-top">
             <Input className="region-name" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
@@ -423,14 +430,27 @@ export function Regions({ value, onChange }: { value: RegionValue[]; onChange: (
               ))}
             </div>
             <div className="region-actions">
-              <Button type="button" variant="ghost" size="sm" disabled={i === 0} onClick={() => move(i, -1)}>Up</Button>
-              <Button type="button" variant="ghost" size="sm" disabled={i === value.length - 1} onClick={() => move(i, 1)}>Down</Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => onChange(value.filter((_, j) => j !== i))}>Remove</Button>
+              <Button type="button" variant="ghost" size="sm" disabled={i === 0} onClick={() => { setOpenCards(new Set()); move(i, -1); }}>Up</Button>
+              <Button type="button" variant="ghost" size="sm" disabled={i === value.length - 1} onClick={() => { setOpenCards(new Set()); move(i, 1); }}>Down</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setOpenCards(new Set()); onChange(value.filter((_, j) => j !== i)); }}>Remove</Button>
             </div>
           </div>
-          <ListField value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name}`} />
+          <div className="region-words">
+            {r.match.length > 0 && (
+              <p className="region-summary">
+                <span className="num">{r.match.length} {r.match.length === 1 ? "word" : "words"}:</span> {shown}{more > 0 && <span className="quiet"> and {more} more</span>}
+              </p>
+            )}
+            {r.match.length > 0 && (
+              <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={`region-words-${i}`} onClick={() => toggle(i)}>
+                {open ? "Done" : "Edit words"}
+              </Button>
+            )}
+          </div>
+          {open && <div id={`region-words-${i}`}><ListField value={r.match} onChange={(match) => update(i, { match })} label={`places for ${r.name}`} /></div>}
         </div>
-      ))}
+        );
+      })}
       <Button type="button" variant="outline" size="sm" style={{ alignSelf: "flex-start" }}
         onClick={() => onChange([...value, { name: "", color: "", match: [] }])}>
         Add a region

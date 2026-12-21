@@ -25,7 +25,7 @@ def _companies_tab(page, name):
 
 def _open(page, where):
     """Old places, reached the new way."""
-    place, view = {"Outreach": ("Applications", "Outreach"), "Stats": ("Applications", "Stats"),
+    place, view = {"Outreach": ("Applications", "Outreach"), "Stats": ("Applications", "(Search and application stats|Stats)"),
                    "Run log": ("Companies", "Activity"), "Found on Google": ("Companies", "Searches"),
                    "All saved postings": ("Jobs", "Everything")}[where]
     _nav(page, place).click()
@@ -60,7 +60,7 @@ def test_updates_show_installed_release_and_history_link(apps, pages):
     page = pages(app)
     app.open(page)
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Updates").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Updates")).click()
     history = page.get_by_role("region", name="Update history")
     expect(history).to_contain_text(release["version"])
     expect(history.get_by_role("listitem")).to_have_text([item["text"] for item in release["items"]])
@@ -165,19 +165,20 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             check_width("Stats")
         check_width(screen)
 
-    tabs = page.locator(".settings-tabs .tab").evaluate_all("""(tabs) => tabs.map(t => {
+    # Phase 2 UX (Option B): one grouped list of Settings categories replaces the tab row.
+    cats = page.locator(".settings-nav .settings-nav-cat").evaluate_all("""(cats) => cats.map(t => {
         const r = t.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 16), r.top + r.height / 2);
         return {
             label: t.textContent.trim(),
             height: Math.round(r.height),
-            inView: r.width > 0 && r.height >= 36 && r.left >= -1 && r.right <= innerWidth + 1,
-            clickable: Boolean(hit && hit.closest(".tab, [data-slot='tabs-tab']")),
+            inView: r.width > 0 && r.height >= 30 && r.left >= -1 && r.right <= innerWidth + 1,
+            clickable: Boolean(hit && hit.closest(".settings-nav-cat")),
         };
     })""")
-    assert len(tabs) == 6, f"Settings tabs missing at {size} width: {tabs}"  # Search setup left; AI and Keys became Connections
-    clipped = [t for t in tabs if not t["inView"] or not t["clickable"]]
-    assert not clipped, f"Settings tabs clipped or not clickable at {size} width: {clipped}"
+    assert len(cats) == 6, f"Settings categories missing at {size} width: {cats}"  # Search setup left; AI and Keys became Connections
+    clipped = [t for t in cats if not t["inView"] or not t["clickable"]]
+    assert not clipped, f"Settings categories clipped or not clickable at {size} width: {clipped}"
 
 
 def test_first_launch_and_persisted_setup(apps, pages):
@@ -188,7 +189,7 @@ def test_first_launch_and_persisted_setup(apps, pages):
     expect(welcome).to_be_visible()
     expect(welcome.get_by_text("Find fresh jobs before everyone else")).to_be_visible()
     welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="Which jobs, and where?")).to_be_visible()
+    expect(welcome.get_by_role("heading", name="What roles are you looking for, and where?")).to_be_visible()
     welcome.get_by_role("button", name="Back").click()
     expect(welcome.get_by_role("heading", name="Find fresh jobs before everyone else")).to_be_visible()
     welcome.get_by_role("button", name="Skip setup").click()
@@ -219,7 +220,7 @@ def test_setup_can_retry_a_failed_save(apps, pages):
     app.open(page)
     welcome = page.get_by_role("dialog", name="Set up Pathfinder")
     welcome.get_by_role("button", name="Get started").click()
-    expect(welcome.get_by_role("heading", name="Which jobs, and where?")).to_be_visible()
+    expect(welcome.get_by_role("heading", name="What roles are you looking for, and where?")).to_be_visible()
     welcome.get_by_role("button", name="Next", exact=True).click()
     expect(welcome.get_by_role("heading", name="Resume, if you have it")).to_be_visible()
     save = welcome.get_by_role("button", name="Save and run the first check")
@@ -649,14 +650,14 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(page.get_by_text("Copied settings as TOML.")).to_be_visible()
 
     _nav(page, "Settings").click()  # Search setup and Settings are separate places now
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
     sites = page.locator(".site-grid-wrap").first
     expect(sites.get_by_role("checkbox", name="Ashby")).to_be_checked()
     expect(sites.get_by_role("checkbox", name="Workday")).not_to_be_checked()
     sites.get_by_role("button", name="Select all").click()
     expect(sites.get_by_role("checkbox", name="Workday")).to_be_checked()
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Appearance").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Appearance")).click()
     expect(page.get_by_role("heading", name="Appearance")).to_be_visible()
     expect(page.locator(".skill-pill")).to_have_count(0)
 
@@ -674,7 +675,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(page.get_by_role("heading", name="Jobs", level=1)).to_be_visible()
 
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
     page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday").click()
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
     _nav(page, "Jobs").click()
@@ -683,7 +684,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     leave.get_by_role("button", name="Leave without saving").click()
     expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
     expect(page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday")).to_be_checked()
 
 
@@ -1044,7 +1045,7 @@ def test_sidebar_and_section_navigation(apps, pages, theme):
         page.locator(".nav-rail-toggle").click()
 
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
     items = page.locator(".settings-rail-item")
     expect(items).to_have_count(5)
     bottom = page.locator(".topbar").evaluate("e => e.getBoundingClientRect().bottom")
@@ -1421,3 +1422,128 @@ def test_closed_and_decided_rows_stay_readable(apps, pages, theme):
     expect(closed_row.locator(".row-state")).to_have_text("Closed")
     closed = page.evaluate(readable, "is-closed")
     assert closed["rows"] >= 1 and closed["faded"] == 0 and closed["worst"] >= 4.5, closed
+
+
+# ---------------------------------------------------------------- Phase 2 UX (goal-first setup, one Settings list)
+def test_search_setup_puts_needed_choices_first(apps, pages):
+    """Titles and places come first and say they are needed; the resume and finer rules follow, closed by default."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _nav(page, "Search setup").click()
+    forms = page.locator(".settings-forms")
+    headings = forms.locator(":scope > section > h2").all_inner_texts()
+    assert [h.split("\n")[0].replace("Needed", "").replace("Optional", "").strip() for h in headings[:3]] == [
+        "What you are looking for", "Where you can work", "Your resume and skills"], headings
+    expect(forms.locator("#sec-jobs .need-tag")).to_have_text("Needed")
+    expect(forms.locator("#sec-places .need-tag")).to_have_text("Needed")
+    expect(forms.locator("#sec-resume .need-tag")).to_have_text("Optional")
+    tops = page.evaluate("() => ['sec-jobs', 'sec-places', 'sec-resume'].map(id => document.getElementById(id).getBoundingClientRect().top)")
+    assert tops == sorted(tops), tops
+    assert tops[0] < 880, "the job titles start on the first screen"
+    extras = page.locator("#order-extras")
+    expect(extras).not_to_have_attribute("open", "")
+    # each place shows its words as one line; the chips open on request and close again
+    card = page.locator(".region-card").first
+    expect(card.locator(".region-summary")).to_contain_text("words:")
+    toggle = card.get_by_role("button", name="Edit words")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+    expect(card.get_by_role("button", name="Done")).to_have_attribute("aria-expanded", "true")
+    expect(card.locator("[data-slot='combobox-chips'], .list-field").first).to_be_visible()
+    # the section list follows the scroll, and a pick puts focus on the section heading
+    page.locator(".content").evaluate("e => e.scrollTop = e.scrollHeight")
+    expect(page.locator(".settings-rail-item[aria-current='true']")).to_have_text("More matching options")
+    page.locator(".settings-rail-item", has_text="Places").click()
+    expect(page.locator("#sec-places")).to_be_focused()
+    expect(page.locator(".settings-rail-item[aria-current='true']")).to_have_text("Places")
+
+
+def test_settings_is_one_grouped_list(apps, pages):
+    """Option B: Settings opens on Connections, one list names every category, and only the open one lists sections."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _nav(page, "Settings").click()
+    nav = page.get_by_role("navigation", name="Settings")
+    expect(nav.get_by_role("link")).to_have_count(6)
+    expect(nav.get_by_role("link", name=re.compile("^Connections"))).to_have_attribute("aria-current", "page")
+    expect(page.locator(".page-head [role='tablist'], .settings-tabs")).to_have_count(0)
+    expect(nav.get_by_role("list", name="Sections in Connections")).to_be_visible()
+    nav.get_by_role("link", name=re.compile("^Runs and alerts")).click()
+    expect(page).to_have_url(re.compile(r"tab=runs"))
+    expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("list", name="Sections in Connections")).to_have_count(0)
+    # searching shows where the hits are, per category
+    page.get_by_label("Search settings").fill("ntfy")
+    expect(nav.get_by_role("link", name=re.compile(r"^Runs and alerts\s*\d+ matching"))).to_be_visible()
+    page.get_by_label("Search settings").fill("")
+    # narrow: one wrapped row of categories, no section list that could scroll away with focus on it
+    page.set_viewport_size({"width": 1000, "height": 700})
+    expect(nav.locator(".settings-nav-sections")).to_be_hidden()
+    expect(nav.get_by_role("link", name=re.compile("^Updates"))).to_be_in_viewport()
+
+
+def test_keyboard_shortcuts_from_help_and_question_mark(apps, pages):
+    """The keys that exist are listed in one dialog, from Help or with ?, never while typing."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    help_button = page.get_by_role("button", name="Help")
+    help_button.click()
+    page.get_by_role("menuitem", name=re.compile("Keyboard shortcuts")).click()
+    dialog = page.get_by_role("dialog", name="Keyboard shortcuts")
+    expect(dialog).to_be_visible()
+    for key in ("Interested", "Applied", "Skip", "Undo the last decision"):
+        expect(dialog.get_by_text(re.compile(key)).first).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(help_button).to_be_focused()
+    search = page.get_by_placeholder("Title, company, place or stack")
+    search.click()
+    page.keyboard.type("?")
+    expect(dialog).to_be_hidden()
+    expect(search).to_have_value("?")
+    search.fill("")
+    page.locator('table[aria-label="To review"] tbody tr[tabindex]').first.focus()
+    page.keyboard.press("?")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+
+
+def test_jobs_panel_puts_the_decision_first(apps, pages):
+    """While a job waits for a decision the footer is the decision; the facts that decide come before the bookkeeping."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    panel = page.locator(".quick-view")
+    expect(panel.get_by_role("button", name="Interested")).to_be_visible()
+    expect(panel.locator(".sheet-foot").get_by_role("button", name="Convert resume")).to_have_count(0)
+    expect(panel.get_by_label(f"Outreach for {TITLE}")).to_have_count(0)
+    about = panel.get_by_role("region", name="About the job")
+    expect(about.locator("dt").first).to_have_text("Pay")
+    more = about.locator("details.more-facts")
+    expect(more).not_to_have_attribute("open", "")
+    more.locator("summary").click()
+    expect(more.get_by_text("Board", exact=True)).to_be_visible()
+    fit = panel.locator(".fit-unset")
+    expect(fit).to_contain_text("Add an AI")
+    expect(fit.get_by_role("button", name="Set up in Settings")).to_be_visible()
+
+
+def test_empty_views_say_what_belongs_there(apps, pages):
+    """An empty decision list explains how jobs get there and links back to To review, not to Run now."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _tab(page, "Skipped").click()
+    expect(page.get_by_text("Nothing skipped", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Open To review")).to_be_visible()
+    expect(page.get_by_role("button", name="Run now", exact=True).locator("visible=true")).to_have_count(1)  # only the top bar's
+    _nav(page, "Applications").click()
+    _apps_tab(page, "Interested").click()
+    expect(page.get_by_text("Nothing marked Interested", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Open To review").click()
+    expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()

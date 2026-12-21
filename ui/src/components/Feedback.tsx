@@ -7,10 +7,12 @@ import { api } from "../api";
 import { toast } from "../live";
 import { External, Icon } from "./bits";
 import { safeWebUrl } from "../weblinks";
+import { Kbd } from "./ui/kbd";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { go } from "../router";
 import { NAV } from "../nav";
 import { useUpdate } from "./Update";
+import { useShortcutsDialog } from "./Shortcuts";
 
 // Report a problem or suggest a feature. Pathfinder holds no GitHub key and posts nothing itself: it
 // opens a new GitHub issue in your browser with everything already written in it, and you press Submit.
@@ -102,6 +104,7 @@ function useFeedbackForm() {
 /** Help: in the sidebar foot (Dec 2026 redesign) as a nav item that opens the menu. */
 export function HelpButton({ inNav = false, active = false, rail = false }: { inNav?: boolean; active?: boolean; rail?: boolean }) {
   const { setOpen, dialog } = useFeedbackForm();
+  const shortcuts = useShortcutsDialog();
   const update = useUpdate();
   const newer = Boolean(update.data?.newer);
   const version = update.data?.version || update.data?.latest?.replace(/^v/, "") || "";
@@ -118,6 +121,10 @@ export function HelpButton({ inNav = false, active = false, rail = false }: { in
           <MenuItem className="shell-menu-item" onClick={() => go("how")}>
             <span className="shell-menu-title">{NAV.how} <span className="nav-new">New</span></span>
             <small>In-app guide</small>
+          </MenuItem>
+          <MenuItem className="shell-menu-item" onClick={shortcuts.open}>
+            <span className="shell-menu-title">Keyboard shortcuts <Kbd>?</Kbd></span>
+            <small>Every key, on one page</small>
           </MenuItem>
           <MenuSeparator />
           <MenuItem className="shell-menu-item" onClick={() => setOpen("problem")}>
@@ -145,6 +152,7 @@ export function HelpButton({ inNav = false, active = false, rail = false }: { in
         </MenuPopup>
       </Menu>
       {dialog}
+      {shortcuts.dialog}
     </div>
   );
 }

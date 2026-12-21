@@ -13,7 +13,7 @@ export const NAV = {
   yourMatches: "To review",
   closeMatches: "Close matches",
   allPostings: "Everything",
-  stats: "Stats",
+  stats: "Search and application stats", // Phase 2 UX (H-02): what the charts are about, kept in Applications
   outreach: "Outreach",
   watching: "Watching",
   findMore: "Find more",

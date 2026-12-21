@@ -104,6 +104,9 @@
   .line-progress.is-sweep > span { animation: none !important; width: 40%; opacity: 0.6; }
   .jewels.is-lit i { animation: none !important; opacity: 1; }
   .is-reading .cell.tone-pending { animation: none !important; }
+  /* Phase 2 UX (M-05): loading marks hold still instead of stopping part-way; their text says what is happening. */
+  .spinner { animation: none !important; border-top-color: var(--line-strong); }
+  .skeleton { animation: none !important; opacity: 0.8; }
 }
 
 /* Settings, Appearance: three choices, each with a small paper-and-ink swatch */
