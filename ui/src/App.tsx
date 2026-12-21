@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, TOKEN } from "./api";
 import { External, Icon, Logo } from "./components/bits";
@@ -10,29 +10,26 @@ import { HelpButton } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
 import { connect, dismissToast, holdToast, onLiveRefresh, releaseToast, setRun, useLive, type RefreshKind } from "./live";
-import { crumbFor, NAV, yourMatchesCount } from "./nav";
-import { useCompanies, useMeta, useSummary } from "./queries";
-import { go, useRoute, type Screen } from "./router";
+import { crumbFor, jobsBadge, NAV, onRailChange, railIsChosen, railState, setRailChosen } from "./nav";
+import { useMeta, useSummary } from "./queries";
+import { go, useRoute, type Place } from "./router";
+import { ApplicationsTabs, CompaniesHead, type CompaniesTab } from "./components/PlaceTabs";
+import { FindingCompanies } from "./screens/FindingCompanies";
 import { Companies } from "./screens/Companies";
-import { Dashboard } from "./screens/Dashboard";
 import { HowPathfinderWorks } from "./screens/HowPathfinderWorks";
 import { JobsScreen, PostingsScreen } from "./screens/Jobs";
 import { FoundOnGoogle } from "./screens/FoundOnGoogle";
-import type { GoogleChecksData } from "./googleChecks";
 import { Settings } from "./screens/Settings";
 import { StatsScreen } from "./screens/Stats";
-import { Outreach, useOutreach } from "./screens/Outreach";
+import { Outreach } from "./screens/Outreach";
 import { Pipeline, usePipeline } from "./screens/Pipeline";
 
 // One paint per screen. Structural is the default; the application journey wears Nori; Settings is ink.
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
-const PAINT: Partial<Record<Screen, string>> = { pipeline: "nori", applied: "nori", outreach: "nori", settings: "sumi" };
-// Every working screen uses the window. Margins shrink with it; the grids stack when it gets narrow.
-const WIDE = new Set<Screen>(["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "companies", "analytics", "activity", "settings", "how", "outreach"]); // R2-15: Outreach uses the shared page width
+const PAINT: Partial<Record<Place, string>> = { applications: "nori", settings: "sumi", setup: "sumi" };
 
-type NavItem = {
-  screen: Screen; label: string; count?: number; due?: number; saved?: number; also?: Screen[]; quiet?: boolean;
-};
+/** A place in the sidebar (08 §7 nav item): a number, a dot, or a warning count, each with an accessible name. */
+type NavItem = { screen: Place; label: string; icon: string; count?: number; dot?: boolean; warn?: number; badgeLabel?: string };
 
 export function App() {
   const route = useRoute();
@@ -40,11 +37,9 @@ export function App() {
   const client = useQueryClient();
   const live = useLive();
   const summary = useSummary();
-  const companies = useCompanies();
   const meta = useMeta();
-  const outreach = useOutreach();
-  const pipeline = usePipeline();
-  const googleChecks = useQuery({ queryKey: ["google-checks"], queryFn: () => api<GoogleChecksData>("search/checks"), staleTime: 30_000 });
+  usePipeline(); // keeps follow-ups warm for Applications
+  const rail = useSyncExternalStore(onRailChange, railState);
   const setup = useQuery({ queryKey: ["setup"], queryFn: () => api<{ needed: boolean; companies: number }>("setup") });
   const [welcomed, setWelcomed] = useState(false);
   const content = useRef<HTMLElement>(null);
@@ -128,31 +123,30 @@ export function App() {
     );
   }
 
-  const due = pipeline.data?.follow_ups.length ?? 0;
-  const groups: { label: string; items: NavItem[] }[] = [
-    { label: "", items: [
-      { screen: "dashboard", label: NAV.today },
-      { screen: "jobs", label: NAV.jobs, count: yourMatchesCount(summary.data), also: ["close"] },
-      { screen: "google", label: NAV.google, saved: googleChecks.data?.checks.length },
-      { screen: "pipeline", label: NAV.applications, due: due || undefined, also: ["applied"] },
-      { screen: "outreach", label: NAV.outreach,
-        count: outreach.data?.companies.filter((c) => ["to_write", "follow_up", "drafts"].includes(c.stage)).length || undefined },
-      { screen: "companies", label: NAV.companies, count: companies.data?.length },
-      { screen: "settings", label: NAV.settings },
-    ] },
-    { label: NAV.lookBack, items: [
-      { screen: "postings", label: NAV.postings, count: summary.data?.postings.open, quiet: true },
-      { screen: "analytics", label: NAV.stats, also: ["activity"], quiet: true },
-    ] },
+  const jobs = jobsBadge(summary.data);
+  const needsYou = summary.data?.jobs.needs_you ?? 0;
+  const issues = summary.data?.companies.issues ?? 0;
+  const places: NavItem[] = [
+    { screen: "jobs", label: NAV.jobs, icon: "jobs", count: jobs.count, dot: jobs.dot, badgeLabel: jobs.label },
+    { screen: "applications", label: NAV.applications, icon: "applications", count: needsYou || undefined,
+      badgeLabel: needsYou ? `${needsYou} need you` : undefined },
+    { screen: "companies", label: NAV.companies, icon: "companies", warn: issues || undefined,
+      badgeLabel: issues ? `${issues} could not be read` : undefined },
+    { screen: "setup", label: NAV.setup, icon: "setup" },
   ];
+  const footer: NavItem[] = [
+    { screen: "settings", label: NAV.settings, icon: "settings" },
+  ];
+  const view = route.params.get("view");
+  const companiesTab = (["find", "searches", "activity"] as const).find((t) => t === route.params.get("tab")) ?? "watching";
   const running = live.run?.status === "running";
   const lastCheck = summary.data?.last_check ?? null;
 
   return (
     // R2-17: a paint picked in Appearance colours the whole shell. The per-screen paint (the "screen" choice) now tints
     // only the page body, so the sidebar, the top bar and every primary button keep one paint, as Figma draws them.
-    <div className="shell" data-paint={paint === "screen" ? undefined : paint}>
-      <aside className="sidenav">
+    <div className={rail ? "shell is-rail" : "shell"} data-paint={paint === "screen" ? undefined : paint}>
+      <aside className="sidenav" aria-label="Sidebar">
         <div className="brand">
           <Logo size={32} lit={running || busyElsewhere || converting} />
           <span className="brand-text">
@@ -160,12 +154,12 @@ export function App() {
             <External href={REPO_URL} className="brand-by">by {AUTHOR}</External>
           </span>
         </div>
-        <SideNav groups={groups} screen={route.screen} />
-        {!live.connected && <p className="offline-note"><Icon name="alert" />Reconnecting to the app</p>}
-        <p className="sidenav-foot">Runs on this computer only</p>
+        <SideNav places={places} footer={footer} screen={route.screen} rail={rail} />
+        {!live.connected && <p className="offline-note"><Icon name="alert" /><span className="nav-text">Reconnecting to the app</span></p>}
+        <p className="sidenav-foot nav-text">Runs on this computer only</p>
       </aside>
 
-      <main className={`content ${WIDE.has(route.screen) ? "is-wide" : ""}`} ref={content}>
+      <main className="content is-wide" ref={content}>
         <header className="topbar">
           <span className="topbar-crumb">{crumbFor(route.screen, route.params)}</span>
           <div className="topbar-end">
@@ -173,7 +167,6 @@ export function App() {
               <span className="topbar-check">Last check {formatCheck(lastCheck)}</span>
             )}
             <RunControls lastRun={summary.data?.last_run ?? null} busyElsewhere={busyElsewhere} />
-            <HelpButton />
             <UpdateNotice />
           </div>
           <span className="topbar-sweep" aria-hidden="true" />
@@ -210,15 +203,19 @@ export function App() {
             </div>
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
-          {route.screen === "dashboard" && <Dashboard />}
-          {(route.screen === "jobs" || route.screen === "close") && <JobsScreen view={route.screen} />}
-          {route.screen === "postings" && <PostingsScreen />}
-          {route.screen === "google" && <FoundOnGoogle />}
-          {(route.screen === "analytics" || route.screen === "activity") && <StatsScreen view={route.screen} />}
-          {route.screen === "companies" && <Companies />}
-          {route.screen === "settings" && <Settings />}
-          {route.screen === "outreach" && <Outreach />}
-          {(route.screen === "pipeline" || route.screen === "applied") && <Pipeline />}
+          {route.screen === "jobs" && (view === "all" ? <PostingsScreen /> : <JobsScreen view={view === "close" ? "close" : "jobs"} />)}
+          {route.screen === "applications" && (view === "outreach" || view === "stats" ? (
+            <>
+              <header className="page-head with-tabs">
+                <h1>{NAV.applications}</h1>
+                <ApplicationsTabs view={view} />
+              </header>
+              <hr className="character" style={{ marginBottom: 32 }} />
+              {view === "outreach" ? <Outreach embedded /> : <StatsScreen view="analytics" />}
+            </>
+          ) : <Pipeline />)}
+          {route.screen === "companies" && <CompaniesPlace tab={companiesTab} />}
+          {(route.screen === "settings" || route.screen === "setup") && <Settings place={route.screen} />}
           {route.screen === "how" && <HowPathfinderWorks />}
         </div>
       </main>
@@ -252,41 +249,54 @@ function formatCheck(iso: string) {
   return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(d);
 }
 
-/** The side nav. Applications always opens Board, even when follow-ups are due. */
-function SideNav({ groups, screen }: { groups: { label: string; items: NavItem[] }[]; screen: Screen }) {
-  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const active = groups.flatMap((g) => g.items).find((i) => i.screen === screen || i.also?.includes(screen))?.screen;
-  useLayoutEffect(() => {
-    const el = active ? refs.current[active] : null;
-    el?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+/** Companies: one header with four tabs; Watching is health first (Phase 5). */
+function CompaniesPlace({ tab }: { tab: CompaniesTab }) {
   return (
-    <nav className="nav" aria-label="Screens">
-      {groups.map((g) => (
-        <Fragment key={g.label || "main"}>
-          {g.label ? <p className="nav-label">{g.label}</p> : null}
-          {g.items.map((item) => {
-            const on = item.screen === active;
-            return (
-              <button key={item.screen} ref={(el) => { refs.current[item.screen] = el; }}
-                className={`${on ? "nav-item is-active" : "nav-item"}${item.quiet ? " is-quiet" : ""}`}
-                aria-current={on ? "page" : undefined}
-                onClick={() => go(item.screen)}>
-                <span>{item.label}</span>
-                {item.due != null && <span className="nav-due">{n(item.due)} due</span>}
-                {item.due == null && item.saved != null && item.saved > 0 && (
-                  <span className="nav-saved" title="saved searches">{n(item.saved)} saved</span>
-                )}
-                {item.due == null && item.saved == null && item.count != null && <span className="num">{n(item.count)}</span>}
-              </button>
-            );
-          })}
-        </Fragment>
-      ))}
-    </nav>
+    <>
+      <CompaniesHead tab={tab} />
+      <hr className="character" style={{ marginBottom: 32 }} />
+      {tab === "watching" && <Companies embedded />}
+      {tab === "find" && <FindingCompanies />}
+      {tab === "searches" && <FoundOnGoogle embedded />}
+      {tab === "activity" && <StatsScreen view="activity" />}
+    </>
   );
 }
 
+/** Four places, then Settings and Help at the foot. In the rail each item is an icon with a tooltip;
+ *  its accessible name always carries the label and the badge. */
+function SideNav({ places, footer, screen, rail }: { places: NavItem[]; footer: NavItem[]; screen: Place; rail: boolean }) {
+  const item = (it: NavItem) => {
+    const on = it.screen === screen;
+    const name = it.badgeLabel ? `${it.label}, ${it.badgeLabel}` : it.label;
+    return (
+      <button key={it.screen} type="button" className={on ? "nav-item is-active" : "nav-item"}
+        aria-current={on ? "page" : undefined} aria-label={name} title={rail ? name : it.badgeLabel}
+        onClick={() => go(it.screen)}>
+        <Icon name={it.icon} size={20} />
+        <span className="nav-text">{it.label}</span>
+        {it.count != null && <span className="num nav-badge" aria-hidden="true">{n(it.count)}</span>}
+        {it.count == null && it.dot && <span className="nav-dot" aria-hidden="true" />}
+        {it.warn != null && <span className="nav-warn" aria-hidden="true"><Icon name="alert" size={12} />{n(it.warn)}</span>}
+      </button>
+    );
+  };
+  return (
+    <>
+      <nav className="nav" aria-label="Places">{places.map(item)}</nav>
+      <nav className="nav nav-footer" aria-label="System">
+        {footer.map(item)}
+        <HelpButton inNav active={screen === "how"} rail={rail} />
+        <button type="button" className="nav-item nav-rail-toggle" aria-pressed={railIsChosen()}
+          aria-label={railIsChosen() ? "Show labels" : "Icons only"} title={railIsChosen() ? "Show labels" : "Icons only"}
+          onClick={() => setRailChosen(!railIsChosen())}>
+          <Icon name="rail" size={20} />
+          <span className="nav-text">{railIsChosen() ? "Show labels" : "Icons only"}</span>
+        </button>
+      </nav>
+    </>
+  );
+}
 
 /** Pathfinder's files changed on disk since it opened (a git pull, a copied-in update): what's running
  *  is still the old version, which caused confusing half-updated behaviour before this. */

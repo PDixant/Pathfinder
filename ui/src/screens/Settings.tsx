@@ -20,7 +20,7 @@ import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
 import { UpdatesPanel } from "../components/Update";
 import {
-  JOB_DAILY, LABELS, PANELS, TABS, droppedSkills, id, matchesWords, removedSkillNote, same,
+  JOB_DAILY, LABELS, PANELS, TABS, placeTabs, droppedSkills, id, matchesWords, removedSkillNote, same,
   skillNames, tidy, type PanelId, type SearchPreview, type SettingsPreview, type TabId,
 } from "./settings/catalog";
 import { LeaveDialog } from "./settings/LeaveDialog";
@@ -35,11 +35,12 @@ export { asCsv } from "../lib/listParse";
 export { SITE_IDS, SiteGrid, Regions } from "./settings/fields";
 export { KeyRow } from "./settings/keys";
 
-export function Settings() {
+export function Settings({ place = "settings" }: { place?: "setup" | "settings" }) {
   const client = useQueryClient();
   const route = useRoute();
   const tabParam = route.params.get("tab") ?? route.params.get("section");
-  const tab: TabId = TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : "jobs";
+  const tabs = placeTabs(place);
+  const tab: TabId = place === "setup" ? "jobs" : tabs.some((t) => t.id === tabParam) ? (tabParam as TabId) : tabs[0].id;
   const focusBuilder = route.params.get("focus") === "builder";
   const settingsRequest = useRef(0);
   const settings = useQuery({
@@ -188,7 +189,7 @@ export function Settings() {
       return;
     }
     setLeaveGuard((next) => {
-      if (next.screen === "settings") return true;
+      if (next.screen === "settings" || next.screen === "setup") return true; // one draft serves both places
       setLeaving(next);
       return false;
     });
@@ -234,7 +235,7 @@ export function Settings() {
     }
   }
 
-  const current = TABS.find((t) => t.id === tab)!;
+  const current = tabs.find((t) => t.id === tab)!;
   const sections = useMemo(() => {
     const found = settings.data?.sections.filter((s) => current.sections.includes(s.id)) ?? [];
     if (tab !== "runs") return found;
@@ -251,10 +252,10 @@ export function Settings() {
 
   const hitsByTab = useMemo(() => {
     const counts: Record<TabId, number> = {
-      jobs: 0, search: 0, runs: 0, claude: 0, keys: 0, appearance: 0, privacy: 0, updates: 0,
+      jobs: 0, search: 0, runs: 0, connections: 0, appearance: 0, privacy: 0, updates: 0,
     };
     if (!querying) return counts;
-    for (const t of TABS) {
+    for (const t of tabs) {
       if (matchesWords(t.label.toLowerCase(), query)) counts[t.id] += 1;
       for (const s of settings.data?.sections.filter((sec) => t.sections.includes(sec.id)) ?? []) {
         if (matchesWords(`${s.title} ${t.label}`.toLowerCase(), query)) counts[t.id] += 1;
@@ -271,7 +272,7 @@ export function Settings() {
   }, [query, querying, settings.data, draft]); // draft/hidden may hide search.titles
 
   const matchCount = useMemo(
-    () => TABS.reduce((sum, t) => sum + hitsByTab[t.id], 0),
+    () => tabs.reduce((sum, t) => sum + hitsByTab[t.id], 0),
     [hitsByTab],
   );
 
@@ -279,8 +280,8 @@ export function Settings() {
   useEffect(() => {
     if (!querying || !settings.data) return;
     if (hitsByTab[tab] > 0) return;
-    const first = TABS.find((t) => hitsByTab[t.id] > 0);
-    if (first) go("settings", { tab: first.id });
+    const first = tabs.find((t) => hitsByTab[t.id] > 0);
+    if (first && place === "settings") go("settings", { tab: first.id });
   }, [querying, query, tab, hitsByTab, settings.data]);
 
   useEffect(() => {
@@ -351,7 +352,7 @@ export function Settings() {
     <>
       <header className="page-head with-tabs">
         <div className="settings-title">
-          <h1>Settings</h1>
+          <h1>{place === "setup" ? "Search setup" : "Settings"}</h1>
           <div className="settings-head-tools">
             <label className="settings-search">
               <Icon name="search" />
@@ -372,7 +373,7 @@ export function Settings() {
         {querying && (
           <p className="hint settings-match-count">{n(matchCount)} matching</p>
         )}
-        <SettingsTabs tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn} />
+        {place === "settings" && <SettingsTabs tabs={tabs} tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn} />}
       </header>
       {/* the tab row's own hairline ends the header (R2 07), so no second rule here */}
       <div className="settings-head-gap" />
@@ -417,7 +418,7 @@ export function Settings() {
             </Empty>
           ) : (
             <>
-          {tab === "claude" && panelShown("claude_help") && <ClaudeHelp />}
+          {tab === "connections" && panelShown("claude_help") && <ClaudeHelp />}
           {visibleSections.filter((s) => querying || tab !== "jobs" || s.id !== "ranking").map((s) => (
             <section key={s.id} className="card settings-section" aria-labelledby={`sec-${s.id}`}>
               <h2 id={`sec-${s.id}`}>{s.title}</h2>
@@ -432,7 +433,7 @@ export function Settings() {
                         On, but no search key: nothing is searched until you add one. Check on Google still works.
                       </AlertDescription>
                       <AlertAction>
-                        <Button type="button" size="sm" onClick={() => go("settings", { tab: "keys" })}>Add search key</Button>
+                        <Button type="button" size="sm" onClick={() => go("settings", { tab: "connections" })}>Add search key</Button>
                       </AlertAction>
                     </Alert>
                   )}
@@ -504,8 +505,8 @@ export function Settings() {
             </details>
           )}
           {tab === "runs" && panelShown("background") && <Background />}
-          {tab === "claude" && panelShown("connections") && <Connections />}
-          {tab === "keys" && panelShown("keys") && <Keys />}
+          {tab === "connections" && panelShown("connections") && <Connections />}
+          {tab === "connections" && panelShown("keys") && <Keys />}
           {tab === "appearance" && panelShown("appearance") && <Appearance />}
           {tab === "privacy" && panelShown("privacy") && <PrivacyUsage />}
           {tab === "updates" && panelShown("updates") && <UpdatesPanel />}

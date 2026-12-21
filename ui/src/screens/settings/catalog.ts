@@ -14,7 +14,7 @@ export const LABELS: Record<string, string> = {
   model: "Model", times: "Run at", keep_in_tray: "Keep running after closing", score_new_matches: "Score new matches", monthly_limit: "Monthly AI limit",
   active_ai: "Active AI",
   resume_tex: "Base resume (.tex)", resume_rules: "Resume rules file", ntfy_topic: "ntfy topic", ntfy_server: "ntfy server",
-  tailored_resumes_folder: "Tailored resumes folder", built_queries: "Built searches", my_queries: "Your own searches", same_titles_as_jobs: "Same titles as Which jobs",
+  tailored_resumes_folder: "Tailored resumes folder", built_queries: "Built searches", my_queries: "Your own searches", same_titles_as_jobs: "Same titles as Search setup",
   remove_weak_searches: "Take out weak searches", judge_after_runs: "Runs before a search is judged",
   career_page_lookups_per_run: "Companies with no job board to look up each run",
   companies_added: "Tell me when a run adds companies",
@@ -28,13 +28,12 @@ export const LABELS: Record<string, string> = {
 };
 export const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
 
-export type TabId = "jobs" | "search" | "runs" | "claude" | "keys" | "appearance" | "privacy" | "updates";
+export type TabId = "jobs" | "search" | "runs" | "connections" | "appearance" | "privacy" | "updates";
 export const TABS: { id: TabId; label: string; sections: string[] }[] = [
-  { id: "jobs", label: "Which jobs", sections: ["resume", "jobs", "places", "ranking"] },
+  { id: "jobs", label: "Search setup", sections: ["resume", "jobs", "places", "ranking"] },
   { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
   { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts"] },
-  { id: "claude", label: "AI and email", sections: ["ai", "outreach"] },
-  { id: "keys", label: "Keys", sections: [] },
+  { id: "connections", label: "Connections", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
   { id: "appearance", label: "Appearance", sections: [] },
   { id: "privacy", label: "Privacy & Usage", sections: [] },
   { id: "updates", label: "Updates", sections: [] },
@@ -45,6 +44,9 @@ export type PanelId =
   | "claude_help" | "connections" | "phone_alerts" | "background"
   | "keys" | "appearance" | "privacy" | "updates"
   | "search_list" | "resume_upload" | "query_help";
+
+/** Search setup is its own place; Settings holds the rest (Dec 2026 redesign). */
+export const placeTabs = (place: "setup" | "settings") => TABS.filter((t) => (place === "setup") === (t.id === "jobs"));
 
 export const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[] = [
   { id: "resume_upload", tab: "jobs", section: "resume",
@@ -57,11 +59,11 @@ export const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[
     hay: "alerts on your phone ntfy topic private test alert" },
   { id: "background", tab: "runs",
     hay: "running in the background start when you sign in pause automatic runs tray keep running" },
-  { id: "claude_help", tab: "claude",
+  { id: "claude_help", tab: "connections",
     hay: "what claude can see and use anthropic scoring resume latex tailored drafts automatic scoring" },
-  { id: "connections", tab: "claude",
+  { id: "connections", tab: "connections",
     hay: "people you know linkedin connections csv import" },
-  { id: "keys", tab: "keys",
+  { id: "keys", tab: "connections",
     hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai ollama local free install download google claude gmail ntfy api key set active remove ai providers" },
   { id: "appearance", tab: "appearance",
     hay: "appearance light dark theme density comfortable compact kanso structural tiger eye infrared nori sumi sandhya utthana match my computer" },

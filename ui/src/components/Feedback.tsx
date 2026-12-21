@@ -98,16 +98,22 @@ function useFeedbackForm() {
 }
 
 /** Help in the top bar. Report, Suggest, and Support stay on the same forms and Sponsors link. */
-export function HelpButton() {
+/** Help: in the sidebar foot (Dec 2026 redesign) as a nav item that opens the menu. */
+export function HelpButton({ inNav = false, active = false, rail = false }: { inNav?: boolean; active?: boolean; rail?: boolean }) {
   const { setOpen, dialog } = useFeedbackForm();
   const update = useUpdate();
   const newer = Boolean(update.data?.newer);
   const version = update.data?.version || update.data?.latest?.replace(/^v/, "") || "";
   return (
-    <div className="help-menu">
+    <div className={inNav ? "help-menu in-nav" : "help-menu"}>
       <Menu>
-        <MenuTrigger className="button help-button" aria-label="Help">Help ▾</MenuTrigger>
-        <MenuPopup align="end" className="shell-menu" aria-label="Help">
+        {inNav ? (
+          <MenuTrigger className={active ? "nav-item is-active" : "nav-item"} aria-label="Help" title={rail ? "Help" : undefined}
+            aria-current={active ? "page" : undefined}>
+            <Icon name="help" size={20} /><span className="nav-text">Help</span>
+          </MenuTrigger>
+        ) : <MenuTrigger className="button help-button" aria-label="Help">Help ▾</MenuTrigger>}
+        <MenuPopup align={inNav ? "start" : "end"} side={inNav ? "right" : undefined} className="shell-menu" aria-label="Help">
           <MenuItem className="shell-menu-item" onClick={() => go("how")}>
             <span className="shell-menu-title">{NAV.how} <span className="nav-new">New</span></span>
             <small>In-app guide</small>

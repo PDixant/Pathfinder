@@ -68,7 +68,7 @@ def build(want, cfg):
     outside = [p for p in places if p.lower() not in ("remote", "anywhere", "worldwide") and not rules.region_for([p])]
     if outside:
         tip(f"{', '.join(outside)}: not in your regions, so jobs there would be found and then left out. "
-            "Add them under Which jobs to see those jobs.")
+            "Add them in Search setup to see those jobs.")
     if skip_words:
         tip(f"Leaving out {', '.join(skip_words)} hides any page that mentions {'it' if len(skip_words) == 1 else 'them'} at all, "
             "good jobs included. Words to leave out of titles are safer.")

@@ -1,24 +1,55 @@
 import type { Summary } from "./api";
 import type { Screen } from "./router";
 
-/** Sidebar and crumb labels. Look-back names live here so a rename is one line. */
+/** Sidebar and crumb labels. The four places of the Dec 2026 redesign, then the footer. */
 export const NAV = {
-  today: "Today",
   jobs: "Jobs",
-  google: "Found on Google",
   applications: "Applications",
-  outreach: "Outreach",
   companies: "Companies",
+  setup: "Search setup",
   settings: "Settings",
-  lookBack: "Look back",
-  postings: "All saved postings",
-  stats: "Stats",
-  statsAnalytics: "Analytics",
-  statsActivity: "Run log",
+  help: "Help",
   how: "How Pathfinder works",
-  yourMatches: "Your matches",
+  yourMatches: "To review",
   closeMatches: "Close matches",
+  allPostings: "All saved postings",
+  stats: "Stats",
+  outreach: "Outreach",
+  watching: "Watching",
+  findMore: "Find more",
+  searches: "Searches",
+  activity: "Activity",
 } as const;
+
+/** Rail state: chosen in the sidebar, or forced while the Jobs panel is open on a window under 1600 px. */
+let railChosen = (() => { try { return localStorage.getItem("pf.rail") === "1"; } catch { return false; } })();
+let railForced = false;
+const railListeners = new Set<() => void>();
+export const railState = () => railChosen || railForced;
+export const onRailChange = (l: () => void) => { railListeners.add(l); return () => { railListeners.delete(l); }; };
+export function setRailChosen(on: boolean) {
+  railChosen = on;
+  try { localStorage.setItem("pf.rail", on ? "1" : "0"); } catch { /* private window */ }
+  railListeners.forEach((l) => l());
+}
+export function setRailForced(on: boolean) {
+  if (railForced === on) return;
+  railForced = on;
+  railListeners.forEach((l) => l());
+}
+export const railIsChosen = () => railChosen;
+
+/** The Jobs badge (08 §3.4 and the proposed default for open question 1): the number of jobs new since you last
+ *  opened Jobs; a dot when only older jobs are undecided; nothing when the queue is empty. */
+export function jobsBadge(summary: Summary | undefined): { count?: number; dot?: boolean; label?: string } {
+  const jobs = summary?.jobs;
+  if (!jobs) return {};
+  const fresh = jobs.new_since_seen ?? 0;
+  const toReview = jobs.to_review ?? yourMatchesCount(summary) ?? 0;
+  if (fresh > 0) return { count: fresh, label: `${fresh} new since you last looked` };
+  if (toReview > 0) return { dot: true, label: `${toReview} earlier jobs to review` };
+  return {};
+}
 
 /** Jobs badge and Your matches tab. Same default table rows: Applied stays,
  *  closed and folded repeats stay out, Found is the last 5 days. */
@@ -28,21 +59,21 @@ export function yourMatchesCount(summary: Summary | undefined): number | undefin
 }
 
 export function crumbFor(screen: Screen, params: URLSearchParams): string {
-  if (screen === "jobs") return `${NAV.jobs} / ${NAV.yourMatches}`;
-  if (screen === "close") return `${NAV.jobs} / ${NAV.closeMatches}`;
-  if (screen === "google") return NAV.google;
-  if (screen === "postings") return NAV.postings;
-  if (screen === "analytics") return `${NAV.stats} / ${NAV.statsAnalytics}`;
-  if (screen === "activity") return `${NAV.stats} / ${NAV.statsActivity}`;
-  if (screen === "pipeline" || screen === "applied") {
-    if (screen === "applied" || params.get("view") === "list") return `${NAV.applications} / List`;
-    if (params.get("view") === "followups") return `${NAV.applications} / Follow-ups`;
-    return `${NAV.applications} / Board`;
+  const view = params.get("view");
+  const tab = params.get("tab");
+  if (screen === "jobs") return `${NAV.jobs} / ${view === "close" ? NAV.closeMatches : view === "all" ? NAV.allPostings : NAV.yourMatches}`;
+  if (screen === "applications") {
+    if (view === "board") return `${NAV.applications} / Board`;
+    if (view === "stats") return `${NAV.applications} / ${NAV.stats}`;
+    if (view === "outreach") return `${NAV.applications} / ${NAV.outreach}`;
+    return `${NAV.applications} / List`;
   }
-  if (screen === "how") return `Help / ${NAV.how}`; // R2-26: the crumb names the Help menu it came from
-  if (screen === "dashboard") return NAV.today;
-  if (screen === "outreach") return NAV.outreach;
-  if (screen === "companies") return NAV.companies;
+  if (screen === "companies") {
+    const name = tab === "find" ? NAV.findMore : tab === "searches" ? NAV.searches : tab === "activity" ? NAV.activity : NAV.watching;
+    return `${NAV.companies} / ${name}`;
+  }
+  if (screen === "setup") return NAV.setup;
+  if (screen === "how") return `${NAV.help} / ${NAV.how}`;
   if (screen === "settings") return NAV.settings;
-  return NAV.today;
+  return NAV.jobs;
 }

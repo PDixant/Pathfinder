@@ -10,11 +10,31 @@ from browser_fixture import CLOSED, KEY, OLDER, TITLE
 from ui_gates import contrast_ratio, filter_contract, status_contract
 pytest_plugins = ("browser_fixture",)
 SIZES = {"phone": (390, 844), "desktop": (1366, 800)}
-SCREENS = ("Today", "Jobs", "Companies", "Applications", "Outreach", "Stats", "Settings")
+# Dec 2026 redesign: four places plus Settings and Help. Outreach and Stats are Applications views; Found on Google
+# is Companies › Searches and the run log Companies › Activity; All saved postings is a Jobs view.
+SCREENS = ("Jobs", "Companies", "Applications", "Search setup", "Settings")
 
 
 def _nav(page, name):
-    return page.get_by_role("navigation", name="Screens").get_by_role("button", name=re.compile(rf"^{name}(?:\b|$)"))
+    return page.get_by_role("complementary", name="Sidebar").get_by_role("button", name=re.compile(rf"^{name}(?:\b|,|$)"))
+
+
+def _companies_tab(page, name):
+    return page.get_by_role("navigation", name="Companies views").get_by_role("button", name=re.compile(rf"^{name}"))
+
+
+def _open(page, where):
+    """Old places, reached the new way."""
+    place, view = {"Outreach": ("Applications", "Outreach"), "Stats": ("Applications", "Stats"),
+                   "Run log": ("Companies", "Activity"), "Found on Google": ("Companies", "Searches"),
+                   "All saved postings": ("Jobs", "All saved postings")}[where]
+    _nav(page, place).click()
+    if place == "Applications":
+        _apps_tab(page, view).click()
+    elif place == "Companies":
+        _companies_tab(page, view).click()
+    else:
+        _tab(page, view).click()
 
 
 def _tab(page, name):
@@ -39,19 +59,15 @@ def test_today_settings_and_activity_fill_the_window(apps, pages):
     app = apps()
     page = pages(app, (1800, 1000))
     app.open(page)
-    for name in ("Today", "Stats", "Settings"):
-        _nav(page, name).click()
-        if name == "Stats":
-            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Run log").click()
+    for name in ("Jobs", "Run log", "Settings"):
+        _open(page, name) if name == "Run log" else _nav(page, name).click()
         box = page.locator(".page").bounding_box()
         assert box and box["width"] > 1400, (name, box)
         overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 1, (name, overflow)
     page.set_viewport_size({"width": 900, "height": 800})
-    for name in ("Today", "Stats", "Settings"):
-        _nav(page, name).click()
-        if name == "Stats":
-            page.get_by_role("navigation", name="Stats views").get_by_role("button", name="Run log").click()
+    for name in ("Jobs", "Run log", "Settings"):
+        _open(page, name) if name == "Run log" else _nav(page, name).click()
         overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 1, (name, overflow)
 
@@ -63,15 +79,12 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     app.api("appearance", "PUT", json={"theme": theme})
     page = pages(app, SIZES[size])
     app.open(page)
-    expect(page.get_by_text("No runs yet. Check Which jobs and your resume, then press Run now. The first check reads every watched company.", exact=True)).to_be_visible()
-    nav = page.get_by_role("navigation", name="Screens")
-    google = nav.get_by_role("button", name="Found on Google")
-    expect(google).to_be_visible()
-    google_text = google.inner_text()
-    assert "Found on Google" in google_text, google_text
-    assert "new" not in google_text.lower(), google_text
-    expect(nav.get_by_role("button", name="All saved postings")).to_be_visible()
-    expect(nav.get_by_role("button", name="Stats")).to_be_visible()
+    expect(page.get_by_text("No runs yet. Check Search setup and your resume, then press Run now. The first check reads every watched company.", exact=True)).to_be_visible()
+    nav = page.get_by_role("complementary", name="Sidebar")
+    places = page.get_by_role("navigation", name="Places").get_by_role("button")
+    expect(places).to_have_count(4)
+    assert [b.inner_text().split("\n")[0].strip() for b in places.all()] == ["Jobs", "Applications", "Companies", "Search setup"]
+    expect(page.get_by_role("navigation", name="System").get_by_role("button", name="Settings")).to_be_visible()
     expect(nav.get_by_role("button", name="Report a problem", exact=True)).to_have_count(0)
     help = page.get_by_role("button", name="Help")
     expect(help).to_be_visible()
@@ -94,9 +107,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
-        "Outreach": page.get_by_text("Nothing to write yet", exact=True),
-        "Stats": page.get_by_role("heading", name="What you did", exact=True),
-        "Settings": page.get_by_role("combobox", name="Job titles", exact=True),
+        "Search setup": page.get_by_role("combobox", name="Job titles", exact=True),
     }
 
     def check_width(label):
@@ -115,10 +126,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
         nav = _nav(page, screen)
         nav.click()
         expect(nav).to_have_attribute("aria-current", "page")
-        if screen == "Stats":
-            expect(page.get_by_role("heading", level=1, name="Stats")).to_be_visible()
-        elif screen != "Today":
-            expect(page.get_by_role("heading", level=1, name=screen)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=screen)).to_be_visible()
         if screen in loaded:
             expect(loaded[screen]).to_be_visible()
         if screen == "Jobs":
@@ -127,14 +135,20 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
                 if table:
                     expect(page.get_by_role("table", name=table)).to_be_visible()
                 check_width(name)
-            _nav(page, "All saved postings").click()
+            _open(page, "All saved postings")
             expect(page.get_by_role("table", name="All saved postings")).to_be_visible()
             check_width("All saved postings")
-            _nav(page, "Found on Google").click()
-            expect(page.get_by_role("heading", name="Found on Google")).to_be_visible()
+            _open(page, "Found on Google")
             expect(page.get_by_role("heading", name="Check on Google")).to_be_visible()
             expect(page.get_by_text("Add a search key", exact=True).first).to_be_visible()
             check_width("Found on Google")
+        if screen == "Applications":
+            _open(page, "Outreach")
+            expect(page.get_by_text("Nothing to write yet", exact=True)).to_be_visible()
+            check_width("Outreach")
+            _open(page, "Stats")
+            expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
+            check_width("Stats")
         check_width(screen)
 
     tabs = page.locator(".settings-tabs .tab").evaluate_all("""(tabs) => tabs.map(t => {
@@ -147,7 +161,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             clickable: Boolean(hit && hit.closest(".tab, [data-slot='tabs-tab']")),
         };
     })""")
-    assert len(tabs) == 8, f"Settings tabs missing at {size} width: {tabs}"
+    assert len(tabs) == 6, f"Settings tabs missing at {size} width: {tabs}"  # Search setup left; AI and Keys became Connections
     clipped = [t for t in tabs if not t["inView"] or not t["clickable"]]
     assert not clipped, f"Settings tabs clipped or not clickable at {size} width: {clipped}"
 
@@ -170,7 +184,7 @@ def test_first_launch_and_persisted_setup(apps, pages):
     for route in ("postings", "found-on-google", "analytics"):
         app.api(route)
     page.reload()
-    expect(page.get_by_text("Open matches", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()  # Today folded into Jobs (Dec 2026)
     expect(welcome).not_to_be_visible()
 
 
@@ -323,6 +337,8 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     app.open(page)
     _nav(page, "Applications").click()
     expect(page.get_by_role("heading", name="Applications", exact=True)).to_be_visible()
+    expect(_apps_tab(page, "List")).to_have_attribute("aria-current", "page")  # A4: List first
+    _apps_tab(page, "Board").click()
     expect(_apps_tab(page, "Board")).to_have_attribute("aria-current", "page")
     search = page.get_by_role("searchbox", name="Search applications")
     expect(search).to_be_visible()
@@ -365,7 +381,7 @@ def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     app.api("appearance", "PUT", json={"theme": "dark"})
     page = pages(app)
     app.open(page)
-    _nav(page, "Stats").click()
+    _open(page, "Stats")
     expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
     expect(page.get_by_text("of open")).to_be_visible()
     levels = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by level", exact=True))
@@ -392,7 +408,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     app = apps()
     page = pages(app)
     app.open(page)
-    _nav(page, "Settings").click()
+    _nav(page, "Search setup").click()
     upload = page.get_by_label("LaTeX resume file", exact=True)
     expect(page.get_by_text("No PDF yet")).to_be_visible()
     expect(page.get_by_text("No .tex yet")).to_be_visible()
@@ -539,7 +555,7 @@ def test_jobs_triage_status_filters_inspector_and_keys(apps, pages):
     page.get_by_role("button", name="More filters").click()
     expect(page.get_by_role("combobox", name="Fit")).to_be_visible()
     page.keyboard.press("Escape")
-    _nav(page, "All saved postings").click()
+    _open(page, "All saved postings")
     saved = page.get_by_role("searchbox", name="Search all saved postings")
     saved.fill("Fixture")
     expect(page.get_by_role("button", name="Remove Title: Fixture")).to_be_visible()
@@ -560,7 +576,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     app.api("settings", "PUT", json={"changes": {"resume": {"skills": list(SKILLS)}}})
     page = pages(app)
     app.open(page)
-    _nav(page, "Settings").click()
+    _nav(page, "Search setup").click()
     expect(page.locator(".skill-pill")).to_have_count(12)
     expect(page.get_by_role("button", name="Java", exact=True)).to_have_count(0)
     page.get_by_role("button", name=re.compile(r"^Languages")).click()
@@ -614,6 +630,7 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     assert copied.value.ok and "skills" in copied.value.json()["toml"]
     expect(page.get_by_text("Copied settings as TOML.")).to_be_visible()
 
+    _nav(page, "Settings").click()  # Search setup and Settings are separate places now
     page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
     sites = page.locator(".site-grid-wrap").first
     expect(sites.get_by_role("checkbox", name="Ashby")).to_be_checked()
@@ -642,11 +659,11 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
     page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday").click()
     expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
-    _nav(page, "Today").click()
+    _nav(page, "Jobs").click()
     leave = page.get_by_role("alertdialog", name="Leave without saving?")
     expect(leave).to_be_visible()
     leave.get_by_role("button", name="Leave without saving").click()
-    expect(page.get_by_role("region", name="New matches")).to_be_visible()
+    expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
     _nav(page, "Settings").click()
     page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Finding companies").click()
     expect(page.locator(".site-grid-wrap").first.get_by_role("checkbox", name="Workday")).to_be_checked()
@@ -849,7 +866,7 @@ def _assert_jobs_toolbars(page, generation):
             expect(bar.get_by_role("searchbox").first).to_be_visible()
     _open_applied(page)
     expect(page.get_by_role("searchbox", name="Search applications")).to_be_visible()
-    _nav(page, "All saved postings").click()
+    _open(page, "All saved postings")
     expect(page.get_by_role("searchbox", name="Search all saved postings")).to_be_visible()
 
 
@@ -949,3 +966,39 @@ CONTRAST_SAMPLE = """() => {
     nav: pick("button.nav-item:not(.is-active)"),
   };
 }"""
+
+
+def test_old_addresses_redirect_to_the_four_places(apps, pages):
+    """03 §4 / 08 §4: every old hash and bookmark lands on its new place, and Back does not return to the old one."""
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    expect(_nav(page, "Jobs")).to_have_attribute("aria-current", "page")
+    cases = {
+        "#/": "#/jobs", "#/dashboard": "#/jobs", "#/jobs?job=k1": "#/jobs?job=k1",
+        "#/close": "#/jobs?view=close", "#/postings": "#/jobs?view=all",
+        "#/google": "#/companies?tab=searches", "#/activity": "#/companies?tab=activity",
+        "#/companies?c=Maple": "#/companies?c=Maple",
+        "#/pipeline": "#/applications?view=board", "#/pipeline?view=board": "#/applications?view=board",
+        "#/pipeline?view=list": "#/applications?view=list", "#/applied": "#/applications?view=list",
+        "#/pipeline?view=followups": "#/applications?view=list&group=needs-you",
+        "#/outreach?c=Maple": "#/applications?c=Maple&view=outreach", "#/analytics": "#/applications?view=stats",
+        "#/settings?tab=jobs": "#/setup", "#/settings?tab=keys": "#/settings?tab=connections",
+        "#/settings?tab=claude": "#/settings?tab=connections", "#/settings?tab=appearance": "#/settings?tab=appearance",
+        "#/how": "#/how",
+    }
+    place = {"jobs": "Jobs", "applications": "Applications", "companies": "Companies", "setup": "Search setup",
+             "settings": "Settings"}
+    for old, new in cases.items():
+        page.evaluate("h => { location.hash = h }", old)
+        page.wait_for_function("want => location.hash === want", arg=new)
+        name = place.get(new[2:].split("?")[0])
+        if name:
+            expect(_nav(page, name)).to_have_attribute("aria-current", "page")
+    for name, icon_only in (("Jobs", False), ("Jobs", True)):
+        if icon_only:
+            _nav(page, "Icons only").click()
+            expect(page.locator(".shell")).to_have_class(re.compile(r"\bis-rail\b"))
+        expect(_nav(page, name)).to_be_visible()  # the name survives in the rail
+    _nav(page, "Show labels").click()
+    expect(page.locator(".shell")).not_to_have_class(re.compile(r"\bis-rail\b"))

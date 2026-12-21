@@ -1,14 +1,61 @@
 import { useSyncExternalStore } from "react";
 
-export type Screen = "dashboard" | "jobs" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "companies" | "analytics" | "activity" | "settings" | "how";
-const SCREENS: Screen[] = ["dashboard", "jobs", "applied", "postings", "google", "close", "pipeline", "outreach", "companies", "analytics", "activity", "settings", "how"];
+/** The four places (Dec 2026 redesign) plus the footer. Older names still parse and are redirected by canonical(). */
+export type Place = "jobs" | "applications" | "companies" | "setup" | "settings" | "how";
+type Legacy = "dashboard" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "analytics" | "activity";
+export type Screen = Place | Legacy;
+const SCREENS: Screen[] = ["jobs", "applications", "companies", "setup", "settings", "how",
+  "dashboard", "applied", "postings", "google", "close", "pipeline", "outreach", "analytics", "activity"];
 
-export type Route = { screen: Screen; params: URLSearchParams };
+export type Route = { screen: Place; params: URLSearchParams };
+
+/** Old hashes and old go() targets land on the new places (08 §4, 03 §4 with Companies keeping #/companies).
+ *  Every other parameter is carried over, so deep links such as ?job=, ?c= and ?found= keep working. */
+export function canonical(screen: Screen, params: URLSearchParams): Route {
+  const p = new URLSearchParams(params);
+  const to = (place: Place, extra: Record<string, string> = {}, drop: string[] = []) => {
+    for (const k of drop) p.delete(k);
+    for (const [k, v] of Object.entries(extra)) p.set(k, v);
+    return { screen: place, params: p };
+  };
+  switch (screen) {
+    case "dashboard": return to("jobs");
+    case "close": return to("jobs", { view: "close" });
+    case "postings": return to("jobs", { view: "all" });
+    case "google": return to("companies", { tab: "searches" });
+    case "activity": return to("companies", { tab: "activity" });
+    case "analytics": return to("applications", { view: "stats" });
+    case "outreach": return to("applications", { view: "outreach" });
+    case "applied": return to("applications", { view: "list" });
+    case "pipeline": {
+      const view = p.get("view");
+      if (view === "followups") return to("applications", { view: "list", group: "needs-you" });
+      return to("applications", { view: view === "list" ? "list" : "board" });
+    }
+    case "settings": {
+      const tab = p.get("tab") ?? p.get("section");
+      if (tab === "jobs") return to("setup", {}, ["tab", "section"]);
+      if (tab === "keys" || tab === "claude") return to("settings", { tab: "connections" }, ["section"]);
+      return to("settings");
+    }
+    default: return { screen, params: p };
+  }
+}
 
 function parse(): Route {
   const [path, query = ""] = window.location.hash.replace(/^#\/?/, "").split("?");
-  const screen = (SCREENS as string[]).includes(path) ? (path as Screen) : "dashboard";
-  return { screen, params: new URLSearchParams(query) };
+  const screen: Screen = (SCREENS as string[]).includes(path) ? (path as Screen) : "jobs";
+  const next = canonical(screen, new URLSearchParams(query));
+  const hash = hashFor(next);
+  if (hash !== window.location.hash && window.location.hash !== "") {
+    window.history.replaceState(window.history.state, "", hash); // the old address is not kept in history
+  }
+  return next;
+}
+
+function hashFor(route: Route) {
+  const query = route.params.toString();
+  return `#/${route.screen}${query ? `?${query}` : ""}`;
 }
 
 let current = parse();
@@ -34,8 +81,7 @@ window.addEventListener("hashchange", () => {
   const next = parse();
   if (!skipGuard && leaveGuard && !sameRoute(current, next) && !leaveGuard(next)) {
     skipGuard = true;
-    const query = current.params.toString();
-    window.location.hash = `#/${current.screen}${query ? `?${query}` : ""}`;
+    window.location.hash = hashFor(current);
     return;
   }
   skipGuard = false;
@@ -53,10 +99,9 @@ export function useRoute(): Route {
 }
 
 export function go(screen: Screen, params: Record<string, string> = {}) {
-  const query = new URLSearchParams(params).toString();
-  const next = { screen, params: new URLSearchParams(params) };
+  const next = canonical(screen, new URLSearchParams(params));
   if (sameRoute(current, next)) return;
   if (leaveGuard && !leaveGuard(next)) return;
   skipGuard = true;
-  window.location.hash = `#/${screen}${query ? `?${query}` : ""}`;
+  window.location.hash = hashFor(next);
 }

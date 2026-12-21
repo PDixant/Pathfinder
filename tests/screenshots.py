@@ -20,23 +20,25 @@ sys.path.insert(0, str(ROOT / "tests"))
 from browser_fixture import FixtureApp  # noqa: E402
 
 SIZES = ((1000, 640), (1280, 800), (1340, 880), (1440, 900))
+# Dec 2026 redesign: the four places and their views, reached by address so the list stays stable.
 SCREENS = (
-    ("today", "Today", None),
-    ("jobs", "Jobs", "Your matches"),
-    ("close-matches", "Jobs", "Close matches"),
-    ("companies", "Companies", None),
-    ("applications", "Applications", None),
-    ("outreach", "Outreach", None),
-    ("all-saved-postings", "All saved postings", None),
-    ("found-on-google", "Found on Google", None),
-    ("analytics", "Stats", "Analytics"),
-    ("activity", "Stats", "Run log"),
-    ("settings", "Settings", None),
+    ("jobs", "#/jobs"),
+    ("close-matches", "#/jobs?view=close"),
+    ("all-saved-postings", "#/jobs?view=all"),
+    ("applications", "#/applications?view=list"),
+    ("applications-board", "#/applications?view=board"),
+    ("outreach", "#/applications?view=outreach"),
+    ("analytics", "#/applications?view=stats"),
+    ("companies", "#/companies"),
+    ("found-on-google", "#/companies?tab=searches"),
+    ("activity", "#/companies?tab=activity"),
+    ("search-setup", "#/setup"),
+    ("settings", "#/settings"),
 )
 
 
 def _nav(page, name: str):
-    return page.get_by_role("navigation", name="Screens").get_by_role("button", name=name)
+    return page.get_by_role("complementary", name="Sidebar").get_by_role("button", name=name)
 
 
 def capture(out: Path) -> list[Path]:
@@ -59,12 +61,9 @@ def capture(out: Path) -> list[Path]:
                         page = context.new_page()
                         page.set_default_timeout(15000)
                         app.open(page)
-                        page.get_by_role("navigation", name="Screens").wait_for()
-                        for slug, nav, tab in SCREENS:
-                            _nav(page, nav).click()
-                            if tab:
-                                views = "Stats views" if nav == "Stats" else "Jobs views"
-                                page.get_by_role("navigation", name=views).get_by_role("button", name=tab).click()
+                        page.get_by_role("complementary", name="Sidebar").wait_for()
+                        for slug, hash_ in SCREENS:
+                            page.evaluate("h => { location.hash = h }", hash_)
                             page.wait_for_timeout(250)
                             path = out / f"{slug}-{width}x{height}.png"
                             page.screenshot(path=str(path), full_page=False)
