@@ -121,7 +121,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
-        "Search setup": page.get_by_role("combobox", name="Job titles", exact=True),
+        "Search setup": page.get_by_role("textbox", name="Job titles", exact=True),
     }
 
     def check_width(label):
@@ -435,7 +435,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert imported.value.ok
     expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
     expect(page.get_by_role("button", name="Replace .tex")).to_be_visible()
-    titles = page.get_by_role("combobox", name="Job titles", exact=True)
+    titles = page.get_by_role("textbox", name="Job titles", exact=True)
     with page.expect_response(_response("settings/preview", "POST")) as preview:
         titles.fill("Fixture developer")
         titles.press("Enter")
@@ -1384,7 +1384,7 @@ def test_toasts_and_save_bar_centre_on_the_page_with_the_rail(apps, pages):
         with page.expect_response(_response("jobs", "PATCH")):
             toast.get_by_role("button", name="Undo").click()
         _nav(page, "Search setup").click()
-        combo = page.get_by_role("combobox", name="Job titles", exact=True)
+        combo = page.get_by_role("textbox", name="Job titles", exact=True)
         combo.fill("Fixture developer")
         combo.press("Enter")
         expect(page.locator(".save-bar")).to_be_visible()
@@ -1547,3 +1547,93 @@ def test_empty_views_say_what_belongs_there(apps, pages):
     expect(page.get_by_text("Nothing marked Interested", exact=True)).to_be_visible()
     page.get_by_role("button", name="Open To review").click()
     expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
+
+
+@pytest.mark.parametrize("size", ["phone", "desktop"])
+def test_list_field_entry_width_and_tag_alignment(apps, pages, size):
+    """A growing list never takes width from the entry row; add/remove keep existing list semantics."""
+    app = apps()
+    page = pages(app, SIZES[size])
+    app.open(page)
+    _nav(page, "Search setup").click()
+    field = page.locator(".list-field").filter(has=page.get_by_role("button", name="Copy Job titles", exact=True))
+    titles = field.get_by_role("textbox", name="Job titles", exact=True)
+    add = field.get_by_role("button", name="Add to Job titles", exact=True)
+    tags = field.locator(".list-field-tag")
+
+    field.get_by_role("button", name="Edit as text", exact=True).click()
+    field.get_by_role("textbox", name="Job titles as text", exact=True).fill("")
+    field.get_by_role("button", name="Done", exact=True).click()
+    expect(titles).to_be_visible()
+    expect(tags).to_have_count(0)
+    expect(add).to_be_disabled()
+
+    def geometry():
+        return titles.evaluate("""el => {
+            const input = el.getBoundingClientRect();
+            const editor = el.closest('.list-field-editor').getBoundingClientRect();
+            return {width: input.width, x: input.left - editor.left, y: input.top - editor.top};
+        }""")
+
+    baseline = geometry()
+    assert baseline["width"] > 80, baseline
+    for previous, count in ((0, 1), (1, 10), (10, 30), (30, 100)):
+        titles.fill(", ".join(f"Fixture title {i}" for i in range(previous, count)))
+        if count == 1:
+            titles.press("Enter")
+        else:
+            add.click()
+        expect(tags).to_have_count(count)
+        expect(titles).to_have_value("")
+        expect(titles).to_be_focused()
+        for dimension, expected in baseline.items():
+            assert abs(geometry()[dimension] - expected) <= 1, (size, count, dimension, geometry(), baseline)
+
+    titles.fill("fixture title 0")
+    add.click()
+    expect(tags).to_have_count(100)  # case-insensitive duplicate
+    titles.evaluate("""el => {
+        const data = new DataTransfer();
+        data.setData('text/plain', '"Toronto, Ontario", Fixture pasted');
+        el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+    }""")
+    expect(tags).to_have_count(102)
+    expect(field.get_by_role("button", name="Remove Toronto, Ontario", exact=True)).to_be_visible()
+
+    long_title = "Long" * 80
+    titles.fill(long_title)
+    add.click()
+    expect(tags).to_have_count(103)
+    layout = field.locator(".list-field-tags").evaluate("""list => {
+        const bounds = list.getBoundingClientRect();
+        const center = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+        return [...list.querySelectorAll('.list-field-tag')].every(tag => {
+            const r = tag.getBoundingClientRect();
+            const label = tag.querySelector('.list-field-tag-label');
+            const remove = tag.querySelector('.list-field-tag-remove');
+            const icon = remove.querySelector('svg');
+            return r.right <= bounds.right + 1 && r.left >= bounds.left - 1
+                && Math.abs(center(label) - center(remove)) <= 1
+                && Math.abs(center(icon) - center(remove)) <= 1;
+        });
+    }""")
+    assert layout, (size, "tag overflow or misaligned remove icon")
+
+    for name in ("Fixture title 0", "Fixture title 50", long_title):
+        field.get_by_role("button", name=f"Remove {name}", exact=True).click()
+        expect(field.get_by_role("button", name=f"Remove {name}", exact=True)).to_have_count(0)
+    expect(tags).to_have_count(100)
+    expect(field.get_by_role("button", name="Remove Fixture title 51", exact=True)).to_be_visible()
+
+    # Clicking Add must not race the input's existing commit-on-blur behavior.
+    titles.fill("Fixture last")
+    add.click()
+    expect(tags).to_have_count(101)
+    expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(1)
+    titles.fill("Fixture blur")
+    field.get_by_role("button", name="Copy Job titles", exact=True).focus()
+    expect(field.get_by_role("button", name="Remove Fixture blur", exact=True)).to_have_count(1)
+
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("button", name="Discard", exact=True).click()
+    expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(0)
