@@ -803,25 +803,24 @@ def test_active_filters_stay_visible(apps, pages):
 def test_jobs_text_contrast_and_density(apps, pages):
     """Rendered ink stays readable in light, dark, and Sandhyā, and density tokens still apply."""
     app = apps()
-    page = pages(app)
-    app.open(page)
-    _nav(page, "Jobs").click()
-    expect(page.get_by_role("table", name="To review")).to_be_visible()
-    # Theme swaps animate color. Sample the settled ink, not a frame in the middle.
-    page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
     samples = (
         ("light", "screen", 7, 4.5),
         ("dark", "screen", 7, 4.5),
         ("dark", "sandhya", 7, 4.5),
     )
     for theme, paint, primary, secondary in samples:
-        page.evaluate("""([theme, paint]) => {
-          const root = document.documentElement;
-          root.setAttribute("data-theme", theme);
-          root.setAttribute("data-theme-choice", theme);
-          root.setAttribute("data-paint-choice", paint);
-        }""", [theme, paint])
+        # Seed the persisted appearance before opening the page. App's startup
+        # query reapplies those preferences, so direct DOM overrides can race it.
+        app.api("appearance", "PUT", json={"theme": theme, "paint": paint})
+        page = pages(app)
+        app.open(page)
+        expect(page.get_by_role("table", name="To review")).to_be_visible()
+        # Sample settled ink, not a frame in a theme transition.
+        page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
         expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        expect(page.locator("html")).to_have_attribute("data-theme-choice", theme)
+        expect(page.locator("html")).to_have_attribute("data-paint-choice", paint)
+        page.evaluate("() => document.fonts.ready.then(() => true)")
         reading = page.evaluate(CONTRAST_SAMPLE)
         _require_contrast(reading["heading"], primary, f"{paint} {theme} heading")
         _require_contrast(reading["header"], secondary, f"{paint} {theme} column header")
@@ -1885,11 +1884,17 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     page.keyboard.type("s")
     expect(search).to_have_value("s")
     search.fill("")
-    page.get_by_role("button", name="Columns").click()
+    columns = page.get_by_role("button", name="Columns")
+    columns.click()
     expect(page.get_by_role("menu")).to_be_visible()
     page.keyboard.press("s")
     page.keyboard.press("Escape")
+    # The menu is still mounted during its exit transition. The shortcut guard
+    # intentionally blocks keys while a layer exists, even after it is hidden.
+    expect(page.locator('[role="menu"]')).to_have_count(0)
+    expect(columns).to_be_focused()
     row.focus()
+    expect(row).to_be_focused()
     page.keyboard.press("Control+s")
     page.keyboard.press("?")
     dialog = page.get_by_role("dialog", name="Keyboard shortcuts")
@@ -1897,9 +1902,11 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     page.keyboard.press("s")
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
+    expect(page.locator('[aria-modal="true"]')).to_have_count(0)
     page.wait_for_timeout(200)
     assert edits == [], edits
     row.focus()
+    expect(row).to_be_focused()
     with page.expect_response(_response("jobs", "PATCH")):
         page.keyboard.press("s")
     expect(page.locator(".toast").filter(has_text="Skipped")).to_be_visible()
