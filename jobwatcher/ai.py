@@ -1,4 +1,4 @@
-"""AI helps you choose and apply, with your own API key (Settings → Keys, Set active).
+"""AI helps you choose and apply, with your own API key (Settings → Connections, Set active).
 
 - fit(): reads your resume and the posting and says APPLY, STRETCH or SKIP, with a 0 to 100
   screening chance, what matches and what is missing. New matches can be scored automatically.

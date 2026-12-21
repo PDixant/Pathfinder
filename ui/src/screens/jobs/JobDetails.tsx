@@ -201,7 +201,7 @@ export function ScoreUnscored() {
       <div>
         <span>{plural(a.unscored, "match has", "matches have")} no fit score yet.{" "}
           {count > 0 ? `Scoring the newest ${n(count)} uses ${n(count)} of your ${a.limit ? n(left) : "unlimited"} Claude requests left this month.`
-            : "This month's Claude limit is used up; raise it in Settings, AI and email."}{" "}
+            : "This month's Claude limit is used up; raise it in Settings, Connections."}{" "}
         {count > 0 && <button className="text-button" onClick={score} disabled={busy}>{busy ? "Starting" : `Score ${n(count)}`}</button>}</span>
       </div>
     </div>
@@ -291,7 +291,7 @@ export function FitPanel({ job }: { job: Job }) {
       ) : (
         <p className="hint">
           {ai.data && !ai.data.key_set
-            ? "Set an active AI in Settings → Keys. Ollama (ollama.com) is free, or use a cloud key. Then Pathfinder scores how well each match fits your resume."
+            ? "Set an active AI in Settings → Connections. Ollama (ollama.com) is free, or use a cloud key. Then Pathfinder scores how well each match fits your resume."
             : "The active AI reads the posting and your resume and says Apply, Stretch or Skip, with what you have and what's missing."}
         </p>
       )}
@@ -363,7 +363,7 @@ export function ResumePanel({ job }: { job: Job }) {
           label={ai.data && !ai.data.resume_tex_found ? "Convert needs your .tex resume" : "Convert needs an active AI"}
           reason={ai.data && !ai.data.resume_tex_found
             ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-            : "Convert needs an active AI. Set one under Settings, Keys."}
+            : "Convert needs an active AI. Set one under Settings, Connections."}
           actionLabel={ai.data && !ai.data.resume_tex_found ? "Add resume" : "Add key"}
           onAction={() => go("settings", { tab: ai.data && !ai.data.resume_tex_found ? "jobs" : "keys" })}
           onClick={() => { if (!converting && !queued) void run(); }}

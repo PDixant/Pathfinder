@@ -44,3 +44,11 @@
 /* The window-width rules in responsive.css hide Jobs columns by CSS; under a laid-out list every cell it keeps shows. */
 .jobs-workspace[data-layout] .data :is(th, td) { display: table-cell; }
 .jobs-workspace[data-layout] .data tr.job-group td { display: table-cell; }
+/* Compact and Medium: the title may take two lines; company, place and pay stay on one line under it. */
+.jobs-workspace:is([data-layout="compact"], [data-layout="medium"]) td.col-title .job-title {
+  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* Role never gives up its width to the fixed columns. */
+.jobs-workspace[data-layout] th.col-title, .jobs-workspace[data-layout] td.col-title { min-width: 220px; }
+/* Decide holds the stage, Interested, Applied, Skip and Move on one line. */
+.jobs-workspace[data-layout] th.col-decide, .jobs-workspace[data-layout] td.col-decide { width: 320px !important; min-width: 320px; }

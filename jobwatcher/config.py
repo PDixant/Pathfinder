@@ -91,7 +91,7 @@ DEFAULTS = {
     },
     # 8. Automatic runs while the desktop app is open (or in the tray)
     "schedule": {"enabled": True, "times": ["08:00", "12:00", "16:00", "20:00"], "keep_in_tray": False},
-    # 9. AI: fit scores and tailored resumes (active provider's API key under Settings → Keys)
+    # 9. AI: fit scores and tailored resumes (active provider's API key under Settings → Connections)
     "ai": {"active_ai": "anthropic", "score_new_matches": True, "monthly_limit": 300, "model": "claude-sonnet-5-5",
            "ollama_base": "http://127.0.0.1:11434/v1",
            "resume_tex": "resume.tex", "resume_rules": "resume_rules.md"},

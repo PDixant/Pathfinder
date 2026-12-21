@@ -131,7 +131,7 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
         </div>
         <p className="lede">Every company is checked on every run. This is what happened to each one last time.</p>
       </header>
-      <hr className="character" style={{ marginBottom: 32 }} />
+      {!embedded && <hr className="character" style={{ marginBottom: 32 }} />}
       {adding && <AddCompanies disabled={locked} onClose={() => setAdding(false)} />}
       {companies.data && !neverRun && <HealthStrip companies={companies.data} problems={problems} />}
       <div className="toolbar" role="search">

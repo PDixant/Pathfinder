@@ -26,22 +26,27 @@ export function rowLayout(contentWidth: number): RowLayout {
   return "xwide";
 }
 
-/** Columns each layout may show. Wide and Extra wide also respect the columns you chose. */
-const ALLOWED: Record<RowLayout, string[] | null> = {
+/** 08 §5.3. Compact and Medium put company, place and pay under the role. Wide adds Pay. Extra wide adds Company,
+ *  and once Role and Company reach their caps, Board and Posted. Columns you added yourself (Fit, Decide, Do, Status,
+ *  Outreach, the tick box) stay from Wide up; Place stays under the role, since there is no Place column. */
+const REQUIRED: Record<RowLayout, string[]> = {
   compact: ["title", "match", "found"],
-  medium: ["title", "company", "match", "found"],
-  wide: ["pick", "title", "company", "match", "fit", "pay", "found", "decide"],
-  xwide: null,
+  medium: ["title", "match", "found"],
+  wide: ["title", "match", "pay", "found"],
+  xwide: ["title", "company", "match", "pay", "found"],
+};
+const OPTIONAL: Record<RowLayout, string[]> = {
+  compact: [], medium: [],
+  wide: ["pick", "fit", "decide"], // hover decisions (I, A, S) fit beside Role; Resume · Recruiter waits for Extra wide
+  xwide: ["pick", "fit", "decide", "do", "status", "outreach"],
 };
 
 /** Board and Posted join once Role, Company and Place have reached their caps (08 §5.3). */
 export const EXTRA_COLUMNS_FROM = 1800;
 
 export function columnsFor(layout: RowLayout, chosen: string[], contentWidth: number): Set<string> {
-  const allowed = ALLOWED[layout];
-  const base = allowed ? allowed.filter((id) => chosen.includes(id) || id === "title" || layout === "compact" || layout === "medium")
-    : [...chosen, "title"];
-  const ids = new Set(base);
+  const ids = new Set(REQUIRED[layout]);
+  for (const id of OPTIONAL[layout]) if (chosen.includes(id)) ids.add(id);
   if (layout === "xwide" && contentWidth >= EXTRA_COLUMNS_FROM) { ids.add("board"); ids.add("posted"); }
   return ids;
 }

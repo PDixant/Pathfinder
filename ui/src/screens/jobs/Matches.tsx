@@ -326,7 +326,7 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
     if (!already && ai.data?.limit) {
       const left = Math.max(0, ai.data.limit - ai.data.used - pending);
       if (left < 1) {
-        toast("No AI requests left this month. Raise the limit under Settings → AI and email → Model.", "bad");
+        toast("No AI requests left this month. Raise the limit under Settings → Connections → Models.", "bad");
         return;
       }
     }
@@ -347,7 +347,7 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
     const fresh = jobs.filter((job) => job.key !== convertState.key && !convertState.queuedKeys.includes(job.key));
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? fresh.length : ai.data.limit - ai.data.used - pending) : fresh.length;
     if (ai.data?.limit && left < fresh.length) {
-      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → AI and email → Model.`, "bad");
+      toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Connections → Models.`, "bad");
       return;
     }
     await convertMany(jobs, {
@@ -731,6 +731,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
         const latest = fromRun(job.found, lastRun);
         const pay = job.pay ? formatCompactPay(job.pay) : null;
         const place = job.locations[0] || job.region;
+        // 08 §5.3: pay sits under the role in Compact and Medium, and in its own column from Wide.
+        const payColumn = c.table.getAllLeafColumns().some((col) => col.id === "pay");
         return (
           <span className="cell-stack">
             <span className="cell-main wraps">
@@ -739,7 +741,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
             </span>
             <span className="cell-sub job-sub" title={[job.company, place, pay ? `${pay.range}${pay.unit ? ` ${pay.unit}` : ""}` : "", flagText(job)].filter(Boolean).join(" · ")}>
               <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>
-              {pay && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
+              {pay && !payColumn && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
               <Flags job={job} part="info" />
             </span>
             <Flags job={job} part="warn" />
@@ -803,7 +805,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => <span className="cell-main num">{c.row.original.posted ? ago(c.row.original.posted) : ""}</span>,
     },
     {
-      id: "decide", header: "Decide", size: 260, enableSorting: false,
+      id: "decide", header: "Decide", size: 320, enableSorting: false,
       cell: (c) => <StatusSelect job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
@@ -837,7 +839,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
                 label={convert.missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
                 reason={convert.missingTex
                   ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-                  : "Convert needs an active AI. Set one under Settings, Keys."}
+                  : "Convert needs an active AI. Set one under Settings, Connections."}
                 actionLabel={convert.missingTex ? "Add resume" : "Add key"}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
                 onClick={() => convert.onConvert(job)}
