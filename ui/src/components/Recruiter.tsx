@@ -103,7 +103,7 @@ export function PickBar({ shown, picked, setPicked, onConvertPicked, converting,
       <p className="pick-hint">
         Nothing ticked?{" "}
         <button className="text-button" onClick={() => setPicked(companies.slice(0, count).map((name) => newest.find((j) => j.company === name)!.key))}>
-          Pick the newest job at each of the top {n(count)} companies
+          {count === 1 ? "Pick the newest job at the top company" : `Pick the newest job at each of the top ${n(count)} companies`}
         </button>
       </p>
     );

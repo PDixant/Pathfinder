@@ -497,9 +497,19 @@ export function Matches({ applied, view = "review", since }: {
             action={<button className="button" onClick={() => setFilters(defaults)}>Clear filters</button>}>
             Clear a filter, or turn on Show closed under More.
           </Empty>
+        ) : interestedView ? (
+          // Phase 2 UX: each view's empty state says what belongs here and how it gets here (no "Run now" for a decision list)
+          <Empty title="Nothing marked Interested" action={<button className="button" onClick={() => go("jobs")}>Open To review</button>}>
+            Press I on a job in To review, or choose Interested in its details. It waits here until you apply or skip it.
+          </Empty>
+        ) : skippedView ? (
+          <Empty title="Nothing skipped" action={<button className="button" onClick={() => go("jobs")}>Open To review</button>}>
+            Jobs you skip wait here, so you can move one back to review. Press S on a job, or choose Skip in its details.
+          </Empty>
         ) : applied ? (
-          <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>See matches</button>}>
-            Mark a match as applied and it appears here too; it stays in To review so nothing disappears.
+          <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>Open To review</button>}>
+            Press A on a job in To review, or choose Applied in its details. It moves here with the date you applied, and
+            you can change that date.
           </Empty>
         ) : (
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
@@ -886,13 +896,16 @@ export function AppliedDate({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) =>
 export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
   job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
 }) {
+  // Phase 2 UX (A3): while a job waits for a decision the footer is the decision only; outreach and the tailored resume
+  // belong to preparing an application, so they appear once the job is Interested or later (both stay in the panel body).
+  const deciding = job.status === "New" || job.status === "Old";
   return (
     <>
       <External href={job.url} className="button primary" log={{ key: job.key, place: "job details" }}>Open the posting <Icon name="external" /></External>
       <StatusSelect reveal job={job} meta={meta} onEdit={onEdit} />
       {isApplication(job.status, job.applied, job.application_recorded) && job.applied && <AppliedDate job={job} onEdit={onEdit} />}
-      <OutreachSelect job={job} meta={meta} onEdit={onEdit} />
-      <BlockedAction
+      {!deciding && <OutreachSelect job={job} meta={meta} onEdit={onEdit} />}
+      {!deciding && <BlockedAction
         blocked={convertBlocked}
         className="button small"
         label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
@@ -903,8 +916,8 @@ export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingT
         onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
         onClick={onConvert}
       >
-        Convert
-      </BlockedAction>
+        Tailor resume
+      </BlockedAction>}
     </>
   );
 }
