@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useState, type DragEvent } from "r
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
 import { Empty, ErrorNote, External, Icon, PillSelect, QuickView, SearchInput, Skeleton, StatTile, useTip } from "../components/bits";
-import { isApplication } from "../components/ApplicationStatus";
 import { useLatestRun } from "../live";
 import { useSummary } from "../queries";
-import { FOUND_WINDOWS, listOnlyActive, passesShared, searchWords, sharedActive, useSharedFilters } from "./applications/filters";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { FOUND_WINDOWS, SHARED_DEFAULTS, isApplication, listOnlyActive, passesShared, searchWords, sharedActive, useSharedFilters } from "./applications/filters";
 import { FitBadge } from "../components/Fit";
 import { MessageDialog } from "../components/Recruiter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -153,7 +153,7 @@ export function Pipeline() {
       <header className="page-head with-tabs">
         <h1>Applications</h1>
         <p className="lede">{view === "board"
-          ? "Where each application stands. Drag a card to another column, or use Move to. Cards open the job."
+          ? "Every job you acted on, by stage, Interested and Skipped included; the List shows applications only. Drag a card or use Move to."
           : view === "interested" ? "Jobs you chose to prepare. Mark one Applied when you send it, and set the date if you applied somewhere else."
           : view === "followups" ? "Applications waiting on you: follow-ups that are due."
           : "Every application. Open one to change its stage or the date you applied."}</p>
@@ -172,14 +172,8 @@ export function Pipeline() {
             {/* Phase 2 UX completion: the List's closed, repeat and found filters, same words, same saved values */}
             <PillSelect label="Found" value={shared.filters.found} onChange={(found) => shared.set({ found })}
               options={Object.keys(FOUND_WINDOWS)} labels={FOUND_WINDOWS} any="Any time" />
-            <label className="switch">
-              <input type="checkbox" checked={shared.filters.closed} onChange={(e) => shared.set({ closed: e.target.checked })} />
-              Show closed postings
-            </label>
-            <label className="switch">
-              <input type="checkbox" checked={shared.filters.repeats} onChange={(e) => shared.set({ repeats: e.target.checked })} />
-              Show every posting of the same job
-            </label>
+            <BoardMoreFilters closed={shared.filters.closed} repeats={shared.filters.repeats}
+              onChange={(patch) => shared.set(patch)} />
             {active && <button type="button" className="text-button" onClick={shared.reset}>Clear filters</button>}
           </>}
           {view === "followups" && p && text.trim() && (
@@ -196,7 +190,7 @@ export function Pipeline() {
           <span className="num jobs-count">
             Showing {n(boardCount)} of {n(boardTotal)} {boardTotal === 1 ? "job" : "jobs"} on the board, {n(boardApplications)} of them {boardApplications === 1 ? "an application" : "applications"}
           </span>
-          <span className="jobs-order-note">Columns are stages; the List shows applications only. In each column: follow-ups due first (most overdue first), then the latest applied or found date.</span>
+          <span className="jobs-order-note">Columns are stages. In each, follow-ups due first (most overdue first), then the latest applied or found date.</span>
           {listOnly.length > 0 && (
             <span className="jobs-order-note">List filters for {listOnly.join(", ")} don't apply on the Board.</span>
           )}
@@ -327,6 +321,32 @@ function cardAge(j: Job) {
   if (j.application_recorded && !j.applied) return "applied, date unknown";
   const d = since(j.applied);
   return d == null ? "" : d === 0 ? "applied today" : `applied ${plural(d, "day")} ago`;
+}
+
+/** The List's "More filters" for the two choices that mean the same on the Board, in the List's words. */
+function BoardMoreFilters({ closed, repeats, onChange }: {
+  closed: boolean; repeats: boolean; onChange: (patch: { closed?: boolean; repeats?: boolean }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const set = Number(closed !== SHARED_DEFAULTS.closed) + Number(repeats !== SHARED_DEFAULTS.repeats);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className={`button small jobs-filter ${set ? "is-set" : ""}`}
+        aria-label={set ? `More filters, ${set} set` : "More filters"}>{set ? `More filters (${set})` : "More filters"}</PopoverTrigger>
+      <PopoverPopup align="start">
+        <div className="more-filters" role="group" aria-label="More filters">
+          <label className="switch">
+            <input type="checkbox" checked={closed} onChange={(e) => onChange({ closed: e.target.checked })} />
+            Show closed postings
+          </label>
+          <label className="switch">
+            <input type="checkbox" checked={repeats} onChange={(e) => onChange({ repeats: e.target.checked })} />
+            Show every posting of the same job
+          </label>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
 }
 
 /** Same destinations as a drag, plus New, without taking the Jobs status control. */

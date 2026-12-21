@@ -3,6 +3,9 @@ import type { Job } from "../../api";
 import { fromRun, withinDay } from "../../format";
 import { loadPrefs, savePrefs } from "../../queries";
 
+/** The application rule (P-09), re-exported so the Board can count applications without the status control module. */
+export { isApplication } from "../../components/ApplicationStatus";
+
 /** Phase 2 UX completion: the filters that mean the same thing on the Applications List and the Board.
  *  Both views read and write them in `jw.appliedFilters` (the List's existing key), so a search or a closed-posting
  *  choice survives a view switch and a reload. The Board touches only these four fields; the List's other filters

@@ -364,7 +364,7 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     expect(board).to_be_visible()
     expect(board.get_by_role("heading", name="New", exact=True)).to_have_count(0)
     search.fill("no-such-company-xyz")
-    expect(page.get_by_text("No applications fit this search")).to_be_visible()
+    expect(page.get_by_text("Nothing on the board fits these filters")).to_be_visible()
     expect(board).to_have_count(0)
     search.fill("")
     expect(board).to_be_visible()
@@ -2020,12 +2020,15 @@ def test_applications_list_and_board_share_filters_counts_and_order(apps, pages)
     page.keyboard.press("Escape")
     expect(list_count).to_have_text("Showing 15 of 19 applications")
     _apps_tab(page, "Board").click()
+    expect(page.get_by_role("button", name="More filters, 1 set")).to_be_visible()  # the List's choice, counted here too
+    page.get_by_role("button", name=re.compile(r"^More filters")).click()
     expect(page.get_by_role("checkbox", name="Show closed postings")).not_to_be_checked()
     expect(board_count).to_have_text("Showing 18 of 22 jobs on the board, 15 of them applications")
     expect(applied.locator(".pcard")).to_have_count(8)  # a filter change starts the lane again
 
     # repeat postings folded on the Board: the List follows
     page.get_by_role("checkbox", name="Show every posting of the same job").uncheck()
+    page.keyboard.press("Escape")
     expect(board_count).to_have_text("Showing 16 of 22 jobs on the board, 13 of them applications")
     _apps_tab(page, "List").click()
     expect(list_count).to_have_text("Showing 13 of 19 applications")
