@@ -44,11 +44,11 @@ def resolve_google_links(key, links):
         LIMITER.wait(urlparse(endpoint).hostname)
         web, body, asked_at = session(), {"organic": [{"link": u} for u in left]}, time.monotonic()
         try:
-            r = unless_stopped(lambda: web.post(endpoint, json=body, timeout=10,
+            r = unless_stopped(lambda: web.post(endpoint, json=body, timeout=10, allow_redirects=False,
                                                 headers={"X-API-KEY": key, "Content-Type": "application/json"}))
             if r.status_code in (401, 402, 403):
                 break  # asking again won't change the answer
-            got = r.json().get("organic") if r.status_code < 400 else None
+            got = r.json().get("organic") if r.status_code < 300 else None
         except (requests.RequestException, ValueError, AttributeError):
             got = None
         finally:
@@ -80,7 +80,7 @@ def search_page(provider, key, query, page, look_back, country=""):
                 body["tbs"] = tbs
             if country:
                 body["gl"] = country
-            r = unless_stopped(lambda: web.post(endpoint, json=body, timeout=30,
+            r = unless_stopped(lambda: web.post(endpoint, json=body, timeout=30, allow_redirects=False,
                                                 headers={"X-API-KEY": key, "Content-Type": "application/json"}))
         elif provider == "brave":
             params = {"q": query, "count": 20, "offset": page - 1}
@@ -88,7 +88,7 @@ def search_page(provider, key, query, page, look_back, country=""):
                 params["freshness"] = freshness
             if country:
                 params["country"] = country
-            r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=30,
+            r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=30, allow_redirects=False,
                                                headers={"X-Subscription-Token": key, "Accept": "application/json"}))
         else:
             params = {"engine": "google", "q": query, "num": 10, "start": (page - 1) * 10, "api_key": key}
@@ -96,14 +96,14 @@ def search_page(provider, key, query, page, look_back, country=""):
                 params["tbs"] = tbs
             if country:
                 params["gl"] = country
-            r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=45))
+            r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=45, allow_redirects=False))
     except requests.RequestException as exc:
         raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})") from None
     if r.status_code in (401, 403):
         raise SearchError(f"{provider} rejected the API key; check {SEARCH_KEYS[provider]} in .env")
     if r.status_code in (402, 429):
         raise SearchError(f"{provider} says the plan's query limit or rate limit was reached")
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}")
     try:
         data = r.json()

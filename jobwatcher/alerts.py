@@ -57,7 +57,8 @@ class NtfyAlerts:
         if not topic:
             return None
         headers = {"Title": title.encode("ascii", "replace").decode(), "Tags": "briefcase"}
-        if url:
+        from .weblinks import safe_web_url
+        if safe_web_url(url):  # a posting's link comes from its job board
             headers["Click"] = url
         return AlertDelivery(url=f"{server}/{topic}", body=message.encode("utf-8"), headers=headers)
 

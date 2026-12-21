@@ -21,6 +21,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -107,7 +108,8 @@ def powershell(script):
 
 
 def ps_quote(value):
-    return "'" + str(value).replace("'", "''") + "'"
+    """A PowerShell single-quoted string. PowerShell reads curly single quotes as quotes too."""
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(value)) + "'"
 
 
 def win_shortcut_arg(path):
@@ -318,7 +320,8 @@ def install(minimal=False):
         bin_dir.mkdir(parents=True, exist_ok=True)
         for name in COMMANDS:
             shim = bin_dir / f"{name}.cmd"
-            shim.write_text(f'@"{cli_exe}" %*\r\n', encoding="utf-8")
+            target = str(cli_exe).replace("%", "%%")  # a batch file reads a single % as a variable
+            shim.write_text(f'@"{target}" %*\r\n', encoding="utf-8")
             made["commands"].append(str(shim))
             print(f"   {shim}")
         edit_user_path(bin_dir, add=True)

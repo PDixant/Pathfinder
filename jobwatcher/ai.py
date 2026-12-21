@@ -20,6 +20,7 @@ before LaTeX ever sees it.
 from __future__ import annotations
 
 import base64
+import signal
 import subprocess
 import tempfile
 import threading
@@ -214,10 +215,31 @@ MANUAL_CONSENT = "ai_consent_v2"  # the previous disclosure did not include prio
 AUTOMATIC_CONSENT = "ai_auto_consent"
 
 
+def remote_ollama_host(cfg):
+    """The other computer AI requests go to, or "" for this computer and the cloud providers."""
+    if keystore.active_ai_provider(cfg) != "ollama":
+        return ""
+    from .destinations import LOOPBACK_HOSTS
+    try:
+        host = (urlparse(ollama_base(cfg)).hostname or "").lower()
+    except AIProblem:
+        return ""  # nothing can be sent to an address that isn't allowed
+    return "" if host in LOOPBACK_HOSTS else host
+
+
+def _consent_in(db, cfg, automatic=False):
+    """When you agreed, or None. An OK for Ollama on another computer covers that computer only."""
+    name = AUTOMATIC_CONSENT if automatic else MANUAL_CONSENT
+    host = remote_ollama_host(cfg)
+    if host and get_meta(db, name + "_host", "") != host:
+        return None
+    return get_meta(db, name, "") or None
+
+
 def consented(cfg, *, automatic=False):
     db = connect(cfg)
     try:
-        return get_meta(db, AUTOMATIC_CONSENT if automatic else MANUAL_CONSENT, "") or None
+        return _consent_in(db, cfg, automatic)
     finally:
         db.close()
 
@@ -227,6 +249,7 @@ def give_consent(cfg):
     try:
         with db:
             set_meta(db, MANUAL_CONSENT, dt.datetime.now(dt.timezone.utc).isoformat())
+            set_meta(db, MANUAL_CONSENT + "_host", remote_ollama_host(cfg))
     finally:
         db.close()
 
@@ -236,6 +259,7 @@ def set_automatic_consent(cfg, enabled):
     try:
         with db:
             set_meta(db, AUTOMATIC_CONSENT, dt.datetime.now(dt.timezone.utc).isoformat() if enabled else "")
+            set_meta(db, AUTOMATIC_CONSENT + "_host", remote_ollama_host(cfg) if enabled else "")
     finally:
         db.close()
 
@@ -336,7 +360,7 @@ def list_ollama_models(cfg=None, timeout=8):
         r = requests.get(f"{base}/models", timeout=timeout, allow_redirects=False)
     except requests.RequestException:
         return []
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         return []
     try:
         return [str(m.get("id")) for m in (r.json().get("data") or [])
@@ -442,7 +466,7 @@ def _user_text(payload):
 
 def _anthropic_tool_call(payload, timeout, api_key):
     try:
-        r = requests.post(API, json=payload, timeout=timeout, headers={
+        r = requests.post(API, json=payload, timeout=timeout, allow_redirects=False, headers={
             "x-api-key": api_key, "anthropic-version": "2026-10-21", "content-type": "application/json"})
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach Claude ({exc.__class__.__name__}). Check your connection.") from None
@@ -450,7 +474,7 @@ def _anthropic_tool_call(payload, timeout, api_key):
         raise AIProblem("Anthropic rejected the API key. Check it in Settings, under Keys.")
     if r.status_code in (429, 529):
         raise AIProblem("Claude is busy right now. Try again in a minute.")
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         try:
             detail = r.json().get("error", {}).get("message", "")
         except ValueError:
@@ -483,7 +507,7 @@ def _gemini_tool_call(cfg, payload, timeout, api_key):
     }
     url = f"{GEMINI_API}/{model}:generateContent"
     try:
-        r = requests.post(url, json=body, timeout=timeout,
+        r = requests.post(url, json=body, timeout=timeout, allow_redirects=False,
                           headers={"x-goog-api-key": api_key, "content-type": "application/json"})
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach Gemini ({exc.__class__.__name__}). Check your connection.") from None
@@ -491,7 +515,7 @@ def _gemini_tool_call(cfg, payload, timeout, api_key):
         raise AIProblem("Google rejected the Gemini API key. Check it in Settings, under Keys.")
     if r.status_code == 429:
         raise AIProblem("Gemini is rate-limited right now. Try again in a minute.")
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         try:
             detail = (r.json().get("error") or {}).get("message", "")
         except ValueError:
@@ -804,14 +828,14 @@ def _openai_tool_call(cfg, payload, timeout, api_key, *, provider="openai"):
     try:
         r = requests.post(url, json=body, timeout=timeout, headers={
             "Authorization": f"Bearer {api_key}", "content-type": "application/json"},
-            allow_redirects=provider != "ollama")
+            allow_redirects=False)
     except requests.RequestException as exc:
         raise AIProblem(f"Could not reach OpenAI ({exc.__class__.__name__}). Check your connection.") from None
     if r.status_code == 401:
         raise AIProblem("OpenAI rejected the API key. Check it in Settings, under Keys.")
     if r.status_code == 429:
         raise AIProblem("OpenAI is rate-limited right now. Try again in a minute.")
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         try:
             detail = (r.json().get("error") or {}).get("message", "") or r.text[:200]
         except ValueError:
@@ -881,11 +905,11 @@ def _ollama_tool_call(cfg, payload, timeout):
     }
     url = ollama_chat_url(cfg)
     r = _post_ollama_chat(cfg, url, body, timeout)
-    if r.status_code >= 400 and r.status_code != 404:
+    if r.status_code >= 300 and r.status_code != 404:
         retry = dict(body)
         retry.pop("think", None)
         r = _post_ollama_chat(cfg, url, retry, timeout)
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         detail = _ollama_error_detail(r)
         if r.status_code == 404:
             raise AIProblem(
@@ -900,7 +924,7 @@ def _ollama_tool_call(cfg, payload, timeout):
     retry = dict(body)
     retry.pop("think", None)
     r = _post_ollama_chat(cfg, url, retry, timeout)
-    if r.status_code < 400:
+    if r.status_code < 300:
         parsed = _tool_args_from_message(_ollama_message(r), tool)
         if parsed:
             return parsed
@@ -931,7 +955,7 @@ def test_ollama(cfg=None):
                 "Install from https://ollama.com/download , start it, then Test again.",
                 model_for({**cfg, "ai": {**(cfg.get("ai") or {}), "active_ai": "ollama"}}),
                 [])
-    if r.status_code >= 400:
+    if r.status_code >= 300:
         return False, f"Ollama answered {r.status_code} at {base}/models.", model_for(cfg), []
     try:
         ids = [str(m.get("id")) for m in (r.json().get("data") or [])
@@ -985,7 +1009,7 @@ def request_tool(cfg, payload, timeout=180, *, automatic=False):
     try:
         with db:
             db.execute("BEGIN IMMEDIATE")
-            if not get_meta(db, AUTOMATIC_CONSENT if automatic else MANUAL_CONSENT, ""):
+            if not _consent_in(db, cfg, automatic):
                 raise AIProblem(CONSENT_NEEDED)
             month = f"ai_uses_{_month()}"
             used = int(get_meta(db, month, "0"))
@@ -1221,10 +1245,46 @@ def _tex_counts(tex):
     return counts
 
 
+# Plain formatting a tailored resume may add even when your base resume doesn't use it.
+PLAIN_TEX = frozenset({
+    "textbf", "textit", "textsc", "texttt", "textrm", "textsf", "textmd", "textup", "emph", "underline",
+    "bfseries", "itshape", "scshape", "mdseries", "tiny", "scriptsize", "footnotesize", "small", "normalsize",
+    "large", "Large", "LARGE", "huge", "Huge", "item", "section", "subsection", "begin", "end", "sep", "hfill",
+    "hspace", "vspace", "quad", "qquad", "newline", "linebreak", "noindent", "href", "url", "ldots", "dots",
+    "textbackslash", "textasciicircum", "textasciitilde", "textbar", "textendash", "textemdash", "textbullet",
+    "bullet", "cdot", "times", "LaTeX", "TeX"})
+
+
+PLAIN_TEX_BLOCKS = frozenset({"document", "itemize", "enumerate", "description", "center", "flushleft",
+                              "flushright", "tabular", "tabular*", "tabularx", "minipage"})
+_LITERAL_PERCENT = re.compile(r"\\(?:url|href|path|nolinkurl|verb|lstinline|detokenize)\b")
+
+
+def _live_tex_counts(tex):
+    """RISKY_TEX commands that aren't in a comment. A % after \\url or \\verb may be plain text, so
+    what follows one still counts."""
+    live = Counter()
+    for line in tex.splitlines():
+        comment = re.search(r"(?<!\\)(?:\\\\)*%", line)
+        if comment and not _LITERAL_PERCENT.search(line[:comment.start()]):
+            line = line[:comment.end()]
+        live.update(name for name in re.findall(r"\\([A-Za-z@]+)", line) if name in RISKY_TEX)
+    return live
+
+
 def unsafe_tex(tex, base):
-    """The risky commands the tailored resume has more of than the base resume, or []."""
+    """Why the tailored resume needs a person to read it before it is built, or []: a risky command it
+    has more often than the base resume, one the base only has in a comment, or any command that is
+    neither in the base nor plain formatting. A check before building, not a sandbox: shell commands
+    and outside files stay off as well."""
     mine, theirs = _tex_counts(base), _tex_counts(tex)
-    return sorted(name for name, n in theirs.items() if n > mine.get(name, 0))
+    found = {name for name, n in theirs.items() if n > mine.get(name, 0)}
+    found.update(_live_tex_counts(tex) - _live_tex_counts(base))
+    known = set(re.findall(r"\\([A-Za-z@]+)", base)) | PLAIN_TEX | set(RISKY_TEX)
+    found.update(name for name in re.findall(r"\\([A-Za-z@]+)", tex) if name not in known)
+    blocks = r"\\begin\s*\{\s*([^}]*?)\s*\}"  # \begin{filecontents}, for one, writes a file
+    found.update(set(re.findall(blocks, tex)) - set(re.findall(blocks, base)) - PLAIN_TEX_BLOCKS)
+    return sorted(found)
 
 
 def latex_command(name, exe, tex_name):
@@ -1623,12 +1683,64 @@ def layout_drift(base_tex, converted_tex):
     return issues
 
 
+TEX_SECONDS = 180
+TEX_OUTPUT_BYTES = 1_000_000  # how much of the compiler's messages is kept
+TEX_FILE_BYTES = 200_000_000  # the largest file it may write (Linux)
+
+
+def _stop_tree(proc):
+    """End a compiler and everything it started."""
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made it the group's leader
+        else:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=15,
+                           check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_bounded(cmd, cwd, env, timeout=TEX_SECONDS):
+    """Run a TeX engine with a time limit that ends its child processes too, and bounded output."""
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=os.name == "posix",
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            if sys.platform.startswith("linux"):
+                import resource
+                try:
+                    resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (TEX_FILE_BYTES, TEX_FILE_BYTES))
+                except (OSError, ValueError):
+                    pass  # it already ended, or the computer sets a lower limit itself
+            proc.wait(timeout=timeout)
+        except BaseException:
+            _stop_tree(proc)
+            proc.wait(timeout=15)
+            raise
+        size = out.seek(0, os.SEEK_END)
+        out.seek(max(0, size - TEX_OUTPUT_BYTES))
+        return subprocess.CompletedProcess(cmd, proc.returncode, out.read(), b"")
+
+
 def _run_latex(name, exe, tex_name, cwd):
-    kwargs = dict(cwd=cwd, capture_output=True, timeout=180, check=False, env=_compiler_env(),
-                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if os.name == "posix":
-        kwargs["start_new_session"] = True
-    return subprocess.run(latex_command(name, exe, tex_name), **kwargs)
+    return run_bounded(latex_command(name, exe, tex_name), cwd=cwd, env=_compiler_env())
+
+
+def tailored_folder(cfg):
+    """Where tailored resumes go, always inside the data folder even if the settings file was edited."""
+    from .config import ConfigError
+    from .destinations import settings_path
+    try:
+        name = settings_path(cfg["outreach"]["tailored_resumes_folder"] or "resumes",
+                             what="The tailored resumes folder", confine=True)
+    except ConfigError as exc:
+        raise AIProblem(f"{exc} Change it in Settings.") from None
+    return BASE / name
 
 
 def _compile_with_fallback(tex, tex_name, cwd, pdf_path):
@@ -1774,7 +1886,7 @@ def tailor(cfg, key):
             log.warning("Convert for %s still drifted; keeping the uploaded resume", job["company"])
             tex = retarget_resume_skills(
                 retarget_header_locations(base_tex, locations_for_resume(cfg, job, base_tex)), job, text)
-    folder = BASE / (cfg["outreach"]["tailored_resumes_folder"] or "resumes")
+    folder = tailored_folder(cfg)
     folder.mkdir(parents=True, exist_ok=True)
     stem = _file_name(f"{person}_{job['company']}_{job['title']}")
     tex = ensure_tex_program_comment(tex)

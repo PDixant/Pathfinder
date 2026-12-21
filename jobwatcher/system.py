@@ -84,6 +84,11 @@ def set_startup(on):
     return startup_enabled()
 
 
+def ps_quote(value):
+    """A PowerShell single-quoted string. PowerShell reads curly single quotes as quotes too."""
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(value)) + "'"
+
+
 def _powershell(script):
     return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
                           capture_output=True, text=True, timeout=60,
@@ -94,11 +99,10 @@ def old_tasks():
     """Windows scheduled tasks that run job_watcher.py: the app's own schedule replaces them."""
     if sys.platform != "win32":
         return []
-    folder = str(BASE).replace("'", "''")
     r = _powershell(
         "Get-ScheduledTask | Where-Object { $t = $_; ($t.Actions | Where-Object { "
-        "(($_.Execute + ' ' + $_.Arguments) -match 'job_watcher|jobwatcher') -or ($_.WorkingDirectory -eq '"
-        + folder + "') }) } | Select-Object TaskName, TaskPath, @{n='State';e={[string]$_.State}} | ConvertTo-Json")
+        "(($_.Execute + ' ' + $_.Arguments) -match 'job_watcher|jobwatcher') -or ($_.WorkingDirectory -eq "
+        + ps_quote(BASE) + ") }) } | Select-Object TaskName, TaskPath, @{n='State';e={[string]$_.State}} | ConvertTo-Json")
     if r.returncode != 0 or not r.stdout.strip():
         return []
     data = json.loads(r.stdout)
@@ -109,8 +113,7 @@ def old_tasks():
 def disable_task(name, path="\\"):
     if sys.platform != "win32":
         raise RuntimeError("Only Windows has scheduled tasks to turn off.")
-    q = lambda s: "'" + str(s).replace("'", "''") + "'"  # noqa: E731
-    r = _powershell(f"Disable-ScheduledTask -TaskName {q(name)} -TaskPath {q(path)} | Out-Null")
+    r = _powershell(f"Disable-ScheduledTask -TaskName {ps_quote(name)} -TaskPath {ps_quote(path)} | Out-Null")
     if r.returncode != 0:
         raise RuntimeError((r.stderr or "Windows refused.").strip().splitlines()[0])
 
