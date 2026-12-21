@@ -7,6 +7,7 @@ from .boards import *  # noqa: F401,F403
 from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
+from .sources import register_source
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -170,24 +171,28 @@ def merge_found_boards(state, rows, found, today, mode="watch", region="Found by
         by_board.setdefault(board_key(c["provider"], c["slug"]), None)
 
     names_taken = {norm_name(r["company"]) for r in rows}
-    tenants = {k[:2] for k in by_board if k[0] == "workday"}  # a tenant's other sites list the same jobs
+    tenants = {k[:2]: r for k, r in by_board.items() if r and k[0] == "workday"}
     added, updated = [], []
     for provider, slug, title, link in found:
         k = board_key(provider, slug)
-        if k in by_board or (provider == "workday" and k[:2] in tenants):
+        if k in by_board:
             continue
         name = company_name_for(provider, slug, title)
         if AGENCY_NAME.search(name):
             log.info("  SKIPPED  %s: a recruiting agency, not an employer.", name)
             continue
         r = by_name.get(norm_name(name)) or (by_name.get(norm_name(slug)) if provider != "workday" else None)
+        if provider == "workday":
+            r = tenants.get(k[:2], r)
         if r is not None:
             b = (r.get("board") or "").lower()
             has_board = (b in FETCHERS and b != "website" and r.get("slug")
                          and r.get("status") != "not_found")
             by_board[k] = r
-            if has_board:
-                continue  # already watched on another board
+            if has_board or (b == "website" and r.get("careers_url") and r.get("status") == "ok"):
+                if register_source(state, r, provider, slug, active=mode == "watch", origin=how):
+                    updated.append(r)
+                continue
             r.update(board=provider, slug=slug, status="", verified="")
             r["notes"] = _append_note(r.get("notes"), f"{provider.title()} board found by {how} {today}")
             state.get("companies", {}).pop(r["company"], None)  # forget an old NOT FOUND
@@ -205,7 +210,7 @@ def merge_found_boards(state, rows, found, today, mode="watch", region="Found by
         emit("company_added", company=name, board=provider, how=how, new=True)
         by_board[k] = row
         if provider == "workday":
-            tenants.add(k[:2])
+            tenants[k[:2]] = row
         by_name[norm_name(name)] = row
         names_taken.add(norm_name(name))
     return added, updated
@@ -327,6 +332,13 @@ def run_search(cfg, state, rows, now, look_back=None):
                         hit["outcome"] = "repeat"  # an earlier search in this run already had it
                 else:
                     hit["outcome"] = "hidden" if is_google_redirect(link) else "not_board"
+                    # A custom search hit needs human verification before any site visit.
+                    if hit["outcome"] == "not_board" and link.startswith("https://"):
+                        candidates = state.setdefault("site_candidates", {})
+                        if len(candidates) < 500 and len(link) <= 2048:
+                            candidates[clean_url(link)] = now.isoformat()
+                        else:
+                            state["site_candidates_limited"] = state.get("site_candidates_limited", 0) + 1
                 if len(mine["results"]) < RESULTS_PER_SEARCH:
                     mine["results"].append(hit)
             if not read_on(page, results, fresh, len(searches) - nth):
@@ -668,7 +680,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
        first job board link or the company's own careers page; for a company whose careers page
        shows nothing readable, '"Company"' on the job board sites, taking a board that belongs to it.
     A company that gets a board or page leaves the queue for good, and its jobs are read in this
-    same run. One that gets nothing is tried again after 60 days. all_now looks up every company
+    same run. One that gets nothing is tried again after seven days. all_now looks up every company
     left (up to the month's search limit) instead of career_page_lookups_per_run.
     Returns True if rows changed."""
     tried = state.setdefault("career_page_lookups", {})
@@ -693,8 +705,9 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         return changed
     limit = int(cfg["search"]["career_page_lookups_per_run"])
     left, month, used = _queries_left(cfg, state, now)
+    waiting.sort(key=lambda r: tried.get(r["company"], ""))
     todo = [r for r in waiting
-            if not ((last := parse_date(tried.get(r["company"]))) and now - last < dt.timedelta(days=60))]
+            if all_now or not ((last := parse_date(tried.get(r["company"]))) and now - last < dt.timedelta(days=7))]
     todo = todo[:max(0, left if all_now else min(limit, left))]
     if not todo:
         log.info("Board lookup: nothing to look up (or this month's search limit is used up).")
@@ -721,7 +734,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
             log.info("  SKIP   %s: %s", r["company"], exc)
             return r, None, None, None
         hit = None
-        for link, title in results[:8]:
+        for link, title in results[:25]:
             b = board_from_url(link)
             if b and board_fits_company(b[0], b[1], title, r["company"]):
                 hit = ("board", b, link)
@@ -788,7 +801,13 @@ def add_company(cfg, link, name=None):
         added, updated = merge_found_boards(state, rows, [(b[0], b[1], "", link)], today,
                                             region="Added by you", how="you")
         if added and name:
-            added[0]["company"] = name
+            owner = next((r for r in rows if r is not added[0] and norm_name(r["company"]) == norm_name(name)), None)
+            if owner:
+                rows.remove(added.pop())
+                register_source(state, owner, *b, origin="you")
+                updated.append(owner)
+            else:
+                added[0]["company"] = name
         if not (added or updated):
             return f"Already watching that board ({b[0]}: {b[1]})."
         r = (added or updated)[0]
@@ -802,7 +821,11 @@ def add_company(cfg, link, name=None):
                              host).replace("-", " ").title()
         existing = next((r for r in rows if norm_name(r["company"]) == norm_name(label)
                          and r.get("region") != "From config file"), None)
-        if existing:
+        if existing and existing.get("status") == "ok" and not is_manual(existing):
+            register_source(state, existing, "website", clean_url(link), origin="you")
+            message = f"Saved careers page alongside the existing board for {existing['company']}."
+        elif existing:
+            existing.pop("allow_public", None)
             no_board = ((existing.get("board") or "auto").lower() in ("auto", "", "other")
                         or existing.get("status") != "ok")
             existing.update(careers_url=clean_url(link), status="", verified="")

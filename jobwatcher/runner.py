@@ -1,7 +1,11 @@
 """One run: read every board and careers page, filter, update the tracker."""
 from __future__ import annotations
 
+import hashlib
 import queue
+
+from .acquisition import scan_context
+from .sources import expand_sources, previous, record_health, ledger_for
 import uuid
 from contextlib import closing
 
@@ -82,7 +86,7 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         detail_cap = max(detail_cap, 100)
     tracked = set(tracked)
     retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
-    missing, learn_dates, refresh = [], [], []
+    missing, learn_dates, refresh, investigate = [], [], [], []
     for job in res["jobs"]:
         job["text"] = _detail_body(job.get("text"))
         if job["text"] or not job.get("load_detail"):
@@ -94,15 +98,20 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         first_seen = parse_date(saved[0]) if saved else None
         still_kept = first_seen is None or retain_for is None or now - first_seen <= retain_for
         close_window = posted is None or now - posted <= dt.timedelta(days=7)
-        if too_old and job["key"] not in tracked and not (still_kept and close_window):
-            continue
-        if not rules.title_ok(job["title"]):
-            continue
         from .filters import location_unclear
-        if not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
-                or location_unclear(job["locations"], rules)):
-            continue
         has_text = bool(saved and saved[3])
+        checked = parse_date(saved[2]) if saved else None
+        evicted = parse_date(saved[4]) if saved and len(saved) > 4 else None
+        if not has_text and ((evicted and now - evicted < dt.timedelta(days=7))
+                             or (checked and now - checked < dt.timedelta(hours=6))):
+            continue
+        if (not rules.title_ok(job["title"]) or
+                not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
+                     or location_unclear(job["locations"], rules)) or
+                (too_old and job["key"] not in tracked and not (still_kept and close_window))):
+            if not has_text:
+                investigate.append(job)
+            continue
         if not has_text:
             (learn_dates if posted is None and first_check else missing).append(job)
             continue
@@ -115,7 +124,19 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
 
     missing.sort(key=lambda j: j.get("posted") or dt.datetime.min.replace(tzinfo=dt.timezone.utc), reverse=True)
     details = 0
-    for job in (*missing, *learn_dates, *refresh):
+    # Reserve a bounded fraction for uncertain or older candidates. Rotate even
+    # when the first URL continually fails, without taking the only slot every run.
+    pending = missing + learn_dates + investigate
+    spare = max(1, detail_cap // 5) if detail_cap > 1 or now.hour % 5 == 0 else 0
+    if investigate:
+        idx = int(row.get("_pipeline_offset", 0)) % len(investigate)
+        investigate = investigate[idx:] + investigate[:idx]
+    extra_slots = min(spare, len(investigate))
+    priority = missing + learn_dates + refresh
+    split = max(0, detail_cap - extra_slots)
+    for job in priority[:split] + investigate[:extra_slots] + priority[split:]:
+        if stopping():
+            break
         if details >= detail_cap:
             break
         details += 1
@@ -123,14 +144,17 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
             extra = job["load_detail"]() or {}
         except RateLimited:
             extra, detail_cap = {}, 0  # stop asking this site for details until next run
+        except Stopped:
+            raise
         except Exception:
+            job["detail_attempted"] = True
             extra = {}
         else:
             job["detail_attempted"] = True
         if not isinstance(extra, dict):
             extra = {}
         if extra.get("locations"):
-            job["locations"] = extra["locations"]
+            job["locations"] = list(dict.fromkeys(extra["locations"] + list(job.get("locations") or [])))
         body = _detail_body(extra.get("text"))
         if body:
             job["text"] = body
@@ -141,8 +165,13 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         saved = {k: job.get(k) for k in ("key", "title", "locations", "url", "posted", "text")}
         if job.get("detail_attempted"):
             saved["detail_attempted"] = True
+        from .evidence import posting_facts
+        saved["facts"] = posting_facts(job)
+        saved["relevance"] = int(rules.title_ok(job["title"])) + int(bool(rules.region_for(job["locations"])))
         postings.append(saved)
     meta = {k: v for k, v in res.items() if k != "jobs"}
+    meta["pending_details"] = sum(not j.get("text") for j in pending)
+    meta["next_detail"] = (int(row.get("_pipeline_offset", 0)) + extra_slots) % max(1, len(investigate))
     return {"row": row, "provider": provider, "res": meta, "postings": postings, "details": details}
 
 
@@ -189,9 +218,8 @@ AWAY_SNOOZE = dt.timedelta(hours=24)
 
 
 def same_board(provider, slug):
-    """What makes two boards the same: Workday sites of one tenant list the same jobs."""
-    k = board_key(provider, slug)
-    return k[:2] if provider == "workday" else k
+    """Workday sites under one tenant may publish distinct inventories."""
+    return board_key(provider, slug)
 
 
 def board_owners(readers):
@@ -236,15 +264,20 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
     cap = int(cfg.get("max_detections_per_run", 40))
     detections_left = float("inf") if check_all or cap <= 0 else cap
     stats = Counter()
+    rows = expand_sources(state, rows)
     todo = []
-    place_policy = json.dumps([cfg.get("regions", []), cfg.get("locations_exclude", [])], sort_keys=True)
+    complete_boards = set()
+    place_policy = json.dumps([cfg.get("regions", []), cfg.get("locations_exclude", []),
+                               cfg.get("onsite_cities", []), cfg.get("remote_regions", [])], sort_keys=True)
     enabled_names = {r["company"] for r in rows}
-    for r in rows:
-        prev = state["companies"].get(r["company"], {})
+    # Oldest attempts first within a priority, so a detection cap cannot starve later rows.
+    for r in sorted(rows, key=lambda x: (priority_of(x), previous(state, x).get("attempted") or "")):
+        prev = previous(state, r)
         base = {"checked": now.isoformat(), "priority": priority_of(r), "region": r.get("region", ""),
                 "careers_url": r.get("careers_url", "")}
         if is_manual(r):
-            state["companies"][r["company"]] = {**base, "result": "MANUAL",
+            stats["manual"] += 1
+            state["companies"][r["company"]] = {**base, "result": "MANUAL", "coverage": "manual",
                                                 "error": "Uses its own careers site; check it directly."}
             continue
         missing = prev.get("result") == "NOT FOUND" or (not prev and r.get("status") == "not_found")
@@ -252,6 +285,10 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         # asked for, or changed in your company list since it was last tried
         again = verify or everyone or (prev.get("entry") or entry_for(r)) != entry_for(r) \
             or (prev.get("careers_url") or "") != (r.get("careers_url") or "")
+        retry_at = parse_date(prev.get("retry_at"))
+        if not again and retry_at and now < retry_at:
+            stats["backoff"] += 1
+            continue
         snoozed_until = parse_date(prev.get("snoozed_until"))
         if (not again and r.get("region") in ADDED_BY_RUN and snoozed_until and now < snoozed_until
                 and prev.get("snooze_policy") == place_policy):
@@ -265,9 +302,10 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             stats["unreadable"] += 1  # a careers site with nothing readable is tried once a day
             continue
         entry = entry_for(r)
-        if (prev.get("result") == "SAME BOARD" and prev.get("entry") == entry and not verify
-                and prev.get("owner") in enabled_names):
-            state["companies"][r["company"]] = {**prev, "checked": now.isoformat()}
+        if (prev.get("result") == "SAME BOARD" and prev.get("entry") == entry and not again
+                and prev.get("owner") in enabled_names and prev.get("provider") != "workday"):
+            stats["shared"] += 1
+            record_health(state, r, prev)
             stats["same_board"] += 1
             continue
         explicit = ":" in entry and entry.split(":", 1)[0] in FETCHERS
@@ -275,9 +313,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             not explicit or (entry.startswith("workday:") and not parse_workday(entry.split(":", 1)[1])[2]))
         if needs_detection:
             if detections_left <= 0:  # finding a board takes many guesses; spread them over runs
-                state["companies"][r["company"]] = {
-                    **base, "result": "PENDING",
-                    "error": "Board detection is spread over several runs to avoid rate limits."}
+                record_health(state, r, {**prev, **base, "result": "PENDING", "coverage": "unresolved",
+                                         "error": "Board detection is spread over several runs to avoid rate limits."})
                 stats["waiting"] += 1
                 continue
             detections_left -= 1
@@ -296,8 +333,14 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         reading[row["company"]] = time.monotonic()
         try:
             shown = set(state.get("catchup_shown") or ()) if state.get("catchup_ready") else None
-            out = fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards,
-                              detail_cap, tracked, store.keep_days, shown)
+            prev = previous(state, row)
+            row["_pipeline_offset"] = prev.get("detail_offset", 0)
+            consent = row.get("allow_public") == "yes" and row.get("careers_url")
+            with scan_context(prev.get("progress"), allow_public=bool(consent)) as scan:
+                out = fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards,
+                                  detail_cap, tracked, store.keep_days, shown)
+                scan.attach(out)
+            out["attempted"] = True
         except Stopped:
             return {"row": row, "deferred": "the run was cancelled"}
         finally:
@@ -326,16 +369,22 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         nonlocal csv_dirty
         row = out["row"]
         company = row["company"]
-        prev = state["companies"].get(company, {})
+        prev = previous(state, row)
+        metrics = out.get("metrics") or {"outcome": "cancelled"}
+        outcome = metrics["outcome"]
+        if not out.get("attempted") and outcome == "cancelled":
+            if not out.get("provider"):
+                stats["cancelled"] += 1
+                return
         board_id = board_of(out)
         owner = owners.get(board_id)
         if owner and owner != company:
-            state["companies"][company] = {
-                "checked": now.isoformat(), "priority": priority_of(row), "region": row.get("region", ""),
+            record_health(state, row, {
+                "coverage": "shared", "checked": now.isoformat(), "priority": priority_of(row), "region": row.get("region", ""),
                 "careers_url": row.get("careers_url", ""), "provider": out["provider"], "slug": out["res"]["slug"],
                 "result": "SAME BOARD", "owner": owner, "entry": entry_for(row), "last_ok": prev.get("last_ok"),
                 "error": f"Reads the same job board as {owner}, so its jobs are listed there. "
-                         f"Give it its own board in your company list if that's wrong."}
+                         f"Give it its own board in your company list if that's wrong."})
             prefix = f"{out['provider']}:{out['res']['slug']}:".lower()
             for key, job in (state.get("jobs") or {}).items():  # its tracked jobs move to the board's company
                 if job.get("company") == company and key.lower().startswith(prefix):
@@ -345,19 +394,28 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                          company, owner, out["provider"].title(), owner)
             stats["same_board"] += 1
             return
-        record = {"checked": now.isoformat(), "priority": priority_of(row),
+        record = {"attempted": now.isoformat(), "metrics": metrics, "entry": entry_for(row),
+                  "progress": prev.get("progress", {}) if outcome == "cancelled" else out.get("progress", {}),
+                  "detail_offset": prev.get("detail_offset", 0), "checked": now.isoformat(), "priority": priority_of(row),
                   "region": row.get("region", ""), "careers_url": row.get("careers_url", ""),
                   "last_ok": prev.get("last_ok"), "last_complete": prev.get("last_complete")}  # last complete unscoped read
+        if outcome in ("retryable", "rate_limited", "blocked"):
+            attempts = min(6, prev.get("failures", 0) + 1)
+            jitter = zlib.crc32(company.encode()) % 300
+            record.update(failures=attempts, retry_at=(now + dt.timedelta(minutes=5 * 2**attempts, seconds=jitter)).isoformat())
+        if not out.get("provider") and prev.get("provider") and prev.get("slug"):
+            store.mark_unverified(f"{prev['provider']}:{prev['slug']}", now.isoformat())
+            record.update(provider=prev["provider"], slug=prev["slug"])
         if out.get("deferred"):
             record.update({k: prev[k] for k in ("provider", "slug", "open") if k in prev})
-            record.update(result="RETRY", coverage="deferred", error=f"Paused: {out['deferred']}. Retried next run.",
+            record.update(result="RETRY", coverage=outcome, error="Read paused. Retry later.",
                           before=prev.get("before") if prev.get("result") == "RETRY" else prev.get("result"))
-            state["companies"][company] = record
+            record_health(state, row, record)
             stats["deferred"] += 1
             return
         if out.get("error"):
-            record.update(result="ERROR", coverage="failed", error=str(out["error"])[:200])
-            state["companies"][company] = record
+            record.update(result="ERROR", coverage=outcome, error="Board read failed. Check the source or retry.")
+            record_health(state, row, record)
             log.warning("%s: %s", company, out["error"])
             return
         if out.get("missing"):
@@ -367,8 +425,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             else:
                 why = ("No job board found yet (board names are guessed again once a day). Add the "
                        "careers_url or slug in your company list (Companies screen), or run --find-career-pages.")
-            record.update(result="NOT FOUND", coverage="unresolved", error=why, entry=entry_for(row))
-            state["companies"][company] = record
+            record.update(result="NOT FOUND", coverage=outcome, error=why, entry=entry_for(row))
+            record_health(state, row, record)
             if row.get("status") != "not_found":
                 row.update(status="not_found", verified=today)
                 csv_dirty = True
@@ -385,24 +443,27 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             row.update(board=provider, slug=csv_slug, status="ok", verified=today)
             csv_dirty = True
         board = f"{provider}:{slug}"
-        # A partial flag is incompatible with full-list closure, even if an adapter
-        # accidentally leaves complete=True. Scoped reads retain their existing closure predicate.
-        complete = bool(res.get("complete", True)) and not res.get("partial")
-        stats["new_postings"] += store.save_board(board, company, provider, out["postings"], now,
-                                                  complete, board not in known_boards, commit=False,
-                                                  closes=rules.region_for if res.get("places_only") else None,
-                                                  keep_keys=tracked)
+        complete = outcome in ("complete", "empty_verified") and not stopping()
+        pending = res.get("pending_details", 0)
+        record.update(detail_offset=res.get("next_detail", 0))
+        stats["pending_details"] += pending
+        if complete and not pending:
+            complete_boards.add(board)
+        store.save_board(board, company, provider, out["postings"], now, complete,
+                         board not in known_boards, commit=False, keep_keys=tracked)
+        stats.update(store.last_save)
+        metrics.update(store.last_save, pending_details=pending)
+        stats["new_postings"] += store.last_save["new"]
         stats["fetched"] += 1
         stats["details"] += out["details"]
         nothing_read = provider == "website" and not out["postings"]
-        coverage = ("partial" if not complete else "scoped" if res.get("places_only") else
-                    "empty_verified" if not out["postings"] else "complete")
+        coverage = outcome if not stopping() else "cancelled"
         stats["coverage_" + coverage] += 1
         stats["posting_records_received"] += len(out["postings"])
         record.update(coverage=coverage, last_complete=now.isoformat() if coverage in ("complete", "empty_verified")
                       else prev.get("last_complete"))
         record.update(result="NO JOBS READ" if nothing_read else "OK", provider=provider, slug=slug,
-                      open=len(out["postings"]), error=res.get("note", ""), partial=bool(res.get("partial")),
+                      open=len(out["postings"]), error=res.get("note", ""), partial=not complete,
                       last_ok=now.isoformat())
         if nothing_read:
             record["entry"] = entry_for(row)
@@ -414,7 +475,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             postings = out["postings"]
             placed = [p["locations"] for p in postings if p.get("locations")]
             away = 0
-            if (res.get("complete", True) and not res.get("partial") and not res.get("places_only")
+            if (complete and not pending
                     and placed and len(placed) == len(postings)
                     and not any(rules.region_for(l) or location_unclear(l, rules) for l in placed)):
                 previous_away = prev.get("away", 0) if prev.get("snooze_policy") == place_policy else 0
@@ -426,7 +487,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                     "No jobs in your places; next automatic check in 24 hours. You can check now."
                 stats["newly_snoozed"] += 1
                 log.info("  SNOOZED  %s: automatic recheck in 24 hours.", company)
-        state["companies"][company] = record
+        record_health(state, row, record)
 
     def save(batch):
         """Save these boards in one go, then let the caller look for matches in them."""
@@ -468,6 +529,15 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
     def take(out):
         nonlocal done, last_answer, last_note, batch, last_save
         done, last_answer = done + 1, time.monotonic()
+        if out.get("attempted"):
+            metrics = out["metrics"]
+            for metric in ("pages", "raw", "invalid", "duplicates"):
+                stats[metric] += metrics.get(metric) or 0
+            stats["unknown_raw"] += metrics.get("raw") is None
+            stats["partial"] += metrics["outcome"] not in ("complete", "empty_verified")
+            if metrics.get("raw") is not None:
+                stats["unclassified_raw"] += max(0, metrics["raw"] - metrics["invalid"]
+                                                - metrics["duplicates"] - len(out.get("postings", [])))
         batch.append(out)
         outcome = ("error" if out.get("error") else "paused" if out.get("deferred")
                    else "missing" if out.get("missing") else "read")
@@ -542,6 +612,8 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         store.db.commit()
         if on_saved:
             on_saved([f"{o['provider']}:{o['res']['slug']}" for o in held])
+    mark_catchup_shown(state, complete_boards)
+    state["scan_ledger"] = ledger_for(state, rows, stats, stopping())
     return csv_dirty, stats
 
 

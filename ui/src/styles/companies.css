@@ -15,3 +15,7 @@
 .preview-list { columns: 3 220px; margin: var(--s4) 0 var(--s5); padding-left: var(--s5); }
 .pending-mark { margin-left: var(--s3); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 
+
+.scan-ledger { margin-block: var(--s4); overflow-wrap: anywhere; }
+.scan-ledger summary, [aria-label="Source coverage"] summary { cursor: pointer; padding-block: var(--s2); }
+.scan-ledger .facts { margin-block: var(--s3); }

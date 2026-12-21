@@ -45,7 +45,7 @@ def save_company_rows(cfg, rows):
     path = companies_path(cfg)
     file_rows = sorted((r for r in rows if r.get("region") != "From config file"),
                        key=lambda r: (priority_of(r), r["company"].lower()))
-    fields = list(CSV_FIELDS) + sorted({k for r in file_rows for k in r} - set(CSV_FIELDS))
+    fields = list(CSV_FIELDS) + sorted({k for r in file_rows for k in r if not k.startswith("_pipeline_")} - set(CSV_FIELDS))
     tmp = path.with_name(path.stem + ".saving.csv")
     try:
         with open(tmp, "w", newline="", encoding="utf-8-sig") as f:

@@ -1,6 +1,7 @@
 """Companies' own careers websites: robots.txt, page parsing, JSON-LD and microdata job postings."""
 from __future__ import annotations
 
+from . import acquisition as _acq, safeweb
 from .base import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
 
@@ -28,6 +29,7 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
     for attempt in range(retries):
         last = attempt == retries - 1
         if site in LIMITER.blocked:
+            _acq.failed("rate_limited")
             raise RateLimited(f"{site} asked to slow down")
         if in_run() and site in LIMITER.silent:
             return None  # it didn't answer a moment ago, so a run doesn't wait for it again
@@ -36,6 +38,7 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
         try:
             r = unless_stopped(lambda: web.get(url, headers={"Accept": accept}, timeout=PAGE_TIMEOUT, stream=True))
             if r.status_code == 429:
+                _acq.failed("rate_limited")
                 r.close()
                 if in_run() and site not in HostLimiter.SITES and retry_after(r) > SHORT_WAIT:
                     # One company's own site: a run leaves it for next time rather than wait minutes for it
@@ -48,6 +51,8 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
                     raise RateLimited(f"{site} asked to slow down")
                 continue
             LIMITER.accepted(site)
+            if r.status_code >= 400:
+                _acq.http_failure(r.status_code)
             if r.status_code >= 500:
                 r.close()
                 if last:
@@ -67,10 +72,14 @@ def get_page(url, accept="text/html,application/xhtml+xml,application/xml;q=0.9,
                     r.close()
                     raise requests.Timeout(f"{site} was still sending after {PAGE_SECONDS} seconds")
                 if len(body) > max_bytes:
-                    break  # a page this big is cut short; what was read is still used
+                    _acq.failed("partial")
+                    if _acq.current():
+                        _acq.current().incomplete = True
+                    break  # salvage the prefix, never authorize closure
             r.close()
         except requests.RequestException as exc:
             if last:
+                _acq.failed("retryable")
                 if isinstance(exc, (requests.Timeout, requests.ConnectionError)) and site not in HostLimiter.SITES:
                     LIMITER.silent.add(site)
                 return None
@@ -100,7 +109,11 @@ def robots_for(url):
             return _ROBOTS[origin]
     rules = RobotFileParser()
     try:
+        evidence = _acq.current()
+        previous = evidence.failure if evidence else None
         got = get_page(origin + "/robots.txt", accept="text/plain,*/*", max_bytes=500_000)
+        if evidence and evidence.failure == "not_found":
+            evidence.failure = previous
         rules.parse(got[1].splitlines() if got and "<html" not in got[1][:500].lower() else [])
     except BlockedAddress:
         rules.parse(["User-agent: *", "Disallow: /"])  # not a public website: nothing there is read
@@ -127,6 +140,8 @@ class PageParser(HTMLParser):
         self.micro = {}
         self.has_microdata_job = False
         self.base = None
+        self.next_page = None
+        self.feeds = []
         self._a = None
         self._script = None
         self._skip = 0
@@ -134,6 +149,12 @@ class PageParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag in ("a", "link") and a.get("href"):
+            rel = (a.get("rel") or "").lower().split()
+            if "next" in rel:
+                self.next_page = a["href"]
+            if "alternate" in rel and a.get("type") in ("application/json", "application/ld+json"):
+                self.feeds.append(a["href"])
         if tag == "base" and a.get("href") and not self.base:
             self.base = a["href"]
         if tag == "a" and a.get("href"):
@@ -250,7 +271,9 @@ def job_from_jsonld(jp, page_url):
                 locs.append(joined)
         elif place.get("name"):
             locs.append(str(place["name"]))
-    if "telecommute" in str(jp.get("jobLocationType", "")).lower():
+    remote = "telecommute" in str(jp.get("jobLocationType", "")).lower()
+    where = []
+    if remote:
         where = _names(jp.get("applicantLocationRequirements"))
         locs.append("Remote" + (f" - {', '.join(where)}" if where else ""))
     text_parts = [str(jp.get("description") or "")]
@@ -259,7 +282,14 @@ def job_from_jsonld(jp, page_url):
             text_parts.append(jp[k])
     title = html_to_text(str(jp.get("title") or jp.get("name") or "")).strip()
     url = jp.get("url") if isinstance(jp.get("url"), str) and jp["url"].startswith("http") else page_url
+    salary = jp.get("baseSalary")
+    value = salary.get("value") if isinstance(salary, dict) else None
+    pay = None
+    if isinstance(value, dict):
+        pay = {"currency": salary.get("currency"), "period": value.get("unitText"),
+               "min": value.get("minValue", value.get("value")), "max": value.get("maxValue", value.get("value"))}
     return {"title": " ".join(title.split()), "posted": posted_from(jp.get("datePosted")),
+            "workplace": "remote" if remote else None, "remote_regions": where, "compensation": pay,
             "locations": [" ".join(l.split()) for l in locs if l and l.strip()],
             "text": html_to_text(" ".join(text_parts)), "url": url,
             "expired": (parse_date(jp.get("validThrough")) or dt.datetime.max.replace(
@@ -295,8 +325,17 @@ TRACKING_PARAMS = re.compile(r"^(?:utm_\w+|gh_src|source|src|ref|lever-source|le
 
 
 def _site_of(host):
-    parts = (host or "").lower().split(".")
-    return ".".join(parts[-2:])
+    # Strip only a conventional presentation subdomain. Never infer employer
+    # ownership from two labels such as co.uk or shared hosting providers.
+    name = (host or "").lower().rstrip(".")
+    prefix, _, rest = name.partition(".")
+    return rest if prefix in {"www", "jobs", "careers"} and "." in rest else name
+
+
+def _same_origin(link, source):
+    target, base = urlparse(link), urlparse(source)
+    return (target.scheme == base.scheme and target.netloc.lower() == base.netloc.lower()
+            and target.scheme in ("http", "https") and not target.username and not target.password)
 
 
 def clean_url(url):
@@ -310,10 +349,16 @@ def looks_like_job_link(url, careers_url):
     if p.scheme not in ("http", "https") or _site_of(p.hostname) != _site_of(c.hostname):
         return False
     path = p.path.rstrip("/")
+    if p.username or p.password:
+        return False
+    ids = {"jobid", "job", "job_id", "requisitionid", "postingid", "positionid", "vacancyid", "gh_jid"}
+    if any(k.lower() in ids or (k.lower() == "id" and JOB_PATH_RE.search(path)) for k in parse_qs(p.query)):
+        return True
     if not path or path == c.path.rstrip("/") or not JOB_PATH_RE.search(path + "/"):
         return False
     last = path.split("/")[-1]
-    return bool(re.search(r"\d{3,}", path)) or last.count("-") >= 2 or last.count("_") >= 2
+    return (bool(re.search(r"\d{3,}", path)) or last.count("-") >= 2 or last.count("_") >= 2
+            or bool(re.fullmatch(r"(?=.*\d)[\w-]{5,}", last)))
 
 
 def title_from_url(url):
@@ -338,17 +383,29 @@ def sitemap_entries(xml):
     return out
 
 
+def _rotate(rows, start):
+    at = start % len(rows) if rows else 0
+    return rows[at:] + rows[:at]
+
+
 def sitemap_job_links(careers_url, robots, max_files=3, max_urls=5000):
     """Job links (url, lastmod) from the careers site's sitemaps."""
     p = urlparse(careers_url)
     origin = f"{p.scheme}://{p.netloc}"
-    todo = [u for u in (robots.site_maps() or []) if _site_of(urlparse(u).hostname) == _site_of(p.hostname)]
+    todo = [u for u in (robots.site_maps() or []) if _same_origin(u, careers_url)]
     todo = todo or [origin + "/sitemap.xml"]
+    evidence = _acq.current()
+    progress = evidence.state("sitemaps", careers_url) if evidence else {}
+    index = progress.get("index", 0)
+    progress["index"] = index + 1
+    todo = _rotate(todo, index)
     links, read = {}, 0
+    visited = set()
     while todo and read < max_files and len(links) < max_urls:
         url = todo.pop(0)
-        if not robots.can_fetch(USER_AGENT, url):
+        if url in visited or not robots.can_fetch(USER_AGENT, url):
             continue
+        visited.add(url)
         try:
             got = get_page(url, accept="application/xml,text/xml,*/*", max_bytes=10_000_000)
         except BlockedAddress as exc:
@@ -361,10 +418,13 @@ def sitemap_job_links(careers_url, robots, max_files=3, max_urls=5000):
         children = [e for e in entries if e[0] == "index"]
         if children:
             jobby = [e for e in children if re.search(r"job|career|position|posting|vacanc", e[1], re.I)]
-            todo = [e[1] for e in (jobby or children)[:max_files]] + todo
+            candidates = [e[1] for e in (jobby or children) if _same_origin(e[1], careers_url)]
+            todo = _rotate(candidates, index * max(1, max_files - 1))[:max_files] + todo
             continue
-        for _, loc, mod in entries:
-            if looks_like_job_link(loc, careers_url):
+        for _, loc, mod in _rotate(entries, index * max_urls):
+            if len(links) >= max_urls:
+                break
+            if _same_origin(loc, careers_url) and looks_like_job_link(loc, careers_url):
                 links.setdefault(clean_url(loc), mod)
     return links
 
@@ -392,7 +452,7 @@ def job_search_link(parsed, page_url):
             continue
         same_site = _site_of(p.hostname) == _site_of(urlparse(page_url).hostname)
         on_system = board_from_url(link) is not None or any(
-            m in (p.hostname or "") for m in ("myworkdayjobs.com", "icims.com", "avature.net", "jobvite.com",
+            (p.hostname == m or (p.hostname or "").endswith("." + m)) for m in ("myworkdayjobs.com", "icims.com", "avature.net", "jobvite.com",
                                                "successfactors", "taleo.net", "oraclecloud.com", "adp.com",
                                                "eightfold.ai", "phenompeople.com", "applytojob.com",
                                                "applytojobs.ca", "teamtailor.com", "ultipro.com",
@@ -400,7 +460,7 @@ def job_search_link(parsed, page_url):
                                                "pinpointhq.com", "comeet.com", "comeet.co",
                                                "dayforcehcm.com"))
         by_path = bool(JOB_SEARCH_PATH.search(p.path + "/"))
-        if not (same_site or on_system or by_path):
+        if not (same_site or on_system):
             continue
         by_words = bool(JOB_SEARCH_TEXT.search(label or ""))
         if on_system or by_path:
@@ -408,6 +468,99 @@ def job_search_link(parsed, page_url):
         if by_words and best is None:
             best = link
     return best
+
+
+def _listing_pages(parsed, final, evidence):
+    """Follow at most two explicit same-origin next links, never arbitrary navigation."""
+    current, page = parsed, final
+    seen = {clean_url(final)}
+    for _ in range(2):
+        href = current.next_page or next((href for href, label in current.links
+                                          if label.strip().lower() in ("next", "next page", "next ›")), None)
+        if not href:
+            return
+        link = clean_url(urljoin(current.base or page, href))
+        if not _same_origin(link, final) or link in seen or not robots_allow(link):
+            return
+        seen.add(link)
+        try:
+            got = get_page(link)
+        except (RateLimited, BlockedAddress):
+            evidence.incomplete = True
+            return
+        if not got or not _same_origin(got[0], final):
+            evidence.incomplete = True
+            return
+        page, html_text = got
+        current = parse_page(html_text)
+        parsed.links.extend((urljoin(current.base or page, href), label) for href, label in current.links)
+        parsed.jsonld.extend(current.jsonld)
+    if current.next_page:
+        evidence.incomplete = True
+
+
+def _public_feed(parsed, final):
+    """Opt-in, schema.org only. No scripting, credentials, guessed paths or redirects."""
+    if safeweb.ALLOW_PRIVATE or urlparse(final).scheme != "https":
+        return []
+    for href in parsed.feeds[:8]:
+        link = urljoin(final, href)
+        parts = urlparse(link)
+        if (not _same_origin(link, final) or parts.query or parts.fragment or
+                not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/){0,4}(?:jobs|openings|careers)(?:\\.json(?:ld)?)?", parts.path)):
+            continue
+        if address_problem(link) or not robots_allow(link):
+            _acq.failed("blocked")
+            return []
+        site = HostLimiter.site(link)
+        if site in LIMITER.blocked:
+            _acq.failed("rate_limited")
+            return []
+        LIMITER.wait(site, SETTINGS["website_interval"])
+        try:
+            with guard(requests.Session()) as isolated:
+                isolated.trust_env = False
+                response = unless_stopped(lambda: isolated.get(
+                    link, headers={"Accept": "application/ld+json, application/json", "User-Agent": USER_AGENT},
+                    timeout=(3, 5), stream=True, allow_redirects=False))
+                with response:
+                    if response.status_code != 200:
+                        if response.status_code == 429:
+                            LIMITER.cool_down(site, retry_after(response))
+                        _acq.http_failure(response.status_code)
+                        return []
+                    if response.headers.get("Content-Type", "").split(";")[0].strip().lower() not in (
+                            "application/json", "application/ld+json"):
+                        _acq.failed("malformed")
+                        return []
+                    start = time.monotonic()
+                    body = bytearray()
+                    for chunk in response.iter_content(16_384):
+                        if stopping():
+                            raise Stopped
+                        if len(body) + len(chunk) > 512_000 or time.monotonic() - start > 8:
+                            _acq.failed("partial")
+                            return []
+                        body.extend(chunk)
+            found = []
+            _walk_jsonld(json.loads(body), found)
+            jobs = []
+            for raw in found[:100]:
+                job = job_from_jsonld(raw, link)
+                if (job["title"] and job["url"] != link and not job["expired"]
+                        and _same_origin(job["url"], final) and not address_problem(job["url"], resolve=False)):
+                    jobs.append(job)
+            if not jobs:
+                _acq.failed("malformed")
+            return jobs
+        except BlockedAddress:
+            _acq.failed("blocked")
+        except requests.RequestException:
+            _acq.failed("retryable")
+        except (ValueError, TypeError, RecursionError):
+            _acq.failed("malformed")
+        return []
+    return []
 
 
 def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
@@ -427,6 +580,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
     if problem:
         raise BlockedAddress(f"Careers page not read: {problem}")
     if not robots_allow(careers):
+        _acq.failed("blocked")
         return result(careers, [], complete=False,
                       note="The site's robots.txt asks automated tools not to read this page, so it is skipped.")
     page = get_page(careers)
@@ -477,6 +631,9 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         return prefix + hashlib.sha1(clean_url(link).encode("utf-8")).hexdigest()[:16]
 
     parsed = parse_page(text)
+    evidence = _acq.current()
+    if evidence:
+        _listing_pages(parsed, final, evidence)
     jobs = {}
     for j in jobs_on_page(parsed, final):  # some careers pages list every job as structured data
         if j["url"] and j["url"] != final:
@@ -495,7 +652,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
             r = fetch_website(nxt, host, auto, _hop=_hop + 1, _seen=seen)
             hop_note = (r or {}).get("note") or ""
             if r is not None and (r.get("jobs") or r.get("switch_to") or hop_note.startswith("Read through")):
-                r["note"] = (f"Jobs read from {nxt}, linked from the careers page. " + hop_note).strip()
+                r["note"] = ("Jobs read from another page linked from the careers page. " + hop_note).strip()
                 return r
     used_sitemap = False
     if not jobs and len(candidates) < 10:
@@ -505,6 +662,10 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         for link, mod in sitemap_job_links(final, robots_for(final)).items():
             candidates.setdefault(link, ("", mod))
 
+    if not jobs and not candidates and evidence and evidence.allow_public and _same_origin(final, careers):
+        for job in _public_feed(parsed, final):
+            key = key_for(job["url"])
+            jobs[key] = {**job, "key": key}
     to_read = []
     for link, (label, mod) in candidates.items():
         key = key_for(link)
@@ -515,6 +676,10 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         # Keep known unrelated titles out of the detail queue, but read opaque links.
         opaque = not slug_title and (not label.strip() or bool(_GENERIC_JOB_LABEL.fullmatch(label.strip())))
         if not title and not opaque:
+            if evidence and (slug_title or label) and label.lower() != "team":
+                # Listing evidence alone can be reviewed without requesting unrelated detail pages.
+                jobs[key] = {"key": key, "title": label or slug_title, "locations": [],
+                             "url": link, "text": None, "posted": None}
             continue
         preferred = bool(title)
         title = title or "Unverified job title"
@@ -532,6 +697,16 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         to_read.append((checked is None, preferred, mod or dt.datetime.min.replace(tzinfo=dt.timezone.utc),
                         link, key, placeholder, known))
     to_read.sort(key=lambda entry: entry[:4], reverse=True)
+    if evidence and to_read:
+        # A constantly changing head must not starve opaque links and due retries.
+        queue = evidence.state("details", careers)
+        turn = queue.get("turn", 0)
+        queue["turn"] = turn + 1
+        if turn % 2:
+            due = sorted(to_read, key=lambda e: ((e[6] or {}).get("checked") or "", e[3]))
+            first = _rotate(due, turn // 2)[0]
+            to_read.remove(first)
+            to_read.insert(0, first)
     read = no_data = left = 0
     fresh = {}
     for _, _, _, link, key, placeholder, known in to_read:
@@ -564,6 +739,8 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         found = jobs_on_page(parse_page(got[1]), got[0]) if got else []
         if found:
             j = found[0]
+            for field in ("posted", "locations"):
+                j[field] = j[field] or placeholder[field]
             with _PAGES_LOCK:
                 cache[key] = {"t": j["title"], "p": j["posted"].isoformat() if j["posted"] else None,
                               "l": j["locations"], "checked": now.isoformat()}
@@ -574,9 +751,13 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
                 cache[key] = {**(known or {}), "checked": now.isoformat(), "retry": True}
             jobs[key] = placeholder
 
+    # A bounded traversal cannot prove that an omitted page disappeared.
     with _PAGES_LOCK:
+        cutoff = now - dt.timedelta(days=30)
         for key in [k for k in cache if k.startswith(prefix) and k not in jobs]:
-            del cache[key]  # forget pages that are no longer listed
+            stamp = parse_date(cache[key].get("checked"))
+            if not stamp or stamp < cutoff:
+                del cache[key]
 
     system = None
     if not jobs:
@@ -591,7 +772,8 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
                 f"link{'s' if len(jobs) != 1 else ''}, {read} page{'s' if read != 1 else ''} read this run"
                 + (f", {no_data} without job details" if no_data else "")
                 + (f", {left} more left for the next runs" if left else "") + ".")
-    out = [{k: j.get(k) for k in ("key", "title", "locations", "url", "posted", "text")}
+    out = [{k: j.get(k) for k in ("key", "title", "locations", "url", "posted", "text",
+                                    "workplace", "remote_regions", "compensation")}
            for j in jobs.values()]
     res = result(careers, out, complete=False, note=note, partial=left > 0 or no_data > 0 or any(j.get("title") == "Unverified job title" for j in out))
     if system:

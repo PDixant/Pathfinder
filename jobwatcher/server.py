@@ -360,7 +360,7 @@ class CompaniesFile:
                 held.release()
 
 
-EDITABLE_COMPANY = {"board", "slug", "careers_url", "domain", "ats", "enabled", "region", "priority", "notes", "hubs"}
+EDITABLE_COMPANY = {"allow_public", "board", "slug", "careers_url", "domain", "ats", "enabled", "region", "priority", "notes", "hubs"}
 BOARD_CHOICES = ["auto", "greenhouse", "ashby", "lever", "workday", "smartrecruiters", "workable", "gem", "bamboohr",
                  "breezy", "rippling", "website", "other"]
 

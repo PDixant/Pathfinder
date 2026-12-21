@@ -1481,12 +1481,12 @@ def test_two_companies_on_one_board_keep_it_under_one_name():
                                                     {"company": "SpaceX", "region": "California"}],
                same_board("lever", "solo"): [{"company": "Solo", "region": "X"}]}
     owners = board_owners(readers)
-    assert owners[same_board("workday", "nvidia/wd5/x")] == "NVIDIA"  # its name is the board's
-    assert owners[same_board("workday", "ubc/wd10/other")] == "University of British Columbia"  # yours, not a run's
+    assert owners[same_board("workday", "nvidia/wd5/NVIDIAExternalCareerSite")] == "NVIDIA"  # its name is the board's
+    assert owners[same_board("workday", "ubc/wd10/ubcstaffjobs")] == "University of British Columbia"  # yours, not a run's
     assert owners[same_board("greenhouse", "spacex")] == "SpaceX"
     assert same_board("lever", "solo") not in owners
     # Workday sites of one tenant are one board
-    assert same_board("workday", "snapchat/wd1/snap") == same_board("workday", "snapchat/wd1/sourced")
+    assert same_board("workday", "snapchat/wd1/snap") != same_board("workday", "snapchat/wd1/sourced")
 
 
 def test_search_skips_recruiting_agencies_and_other_sites_of_a_watched_workday_tenant():
@@ -1496,6 +1496,7 @@ def test_search_skips_recruiting_agencies_and_other_sites_of_a_watched_workday_t
              ("lever", "zeta", "", "u")]
     added, _ = jw.merge_found_boards(state, rows, found, "2026-12-09")
     assert [r["slug"] for r in added] == ["zeta"]
+    assert next(iter(state["additional_sources"]["Snap"].values()))["slug"] == "snapchat/wd1/sourced"
 
 
 def test_a_run_reads_a_shared_board_once_and_snoozes_far_away_companies(tmp_path, monkeypatch):

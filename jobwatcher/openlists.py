@@ -90,14 +90,19 @@ def explore(cfg, state, rows, rules, now):
     watched |= {board_key(c["provider"], c["slug"]) for c in state.get("resolved", {}).values()}
     again = dt.timedelta(days=int(ex.get("recheck_days", 60)))
     todo = []
-    for provider, slug in boards:
+    start = int(st.get("next_board", 0)) % len(boards)
+    for index, (provider, slug) in enumerate(boards[start:] + boards[:start], start):
         k = f"{provider}:{slug.lower()}"
         last = checked.get(k)
         if board_key(provider, slug) in watched or TEST_BOARD.search(slug):
             continue
+        retry = parse_date(st.get("retry", {}).get(k))
+        if retry and now < retry:
+            continue
         if last and now - dt.datetime.fromisoformat(last).replace(tzinfo=dt.timezone.utc) < again:
             continue
         todo.append((provider, slug))
+        st["next_board"] = (index + 1) % len(boards)
         if len(todo) >= per_run:
             break
     if not todo:
@@ -134,10 +139,25 @@ def explore(cfg, state, rows, rules, now):
                          len(found), (last_note - started) / 60)
             if outcome == "skipped":
                 continue  # asked to slow down, or the run was stopped: tried next run
-            checked[f"{provider}:{slug.lower()}"] = today
+            k = f"{provider}:{slug.lower()}"
+            if not res or res.get("partial") or not res.get("complete", True):
+                st.setdefault("retry", {})[k] = (now + dt.timedelta(hours=6)).isoformat()
+                if not res:
+                    continue
+            else:
+                st.setdefault("retry", {}).pop(k, None)
+                checked[k] = today
             read_count += 1
             if res and worth_keeping(rules, res.get("jobs") or []):
                 found.append((provider, res["slug"], "", ""))
+            elif res and res.get("jobs"):
+                # Incomplete title/place evidence is not a negative decision. Route these
+                # to a bounded probation queue for a detail read on the next scan.
+                pending = st.setdefault("pending", {})
+                if len(pending) < 500:
+                    pending.setdefault(k, [provider, res["slug"]])
+                else:
+                    st["limited"] = st.get("limited", 0) + 1
     added, updated = merge_found_boards(state, rows, found, today, mode=cfg["search"]["new_companies"],
                                         region="From open company lists", how="open company list")
     st["last_run"] = now.isoformat()

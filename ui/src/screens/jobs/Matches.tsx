@@ -255,34 +255,38 @@ export function Matches({ applied, view = "review", since }: {
     if (skippedView) return all.filter((j) => j.status === "Skipped" || decidedHere.has(j.key) || j.key === picked);
     return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
   }, [jobs.data, applied, interestedView, skippedView, picked, decidedHere]);
-  const shown = useMemo(() => {
+  const { shown, hidden } = useMemo(() => {
     const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
     const cutoff = Date.now() - 5 * 86_400_000;
-    return cohort.filter((j) => {
-      if (!filters.closed && !j.open && j.key !== picked) return false;
-      if (!filters.repeats && j.same_as && j.key !== picked) return false;
+    // Each job has one first hiding reason so the totals reconcile even when filters overlap.
+    const hidden = { closed: 0, repeats: 0, date: 0, status: 0, filters: 0 };
+    const hide = (reason: keyof typeof hidden) => { hidden[reason]++; return false; };
+    const shown = cohort.filter((j) => {
+      if (!filters.closed && !j.open && j.key !== picked) return hide("closed");
+      if (!filters.repeats && j.same_as && j.key !== picked) return hide("repeats");
       if (filters.regions.length) {
         const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
-        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return false;
+        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return hide("filters");
       }
-      if (filters.level && (j.level || "Unlabelled") !== filters.level) return false;
-      if (filters.company && j.company !== filters.company) return false;
-      if (filters.score && matchQuality(j.rank?.score) !== filters.score) return false;
-      if (filters.opened && !j.opened) return false;
-      if (filters.status && j.status !== filters.status) return false;
-      if (filters.outreach && (j.outreach || "None") !== filters.outreach) return false;
-      if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
-      if (filters.workplace && j.workplace !== filters.workplace) return false;
-      if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
+      if (filters.level && (j.level || "Unlabelled") !== filters.level) return hide("filters");
+      if (filters.company && j.company !== filters.company) return hide("filters");
+      if (filters.score && matchQuality(j.rank?.score) !== filters.score) return hide("filters");
+      if (filters.opened && !j.opened) return hide("filters");
+      if (filters.status && j.status !== filters.status) return hide("status");
+      if (filters.outreach && (j.outreach || "None") !== filters.outreach) return hide("filters");
+      if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return hide("filters");
+      if (filters.workplace && j.workplace !== filters.workplace) return hide("filters");
+      if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return hide("filters");
       if (!interestedView && !skippedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
-        && j.found && Date.parse(j.found) < cutoff) return false;
-      if (filters.found === "run" && !fromRun(j.found, lastRun)) return false;
-      if (filters.found === "day" && !withinDay(j.found)) return false;
+        && j.found && Date.parse(j.found) < cutoff) return hide("date");
+      if (filters.found === "run" && !fromRun(j.found, lastRun)) return hide("date");
+      if (filters.found === "day" && !withinDay(j.found)) return hide("date");
       if (!words.length) return true;
       const hay = `${j.title} ${j.company} ${j.locations.join(" ")} ${j.stack.join(" ")}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
+      return words.every((w) => hay.includes(w)) || hide("filters");
     });
-  }, [cohort, filters, picked, lastRun]);
+    return { shown, hidden };
+  }, [cohort, filters, picked, lastRun, interestedView, skippedView]);
 
   // A posting you just opened shows as opened without waiting for the next refresh.
   const client = useQueryClient();
@@ -469,14 +473,24 @@ export function Matches({ applied, view = "review", since }: {
       ) : null}
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <div className="jobs-meta">
-        <span className="num jobs-count">{filters.found === "recent"
-          ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
-          : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>
+        <span className="num jobs-count">Showing {n(shown.length)} of {n(cohort.length)}{filters.found === "recent" && !interestedView && !skippedView ? " (Last 5 days)" : ""}</span>
         {/* R2-10: the count and the pick hint share one line; with jobs ticked the pick bar wraps to its own row */}
         <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
           onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
           missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />
       </div>}
+      {shown.length < cohort.length && (
+        <div className="hidden-jobs" role="group" aria-label="Hidden jobs">
+          <span className="hint">Hidden · {Object.entries(hidden).filter(([, count]) => count)
+            .map(([key, count]) => n(count) + " " + ({ date: "by date", repeats: "folded repeats", filters: "by other filters",
+              closed: "closed", status: "by status" }[key])).join(" · ")}</span>
+          {hidden.date > 0 && <button type="button" className="text-button" onClick={() => set({ found: "" })}>Show any date</button>}
+          {hidden.repeats > 0 && <button type="button" className="text-button" onClick={() => set({ repeats: true })}>Expand repeats</button>}
+          <button type="button" className="text-button" onClick={() => setFilters({ ...NO_FILTERS, closed: true, repeats: true })}>
+            Show all in this view
+          </button>
+        </div>
+      )}
       {converting && convertProgressLabelText && (
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
@@ -505,7 +519,7 @@ export function Matches({ applied, view = "review", since }: {
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
             action={<button className="button primary" onClick={() => start("full")} disabled={busy}>Run now</button>}>
             {summary.data?.last_run
-              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, and none fit your settings. Check Close matches, All saved postings, or Search setup.`
+              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, with no jobs to review here. Check Close matches, Everything or Search setup.`
               : "Matches appear here after the first run."}
           </Empty>
         )

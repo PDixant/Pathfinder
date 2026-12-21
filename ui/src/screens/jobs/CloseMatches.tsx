@@ -1,139 +1,179 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send } from "../../api";
-import { Empty, ErrorNote, External, Icon, QuickView } from "../../components/bits";
+import { Confirm, Empty, ErrorNote, External, Icon, QuickView } from "../../components/bits";
 import { toast } from "../../live";
-import { n } from "../../format";
-import { useSummary } from "../../queries";
+import { day, n } from "../../format";
+import { loadPrefs, savePrefs } from "../../queries";
 import { tidy } from "./text";
 import { turnOffCompany } from "./JobDetails";
 
-export type CloseMatch = {
-  key: string; company: string; title: string; url: string; locations: string[]; region: string;
-  why: string; kind: string; rank?: { score: number; reasons: [string, number][] } | null;
+const outcomes = {
+  review: "Review", pending: "Pending", eligible: "Eligible", tracked: "Tracked", excluded: "Excluded",
 };
+type Outcome = keyof typeof outcomes;
+type Candidate = {
+  key: string; company: string; title: string; url: string; locations: string[]; provider: string;
+  posted: string | null; first_seen: string | null; outcome: Outcome; older: boolean; hard: boolean;
+  reasons: { code: string; text: string }[]; missing: string[]; confidence: string; action: string; score: number | null;
+};
+type Inventory = {
+  jobs: Candidate[]; total_open: number; total: number; counts: Partial<Record<Outcome, number>>;
+  hidden_disabled: number; hidden_skipped: number; next_offset: number | null;
+};
+const pageSize = 25;
+
+function reason(job: Candidate) {
+  return job.reasons.map(r => r.text).join(" · ") || ({
+    eligible: "Fits your current preferences.", tracked: "Already in your tracker.",
+    review: "Check the posting against your preferences.", pending: "Waiting for more information.",
+    excluded: "Excluded by your settings or a previous decision.",
+  })[job.outcome];
+}
 
 export function CloseMatches() {
   const client = useQueryClient();
-  const summary = useSummary();
-  const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
-  const jobs = close.data?.jobs ?? [];
+  const [outcome, setOutcome] = useState<Outcome>(() => {
+    const saved = loadPrefs("inventory", { outcome: "review" as Outcome }).outcome;
+    return Object.hasOwn(outcomes, saved) ? saved : "review";
+  });
+  const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const job = jobs.find((item) => item.key === selected) ?? null;
-  function dropCloseMatch(key: string) {
-    client.setQueryData<{ jobs: CloseMatch[] }>(["close-matches"], (old) =>
-      old ? { jobs: old.jobs.filter((item) => item.key !== key) } : old);
-  }
-  function refreshAfterCloseMatch() {
-    void client.invalidateQueries({ queryKey: ["close-matches"] });
-    void client.invalidateQueries({ queryKey: ["jobs"] });
-    void client.invalidateQueries({ queryKey: ["summary"] });
-  }
-  async function add(job: CloseMatch) {
-    if (busy) return;
-    setBusy(job.key);
-    try {
-      await send("close-matches/add", "POST", { key: job.key, why: `${job.kind}: ${job.why}` });
-      dropCloseMatch(job.key);
-      toast("Added. It's in To review now.", "good");
-      setSelected(null);
-      refreshAfterCloseMatch();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not add that job.", "bad");
-    } finally {
-      setBusy(null);
+  const [busy, setBusy] = useState(false);
+  const inventory = useQuery({
+    queryKey: ["review-inventory", outcome, offset],
+    queryFn: ({ signal }) => api<Inventory>(`review-inventory?outcome=${outcome}&limit=${pageSize}&offset=${offset}`, { signal }),
+    staleTime: 10_000,
+  });
+  const data = inventory.data;
+  const jobs = data?.jobs ?? [];
+  const job = jobs.find(item => item.key === selected);
+  // A live result can shrink after skipping, adding or refiltering the last candidate.
+  useEffect(() => {
+    if (data && offset && !data.jobs.length) {
+      setOffset(Math.max(0, Math.floor(((data.total ?? 0) - 1) / pageSize) * pageSize));
     }
-  }
-  async function skip(job: CloseMatch) {
-    if (busy) return;
-    setBusy(job.key);
-    try {
-      await send("close-matches/skip", "POST", { key: job.key });
-      dropCloseMatch(job.key);
-      setSelected(null);
-      refreshAfterCloseMatch();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not skip that job.", "bad");
-    } finally {
-      setBusy(null);
-    }
-  }
-  async function turnOff(job: CloseMatch) {
-    const ok = await turnOffCompany(job.company, client);
-    if (!ok) return;
-    client.setQueryData<{ jobs: CloseMatch[] }>(["close-matches"], (old) =>
-      old ? { jobs: old.jobs.filter((item) => item.company !== job.company) } : old);
+    if (data && selected && !job) setSelected(null);
+  }, [data, offset, selected, job]);
+
+  function changePage(next: number, group = outcome) {
     setSelected(null);
+    setOffset(next);
+    setOutcome(group);
+    savePrefs("inventory", { outcome: group });
   }
-  if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
-  if (!jobs.length) {
-    const ran = Boolean(summary.data?.last_run);
-    const saved = summary.data?.postings.open ?? 0;
-    return <Empty title="No close matches">
-      {ran
-        ? `The last run saved ${n(saved)} open ${saved === 1 ? "posting" : "postings"} and found no one-check misses from the last 7 days that would still score Good or Strong. Older misses stay out of this list. At most 30 show here.`
-        : "Jobs from the last 7 days that miss by one check, and would score Good or Strong, show up here after a run. At most 30."}
-    </Empty>;
+
+  async function decide(item: Candidate, decision: "add" | "skip" | "off") {
+    if (busy || item.hard || !["eligible", "review", "pending"].includes(item.outcome)) return;
+    setBusy(true);
+    try {
+      if (decision === "off") {
+        if (!await turnOffCompany(item.company, client)) return;
+      } else {
+        await send(`close-matches/${decision}`, "POST", decision === "add"
+          ? { key: item.key, why: reason(item), confirm: true } : { key: item.key });
+        toast(decision === "add" ? "Added to To review." : "Moved to Excluded.", "good");
+      }
+      setSelected(null);
+      await Promise.all(["review-inventory", "jobs", "summary", "postings", "posting-details"].map(
+        key => client.invalidateQueries({ queryKey: [key] })));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not save that decision.", "bad");
+    } finally {
+      setBusy(false);
+    }
   }
+
   return (
     <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
-      <div className="jobs-main close-matches">
-        <p className="hint">These missed To review by one check. Add one to keep it, or mark Not for me.</p>
-        <ul className="close-list">
-          {jobs.map((item) => (
-            <li key={item.key} className={item.key === selected ? "is-selected" : ""}>
-              <div>
-                <button type="button" className="job-title" onClick={() => setSelected(item.key)}>{item.title}</button>
-                <span className="quiet"> {item.company} · {item.region || item.locations.join("; ")}</span>
-                <p className="quiet">{item.why}</p>
-              </div>
-              <span>
-                <button className="button" disabled={busy === item.key} onClick={() => void add(item)}>Add to To review</button>
-                <button className="text-button" disabled={busy === item.key} onClick={() => void skip(item)}>Not for me</button>
-                <button className="text-button" onClick={() => void turnOff(item)}>Turn off {item.company}</button>
-              </span>
-            </li>
+      <section className="jobs-main close-matches" aria-label="Saved candidates">
+        <p className="hint">Open postings of any age, including roles outside your preferences. Pending means evidence is missing. Verify availability on the employer’s site.</p>
+        <div className="toolbar" role="group" aria-label="Review outcome">
+          {(Object.keys(outcomes) as Outcome[]).map(value => (
+            <button type="button" className={`button small ${value === outcome ? "primary" : ""}`} key={value}
+              aria-pressed={value === outcome} onClick={() => changePage(0, value)}>
+              {outcomes[value]}{data && ` (${n(data.counts?.[value] ?? 0)})`}
+            </button>
           ))}
-        </ul>
-      </div>
-      <QuickView open={Boolean(job)} onClose={() => setSelected(null)} title={job?.title ?? ""}
-        sub={job ? [job.company, job.region || job.locations.join("; ")].filter(Boolean).join(" · ") : null}
-        foot={job && <>
+        </div>
+        <ErrorNote error={inventory.error} />
+        {inventory.isError && <button className="text-button" onClick={() => void inventory.refetch()}>Try again</button>}
+        {inventory.isPending && <p role="status">Checking saved postings…</p>}
+        {data && <>
+          <div className="toolbar">
+            <span role="status" className="num">{outcomes[outcome]} · {jobs.length ? `${n(offset + 1)}–${n(offset + jobs.length)}` : "0"} of {n(data.total ?? 0)}</span>
+            <button type="button" className="button small" disabled={offset === 0}
+              onClick={() => changePage(Math.max(0, offset - pageSize))}>Previous</button>
+            <button type="button" className="button small" disabled={data.next_offset == null}
+              onClick={() => changePage(data.next_offset ?? offset)}>Next</button>
+          </div>
+          <p className="hint">Live inventory · {n(data.total_open)} saved open postings across all groups. Counts and pages can change during a scan.</p>
+          {(!!data.hidden_disabled || !!data.hidden_skipped) && <p className="hint">
+            Hidden from suggestions · {n(data.hidden_disabled)} from disabled companies · {n(data.hidden_skipped)} dismissed.
+          </p>}
+          {!jobs.length ? <Empty small title={`No jobs in ${outcomes[outcome]}`}>Choose a different group or check again after a scan.</Empty> : (
+            <ul className="close-list">
+              {jobs.map(item => (
+                <li key={item.key} className={item.key === selected ? "is-selected" : ""}>
+                  <div>
+                    <button type="button" className="job-title" onClick={() => setSelected(item.key)}
+                      aria-expanded={item.key === selected}>{item.title || "Unverified job title"}</button>
+                    <p>{item.company} · {item.locations.join("; ") || "Location unknown"}</p>
+                    <p className="quiet">{reason(item)}</p>
+                  </div>
+                  <span className="quiet">{item.older ? "Older · " : ""}{item.posted ? `Posted ${day(item.posted)}` : `First seen ${day(item.first_seen)}`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>}
+      </section>
+      <QuickView takeFocus open={Boolean(job)} onClose={() => setSelected(null)} title={job?.title || "Unverified job title"}
+        sub={job?.company} foot={job?.url && (
           <External href={job.url} className="button primary" log={{ key: job.key, place: "close matches" }}>Open the posting <Icon name="external" /></External>
-          <button className="button" disabled={busy === job.key} onClick={() => void add(job)}>Add to To review</button>
-          <button className="text-button" disabled={busy === job.key} onClick={() => void skip(job)}>Not for me</button>
-          <button className="text-button" onClick={() => void turnOff(job)}>Turn off {job.company}</button>
-        </>}>
-        {job && <CloseDetails job={job} />}
+        )}>
+        {job && <CandidateDetails key={job.key} job={job} busy={busy || inventory.isError} decide={decide} />}
       </QuickView>
     </div>
   );
 }
 
-export function CloseDetails({ job }: { job: CloseMatch }) {
+function CandidateDetails({ job, busy, decide }: {
+  job: Candidate; busy: boolean; decide: (item: Candidate, decision: "add" | "skip" | "off") => Promise<void>;
+}) {
+  const [confirm, setConfirm] = useState(false);
   const description = useQuery({
     queryKey: ["description", job.key],
     queryFn: () => api<{ text: string | null }>(`description?key=${encodeURIComponent(job.key)}`),
-    staleTime: Infinity,
   });
   return (
     <div className="details details-split">
       <section className="sheet-section">
-        <p className="eyebrow">Why it's here</p>
-        <p>{job.kind}: {job.why}</p>
+        <h3>{outcomes[job.outcome]}</h3>
+        <p>{reason(job)}</p>
+        {job.missing?.length > 0 && <p>Missing · {job.missing.join(", ")}</p>}
+        {job.action && <p>{job.action}</p>}
+        {!job.hard && (job.outcome === "review" || job.outcome === "eligible" || job.outcome === "pending") && <>
+          {confirm ? <div role="group" aria-label="Confirm addition">
+            <p>{job.outcome === "pending" ? "Details are missing. Add this job manually without confirming its eligibility?" : "Keep this job even if it misses your preferences?"} Your search rules stay the same.</p>
+            <button className="button primary" disabled={busy} onClick={() => void decide(job, "add")}>Confirm addition</button>
+            <button className="text-button" onClick={() => setConfirm(false)}>Cancel</button>
+          </div> : <div className="file-actions">
+            <button className="button" disabled={busy} onClick={() => setConfirm(true)}>Add to To review</button>
+            <button className="text-button" disabled={busy} onClick={() => void decide(job, "skip")}>Not for me</button>
+            <Confirm label={`Turn off ${job.company}`} question="Stop watching this company and hide its jobs?"
+              yes="Turn off" disabled={busy} onYes={() => void decide(job, "off")} />
+          </div>}
+        </>}
       </section>
-      {job.rank && (
-        <section className="sheet-section">
-          <p className="eyebrow">Match</p>
-          <p>{job.rank.score}</p>
-        </section>
-      )}
       <section className="sheet-section">
         <h3>About the job</h3>
         <dl className="facts">
           <div><dt>Location</dt><dd>{job.locations.join("; ") || "Not listed"}</dd></div>
-          <div><dt>Region</dt><dd>{job.region || "Not listed"}</dd></div>
+          <div><dt>Source</dt><dd>{job.provider}</dd></div>
+          <div><dt>First seen</dt><dd>{day(job.first_seen)}</dd></div>
+          {job.confidence && <div><dt>Confidence</dt><dd>{job.confidence}</dd></div>}
+          {job.score != null && <div><dt>Match score</dt><dd>{job.score}</dd></div>}
         </dl>
       </section>
       <section className="sheet-section">
@@ -142,7 +182,7 @@ export function CloseDetails({ job }: { job: CloseMatch }) {
         <ErrorNote error={description.error} />
         {description.data && (description.data.text
           ? <div className="reading">{tidy(description.data.text)}</div>
-          : <p className="hint">The description wasn't downloaded. Open the posting to read it.</p>)}
+          : <p className="hint">Description unavailable. Check the employer’s site.</p>)}
       </section>
     </div>
   );

@@ -2,6 +2,7 @@ import type { PlainSummary } from "../../api";
 
 export const LABELS: Record<string, string> = {
   titles: "Job titles", skip_titles: "Skip titles with", must_mention: "Stack keywords", max_age_hours: "Posted within (hours)",
+  onsite_cities: "On-site and hybrid cities", remote_regions: "Remote hiring regions", open_text_budget_mib: "Open descriptions budget (MiB)",
   region: "Regions", skip: "Skip places", enabled: "On", provider: "Search service", runs_per_day: "Searches per day",
   look_back: "Look back", sites: "Job sites", places: "Places", skip_words: "Leave out words", pages_per_query: "Pages per search", all_results: "All results",
   monthly_query_limit: "Monthly search limit", new_companies: "New companies",
@@ -32,7 +33,7 @@ export type TabId = "jobs" | "search" | "runs" | "connections" | "appearance" | 
 export const TABS: { id: TabId; label: string; sections: string[] }[] = [
   { id: "jobs", label: "Search setup", sections: ["resume", "jobs", "places", "ranking"] },
   { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
-  { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts"] },
+  { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts", "advanced"] },
   { id: "connections", label: "Connections", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
   { id: "appearance", label: "Appearance", sections: [] },
   { id: "privacy", label: "Privacy & Usage", sections: [] },

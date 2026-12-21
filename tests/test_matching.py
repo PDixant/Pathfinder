@@ -236,10 +236,8 @@ def test_cross_ats_dedup_keeps_two_requisitions_apart():
     ]
     texts = {j["key"]: text for j in jobs}
     groups = same_job_groups(jobs, {}, texts)
-    assert groups["greenhouse:acme:1"][0] != "greenhouse:acme:2" or "greenhouse:acme:2" not in groups
-    # Two Greenhouse requisitions stay separate even with the same title.
-    assert not (groups.get("greenhouse:acme:1") and groups.get("greenhouse:acme:2")
-                and groups["greenhouse:acme:1"][0] == groups["greenhouse:acme:2"][0])
+    # Neither the third source nor identical boilerplate proves which opening it represents.
+    assert groups == {}
     assert simhash(text) == simhash(text)
 
 

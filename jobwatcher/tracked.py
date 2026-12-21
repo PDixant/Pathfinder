@@ -467,12 +467,14 @@ def apply_company_edit(row, fields):
     """Change one companies.csv row. A new board, slug or careers page is checked fresh."""
     before = (row.get("board"), row.get("slug"), row.get("careers_url"))
     for k, v in fields.items():
-        if k == "enabled":
+        if k in ("enabled", "allow_public"):
             row[k] = "yes" if v in (True, "yes", "true", 1) else "no"
         else:
             row[k] = str(v if v is not None else "").strip()
     if (row.get("board"), row.get("slug"), row.get("careers_url")) != before:
         row.update(status="", verified="")
+        # Consent belongs to one specific site and must never follow a changed URL.
+        row.pop("allow_public", None)
 
 
 def save_company_rows_with_edits(cfg, rows, *, dirty=False):

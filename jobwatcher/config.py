@@ -102,6 +102,8 @@ DEFAULTS = {
     "all_postings_csv": "all_postings.csv",
     "all_postings_hours": 24,
     "keep_postings_days": 5,
+    "open_text_budget_mib": 64,
+    "onsite_cities": [], "remote_regions": [],
     "request_delay_seconds": 0,
     "host_min_interval_seconds": {},
     "website_seconds_between_requests": 1.0,
@@ -126,7 +128,7 @@ CONFIG_LAYOUT = {
              "too_many_years": "too_many_years", "title_aliases": "title_aliases",
              "reject_clearance": "reject_clearance", "reject_no_sponsorship": "reject_no_sponsorship",
              "reject_on_site": "reject_on_site"},
-    "places": {"skip": "locations_exclude", "region": "regions"},
+    "places": {"onsite_cities": "onsite_cities", "remote_regions": "remote_regions", "skip": "locations_exclude", "region": "regions"},
     "search": {k: ("search", k) for k in DEFAULTS["search"]},
     "explore": {k: ("explore", k) for k in DEFAULTS["explore"]},
     "resume": {k: ("resume", k) for k in DEFAULTS["resume"]},
@@ -143,7 +145,7 @@ CONFIG_LAYOUT = {
     "schedule": {k: ("schedule", k) for k in DEFAULTS["schedule"]},
     "ai": {k: ("ai", k) for k in DEFAULTS["ai"]},
     "alerts": {k: ("alerts", k) for k in DEFAULTS["alerts"]},
-    "advanced": {"parallel_requests": "parallel_requests",
+    "advanced": {"open_text_budget_mib": "open_text_budget_mib", "parallel_requests": "parallel_requests",
                  "recheck_not_found_days": "recheck_not_found_days",
                  "max_detections_per_run": "max_detections_per_run",
                  "max_detail_requests_per_board": "max_detail_requests_per_board",
@@ -634,6 +636,9 @@ def load_config():
 
 
 def _checked(cfg):
+    budget = cfg.get("open_text_budget_mib", 64)
+    if type(budget) is not int or not 0 <= budget <= 65536:
+        raise ConfigError("open_text_budget_mib must be a whole number between 0 and 65536 (0 means unlimited).")
     s = cfg["search"]
     s["provider"] = s["provider"].strip().lower()
     s["look_back"] = s["look_back"].strip().lower()
