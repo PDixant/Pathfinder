@@ -60,7 +60,7 @@ def test_updates_show_installed_release_and_history_link(apps, pages):
     page = pages(app)
     app.open(page)
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("tab", name="Updates").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Updates")).click()
     history = page.get_by_role("region", name="Update history")
     expect(history).to_contain_text(release["version"])
     expect(history.get_by_role("listitem")).to_have_text([item["text"] for item in release["items"]])
