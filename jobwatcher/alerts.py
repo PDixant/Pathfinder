@@ -42,21 +42,30 @@ class NtfyAlerts:
 
     def server_of(self, cfg: Mapping) -> str:
         alerts = cfg.get("alerts") or {}
-        return (alerts.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
+        from .destinations import service_base
+        return service_base(alerts.get("ntfy_server"), what="The phone alert server", default="https://ntfy.sh")
 
     def delivery(self, cfg: Mapping, title: str, message: str, url: str | None = None) -> AlertDelivery | None:
-        topic = self.topic_of(cfg)
+        from .config import ConfigError
+        from .destinations import ntfy_topic
+        try:
+            topic = ntfy_topic(self.topic_of(cfg))
+            server = self.server_of(cfg)
+        except ConfigError:
+            log.info("Phone alert not sent (the topic or server is not valid).")
+            return None
         if not topic:
             return None
         headers = {"Title": title.encode("ascii", "replace").decode(), "Tags": "briefcase"}
         if url:
             headers["Click"] = url
-        return AlertDelivery(url=f"{self.server_of(cfg)}/{topic}", body=message.encode("utf-8"), headers=headers)
+        return AlertDelivery(url=f"{server}/{topic}", body=message.encode("utf-8"), headers=headers)
 
     def post(self, delivery: AlertDelivery) -> bool:
         try:
             response = requests.post(
-                delivery.url, data=delivery.body, headers=delivery.headers, timeout=delivery.timeout)
+                delivery.url, data=delivery.body, headers=delivery.headers, timeout=delivery.timeout,
+                allow_redirects=False)
         except requests.RequestException as exc:
             log.info("Phone alert not sent (%s).", exc.__class__.__name__)
             return False

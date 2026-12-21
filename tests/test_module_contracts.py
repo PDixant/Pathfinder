@@ -71,7 +71,7 @@ def test_ntfy_provider_builds_the_same_request(monkeypatch):
     class Reply:
         status_code = 200
 
-    monkeypatch.setattr(alerts.requests, "post", lambda url, data=None, headers=None, timeout=None: sent.append(
+    monkeypatch.setattr(alerts.requests, "post", lambda url, data=None, headers=None, timeout=None, **kwargs: sent.append(
         (url, data, headers, timeout)) or Reply())
     ntfy = NtfyAlerts()
     assert ntfy.send({"alerts": {}}, "Hello", "Body") is False

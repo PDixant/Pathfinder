@@ -159,6 +159,18 @@ def test_guard(client):
             raise AssertionError("events stream did not send hello")
     # A web page that points a made-up host name at 127.0.0.1 (DNS rebinding) is refused.
     assert client.get("/api/summary", headers={"Host": "attacker.example"}).status_code == 403
+    assert client.get("/api/summary", headers={"Origin": "https://attacker.example"}).status_code == 403
+    # The interface's dev server is let in only with --dev; the app's own page always is.
+    assert client.get("/api/summary", headers={"Origin": "http://localhost:5173"}).status_code == 403
+    assert client.get("/api/summary", headers={"Origin": str(client.base_url).rstrip("/")}).status_code == 200
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert page.headers["referrer-policy"] == "no-referrer"
+    assert page.headers["x-frame-options"] == "DENY"
+    events = client.app.state.events_token
+    assert client.get("/api/summary", headers={"X-Token": events}).status_code == 401
     assert client.get("/api/nothing-here").status_code == 404
 
 
@@ -556,7 +568,7 @@ def test_second_launch_finds_the_open_app(client, monkeypatch):
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"port": port, "token": TOKEN, "pid": 1}))
     try:
-        assert desktop.running_instance() == (port, TOKEN)
+        assert desktop.running_instance() == (port, TOKEN, None)
         assert client.post("/api/window/focus").json() == {"focused": True}
         time.sleep(0.2)
         assert focused
@@ -826,7 +838,9 @@ def test_light_or_dark_and_paint(client):
     assert 'data-theme-choice="system"' in client.get("/").text
     assert client.put("/api/appearance", json={"theme": "dark"}).json() == {"theme": "dark", "paint": "screen"}
     page = client.get("/jobs").text  # every screen's page arrives already dark, with no flash of light
-    assert 'data-theme-choice="dark"' in page and "prefers-color-scheme" in page
+    boot = client.get("/theme-boot.js")
+    assert 'data-theme-choice="dark"' in page and boot.status_code == 200
+    assert "prefers-color-scheme" in boot.text
     assert client.put("/api/appearance", json={"theme": "purple"}).status_code == 400
     # the paint is saved on its own, and the page arrives already wearing it
     assert client.put("/api/appearance", json={"paint": "tiger-eye"}).json() == {"theme": "dark", "paint": "tiger-eye"}
@@ -1213,6 +1227,8 @@ def test_uploading_a_resume_sets_everything_that_uses_it(client):
         assert client.get("/api/ai").json()["resume_tex_found"]
         again = client.post("/api/resume", params={"filename": "b.tex"}, content=tex.replace(b"Figma", b"Ruby")).json()
         assert again["skills"] == got["found"] and again["found"] == [] and again["readable"]
+        huge = client.post("/api/resume", params={"filename": "big.tex"}, content=b"x" * 4_500_001)
+        assert huge.status_code == 413
         checks = client.get("/api/settings").json()["summary"]["checks"]
         assert any(c["id"] == "resume" and "2 or more" in c["label"] for c in checks)
     finally:

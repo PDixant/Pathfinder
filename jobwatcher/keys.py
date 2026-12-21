@@ -11,7 +11,10 @@ A computer with no password store (or only one that keeps secrets in a plain fil
 from __future__ import annotations
 
 import imaplib
+import os
 import ssl
+import tempfile
+from pathlib import Path
 
 from .base import *  # noqa: F401,F403
 
@@ -215,26 +218,43 @@ def _remove_from_env(path, name):
         kept = [l for l in lines if not _is_line_for(l, name)]
         if len(kept) != len(lines):
             if kept:
-                candidate.write_text("\n".join(kept) + "\n", encoding="utf-8")
-                private_file(candidate)
+                write_private(candidate, "\n".join(kept) + "\n")
             else:
-                candidate.unlink(missing_ok=True)
+                if candidate.is_symlink() or candidate.exists():
+                    candidate.unlink()
 
 
 def _write_env(path, name, value):
     lines = [l for l in _env_lines(path) if not _is_line_for(l, name)]
     lines.append(f"{name}={value}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    private_file(path)
+    write_private(path, "\n".join(lines) + "\n")
 
 
 def private_file(path):
     """Readable and writable by your account only (Mac and Linux; on Windows your user folder is already yours)."""
     if os.name == "posix":
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        os.chmod(path, 0o600)
+
+
+def write_private(path, text, encoding="utf-8"):
+    """Atomically replace a secret-bearing file with mode 0600 from the first write."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp = Path(tmp_name)
+    try:
+        # mkstemp makes the file 0600 from the start; fdopen owns fd from here and closes it once
+        with os.fdopen(fd, "w", encoding=encoding) as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+        private_file(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def test_key(name, cfg=None):

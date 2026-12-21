@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
+from .destinations import ntfy_topic, service_base, settings_path
 
 # The fields the Settings screen shows, in config.toml's own section and key names.
 # kind: list (of words), number, bool, choice, choices (several), text, regions
@@ -212,6 +213,27 @@ def _clean(kind, value, where):
     return str(value or "").strip()
 
 
+_PATH_SETTINGS = {
+    ("outreach", "resume"): False,
+    ("outreach", "about_me"): False,
+    ("ai", "resume_tex"): False,
+    ("ai", "resume_rules"): False,
+    ("outreach", "tailored_resumes_folder"): True,
+}
+
+
+def _secure_setting(section, key, value):
+    if (section, key) in _PATH_SETTINGS:
+        return settings_path(value, what=f"{key} in [{section}]", confine=_PATH_SETTINGS[(section, key)])
+    if (section, key) == ("ai", "ollama_base"):
+        return service_base(value, what="The Ollama address", default="http://127.0.0.1:11434/v1")
+    if (section, key) == ("alerts", "ntfy_server"):
+        return service_base(value, what="The phone alert server", default="https://ntfy.sh")
+    if (section, key) == ("alerts", "ntfy_topic"):
+        return ntfy_topic(value)
+    return value
+
+
 def apply_changes(text, changes):
     """config.toml text with changes ({section: {key: value}}) applied, notes kept.
     Returns (new text, settings). Raises ConfigError if the result would not load."""
@@ -231,6 +253,7 @@ def apply_changes(text, changes):
             if kind is None:
                 raise ConfigError(f"Unknown setting {key} in [{section}]")
             value = _clean(kind, value, f"{key} in [{section}]")
+            value = _secure_setting(section, key, value)
             if kind == "regions":
                 _set_regions(table, key, value)
             elif isinstance(value, list):

@@ -84,7 +84,7 @@ def test_gemini_tool_call_reads_function_args(cfg, monkeypatch):
     ai.give_consent(cfg)
     captured = {}
 
-    def post(url, json=None, timeout=0, headers=None):
+    def post(url, json=None, timeout=0, headers=None, **kwargs):
         captured["url"] = url
         captured["json"] = json
         captured["headers"] = headers
@@ -109,7 +109,7 @@ def test_openai_tool_call_reads_tool_arguments(cfg, monkeypatch):
     ai.give_consent(cfg)
     captured = {}
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002 — matches requests.post
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002 — matches requests.post
         captured["url"] = url
         captured["body"] = json
         args = {"tex": "\\begin{document}Hi\\end{document}", "verdict": "STRETCH", "numbers_to_find": ["headcount"]}
@@ -133,7 +133,7 @@ def test_ollama_tool_call_uses_local_base(cfg, monkeypatch):
     ai.give_consent(cfg)
     captured = {}
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         captured["url"] = url
         captured["body"] = json
         args = {"tex": "\\begin{document}Local\\end{document}", "verdict": "APPLY", "numbers_to_find": []}
@@ -156,7 +156,7 @@ def test_test_ollama_picks_installed_when_configured_missing(cfg, monkeypatch):
     cfg["ai"]["active_ai"] = "ollama"
     cfg["ai"]["model"] = "qwen2.5"
 
-    def get(url, timeout=0):
+    def get(url, timeout=0, **kwargs):
         assert url.endswith("/v1/models")
         return _Resp(200, {"data": [{"id": "mimo-cline:latest"}, {"id": "llama3.1:latest"}]})
 
@@ -191,7 +191,7 @@ def test_ollama_recovers_unescaped_latex_tool_arguments(cfg, monkeypatch):
     ai.give_consent(cfg)
     raw = '{"tex": "\\documentclass{article}\\begin{document}Local\\end{document}", "verdict": "APPLY", "numbers_to_find": []}'
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         return _Resp(200, {
             "message": {"tool_calls": [{"function": {
                 "name": "save_resume", "arguments": raw,
@@ -210,7 +210,7 @@ def test_ollama_reads_latex_from_message_when_tool_args_empty(cfg, monkeypatch):
     cfg["ai"]["model"] = "qwen2.5"
     ai.give_consent(cfg)
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         return _Resp(200, {
             "message": {
                 "content": "```latex\n\\documentclass{article}\\begin{document}From text\\end{document}\n```",
@@ -362,7 +362,7 @@ def test_ollama_convert_asks_for_large_context(cfg, monkeypatch):
     ai.give_consent(cfg)
     captured = {}
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         captured["url"] = url
         captured["body"] = json
         args = {"tex": "\\begin{document}Local\\end{document}", "verdict": "APPLY", "numbers_to_find": []}
@@ -387,7 +387,7 @@ def test_ollama_convert_request_shape_for_qwen38(cfg, monkeypatch):
     ai.give_consent(cfg)
     captured = {}
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         captured["url"] = url
         captured["body"] = json
         args = {"replacements": [{"find": "FULL-STACK", "replace": "SOFTWARE"}],
@@ -422,7 +422,7 @@ def test_ollama_accepts_qwen38_tool_call_response(cfg, monkeypatch):
     cfg["ai"]["model"] = "qwen3.8:27b"
     ai.give_consent(cfg)
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         assert json["model"] == "qwen3.8:27b"
         return _Resp(200, {
             "message": {
@@ -452,7 +452,7 @@ def test_ollama_recovers_qwen_tool_call_from_reply_text(cfg, monkeypatch):
     cfg["ai"]["model"] = "qwen3.8-16gb"
     ai.give_consent(cfg)
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         return _Resp(200, {
             "message": {
                 "content": (
@@ -475,7 +475,7 @@ def test_ollama_retries_without_think_when_thinking_off_fails(cfg, monkeypatch):
     ai.give_consent(cfg)
     calls = []
 
-    def post(url, json=None, timeout=0, headers=None):  # noqa: A002
+    def post(url, json=None, timeout=0, headers=None, **kwargs):  # noqa: A002
         calls.append(dict(json))
         if json.get("think") is False:
             return _Resp(500, {"error": "prediction aborted, token repeat limit reached"})

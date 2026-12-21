@@ -124,7 +124,11 @@ def _pdf_text(data):
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
             raise ResumeProblem("That PDF is locked with a password. Save a copy without one and choose that.")
+        if len(reader.pages) > 40:
+            raise ResumeProblem("That PDF has too many pages. Save a shorter copy and choose that.")
         pages = [page.extract_text() or "" for page in reader.pages[:20]]
+        if sum(len(page) for page in pages) > 400_000:
+            raise ResumeProblem("That PDF unpacked to too much text. Save a simpler copy and choose that.")
     except ResumeProblem:
         raise
     except Exception:

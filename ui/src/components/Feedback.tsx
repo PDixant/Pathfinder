@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { toast } from "../live";
 import { External, Icon } from "./bits";
+import { safeWebUrl } from "../weblinks";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { go } from "../router";
 import { NAV } from "../nav";
@@ -120,10 +121,10 @@ export function HelpButton() {
             <span>Suggest a feature</span>
             <small>A form; copy it or continue on GitHub</small>
           </MenuItem>
-          {SUPPORT_URL && (
+          {safeWebUrl(SUPPORT_URL) && (
             <>
               <MenuSeparator />
-              <MenuLinkItem className="shell-menu-item" href={SUPPORT_URL} target="_blank" rel="noreferrer">
+              <MenuLinkItem className="shell-menu-item" href={safeWebUrl(SUPPORT_URL)} target="_blank" rel="noopener noreferrer">
                 <span>Support Pathfinder ↗</span>
                 <small>GitHub Sponsors</small>
               </MenuLinkItem>

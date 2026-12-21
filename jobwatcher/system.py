@@ -28,7 +28,8 @@ def launch_command(*, at_login=False):
 
 
 def _quote(cmd):
-    return " ".join(f'"{c}"' if " " in c else c for c in cmd)
+    from .launch_escape import desktop_exec
+    return desktop_exec(cmd)
 
 
 def startup_supported():

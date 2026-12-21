@@ -52,6 +52,44 @@ from . import settings as settings_module
 
 UI_DIR = Path(__file__).resolve().parent / "ui_dist"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+
+
+DEV_UI_PORT = 5173
+
+
+def _allowed_origin(origin, port=None, dev=False):
+    """Allow the app window (this server's own port) and, with --dev, the local Vite server.
+    Reject every other Origin, including other programs' pages on this computer."""
+    try:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(origin)
+        origin_port = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").strip("[]")
+    return host in ALLOWED_HOSTS and (origin_port == port or (dev and origin_port == DEV_UI_PORT))
+
+
+def _content_security_policy(dev=False):
+    # Production UI is self-hosted. React sets style attributes, so style-src allows inline styles.
+    # Scripts stay on this origin; the theme boot file replaced the old inline script.
+    connect = "'self'"
+    if dev:
+        connect = "'self' http://127.0.0.1:5173 http://localhost:5173 ws://127.0.0.1:5173 ws://localhost:5173"
+    return (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "font-src 'self'; "
+        f"connect-src {connect}; "
+        "object-src 'none'; "
+        "base-uri 'none'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none'"
+    )
 RUN_MODES = {
     "full": "Check every company",
     "refilter": "Re-filter saved postings",
@@ -934,6 +972,9 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
         if host not in ALLOWED_HOSTS:
             return JSONResponse({"detail": "This server only answers the Pathfinder window."}, 403)
+        origin = request.headers.get("origin")
+        if origin and not _allowed_origin(origin, request.url.port, dev):
+            return JSONResponse({"detail": "This server only answers the Pathfinder window."}, 403)
         if request.url.path.startswith("/api/"):
             header = request.headers.get("x-token") or ""
             if hmac.compare_digest(header.encode(), token.encode()):
@@ -947,6 +988,9 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         response = await call_next(request)
         response.headers["Cache-Control"] = response.headers.get("Cache-Control", "no-store")
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = _content_security_policy(dev)
         return response
 
     def config_or_fail():
