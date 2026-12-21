@@ -1,7 +1,7 @@
 # Changelog
 
 What changed in Pathfinder, newest first, in plain words. The full detail is in the
-[commit history](https://github.com/PDixant/findJobApplications/commits/main).
+[commit history](https://github.com/PDixant/Pathfinder/commits/main).
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
@@ -399,7 +399,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 
 ## 1.1.0 (2026-12-16): Jobs found on Google, and a search builder
 
-[Every line changed](https://github.com/PDixant/findJobApplications/compare/5b8ce64...d9750fe)
+[Every line changed](https://github.com/PDixant/Pathfinder/compare/5b8ce64...d9750fe)
 
 **Added**
 
