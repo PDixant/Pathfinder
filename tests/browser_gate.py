@@ -1010,8 +1010,8 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
         "#/pipeline?view=list": "#/applications?view=list", "#/applied": "#/applications?view=list",
         "#/pipeline?view=followups": "#/applications?view=list&group=needs-you",
         "#/outreach?c=Maple": "#/applications?c=Maple&view=outreach", "#/analytics": "#/applications?view=stats",
-        "#/settings?tab=jobs": "#/setup", "#/settings?tab=keys": "#/settings?tab=connections",
-        "#/settings?tab=claude": "#/settings?tab=connections", "#/settings?tab=appearance": "#/settings?tab=appearance",
+        "#/settings?tab=jobs": "#/setup", "#/settings?tab=keys": "#/settings?tab=connections&section=sec-keys",
+        "#/settings?tab=claude": "#/settings?tab=connections&section=sec-claude", "#/settings?tab=appearance": "#/settings?tab=appearance",
         "#/how": "#/how",
     }
     place = {"jobs": "Jobs", "applications": "Applications", "companies": "Companies", "setup": "Search setup",
@@ -1703,3 +1703,42 @@ def test_first_run_role_groups_edit_titles_visibly(apps, pages):
     levels.click()
     expect(levels).to_be_checked(checked=not was)
     assert writes == []
+
+
+def test_narrow_jobs_sheet_is_a_modal_dialog(apps, pages):
+    """B1: below 960 px the Jobs details sheet traps focus (25 Tab and 25 Shift+Tab), blocks the list behind it,
+    closes on Escape and gives focus back to the row; docked at 960 px and up it stays a non-modal region."""
+    app = apps()
+    page = pages(app, (900, 800))
+    app.open(page)
+    opener = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE).get_by_role("button", name=TITLE, exact=True)
+    opener.click()
+    sheet = page.get_by_role("dialog", name=TITLE)
+    expect(sheet).to_be_visible()
+    expect(sheet).to_have_attribute("aria-modal", "true")
+    escapes = []
+    for key in ("Tab", "Shift+Tab"):
+        for i in range(25):
+            page.keyboard.press(key)
+            if not sheet.evaluate("el => el.contains(document.activeElement)"):
+                escapes.append((key, i))
+    assert escapes == [], escapes
+    assert page.evaluate("() => !!document.querySelector('.sidenav').closest('[inert]') && !!document.querySelector('.jobs-main').closest('[inert]')")
+    box = page.locator(".sidenav .nav-item").nth(1).bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)  # Applications, behind the sheet
+    expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
+    expect(sheet).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(sheet).to_be_hidden()
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    assert row.evaluate("r => r === document.activeElement || r.contains(document.activeElement)"), "focus goes back to the job's row"
+    # resizing to the docked layout while open keeps focus in the panel and drops the modal state
+    opener.click()
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_visible()
+    page.set_viewport_size({"width": 1340, "height": 800})
+    expect(page.get_by_role("dialog", name=TITLE)).to_have_count(0)
+    panel = page.locator(".quick-view")
+    expect(panel).to_have_attribute("aria-label", "Details")
+    assert page.evaluate("() => !document.querySelector('[inert]')"), "nothing stays inert once docked"
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
