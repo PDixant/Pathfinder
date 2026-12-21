@@ -35,3 +35,16 @@ What the UI on `claude/phase2-ux-followup` now expects, and where pipeline work 
 ## Scale
 
 The posting store is around 291k rows. UI queries stay bounded: this branch adds no new endpoint or query; the next-date sort reads only `/api/pipeline`, which Follow-ups already used. Please keep any new list endpoint paged and give a total count, so tabs can show it without fetching the list.
+
+## Update after the Phase 2 UX completion round (`claude/phase2-ux-finalization`)
+
+**Blocked by Cline recovery, not started:** Review/Pending inventory, match and exclusion reasons, hidden-by-rules counts, Companies health grouping. Nothing on this branch reads or fakes those contracts.
+
+New UI facts the pipeline work should know:
+
+- **Applications filters are shared.** `ui/src/screens/applications/filters.ts` holds the one rule for search, closed postings, repeat postings (`same_as`) and the found window, used by the List and the Board. If the pipeline changes what `open`, `same_as` or `found` mean on `/api/jobs`, both views change together; please say so in the PR.
+- **Counts:** the List's "Showing N of M applications" uses `isApplication` (same as `is_application` / `applications_count`, P-09). The Board's M is every job past New. A future "hidden by your rules" count should be its own number, never folded into either M.
+- **Hidden-count placement:** when the contract exists, it belongs in the same count line (`.jobs-meta` on the List, `.board-meta` on the Board) as a separate clause, for example "… · 12 hidden by your rules".
+- **Error states:** `ErrorNote` now takes `onRetry`; new pipeline-backed panels should use it for local reads, and skip it for anything that would contact a job board.
+
+Not Cline's, noted for completeness: Settings › Connections can only say "Key saved, not checked here", because no stored result of the Keys and accounts Test exists. If one is ever stored locally, the row can show it with its date.

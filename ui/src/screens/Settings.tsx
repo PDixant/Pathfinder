@@ -397,7 +397,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
         )}
       </header>
       <div className="settings-head-gap" />
-      <ErrorNote error={settings.error} />
+      <ErrorNote error={settings.error} onRetry={() => void settings.refetch()} />
       {justSaved && !dirty && (
         <div className="notice info" role="status">
           <Icon name="check" size={20} />
@@ -427,7 +427,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
           </nav>
         )}
         <div className="settings-forms">
-          {!settings.data && current.sections.length > 0 && <Skeleton className="h-[400px] rounded-xl" />}
+          {!settings.data && !settings.error && current.sections.length > 0 && <Skeleton className="h-[400px] rounded-xl" />}
           {querying && matchCount === 0 ? (
             <Empty>
               <EmptyHeader>

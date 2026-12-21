@@ -76,3 +76,8 @@
 
 /* With the job panel open beside the board, lanes may narrow to 112 px so all five fit at 1280 (5 × 112 + gaps = 596 px). */
 .jobs-workspace.has-inspector .board-col { min-width: 112px; }
+/* Phase 2 UX completion: the Board's filters, count and order, in the List's words */
+.board-toolbar { flex-wrap: wrap; row-gap: var(--s3); }
+.board-meta { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--s5); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+.col-head .num .quiet { font-weight: 400; }
+.board-meta .jobs-count { white-space: normal; }

@@ -364,7 +364,7 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     expect(board).to_be_visible()
     expect(board.get_by_role("heading", name="New", exact=True)).to_have_count(0)
     search.fill("no-such-company-xyz")
-    expect(page.get_by_text("No applications fit this search")).to_be_visible()
+    expect(page.get_by_text("Nothing on the board fits these filters")).to_be_visible()
     expect(board).to_have_count(0)
     search.fill("")
     expect(board).to_be_visible()
@@ -2073,3 +2073,202 @@ def test_updater_dialogs_share_the_modal_pattern_and_never_install_here(apps, pa
     assert applies[-1]["save_changes"] is True and applies[-1]["review_id"] == "fixture-review"
     page.keyboard.press("Escape")  # an install in progress or done holds the window
     expect(done).to_be_visible()
+
+
+def _application_mix(page):
+    """Fictional mix for List and Board parity: open, closed and repeat applications, Interested, Skipped, and a
+    Skipped job that was applied to (an application on both sides, P-09). Built from the fixture's own application."""
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        base = next(j for j in rows if j.get("title") == CLOSED)
+        def make(key, title, **kw):
+            rows.append(dict(base, key=key, title=title, company="Mixco", same_as=None, **kw))
+        for i in range(12):
+            make(f"mix-app-{i:02d}", f"Mix applied {i:02d}", status="Applied", open=True, applied=f"2026-11-{i + 1:02d}T12:00:00Z")
+        for i in range(3):
+            make(f"mix-closed-{i:02d}", f"Mix closed {i:02d}", status="Applied", open=False, applied=f"2026-10-{i + 1:02d}T12:00:00Z")
+        for i in range(2):
+            make(f"mix-repeat-{i:02d}", f"Mix repeat {i:02d}", status="Applied", open=True, applied="2026-11-20T12:00:00Z")
+            rows[-1]["same_as"] = "mix-app-00"
+        for i in range(2):
+            make(f"mix-int-{i:02d}", f"Mix interested {i:02d}", status="Interested", open=True, applied=None, application_recorded=False)
+        make("mix-skip-00", "Mix skipped 00", status="Skipped", open=True, applied=None, application_recorded=False)
+        make("mix-withdrawn-00", "Mix withdrawn 00", status="Skipped", open=True, applied="2026-11-02T12:00:00Z")
+        return route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+
+
+def test_applications_list_and_board_share_filters_counts_and_order(apps, pages):
+    """Phase 2 UX completion: search, closed, repeat and found filters are one saved state for List and Board, kept
+    across view switches and reloads; both views say "Showing N of M" with a named unit and state their order;
+    Board lanes restart at 8 cards when a filter changes."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _application_mix(page)
+    app.open(page)
+    _nav(page, "Applications").click()
+    _apps_tab(page, "List").click()
+    list_count = page.locator(".jobs-meta .jobs-count")
+    expect(list_count).to_have_text("Showing 19 of 19 applications")  # P-09: repeats and the applied-then-skipped job count
+    expect(page.locator(".jobs-order-note")).to_have_text("Newest found first")
+    expect(_apps_tab(page, "List")).to_contain_text("19")
+    page.get_by_role("button", name="Next date").click()
+    expect(page.locator(".jobs-order-note")).to_contain_text("Follow-ups due first")
+    page.get_by_role("button", name="Newest", exact=True).click()
+
+    _apps_tab(page, "Board").click()
+    board_count = page.locator(".board-meta .jobs-count")
+    expect(board_count).to_have_text("Showing 22 of 22 jobs on the board, 19 of them applications")
+    expect(page.locator(".board-meta")).to_contain_text("follow-ups due first")
+    applied = page.locator(".board-col").filter(has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(applied.locator(".pcard")).to_have_count(8)
+    applied.get_by_role("button", name=re.compile(r"^Show 8 more")).click()
+    expect(applied.locator(".pcard")).to_have_count(16)
+
+    # search on the Board: the lane restarts at its first batch, says "of", and the List has the same search
+    search = page.get_by_label("Search applications")
+    search.fill("Mix closed")
+    expect(board_count).to_have_text("Showing 3 of 22 jobs on the board, 3 of them applications")
+    expect(applied.locator(".col-head .num")).to_have_text("3 of 18")
+    expect(applied.locator(".pcard")).to_have_count(3)
+    _apps_tab(page, "List").click()
+    expect(page.get_by_label("Search applications")).to_have_value("Mix closed")
+    expect(list_count).to_have_text("Showing 3 of 19 applications")
+    page.reload()
+    expect(page.get_by_label("Search applications")).to_have_value("Mix closed")
+    expect(list_count).to_have_text("Showing 3 of 19 applications")
+    page.get_by_label("Search applications").fill("")
+
+    # closed postings hidden on the List: the Board hides them too (3 closed copies and the fixture's own closed one)
+    page.get_by_role("button", name=re.compile(r"^More filters")).click()
+    page.get_by_role("checkbox", name="Show closed postings").uncheck()
+    page.keyboard.press("Escape")
+    expect(list_count).to_have_text("Showing 15 of 19 applications")
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_role("button", name="More filters, 1 set")).to_be_visible()  # the List's choice, counted here too
+    page.get_by_role("button", name=re.compile(r"^More filters")).click()
+    expect(page.get_by_role("checkbox", name="Show closed postings")).not_to_be_checked()
+    expect(board_count).to_have_text("Showing 18 of 22 jobs on the board, 15 of them applications")
+    expect(applied.locator(".pcard")).to_have_count(8)  # a filter change starts the lane again
+
+    # repeat postings folded on the Board: the List follows
+    page.get_by_role("checkbox", name="Show every posting of the same job").uncheck()
+    page.keyboard.press("Escape")
+    expect(board_count).to_have_text("Showing 16 of 22 jobs on the board, 13 of them applications")
+    _apps_tab(page, "List").click()
+    expect(list_count).to_have_text("Showing 13 of 19 applications")
+
+    # nothing fits: the Board says so and Clear filters brings everything back, on both views
+    _apps_tab(page, "Board").click()
+    page.get_by_label("Search applications").fill("zz no such job")
+    empty = page.locator(".empty").filter(has_text="Nothing on the board fits these filters")
+    expect(empty).to_be_visible()
+    empty.get_by_role("button", name="Clear filters").click()
+    expect(board_count).to_have_text("Showing 22 of 22 jobs on the board, 19 of them applications")
+    _apps_tab(page, "List").click()
+    expect(list_count).to_have_text("Showing 19 of 19 applications")
+
+    # the found window is the same saved choice in both views, and both counts follow it
+    page.get_by_label("Found").select_option("day")
+    listed = list_count.inner_text()
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_label("Found")).to_have_value("day")
+    shown = int(re.match(r"Showing (\d+) of", board_count.inner_text()).group(1))
+    assert int(re.search(r"(\d+) of them", board_count.inner_text()).group(1)) == int(re.match(r"Showing (\d+)", listed).group(1))
+    assert shown <= 22
+    page.get_by_label("Found").select_option("")
+
+
+def test_board_names_list_filters_it_does_not_apply(apps, pages):
+    """A List-only filter (here Level) has no meaning on the Board, so the Board says so instead of ignoring it silently."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    page.evaluate("""() => localStorage.setItem('jw.appliedFilters', JSON.stringify({ level: 'Senior', text: '' }))""")
+    page.evaluate("h => { location.hash = h }", "#/applications?view=board")
+    expect(page.locator(".board-meta")).to_contain_text("List filters for Level don't apply on the Board.")
+
+
+def _fail(page, pattern, times=2, status=500, detail="Fixture: read failed"):
+    """Answer a local read with an error `times` times (the app retries a failed read once), then let it through."""
+    page.route(pattern, lambda r: r.fulfill(status=status, json={"detail": detail}), times=times)
+
+
+def test_stats_say_no_runs_yet_and_recover_from_a_failed_read(apps, pages):
+    """Phase 2 UX completion: with no runs, Stats says so and offers Run now instead of dropping the run charts; a
+    failed read shows Try again, not an error above an endless skeleton."""
+    app = apps()
+    page = pages(app, (1340, 880))
+
+    def no_runs(route):
+        resp = route.fetch()
+        body = resp.json()
+        body["runs"] = []
+        route.fulfill(response=resp, json=body)
+    page.route(re.compile(r".*/api/analytics\?.*"), no_runs)
+    _fail(page, re.compile(r".*/api/analytics\?.*"))  # registered last, so it answers first, twice
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Working out your charts")).to_have_count(0)
+    note.get_by_role("button", name="Try again").click()
+    runs = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Runs", exact=True))
+    expect(runs.get_by_text("No runs yet")).to_be_visible()
+    expect(runs.get_by_role("button", name="Run now")).to_be_enabled()  # offered, not pressed: no run starts here
+    assert app.api("runs/current").json() is None
+
+
+def test_connections_tell_reading_from_failure_and_never_guess(apps, pages):
+    """Connections: while this computer's settings are read the rows say so; if the read fails they say they
+    couldn't read and offer Try again (a local read, never a provider call); after it works the real states show."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    held = []
+    page.route("**/api/keys", lambda r: held.append(r), times=1)
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=connections")
+    rows = page.locator(".conn-row")
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text("Checking this computer")
+    _fail(page, "**/api/keys")
+    held[0].fulfill(status=500, json={"detail": "Fixture: read failed"})
+    alert = page.locator(".conn-failed")
+    expect(alert).to_be_visible(timeout=15000)
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text("Couldn't read")
+    expect(page.get_by_text("Unknown", exact=True)).to_have_count(0)
+    calls = []
+    page.on("request", lambda r: calls.append(urlsplit(r.url).path) if "/api/" in r.url else None)
+    alert.get_by_role("button", name="Try again").click()
+    expect(alert).to_have_count(0)
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text(re.compile("^(Not set up|Key saved, not checked here)$"))
+    assert all(path.startswith("/api/") for path in calls) and "/api/keys" in calls  # only this app's own endpoints
+
+
+def test_close_matches_load_with_the_table_skeleton(apps, pages):
+    app = apps()
+    page = pages(app, (1340, 880))
+    held = []
+    page.route("**/api/close-matches", lambda r: held.append(r), times=1)
+    app.open(page)
+    _tab(page, "Close matches").click()
+    expect(page.locator(".loading").get_by_role("status")).to_contain_text("Loading close matches")
+    held[0].continue_()
+    expect(page.locator(".loading")).to_have_count(0)
+
+
+def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages):
+    """Sweep: Companies and saved postings showed their error above a skeleton that never ended. Now the error stands
+    alone with Try again, and the list comes back when the read works."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _fail(page, "**/api/companies")
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/companies")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Loading your companies")).to_have_count(0)
+    note.get_by_role("button", name="Try again").click()
+    expect(note).to_have_count(0)
+    expect(page.locator("table.data tbody tr").first).to_be_visible()

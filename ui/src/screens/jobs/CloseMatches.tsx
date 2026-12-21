@@ -5,6 +5,7 @@ import { Empty, ErrorNote, External, Icon, QuickView } from "../../components/bi
 import { toast } from "../../live";
 import { n } from "../../format";
 import { useSummary } from "../../queries";
+import { TableSkeleton } from "../../components/Table";
 import { tidy } from "./text";
 import { turnOffCompany } from "./JobDetails";
 
@@ -66,7 +67,10 @@ export function CloseMatches() {
       old ? { jobs: old.jobs.filter((item) => item.company !== job.company) } : old);
     setSelected(null);
   }
-  if (!close.data) return close.error ? <ErrorNote error={close.error} /> : <p className="quiet">Loading close matches</p>;
+  // Phase 2 UX completion: the table skeleton every other list uses, and Try again on a failed read
+  if (!close.data) return close.error
+    ? <ErrorNote error={close.error} onRetry={() => void close.refetch()} />
+    : <TableSkeleton label="Loading close matches" />;
   if (!jobs.length) {
     const ran = Boolean(summary.data?.last_run);
     const saved = summary.data?.postings.open ?? 0;
