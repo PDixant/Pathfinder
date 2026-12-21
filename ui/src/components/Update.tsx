@@ -179,13 +179,14 @@ export function UpdateNotice() {
         <div className="popover" role="dialog" aria-label="New version">
           <p className="t-title-s">{newVersion(u)} is ready</p>
           <WhatChanged u={u} brief limit={4} />
+          {u.problem && <p className="hint">{u.problem}</p>}
           <p className="hint" style={{ marginTop: 16 }}>Your settings, company list, jobs and keys stay as they are.</p>
           <div className="card-foot" style={{ marginTop: 20 }}>
             {u.can_update ? (
               <button className="button primary small" onClick={() => apply.run(u.review_id)} disabled={apply.state !== "idle"}>
                 {apply.state === "working" ? "Updating" : "Update now"}
               </button>
-            ) : u.url ? <External href={u.url}>Download the new version</External> : null}
+            ) : u.installed && u.url ? <External href={u.url}>View release on GitHub</External> : null}
             <button className="text-button" onClick={() => { setOpen(false); go("settings", { tab: "updates" }); }}>What's new</button>
             <button className="text-button" onClick={later}>Not now</button>
           </div>
@@ -202,16 +203,30 @@ export function UpdatesPanel() {
   const update = useUpdate();
   const apply = useApplyUpdate();
   const [checking, setChecking] = useState(false);
+  const [failed, setFailed] = useState(false);
   const u = update.data;
-  if (!u) return null;
   async function checkNow() {
     setChecking(true);
     try {
       client.setQueryData(["update"], await api<ReviewedInfo>(`${UPDATE}&force=true`));
+      setFailed(false);
+    } catch {
+      setFailed(true);
     } finally {
       setChecking(false);
     }
   }
+  const checkButton = <button className="button" onClick={checkNow} disabled={checking || update.isFetching}>
+    {checking || update.isFetching ? "Checking" : "Check for updates"}
+  </button>;
+  if (!u || failed || update.isError) return (
+    <section className="card settings-section" aria-labelledby="sec-updates">
+      <h2 id="sec-updates">Updates</h2>
+      <p role="status">{checking || update.isFetching ? "Checking for updates…"
+        : "Pathfinder couldn't complete the update check. Try again or restart Pathfinder."}</p>
+      <div className="card-foot">{checkButton}</div>
+    </section>
+  );
   const version = u.current || "unavailable";
   const checkedAt = u.checked ? new Date(u.checked) : null;
   const checkedLabel = checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt.toLocaleString() : "not yet";
@@ -240,8 +255,8 @@ export function UpdatesPanel() {
             {apply.state === "working" ? "Updating" : "Update now"}
           </button>
         )}
-        {u.newer && !u.can_update && u.url && <External href={u.url}>Download the new version</External>}
-        <button className="button" onClick={checkNow} disabled={checking}>{checking ? "Checking" : "Check for updates"}</button>
+        {u.newer && !u.can_update && u.installed && u.url && <External href={u.url}>View release on GitHub</External>}
+        {checkButton}
         {u.url && u.newer && u.can_update && <External href={u.url}>See the code changes</External>}
       </div>
       <p className="hint" style={{ marginTop: 24 }}>
@@ -328,7 +343,7 @@ export function UpdateBeforeRun() {
             </>
           ) : (
             <>
-              {u.url && <External href={u.url}>Download the new version</External>}
+              {u.installed && u.url && <External href={u.url}>View release on GitHub</External>}
               <button ref={first} className="button primary" onClick={() => answer("run")}>Run this version</button>
             </>
           )}

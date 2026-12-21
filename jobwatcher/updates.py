@@ -25,11 +25,18 @@ from .base import *  # noqa: F401,F403
 from . import news, update_archive as archive
 from .config import find_git, make_my_copies
 
-OFFICIAL_REPO = "PDixant/Pathfinder"
-# What the repository was called before. A clone made then still has that address, and GitHub sends
-# git on to the new one. The API and ZIP requests don't follow redirects, so they use the name above.
+OFFICIAL_REPO = APP_REPO_URL.removeprefix("https://github.com/")
 FORMER_REPOS = ("PDixant/findJobApplications",)
-REPO = os.environ.get("JOBWATCHER_UPDATE_REPO", OFFICIAL_REPO)  # only ever changed for testing a fork
+
+
+def _update_repo(value):
+    name = value.strip().rstrip("/")
+    if not name or name.casefold() in {slug.casefold() for slug in (OFFICIAL_REPO, *FORMER_REPOS)}:
+        return OFFICIAL_REPO
+    return name
+
+
+REPO = _update_repo(os.environ.get("JOBWATCHER_UPDATE_REPO", ""))
 if REPO != OFFICIAL_REPO:
     log.warning("Updates come from %s instead of %s (JOBWATCHER_UPDATE_REPO is set).", REPO, OFFICIAL_REPO)
 BRANCH = os.environ.get("JOBWATCHER_UPDATE_BRANCH", "main")
@@ -72,22 +79,37 @@ def _version(text):
     return tuple(int(x) for x in re.findall(r"\d+", str(text))[:3])
 
 
-def _github(path):
+def _github(path, *, required=False):
+    """Optional release notes can fail without invalidating a successful check."""
     try:
         body = bytearray()
         with contextlib.closing(requests.get(f"https://api.github.com/{path}", timeout=10, stream=True,
                                             allow_redirects=False, headers={"Accept": "application/vnd.github+json",
                                                                             "User-Agent": USER_AGENT})) as r:
             if r.status_code != 200:
-                return None
+                if r.status_code == 429 or (r.status_code == 403 and
+                        (r.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in r.headers)):
+                    raise UpdateProblem("GitHub's API rate limit was reached. Try checking again later.")
+                if 300 <= r.status_code < 400:
+                    raise UpdateProblem(f"GitHub redirected the update request. Check the repository name ({REPO}).")
+                raise UpdateProblem(f"GitHub returned HTTP {r.status_code} while checking {REPO}. Try again later.")
             for block in r.iter_content(archive.CHUNK):
                 if len(body) + len(block) > MAX_API_BYTES:
-                    return None
+                    raise UpdateProblem("GitHub's update response was too large to verify.")
                 body.extend(block)
         obj = json.loads(body)
-        return obj if isinstance(obj, dict) else None
-    except (requests.RequestException, ValueError, UnicodeError):
-        return None
+        if not isinstance(obj, dict):
+            raise ValueError
+        return obj
+    except UpdateProblem:
+        if required:
+            raise
+    except requests.RequestException:
+        if required:
+            raise UpdateProblem("Couldn't reach GitHub to check for updates. Try again later.") from None
+    except ValueError:
+        if required:
+            raise UpdateProblem("GitHub returned an invalid update response.") from None
 
 
 def git(*args, timeout=60):
@@ -134,7 +156,7 @@ def _official_origin(url):
     names = (REPO, *FORMER_REPOS) if REPO == OFFICIAL_REPO else (REPO,)
     allowed = [start + name for name in names
                for start in ("https://github.com/", "git@github.com:", "ssh://git@github.com/")]
-    return url.removesuffix(".git").casefold() in {entry.casefold() for entry in allowed}
+    return url.rstrip("/").removesuffix(".git").casefold() in {entry.casefold() for entry in allowed}
 
 
 def _git_upstream():
@@ -144,15 +166,23 @@ def _git_upstream():
             or _out(git("rev-parse", "--symbolic-full-name", "@{u}")) != upstream
             or git("check-ref-format", upstream).returncode):
         raise UpdateProblem("This checkout does not track Pathfinder's update branch. Update it with Git.")
-    return upstream
+    # Never fetch code from a former name that could be reused. Preserve the clone's transport.
+    source = "origin"
+    if REPO == OFFICIAL_REPO:
+        for old in FORMER_REPOS:
+            address = url.rstrip("/").removesuffix(".git")
+            if address.casefold().endswith(old.casefold()):
+                source = address[:-len(old)] + OFFICIAL_REPO + ".git"
+    return upstream, source
 
 
 def _fetch(upstream):
-    fetched = git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin",
-                  f"+refs/heads/{BRANCH}:{upstream}")
+    ref, source = upstream
+    fetched = git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", source,
+                  f"+refs/heads/{BRANCH}:{ref}")
     if fetched.returncode:
         raise UpdateProblem("Git couldn't download the Pathfinder update. Check your connection and try again.")
-    latest = _out(git("rev-parse", "--verify", f"{upstream}^{{commit}}"))
+    latest = _out(git("rev-parse", "--verify", f"{ref}^{{commit}}"))
     if not SHA.fullmatch(latest):
         raise UpdateProblem("Git didn't return a valid update revision.")
     return latest
@@ -168,13 +198,13 @@ def _check_git():
     changes = [_change(*line.split("\x1f", 2)) for line in log_.splitlines() if line.count("\x1f") == 2]
     problem = None
     if behind and ahead:
-        problem = ("This folder has commits that aren't on GitHub, so it can't update by itself. "
-                   "Run git pull in the Pathfinder folder.")
+        problem = ("This folder and GitHub each have new commits. Use Git to reconcile the branches "
+                   "before updating, then check again.")
     return {"commit": head[:7], "date": date, "latest": latest[:7], "newer": behind > 0, "behind": behind,
             "target": latest if behind and not ahead else None, "base_commit": head,
             "changelog": git("show", f"{latest}:CHANGELOG.md").stdout if behind else "",
             "changes": changes, "can_update": behind > 0 and not ahead, "problem": problem,
-            "url": f"https://github.com/{REPO}/compare/{head[:12]}...{latest[:12]}" if behind else None}
+            "url": f"https://github.com/{REPO}/compare/{head[:12]}...{latest[:12]}" if behind and not ahead else None}
 
 
 def _newest_code_time():
@@ -186,10 +216,7 @@ def _newest_code_time():
 
 def _check_download():
     mine = _local_version()
-    latest = _github(f"repos/{REPO}/commits/{BRANCH}")
-    if not latest:
-        return {"commit": (mine.get("commit") or "")[:7] or None, "date": mine.get("date"), "newer": False,
-                "problem": "Couldn't reach GitHub to check for updates. Pathfinder tries again later."}
+    latest = _github(f"repos/{REPO}/commits/{BRANCH}", required=True)
     sha, info = latest.get("sha"), latest.get("commit") or {}
     tree = (info.get("tree") or {}).get("sha")
     if not isinstance(sha, str) or not SHA.fullmatch(sha) or not isinstance(tree, str) or not SHA.fullmatch(tree):
@@ -201,7 +228,7 @@ def _check_download():
     if mine.get("commit"):
         if mine["commit"] == sha:
             return {**out, "newer": False, "behind": 0, "changes": []}
-        compare = _github(f"repos/{REPO}/compare/{mine['commit']}...{sha}") or {}
+        compare = _github(f"repos/{REPO}/compare/{mine['commit']}...{sha}", required=True)
         if compare.get("status") != "ahead":
             return {**out, "newer": False, "can_update": False,
                     "problem": "Couldn't verify that GitHub's source is newer than this folder."}
@@ -226,10 +253,11 @@ def _local_version():
 
 
 def _check_release(current, how):
-    body = _github(f"repos/{REPO}/releases/latest") or {}
+    body = _github(f"repos/{REPO}/releases/latest", required=True)
     latest = body.get("tag_name") or ""
-    newer = (isinstance(latest, str) and bool(TAG.fullmatch(latest)) and not body.get("draft")
-             and not body.get("prerelease") and _version(latest) > _version(current))
+    if not isinstance(latest, str) or not TAG.fullmatch(latest) or body.get("draft") or body.get("prerelease"):
+        raise UpdateProblem("GitHub didn't return a stable release tagged vMAJOR.MINOR.PATCH.")
+    newer = _version(latest) > _version(current)
     changes, behind = [], None
     if newer:  # every change between your version's tag and the new one, newest first
         compare = _github(f"repos/{REPO}/compare/v{current}...{latest}") or {}
