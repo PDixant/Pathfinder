@@ -426,6 +426,10 @@ def test_settings_import_preview_save_and_reload(apps, pages):
         titles.press("Enter")
     assert preview.value.ok
     expect(page.get_by_role("heading", name="In plain words")).to_be_visible()
+    # D7: the draft is previewed against postings already read, and says so.
+    draft = page.get_by_role("region", name=re.compile(r"Preview from postings already read"))
+    expect(draft).to_be_visible()
+    expect(draft.get_by_text(re.compile(r"To review: \d+ now, \d+ with these settings"))).to_be_visible()
     with page.expect_response(_response("settings", "PUT")) as save:
         page.get_by_role("button", name=re.compile(r"^Save (changes|and re-filter)")).click()
     assert save.value.ok

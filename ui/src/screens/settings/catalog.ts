@@ -82,7 +82,13 @@ export const JOB_DAILY = new Set(["titles", "skip_titles", "must_mention", "max_
 export const id = (section: string, key: string) => `${section}.${key}`;
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export type SearchPreview = { searches: { site: string | null; query: string; mine: boolean; removed?: boolean; retired?: string }[]; pages_per_query: number; all_results: boolean; queries: number; too_long: string[] };
-export type SettingsPreview = { summary: PlainSummary } & SearchPreview;
+/** D7: the draft against postings already read. */
+export type PreviewCounts = {
+  complete: boolean; before: number; after: number; leaving: number; appearing: number; postings_read: number;
+  leaving_sample: { key: string; title: string; company: string; why: string }[];
+  appearing_sample: { key: string; title: string; company: string; why: string }[];
+};
+export type SettingsPreview = { summary: PlainSummary; counts?: PreviewCounts | null } & SearchPreview;
 export const tidy = (q: string) => q.split(/\s+/).filter(Boolean).join(" ");
 export const skillNames = (value: unknown): string[] => Array.isArray(value)
   ? value.filter((s): s is string => typeof s === "string" && s.trim() !== "") : [];

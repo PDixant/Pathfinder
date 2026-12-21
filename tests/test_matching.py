@@ -246,3 +246,29 @@ def test_cross_ats_dedup_keeps_two_requisitions_apart():
 def test_eval_without_database_does_not_invent_counts(tmp_path):
     report = diagnose(_cfg(), tmp_path / "missing.db")
     assert report["ok"] is False and report["reason"] == "no_database"
+
+
+def test_settings_preview_counts_agree_with_refilter_and_keep_interested(tmp_path):
+    """D7: the preview's leaving count is what re-filter removes on save; Interested and applications never leave;
+    a saved posting the draft lets in is counted as appearing."""
+    from jobwatcher.filters import preview_counts
+    store = PostingStore(tmp_path / "p.db")
+    rules = Rules(_cfg(stack_keywords=["React"]))
+    rows = [{"key": k, "title": "Frontend Developer", "url": "u", "locations": ["Toronto"], "posted": NOW, "text": text}
+            for k, text in (("python1", "We use Python only."), ("python2", "We use Python only."),
+                            ("liked", "We use Python only."), ("react", "React and TypeScript for the product UI."))]
+    store.save_board("greenhouse:acme", "Acme", "greenhouse", rows, NOW, complete=True, first_time=False)
+    jobs = {
+        "python1": {"key": "python1", "status": "New", "open": True, "notes": "", "title": "Frontend Developer"},
+        "python2": {"key": "python2", "status": "Old", "open": True, "notes": "", "title": "Frontend Developer"},
+        "liked": {"key": "liked", "status": "Interested", "open": True, "notes": "", "title": "Frontend Developer"},
+    }
+    preview = preview_counts(store, jobs, rules, NOW, rules.max_age)
+    assert preview["complete"] and preview["before"] == 2
+    assert preview["leaving"] == 2 and {x["key"] for x in preview["leaving_sample"]} == {"python1", "python2"}
+    assert all(x["why"] for x in preview["leaving_sample"])
+    assert preview["appearing"] == 1 and preview["appearing_sample"][0]["key"] == "react"
+    removed = prune_unacted(store, dict(jobs), rules, NOW, rules.max_age)
+    assert len(removed) == preview["leaving"] and "liked" not in removed
+    assert preview_counts(store, jobs, rules, NOW, rules.max_age, budget=-1)["complete"] is False
+    store.close()
