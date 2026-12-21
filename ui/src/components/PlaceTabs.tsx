@@ -39,7 +39,7 @@ export function ApplicationsTabs({ view, pick, counts = {} }: {
       { id: "board", label: "Board" },
       { id: "followups", label: "Follow-ups", count: counts.followups ?? "" },
       { id: "outreach", label: NAV.outreach },
-      { id: "stats", label: NAV.stats },
+      { id: "stats", label: NAV.stats, short: "Stats" }, // the full name where the row has room (Phase 2 UX, H-02)
     ]} />
   );
 }

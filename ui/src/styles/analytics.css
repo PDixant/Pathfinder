@@ -5,7 +5,10 @@
 .an-section { margin: var(--s7) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
 .an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
 .an-card { display: grid; gap: var(--s2); align-content: start; min-width: 0; padding: var(--s5); container-type: inline-size;
-  --an-strong: var(--positive); --an-tier: var(--info); --an-fair: var(--caution); --an-weak: var(--steel);
+  --an-strong: var(--positive);
+  /* Phase 2 UX (H-03): Match buckets are one ramp, strongest darkest; caution amber is kept for real warnings. */
+  --an-tier: color-mix(in srgb, var(--positive) 55%, var(--surface)); --an-fair: color-mix(in srgb, var(--steel) 80%, var(--surface));
+  --an-weak: color-mix(in srgb, var(--steel) 45%, var(--surface));
   --an-count: var(--info); --an-total: color-mix(in srgb, var(--steel) 70%, var(--surface)); }
 .an-card.wide { grid-column: 1 / -1; }
 .an-card h3 { margin: 0; font: 500 15px/20px var(--font-sans); color: var(--text); }

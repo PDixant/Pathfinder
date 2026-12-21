@@ -101,7 +101,7 @@ export function Mesh() {
 
 /** Text tabs with the active line beneath, as wide as the chosen tab; it slides to the tab you pick. */
 export function Tabs<T extends string>({ items, active, onPick, label }: {
-  items: { id: T; label: string; count?: number | string }[]; active: T; onPick: (id: T) => void; label: string;
+  items: { id: T; label: string; short?: string; count?: number | string }[]; active: T; onPick: (id: T) => void; label: string;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [line, setLine] = useState<{ x: number; w: number } | null>(null);
@@ -121,7 +121,8 @@ export function Tabs<T extends string>({ items, active, onPick, label }: {
       {items.map((t) => (
         <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} className={t.id === active ? "tab is-active" : "tab"}
           aria-current={t.id === active ? "page" : undefined} onClick={() => onPick(t.id)}>
-          {t.label}{t.count != null && t.count !== "" && <span className="num">{t.count}</span>}
+          {t.short ? <><span className="tab-long">{t.label}</span><span className="tab-short">{t.short}</span></> : t.label}
+          {t.count != null && t.count !== "" && <span className="num">{t.count}</span>}
         </button>
       ))}
       {line && <span className="tab-light" style={{ width: line.w, transform: `translateX(${line.x}px)` }} aria-hidden="true" />}

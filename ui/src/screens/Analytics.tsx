@@ -99,7 +99,7 @@ export function Analytics() {
             {p && <Tile label="Follow-ups due" value={p.follow_ups.length} ratio={p.follow_ups.length ? null : "None today"} />}
           </div>
 
-          <h2 className="an-section">Your matches</h2>
+          <h2 className="an-section">Matches found</h2>
           <div className="an-grid">
             <Card title={`New matches a day, last ${span} days`} wide>
               <Columns items={d.matches_by_day.map((x) => ({ key: x.day, value: x.value, good: x.good,
@@ -176,8 +176,8 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
   const first = data.days[0] ? day(data.days[0]) : "";
   const last = data.days.length ? day(data.days[data.days.length - 1]) : "";
   const note = data.local_logging
-    ? `Last ${shown} days. Counts stay on this computer. Preview or export a weekly summary under Settings → Privacy & Usage.`
-    : "Local usage logging is off. Turn it on under Settings → Privacy & Usage to fill these charts. Nothing leaves this computer either way.";
+    ? `Last ${shown} days. Counts stay on this computer. Preview or export a weekly summary under Settings › Privacy and usage.`
+    : "Local usage logging is off. Turn it on under Settings › Privacy and usage to fill these charts. Nothing leaves this computer either way.";
 
   return (
     <>
@@ -190,7 +190,7 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
             : null}
           {" "}
           <button type="button" className="text-button" onClick={() => go("settings", { tab: "privacy" })}>
-            Privacy &amp; Usage
+            Privacy and usage
           </button>
         </p>
       ) : (

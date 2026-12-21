@@ -240,7 +240,7 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
       </section>
       {(c.score || c.stage) && <CompanySignal c={c} />}
       <section className="sheet-section" aria-labelledby="their-matches">
-        <h3 id="their-matches">Your matches here</h3>
+        <h3 id="their-matches">Matches from this company</h3>
         {theirs.length ? (
           <ul className="rows">
             {theirs.map((j) => (
