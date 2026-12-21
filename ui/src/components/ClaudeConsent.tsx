@@ -11,7 +11,10 @@ const PROVIDER: Record<string, { name: string; recipient: string; terms?: string
   ollama: { name: "Ollama", recipient: "the local Ollama model on this computer", local: true },
 };
 
-function providerCopy(provider?: string) {
+function providerCopy(provider?: string, remoteHost?: string | null) {
+  if (provider === "ollama" && remoteHost) {
+    return { name: "Ollama", recipient: `the Ollama server at ${remoteHost}, which is another computer`, local: true };
+  }
   return PROVIDER[provider ?? ""] ?? { name: "the active AI", recipient: "the active AI provider" };
 }
 
@@ -52,7 +55,7 @@ export function useClaudeConsent() {
 
 function ConsentDialog({ status, onAnswer }: { status: AiStatus | null; onAnswer: (ok: boolean) => void }) {
   const yes = useRef<HTMLButtonElement>(null);
-  const copy = providerCopy(status?.provider);
+  const copy = providerCopy(status?.provider, status?.remote_host);
   useEffect(() => {
     yes.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onAnswer(false);

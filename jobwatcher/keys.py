@@ -250,7 +250,7 @@ def write_private(path, text, encoding="utf-8"):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
         private_file(path)
     except Exception:
         tmp.unlink(missing_ok=True)
@@ -265,7 +265,7 @@ def test_key(name, cfg=None):
         return False, "Not set."
     try:
         if name == "HUNTER_API_KEY":
-            r = requests.get("https://api.hunter.io/v2/account", params={"api_key": value}, timeout=15)
+            r = requests.get("https://api.hunter.io/v2/account", allow_redirects=False, params={"api_key": value}, timeout=15)
             if r.status_code != 200:
                 return False, f"Hunter refused the key ({r.status_code})."
             data = r.json().get("data") or {}
@@ -278,36 +278,36 @@ def test_key(name, cfg=None):
                       "Pathfinder test", "Phone alerts work. New matches will show up here.")
             return (True, "Sent a test alert. Check your phone.") if ok else (False, "ntfy didn't accept the alert.")
         if name == "ANTHROPIC_API_KEY":
-            r = requests.get("https://api.anthropic.com/v1/models", timeout=15,
+            r = requests.get("https://api.anthropic.com/v1/models", allow_redirects=False, timeout=15,
                              headers={"x-api-key": value, "anthropic-version": "2026-10-21"})
             if r.status_code != 200:
                 return False, f"Anthropic refused the key ({r.status_code})."
             return True, "Works. The check is free."
         if name == "GEMINI_API_KEY":
-            r = requests.get("https://generativelanguage.googleapis.com/v1beta/models", timeout=15,
+            r = requests.get("https://generativelanguage.googleapis.com/v1beta/models", allow_redirects=False, timeout=15,
                              headers={"x-goog-api-key": value})
             if r.status_code != 200:
                 return False, f"Google refused the Gemini key ({r.status_code})."
             return True, "Works. The check is free."
         if name == "OPENAI_API_KEY":
-            r = requests.get("https://api.openai.com/v1/models", timeout=15,
+            r = requests.get("https://api.openai.com/v1/models", allow_redirects=False, timeout=15,
                              headers={"Authorization": f"Bearer {value}"})
             if r.status_code != 200:
                 return False, f"OpenAI refused the key ({r.status_code})."
             return True, "Works. The check is free."
         if name == "SERPAPI_API_KEY":
-            r = requests.get("https://serpapi.com/account", params={"api_key": value}, timeout=15)
+            r = requests.get("https://serpapi.com/account", allow_redirects=False, params={"api_key": value}, timeout=15)
             if r.status_code != 200:
                 return False, f"SerpApi refused the key ({r.status_code})."
             return True, f"Works. {r.json().get('total_searches_left', '?')} searches left."
         if name == "SERPER_API_KEY":
-            r = requests.post("https://google.serper.dev/search", json={"q": "software engineer jobs", "num": 1},
+            r = requests.post("https://google.serper.dev/search", allow_redirects=False, json={"q": "software engineer jobs", "num": 1},
                               headers={"X-API-KEY": value}, timeout=15)
             if r.status_code != 200:
                 return False, f"Serper refused the key ({r.status_code})."
             return True, "Works. The check used one search."
         if name == "BRAVE_API_KEY":
-            r = requests.get("https://api.search.brave.com/res/v1/web/search", params={"q": "jobs", "count": 1},
+            r = requests.get("https://api.search.brave.com/res/v1/web/search", allow_redirects=False, params={"q": "jobs", "count": 1},
                              headers={"X-Subscription-Token": value, "Accept": "application/json"}, timeout=15)
             if r.status_code != 200:
                 return False, f"Brave refused the key ({r.status_code})."

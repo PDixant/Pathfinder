@@ -133,6 +133,9 @@ def running_instance():
         port, token = int(info["port"]), str(info["token"])
         events = info.get("events")
         events_token = str(events) if events else None
+        from .base import remember_secret
+        remember_secret(token)  # this process didn't make them, but it must not log them either
+        remember_secret(events_token)
         if (_call(port, token, "ping") or {}).get("app") == "jobwatcher":
             return port, token, events_token
     except Exception:
@@ -259,6 +262,9 @@ def open_app(argv):
 
     events_token = app.state.events_token
     marker = instance_file()
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(marker.parent, 0o700)
     write_private(marker, json.dumps({"port": port, "token": token, "events": events_token, "pid": os.getpid()}))
     url = launch_url(port, token, events_token)
     runs = app.state.runs

@@ -127,7 +127,10 @@ class _CheckPeer:
             peer = sock.getpeername()[0]
         except OSError:
             peer = None
-        if peer and not is_public(peer):
+        if not peer:  # can't tell what was reached, so don't read it
+            sock.close()
+            raise BlockedAddress(f"Pathfinder couldn't check which address {self.host} led to, so it wasn't read.")
+        if not is_public(peer):
             sock.close()
             raise BlockedAddress(f"{self.host} led to {peer}, an address on this computer or a private network, "
                                  "and Pathfinder only reads public websites.")

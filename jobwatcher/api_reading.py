@@ -553,7 +553,7 @@ def register(app, ctx):
     def open_file(body: dict = Body(...)):
         """Open a tailored resume (only files inside the tailored resumes folder)."""
         cfg = config_or_fail()
-        folder = _srv.BASE / (cfg["outreach"]["tailored_resumes_folder"] or "resumes")
+        folder = ai_problem(ai.tailored_folder, cfg)
         target = _inside(folder, str(body.get("path") or ""))
         if not target:
             raise HTTPException(404, "That file is no longer there.")
@@ -577,6 +577,7 @@ def register(app, ctx):
                 "rules_found": (_srv.BASE / a["resume_rules"]).exists(),
                 "unscored": sum(1 for j in jobs_.values() if j.get("open") and not j.get("fit")),
                 "scoring": bool(runs.scoring and runs.scoring.is_alive()), "consented": ai.consented(cfg),
+                "remote_host": ai.remote_ollama_host(cfg) or None,
                 "automatic_consent": ai.consented(cfg, automatic=True)}
 
     @app.post("/api/ai/consent")

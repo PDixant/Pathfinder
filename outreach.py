@@ -95,7 +95,8 @@ class Hunter:
     def _get(self, path, params, polls=3):
         for attempt in range(polls):
             try:
-                r = requests.get(f"{HUNTER}/{path}", params={**params, "api_key": self.key}, timeout=40)
+                r = requests.get(f"{HUNTER}/{path}", params={**params, "api_key": self.key}, timeout=40,
+                                 allow_redirects=False)
             except requests.RequestException as exc:
                 raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})") from None
             if r.status_code == 202 and attempt < polls - 1:  # verification still running
@@ -111,7 +112,7 @@ class Hunter:
                 detail = "; ".join(e.get("details", "") for e in data.get("errors", []))
                 raise OutreachError(f"Hunter refused the request: {detail or r.status_code} "
                                     "(usually the plan's monthly credits are used up)")
-            if r.status_code >= 400:
+            if r.status_code >= 300:
                 detail = "; ".join(e.get("details", "") for e in data.get("errors", []))
                 return {"error": detail or f"HTTP {r.status_code}"}
             return data

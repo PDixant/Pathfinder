@@ -25,7 +25,12 @@ Say what you found and how to make it happen. You'll get a reply within a week, 
   postings are marked as untrusted text so instructions inside them aren't followed. Tailored LaTeX is checked
   before a PDF is built.
 - **Ollama** may run on this computer over HTTP. An Ollama or ntfy address on another computer must use HTTPS
-  and cannot include a user name or password.
+  and cannot include a user name or password. Before anything goes to an Ollama on another computer, Pathfinder
+  names that computer and asks for your OK.
+- **Phone alerts** send the new matches' titles, companies and a link to ntfy.sh, or the ntfy server you set.
+  Anyone who knows the topic can read them, so keep it hard to guess.
+- **PDFs** are built with LaTeX's shell commands off, in a temporary folder, with a time limit. That is not a
+  sandbox: a resume with commands yours doesn't use is kept aside for you to read instead of being built.
 - **Usage log:** allowlisted product events can stay on this computer for Analytics. Pathfinder does not send
   those events, the app token, or other keys to Amplitude or another analytics service.
 - **Problem reports** are filled in for you to read before you submit them on GitHub, with keys, passwords and

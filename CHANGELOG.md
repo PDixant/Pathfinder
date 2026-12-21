@@ -5,6 +5,16 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.9.27 (2026-12-20): Security follow-up
+
+**Fixed**
+
+- **Tailored resumes** are kept aside for you to read when they use any command your resume doesn't, including one that was switched off in a comment. A LaTeX program that runs too long is ended along with everything it started.
+- **Ollama on another computer** needs its own OK, and the question names that computer.
+- **Requests with a key or your resume** no longer follow a redirect to another address. Phone alerts carry only http and https links.
+- **Logs** hide keys in request headers and the app's own address as well.
+- **Installing** works from folders with a curly apostrophe or a percent sign in their name on Windows.
+
 ## 1.9.26 (2026-12-20): Safer links, files, and local services
 
 **Fixed**
