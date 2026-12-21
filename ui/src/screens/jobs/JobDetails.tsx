@@ -240,8 +240,8 @@ function useClaude(job: Job, what: "fit" | "tailor") {
         const tip = saved.overleaf || saved.problem;
         toast(
           tip
-            ? `Converted resume saved for ${job.company} as ${name}. ${tip}`
-            : `Converted resume saved for ${job.company} as ${name}.`,
+            ? `Tailored resume saved for ${job.company} as ${name}. ${tip}`
+            : `Tailored resume saved for ${job.company} as ${name}.`,
           tip && !saved.pdf ? "bad" : "good",
           {
             label: saved.pdf ? "Open PDF" : "Open resume",
@@ -378,15 +378,15 @@ export function ResumePanel({ job }: { job: Job }) {
         <BlockedAction
           blocked={Boolean(ai.data && !ready)}
           className="button small"
-          label={ai.data && !ai.data.resume_tex_found ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+          label={ai.data && !ai.data.resume_tex_found ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
           reason={ai.data && !ai.data.resume_tex_found
             ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-            : "Convert needs an active AI. Set one under Settings, Connections."}
+            : "Tailor resume needs an active AI. Set one under Settings, Connections."}
           actionLabel={ai.data && !ai.data.resume_tex_found ? "Add resume" : "Add key"}
           onAction={() => go("settings", { tab: ai.data && !ai.data.resume_tex_found ? "jobs" : "keys" })}
           onClick={() => { if (!converting && !queued) void run(); }}
         >
-          {converting ? "Converting" : queued ? "Queued" : t ? "Convert again" : "Convert resume"}
+          {converting ? "Tailoring" : queued ? "Queued" : t ? "Tailor again" : "Tailor resume"}
         </BlockedAction>
         {converting && <LineProgress share={null} label="Writing your resume" />}
       </div>

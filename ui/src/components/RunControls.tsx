@@ -281,7 +281,7 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
     const pct = work.share == null ? null : Math.round(Math.min(1, work.share) * 100);
     return (
       <div className="run-control is-running" ref={box} role="status" aria-live="polite">
-        <span className="run-chip" title="Converting a tailored resume. About a minute each.">
+        <span className="run-chip" title="Tailoring a resume. About a minute each.">
           <span className="run-dot" aria-hidden="true" />
           <span className="run-chip-text">
             {work.label}

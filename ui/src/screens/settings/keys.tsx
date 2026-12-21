@@ -21,8 +21,8 @@ const KEY_NOTES: Record<string, string> = {
   SERPAPI_API_KEY: "Finds new companies with Google results. 250 free searches a month.",
   HUNTER_API_KEY: "Finds recruiters' email addresses for Outreach. 50 free credits a month at hunter.io.",
   ANTHROPIC_API_KEY: "Claude: fit scores, tailored resumes and email drafts. Paid per use; your monthly limit is in AI and email.",
-  GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it, then Set active to use Gemini for Convert and fit scores (free tier available).",
-  OPENAI_API_KEY: "OpenAI or OpenAI-compatible (OpenRouter, Groq, …). Save it, then Set active to use that provider for Convert and fit scores.",
+  GEMINI_API_KEY: "Google Gemini from aistudio.google.com/apikey. Save it, then Set active to use Gemini for Tailor resume and fit scores (free tier available).",
+  OPENAI_API_KEY: "OpenAI or OpenAI-compatible (OpenRouter, Groq, …). Save it, then Set active to use that provider for Tailor resume and fit scores.",
   GMAIL_ADDRESS: "Only for saving email drafts straight into Gmail. Nothing is ever sent for you.",
   GMAIL_APP_PASSWORD: "A Gmail app password (not your normal one), for saving drafts into Gmail.",
   NTFY_TOPIC: "Phone alerts through the free ntfy app. Anyone who knows the topic name can read the alerts, so make it long and random.",
@@ -127,9 +127,9 @@ export function Keys() {
         <div className="ai-key-tray-head">
           <h3 id="ai-tray-title">AI providers</h3>
           <p className="hint">
-            Prefer free Convert? Install{" "}
+            Prefer to tailor resumes for free? Install{" "}
             <External href="https://ollama.com">Ollama</External>, pull any tool-capable model, and Set active below: no API key, and nothing leaves this computer.
-            Or save a cloud key and Set active. Fit scores and Convert use the active provider.
+            Or save a cloud key and Set active. Fit scores and Tailor resume use the active provider.
           </p>
         </div>
         {AI_TRAY.map((slot) => {
@@ -154,7 +154,7 @@ export function Keys() {
               {active === "ollama" ? <span className="ai-active-pill">Active</span> : null}
             </span>
             <small className="key-note">
-              Unlimited local Convert and fit scores with no cloud bill.{" "}
+              Unlimited local resume tailoring and fit scores with no cloud bill.{" "}
               <External href="https://ollama.com/download">Install Ollama</External>
               {" · "}
               <External href="https://github.com/ollama/ollama/blob/main/docs/README.md">Getting started</External>
@@ -191,7 +191,7 @@ export function Keys() {
                   onValueChange={(tag) => tag && pickOllamaModel(String(tag))}
                   disabled={ollamaBusy || busyActive}
                 >
-                  <SelectTrigger aria-label="Ollama model for Convert"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Ollama model for Tailor resume"><SelectValue /></SelectTrigger>
                   <SelectPopup>
                     {ollamaModels.map((tag) => <SelectItem key={tag} value={tag}>{tag}</SelectItem>)}
                   </SelectPopup>

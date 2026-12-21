@@ -376,7 +376,7 @@ export function Matches({ applied, view = "review", since }: {
       const details = await api<JobDetailsData>(`jobs/details?key=${encodeURIComponent(job.key)}`);
       if (!details.tailored) {
         setSelected(job.key);
-        toast("No converted resume for this job yet.", "info");
+        toast("No tailored resume for this job yet.", "info");
         return;
       }
       // Resume column Open shows the tailored-resumes folder, not the .tex itself.
@@ -484,7 +484,7 @@ export function Matches({ applied, view = "review", since }: {
             <span>
               {convertProgressLabelText}…
               {convertShare != null ? ` ${Math.round(convertShare * 100)}%.` : ""}
-              {convertState.waiting ? ` ${convertState.waiting} more waiting.` : ""} About a minute each. Click Convert on another job to add it to the queue.
+              {convertState.waiting ? ` ${convertState.waiting} more waiting.` : ""} About a minute each. Choose Tailor resume on another job to add it to the queue.
             </span>
             <LineProgress share={convertShare} label={convertProgressLabelText} />
           </div>
@@ -845,7 +845,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
         const busy = convert.convertingKey === job.key;
         const queued = convert.queuedKeys.includes(job.key);
         const blocked = convert.missingTex || convert.missingAi;
-        const convertLabel = busy ? "Converting" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Convert";
+        const convertLabel = busy ? "Tailoring" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Tailor resume";
         return (
           <span className="do-cell">
             {job.tailored && !busy && !blocked ? (
@@ -858,10 +858,10 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               <BlockedAction
                 blocked={blocked && !busy && !queued}
                 className={`button small convert-resume ${blocked ? "needs-tex" : ""}`}
-                label={convert.missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+                label={convert.missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
                 reason={convert.missingTex
                   ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-                  : "Convert needs an active AI. Set one under Settings, Connections."}
+                  : "Tailor resume needs an active AI. Set one under Settings, Connections."}
                 actionLabel={convert.missingTex ? "Add resume" : "Add key"}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
                 onClick={() => convert.onConvert(job)}
@@ -908,15 +908,15 @@ export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingT
       {!deciding && <BlockedAction
         blocked={convertBlocked}
         className="button small"
-        label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+        label={missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
         reason={missingTex
           ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-          : "Convert needs an active AI. Set one under Settings, Connections."}
+          : "Tailor resume needs an active AI. Set one under Settings, Connections."}
         actionLabel={missingTex ? "Add resume" : "Add key"}
         onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
         onClick={onConvert}
       >
-        Convert resume
+        Tailor resume
       </BlockedAction>}
     </>
   );
