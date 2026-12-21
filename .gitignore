@@ -72,3 +72,47 @@ companies.csv.old
 *.updating
 packaging/version_info.txt
 companies_removed.csv
+
+# Personal company-list exports and backups
+# The active my_companies.csv is already ignored above.
+/my_companies.csv.*
+/my_companies_*.csv
+
+# Personal PDF used during local testing
+/test.pdf
+
+# Local company research, ATS probes and captured website responses
+# These may contain private employer lists, URLs, API keys or tokens.
+/_extract_boards.json
+/_html_inspect.json
+/_missing_careers_fills.json
+/_ownership_scan.json
+/_probe_results.json
+/_reader_gaps.json
+/_research_pass3.json
+/_website_batch.json
+/_pass3_inspect.txt
+/_probe_summary.txt
+/_research_targets.txt
+
+# Local UI audit screenshots, measurements and diagnostic captures
+/docs/ui-audit/evidence/
+/docs/ui-audit/redesign-evidence/
+/docs/ui-audit/round1-screens/
+/docs/ui-audit/round2-evidence/
+/docs/ux-exploration/evidence/
+
+# Local design-review archives
+/docs/design-audit.zip
+/docs/ui-audit/round2-final.zip
+
+# Private development prompts and AI session handoffs
+/docs/CLAUDE_HANDOFF_LISTINGS.md
+/docs/CURSOR_PROMPT.md
+/docs/FIGMA_REVISIONS.md
+/docs/NEXT_CURSOR_STEPS.md
+/docs/PICKUP_CONTEXT.md
+
+# Dedicated local workspace for future experiments and private research
+/.scratch/
+/.local-research/
