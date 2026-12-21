@@ -40,7 +40,7 @@ const OUTCOME: Record<Hit["outcome"], string> = {
 };
 
 const SKIP: Record<string, string> = {
-  no_key: "The last search didn't run: there's no search key. Add one in Settings, Keys.",
+  no_key: "The last search didn't run: there's no search key. Add one in Settings, Connections.",
   limit: "The last search didn't run: this month's search limit is used up. Raise it in Settings, Finding companies.",
   no_searches: "The last search didn't run: there are no searches to send. Pick job sites in Settings, Finding companies.",
 };

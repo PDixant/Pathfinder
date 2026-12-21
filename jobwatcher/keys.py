@@ -158,7 +158,7 @@ def save_key(name, value, env_path=None, plain_file_ok=False):
         where = "password store"
     elif not plain_file_ok:
         raise NoPasswordStore("This computer has no password store, so the key would be saved in .env, a plain "
-                              "text file only your account can read. Save it under Settings, Keys, and agree to that.")
+                              "text file only your account can read. Save it under Settings, Connections, and agree to that.")
     else:
         _write_env(env_path, name, value)
         where = ".env"

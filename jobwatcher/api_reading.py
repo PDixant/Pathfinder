@@ -544,7 +544,7 @@ def register(app, ctx):
         left = max(0, int(cfg["ai"]["monthly_limit"]) - ai.used_this_month(cfg)) if int(cfg["ai"]["monthly_limit"]) else len(keys)
         keys = keys[:left]
         if unscored and not left:
-            raise HTTPException(400, "This month's AI request limit is used up (Settings, AI help).")
+            raise HTTPException(400, "This month's AI request limit is used up (Settings, Connections).")
         if keys and not runs.score(cfg, keys):
             raise HTTPException(409, "Claude is already scoring matches. Try again when it finishes.")
         return {"queued": len(keys)}
