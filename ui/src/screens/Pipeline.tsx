@@ -9,8 +9,9 @@ import { day, n, plural } from "../format";
 import { toast } from "../live";
 import { useEditJob, useJobs, useMeta } from "../queries";
 import { go, useRoute } from "../router";
-import { ApplicationsTabs, type ApplicationsView } from "../components/PlaceTabs";
+import { ApplicationsTabs, applicationsParams, type ApplicationsView } from "../components/PlaceTabs";
 import { AppliedJobs, JobDetails } from "./Jobs";
+import { Matches } from "./jobs/Matches";
 
 function matchesQuery(job: { title: string; company: string; region?: string; level?: string; status?: string }, text: string) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -44,12 +45,13 @@ export function Pipeline() {
   const stats = usePipeline();
   const edit = useEditJob();
   const route = useRoute();
-  const viewFromRoute = (): "board" | "followups" | "list" => {
+  const viewFromRoute = (): "board" | "followups" | "list" | "interested" => {
     if (route.params.get("group") === "needs-you") return "followups";
+    if (route.params.get("group") === "interested") return "interested";
     if (route.params.get("view") === "board") return "board";
     return "list"; // A4: Applications opens on List
   };
-  const [view, setView] = useState<"board" | "followups" | "list">(viewFromRoute);
+  const [view, setView] = useState<"board" | "followups" | "list" | "interested">(viewFromRoute);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -62,8 +64,8 @@ export function Pipeline() {
     if (job) setPicked(job);
   }, [route.screen, route.params]);
   const pickView = (next: ApplicationsView) => {
-    if (next === "list" || next === "board" || next === "followups") setView(next);
-    go("applications", next === "followups" ? { view: "list", group: "needs-you" } : { view: next });
+    if (next === "list" || next === "board" || next === "followups" || next === "interested") setView(next);
+    go("applications", applicationsParams(next));
   };
   const lanes = useMemo(
     () => (meta.data?.statuses ?? ["New", ...FALLBACK_LANES]).filter((status) => status !== "New" && status !== "Old"),
@@ -134,7 +136,12 @@ export function Pipeline() {
         </div>
       )}
       <ErrorNote error={jobs.error ?? stats.error} />
-      {view === "list" ? <AppliedJobs /> : view === "board" ? (
+      {view === "interested" ? (
+        <>
+          <p className="page-lede applications-lede">Jobs you chose to prepare. Mark one Applied when you send it, and set the date if you applied somewhere else. Nothing here reminds you on its own.</p>
+          <Matches applied={false} view="interested" />
+        </>
+      ) : view === "list" ? <AppliedJobs /> : view === "board" ? (
         <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
         {/* The panel comes first in the tab order so its Close and actions are reachable before 50+ cards (D3);
             CSS order keeps it on the right. */}

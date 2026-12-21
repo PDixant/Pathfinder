@@ -422,7 +422,9 @@ export function Matches({ applied, view = "review" }: { applied: boolean; view?:
   const closeMessage = useCallback(() => setWriting(null), []);
   const close = () => {
     setSelected(null);
-    if (picked) go(applied ? "applied" : "jobs", interestedView ? { view: "interested" } : {});
+    if (!picked) return;
+    if (route.screen === "applications") go("applications", interestedView ? { view: "list", group: "interested" } : { view: "list" });
+    else go(applied ? "applied" : "jobs", interestedView ? { view: "interested" } : {});
   };
 
   return (
