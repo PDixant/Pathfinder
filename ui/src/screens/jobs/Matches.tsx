@@ -499,7 +499,7 @@ export function Matches({ applied, view = "review", since }: {
           </Empty>
         ) : applied ? (
           <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>See matches</button>}>
-            Mark a match as applied and it appears here too; it stays on Your matches so nothing disappears.
+            Mark a match as applied and it appears here too; it stays in To review so nothing disappears.
           </Empty>
         ) : (
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}

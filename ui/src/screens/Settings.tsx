@@ -385,7 +385,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
           <div className="saved-note">
             <span>{savedFilters
               ? "Saved. Pathfinder is re-filtering saved postings so your matches match these settings."
-              : "Saved. Your matches update on the next run, or right now without making any requests."}</span>
+              : "Saved. Jobs to review update on the next run, or right now without making any requests."}</span>
             <Button type="button" variant="outline" size="sm" onClick={() => { start("refilter"); setJustSaved(false); }}>
               {savedFilters ? "Re-filter again" : "Re-filter saved postings"}
             </Button>
