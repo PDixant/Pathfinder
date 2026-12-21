@@ -508,7 +508,7 @@ export function Matches({ applied, view = "review", since }: {
           </div>
         </div>
       )}
-      <ErrorNote error={jobs.error} />
+      <ErrorNote error={jobs.error} onRetry={() => void jobs.refetch()} />
       {!jobs.data ? !jobs.error && <TableSkeleton label="Loading your matches" slow="The first time after an update takes longer, because every saved job description is read again." /> : shown.length === 0 ? (
         cohort.length ? (
           <Empty title="Nothing fits these filters"

@@ -69,9 +69,9 @@ export function Outreach({ embedded = false }: { embedded?: boolean }) {
         </p>
       </header>
       <hr className="character" style={{ marginBottom: 24 }} />
-      <ErrorNote error={data.error} />
+      <ErrorNote error={data.error} onRetry={() => void data.refetch()} />
       {data.data && <Accounts data={data.data} />}
-      {!data.data ? <Skeleton height={320} style={{ borderRadius: 12 }} /> : !companies.length ? (
+      {!data.data ? !data.error && <Skeleton height={320} style={{ borderRadius: 12 }} /> : !companies.length ? (
         skipped > 0 && !includeSkipped ? (
           <Empty title="Skipped roles are hidden"
             action={<button className="button" onClick={showSkipped}>Show skipped ({n(skipped)})</button>}>

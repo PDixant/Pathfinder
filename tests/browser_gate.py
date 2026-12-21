@@ -2059,3 +2059,86 @@ def test_board_names_list_filters_it_does_not_apply(apps, pages):
     page.evaluate("""() => localStorage.setItem('jw.appliedFilters', JSON.stringify({ level: 'Senior', text: '' }))""")
     page.evaluate("h => { location.hash = h }", "#/applications?view=board")
     expect(page.locator(".board-meta")).to_contain_text("List filters for Level don't apply on the Board.")
+
+
+def _fail(page, pattern, times=2, status=500, detail="Fixture: read failed"):
+    """Answer a local read with an error `times` times (the app retries a failed read once), then let it through."""
+    page.route(pattern, lambda r: r.fulfill(status=status, json={"detail": detail}), times=times)
+
+
+def test_stats_say_no_runs_yet_and_recover_from_a_failed_read(apps, pages):
+    """Phase 2 UX completion: with no runs, Stats says so and offers Run now instead of dropping the run charts; a
+    failed read shows Try again, not an error above an endless skeleton."""
+    app = apps()
+    page = pages(app, (1340, 880))
+
+    def no_runs(route):
+        resp = route.fetch()
+        body = resp.json()
+        body["runs"] = []
+        route.fulfill(response=resp, json=body)
+    page.route(re.compile(r".*/api/analytics\?.*"), no_runs)
+    _fail(page, re.compile(r".*/api/analytics\?.*"))  # registered last, so it answers first, twice
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Working out your charts")).to_have_count(0)
+    note.get_by_role("button", name="Try again").click()
+    runs = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Runs", exact=True))
+    expect(runs.get_by_text("No runs yet")).to_be_visible()
+    expect(runs.get_by_role("button", name="Run now")).to_be_enabled()  # offered, not pressed: no run starts here
+    assert app.api("runs/current").json() is None
+
+
+def test_connections_tell_reading_from_failure_and_never_guess(apps, pages):
+    """Connections: while this computer's settings are read the rows say so; if the read fails they say they
+    couldn't read and offer Try again (a local read, never a provider call); after it works the real states show."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    held = []
+    page.route("**/api/keys", lambda r: held.append(r), times=1)
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=connections")
+    rows = page.locator(".conn-row")
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text("Checking this computer")
+    _fail(page, "**/api/keys")
+    held[0].fulfill(status=500, json={"detail": "Fixture: read failed"})
+    alert = page.locator(".conn-failed")
+    expect(alert).to_be_visible(timeout=15000)
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text("Couldn't read")
+    expect(page.get_by_text("Unknown", exact=True)).to_have_count(0)
+    calls = []
+    page.on("request", lambda r: calls.append(urlsplit(r.url).path) if "/api/" in r.url else None)
+    alert.get_by_role("button", name="Try again").click()
+    expect(alert).to_have_count(0)
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text(re.compile("^(Not set up|Key saved, not checked here)$"))
+    assert all(path.startswith("/api/") for path in calls) and "/api/keys" in calls  # only this app's own endpoints
+
+
+def test_close_matches_load_with_the_table_skeleton(apps, pages):
+    app = apps()
+    page = pages(app, (1340, 880))
+    held = []
+    page.route("**/api/close-matches", lambda r: held.append(r), times=1)
+    app.open(page)
+    _tab(page, "Close matches").click()
+    expect(page.locator(".loading").get_by_role("status")).to_contain_text("Loading close matches")
+    held[0].continue_()
+    expect(page.locator(".loading")).to_have_count(0)
+
+
+def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages):
+    """Sweep: Companies and saved postings showed their error above a skeleton that never ended. Now the error stands
+    alone with Try again, and the list comes back when the read works."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _fail(page, "**/api/companies")
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/companies")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Loading your companies")).to_have_count(0)
+    note.get_by_role("button", name="Try again").click()
+    expect(note).to_have_count(0)
+    expect(page.locator("table.data tbody tr").first).to_be_visible()

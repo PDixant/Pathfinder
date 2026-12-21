@@ -205,3 +205,9 @@
 .skill-summary .num { color: var(--text); font-weight: 500; }
 .skill-browse { margin: var(--s2) 0; gap: var(--s2); }
 .skill-catalogue { display: grid; gap: var(--s2); }
+/* Phase 2 UX completion: Connections while reading and when the read failed */
+.conn-state.is-loading { color: var(--text-tertiary); }
+.conn-state.is-failed { color: var(--text-secondary); }
+.conn-failed { display: grid; justify-items: start; gap: var(--s3); margin: var(--s4) 0; padding: var(--s4); border-radius: var(--r-m);
+  background: var(--fill-chip, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-hair); }
+.conn-failed .error-note { margin: 0; }

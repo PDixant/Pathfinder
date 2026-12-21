@@ -86,8 +86,8 @@ export function Postings() {
       <ActiveFilterStrip chips={postingChips} onClear={clearPostings} />
       <p className="hint" style={{ marginBottom: 16 }}>Shows postings first seen in the last five days by default.
         Choose Any time to see older saved postings. Applications stay in Applications.</p>
-      <ErrorNote error={postings.error} />
-      {!data ? <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
+      <ErrorNote error={postings.error} onRetry={() => void postings.refetch()} />
+      {!data ? !postings.error && <TableSkeleton label="Loading saved postings" /> : data.rows.length ? (
         <div className={`jobs-workspace ${selected ? "has-inspector" : ""}`}>
           <div className="jobs-main">
             <Table label="All saved postings" data={data.rows} columns={columns} rowKey={(p) => p.key} sortable={false}

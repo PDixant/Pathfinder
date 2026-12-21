@@ -202,7 +202,7 @@ export function Pipeline() {
           )}
         </div>
       )}
-      <ErrorNote error={jobs.error ?? stats.error} />
+      <ErrorNote error={jobs.error ?? stats.error} onRetry={() => { if (jobs.error) void jobs.refetch(); if (stats.error) void stats.refetch(); }} />
       {view === "interested" ? (
         <>
           <Matches applied={false} view="interested" />
@@ -238,7 +238,7 @@ export function Pipeline() {
           ) : jobs.data && boardTotal === 0 ? (
             <Empty title="No applications on the board yet"
               action={<button className="button primary" onClick={() => go("jobs")}>See matches</button>}>
-              Mark a match Applied and it lands here. Follow-ups appear after an application or email has waited with no reply.
+              Mark a match Interested or Applied and it lands here. Follow-ups appear after an application or email has waited with no reply.
             </Empty>
           ) : (
             <div className="board" role="list" aria-label="Applications by status">

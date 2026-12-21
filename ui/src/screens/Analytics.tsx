@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
-import { ErrorNote, StatTile, useTip } from "../components/bits";
+import { Empty, ErrorNote, StatTile, useTip } from "../components/bits";
+import { useRunActions } from "../components/RunControls";
 import { TableSkeleton } from "../components/Table";
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
 import { day, n, when } from "../format";
@@ -84,9 +85,10 @@ export function Analytics() {
           </SegmentedControl>
         </span>
       </div>
-      <ErrorNote error={q.error} />
-      <ErrorNote error={usage.error} />
-      {!d ? <TableSkeleton label="Working out your charts" /> : (
+      {/* Phase 2 UX completion: a failed read says so with Try again, instead of an error above an endless skeleton */}
+      <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+      <ErrorNote error={usage.error} onRetry={() => void usage.refetch()} />
+      {!d ? !q.error && <TableSkeleton label="Working out your charts" /> : (
         <>
           <div className="an-tiles">
             {/* R2 16: matches, applications, replies and follow-ups. Good or Strong rides on Open matches; postings
@@ -360,9 +362,22 @@ function Columns({ items, first, last, label }: { items: Column[]; first: string
   );
 }
 
+function NoRunsYet() {
+  const { start, busy } = useRunActions();
+  return (
+    <Card title="Runs" wide>
+      <Empty small title="No runs yet"
+        action={<button type="button" className="button primary" disabled={busy} onClick={() => start("full")}>Run now</button>}>
+        New matches per run, run time and job-board slow-downs appear here after the first run finishes.
+      </Empty>
+    </Card>
+  );
+}
+
 /** The last runs: what each found, how long it took, and how often job sites asked it to slow down. */
 function RunCharts({ runs }: { runs: Run[] }) {
-  if (!runs.length) return null;
+  // Phase 2 UX completion: with no runs the three run charts used to vanish; say why and offer the first run.
+  if (!runs.length) return <NoRunsYet />;
   const first = day(runs[0].at), last = "Latest";
   const detail = (r: Run) => `${when(r.at)}: ${n(r.boards_read)} boards, ${n(r.requests)} requests, ${r.minutes} min`;
   const chart = (title: string, note: string | undefined, pick: (r: Run) => number, unit: string) => (

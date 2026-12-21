@@ -390,9 +390,13 @@ export function Empty({ title, children, action, small }: { title: string; child
   );
 }
 
-export function ErrorNote({ error }: { error: unknown }) {
+/** onRetry: a Try again that repeats the same local read; give it only where repeating is harmless. */
+export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   if (!error) return null;
-  return <p className="error-note"><Icon name="alert" />{error instanceof Error ? error.message : String(error)}</p>;
+  return (
+    <p className="error-note"><Icon name="alert" />{error instanceof Error ? error.message : String(error)}
+      {onRetry && <> <button type="button" className="text-button error-retry" onClick={onRetry}>Try again</button></>}</p>
+  );
 }
 
 export function Skeleton({ width = "100%", height = 20, style }: { width?: number | string; height?: number; style?: React.CSSProperties }) {
