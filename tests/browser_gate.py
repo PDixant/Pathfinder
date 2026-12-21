@@ -596,6 +596,10 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     page = pages(app)
     app.open(page)
     _nav(page, "Search setup").click()
+    # A4: with skills already chosen the catalogue starts closed; your skills are summarised, one button opens it
+    expect(page.locator(".skill-pill")).to_have_count(0)
+    expect(page.locator(".skill-summary")).to_contain_text(f"{len(SKILLS)} skills")
+    page.get_by_role("button", name=re.compile(r"^Browse suggested skills")).click()
     expect(page.locator(".skill-pill")).to_have_count(12)
     expect(page.get_by_role("button", name="Java", exact=True)).to_have_count(0)
     page.get_by_role("button", name=re.compile(r"^Languages")).click()

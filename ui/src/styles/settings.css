@@ -201,3 +201,7 @@
   .conn-row { grid-template-columns: minmax(0, 1fr) auto; }
   .conn-row .conn-state { grid-column: 1; justify-self: start; }
 }
+/* A4: the skill catalogue behind one disclosure */
+.skill-summary .num { color: var(--text); font-weight: 500; }
+.skill-browse { margin: var(--s2) 0; gap: var(--s2); }
+.skill-catalogue { display: grid; gap: var(--s2); }
