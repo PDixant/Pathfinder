@@ -96,7 +96,7 @@ export function PrivacyUsage() {
       <p className="hint">
         Pathfinder can keep a short, allowlisted log of product events on this computer so Analytics can grow.
         Résumé text, about-me notes, job descriptions, company names, URLs and keys are never stored in it.
-        Sharing a weekly summary is off until you turn it on. Pathfinder does not upload usage events.
+        Pathfinder does not upload usage events. The weekly-summary switch only stores a local preference.
       </p>
       <ErrorNote error={status.error} />
 
@@ -114,7 +114,7 @@ export function PrivacyUsage() {
       <div className="field">
         <div className="field-label">
           <span>Share weekly summary</span>
-          <small>Off by default. This switch does not upload anything. Preview stays on this computer.</small>
+          <small>Off by default. Turning this on does not upload anything. Preview stays on this computer.</small>
         </div>
         <div className="field-control">
           <Switch aria-label="Share weekly summary" checked={Boolean(data?.share_weekly)} disabled={busy || !data}
@@ -128,7 +128,7 @@ export function PrivacyUsage() {
           <small>
             {data?.install_id_set
               ? `${data.install_id_preview}, anonymous; reset anytime.`
-              : "Not set yet. Created if you turn sharing on."}
+              : "Not set yet. Created if the weekly-summary preference is turned on. Nothing is uploaded."}
           </small>
         </div>
         <div className="field-control">

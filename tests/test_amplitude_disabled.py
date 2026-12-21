@@ -1,11 +1,13 @@
 """Phase 0: Amplitude stays off, job opens stay local, secrets stay out of logs."""
+import ast
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from jobwatcher import amplitude_client, telemetry
-from jobwatcher.base import redact, remember_secret
+from jobwatcher.base import redact
 from jobwatcher.config import load_config
 
 
@@ -92,6 +94,7 @@ def test_job_open_sends_nothing(cfg, local_logging, share_weekly):
     preview = telemetry.preview(cfg)
     blob = json.dumps(preview)
     assert TOKEN not in blob
+    assert EVENTS not in blob
     assert DUMMY_KEY not in blob
     if local_logging:
         assert preview["jobs_funnel_week"]["opens_total"] >= 1
@@ -106,17 +109,42 @@ def test_create_app_does_not_start_amplitude():
             patch("urllib.request.urlopen", outbound.urlopen):
         with TestClient(create_app(TOKEN, events_token=EVENTS), base_url="http://127.0.0.1",
                         headers={"X-Token": TOKEN}) as client:
-            assert client.get("/api/telemetry").status_code == 200
+            status = client.get("/api/telemetry").json()
+            assert status["cloud_upload_ready"] is False
         _assert_no_amplitude(outbound)
+        cleaned = redact(f"opened with {TOKEN} events {EVENTS} key {DUMMY_KEY}")
+        assert TOKEN not in cleaned
+        assert EVENTS not in cleaned
+        assert DUMMY_KEY not in cleaned
 
 
 def test_redact_covers_amplitude_key_and_runtime_tokens(monkeypatch):
     monkeypatch.setenv("AMPLITUDE_API_KEY", DUMMY_KEY)
-    remember_secret(TOKEN)
-    remember_secret(EVENTS)
-    text = f"opened with {TOKEN} events {EVENTS} key {DUMMY_KEY}"
-    cleaned = redact(text)
+    with TestClient(create_app(TOKEN, events_token=EVENTS), base_url="http://127.0.0.1",
+                    headers={"X-Token": TOKEN}):
+        text = f"opened with {TOKEN} events {EVENTS} key {DUMMY_KEY}"
+        cleaned = redact(text)
     assert TOKEN not in cleaned
     assert EVENTS not in cleaned
     assert DUMMY_KEY not in cleaned
     assert "****" in cleaned
+
+
+def test_production_modules_do_not_import_amplitude():
+    repo = Path(__file__).resolve().parent.parent
+    paths = [repo / name for name in ("app.py", "outreach.py", "job_watcher.py")]
+    paths.extend(sorted((repo / "jobwatcher").glob("*.py")))
+    for path in paths:
+        if path.name == "amplitude_client.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                assert all("amplitude" not in alias.name for alias in node.names), path.name
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                names = [alias.name for alias in node.names]
+                assert "amplitude" not in module, path.name
+                assert all("amplitude" not in name for name in names), path.name
+                assert "track_event" not in names, path.name
+                assert not (module.endswith("amplitude_client") and "get_client" in names), path.name
