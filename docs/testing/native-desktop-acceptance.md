@@ -67,3 +67,29 @@ Use a spare copy of Pathfinder, not the one with your data, installed from a ver
 
 If anything in section 3 fails, run **Install Pathfinder** again. It repairs the environment, and your data folder
 is not touched.
+
+## 4. Update now on a real desktop (both systems)
+
+CI already updates a real v1.10.0 install with v1.10.0's own Update code (`upgrade-from-published`). This section
+checks what CI can't see. Use the spare v1.10.0 copy from section 3.
+
+1. Open that copy and click **Update now**.
+   - The window closes.
+   - Within a few seconds a small **Finishing the update…** window appears. Its message changes as it goes
+     (backing up, installing, removing, checking).
+   - Then Pathfinder opens on the new version, once. There is no second window and no second tray or menu-bar icon.
+2. You never see a terminal, a password prompt or a request to reinstall.
+3. In the data folder (`pathfinder folder`):
+   - `backups/` has a `postings-before-update-<date>.db` file;
+   - `update_maintenance.log` ends with "Update finished.";
+   - your settings, jobs and notes are all there in the app.
+4. Check the old packages as in section 3, step 1. On Windows and macOS both are gone, with no Install Pathfinder
+   needed.
+5. **Windows only:** set the `.jobwatcher-update-pending` marker again
+   (`echo {} > .jobwatcher-update-pending` in the copy's folder). Start Pathfinder by typing `pathfinder` in a new
+   PowerShell window. It should hand over and open normally, and the log should show a second "Update finished.".
+6. **A failure is explained, not hidden:** turn off Wi-Fi. In the copy's folder create both
+   `.jobwatcher-update-pending` and `.jobwatcher-update-packages` (each containing `{}`), so packages are installed
+   again. Then open Pathfinder.
+   - It either opens (the update is retried next time) or shows a message saying why.
+   - Turn Wi-Fi back on and open it again: the log says "Update finished.".
