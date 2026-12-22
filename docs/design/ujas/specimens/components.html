@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components and states · Ujās specimen</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../tokens/ujas.css">
+<link rel="stylesheet" href="../reference/ujas-components.css">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .gal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .gal > .col { grid-template-columns: minmax(0, 1fr); background: var(--uj-bg-canvas); color: var(--uj-text-primary); padding: var(--uj-space-32); display: grid; gap: var(--uj-space-32); align-content: start; min-width: 0; }
+  .gal.single { grid-template-columns: minmax(0, 1fr); }
+  .col > h2.mode { font: var(--uj-type-readout); font-stretch: var(--uj-type-readout-stretch); letter-spacing: var(--uj-type-readout-tracking); text-transform: uppercase; color: var(--uj-text-secondary); }
+  section.g { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--uj-space-12); }
+  section.g > h3 { font: var(--uj-type-subheading); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--uj-space-12); align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--uj-space-12); }
+  .lab { font: var(--uj-type-exif); font-stretch: 75%; color: var(--uj-text-tertiary); display: block; margin-bottom: 4px; }
+  .sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
+  .sw div span { background: var(--uj-bg-surface); color: var(--uj-text-primary); padding: 0 4px; border-radius: 2px; }
+  .sw div { height: 44px; border-radius: var(--uj-radius-xs); box-shadow: inset 0 0 0 1px var(--uj-border-subtle); display: flex; align-items: flex-end; padding: 4px; font: var(--uj-type-exif); font-stretch: 75%; }
+  .static-pop { position: relative; display: inline-block; }
+  .static-pop .uj-tooltip { position: static; opacity: 1; transform: none; display: inline-block; }
+  .mini-dialog { background: var(--uj-bg-raised); border-radius: var(--uj-radius-l); box-shadow: var(--uj-elevation-e3); padding: var(--uj-space-24); display: grid; gap: 10px; }
+  .scrim-demo { background: var(--uj-bg-scrim); padding: var(--uj-space-24); border-radius: var(--uj-radius-m); }
+  .ty > * { display: block; }
+  @media (max-width: 1000px) { .gal { grid-template-columns: minmax(0, 1fr); } .gal > .col { padding: var(--uj-space-16); } .grid2 { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body class="uj">
+<a class="sp-skip uj-link" href="#main">Skip to content</a>
+<header class="sp-bar">
+  <a class="sp-brand" href="index.html"><span class="sp-mark" aria-hidden="true"></span><b>Ujās</b><span class="uj-caption">specimen</span></a>
+  <nav aria-label="Specimens"><a href="reading.html">Reading</a><a href="workspace.html">Workspace</a><a href="mobile.html">Mobile</a><a href="components.html" aria-current="page">Components</a></nav>
+  <div class="sp-end"><span class="uj-caption">Both themes, side by side</span></div>
+</header>
+<main id="main" class="gal">
+  <div class="col uj" data-theme="light" data-col></div>
+  <div class="col uj" data-theme="dark" data-col></div>
+</main>
+<template id="g">
+  <h2 class="mode"></h2>
+  <section class="g"><h3>Buttons</h3>
+    <div class="row"><button class="uj-button is-primary">Primary</button><button class="uj-button is-primary is-hover">Hover</button><button class="uj-button is-primary is-pressed">Pressed</button><button class="uj-button is-primary is-focus">Focus</button><button class="uj-button is-primary" disabled>Disabled</button><button class="uj-button is-primary" aria-busy="true"><span class="uj-button-label">Saving</span></button></div>
+    <div class="row"><button class="uj-button">Secondary</button><button class="uj-button is-hover">Hover</button><button class="uj-button is-pressed">Pressed</button><button class="uj-button is-focus">Focus</button><button class="uj-button" disabled>Disabled</button></div>
+    <div class="row"><button class="uj-button is-quiet">Quiet</button><button class="uj-button is-quiet is-hover">Hover</button><button class="uj-button is-destructive">Delete 12 frames</button><button class="uj-button is-small">Small</button><button class="uj-button is-large is-primary">Large</button><button class="uj-button is-icon" aria-label="More" data-icon="more"></button></div>
+    <p class="uj-small">Body text with <a class="uj-link" href="#">a link</a> and <a class="uj-link is-hover" href="#">a hovered link</a>.</p>
+  </section>
+  <section class="g"><h3>Fields</h3>
+    <div class="grid2">
+      <div class="uj-field"><label>Default</label><input class="uj-input" placeholder="Placeholder"></div>
+      <div class="uj-field"><label>Hover</label><input class="uj-input is-hover" value="Filled"></div>
+      <div class="uj-field"><label>Focus</label><input class="uj-input is-focus" value="Typing"></div>
+      <div class="uj-field is-invalid"><label>Invalid</label><input class="uj-input" value="64000" aria-invalid="true"><span class="uj-error"><svg class="" viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Above this body's range</span></div>
+      <div class="uj-field"><label>Disabled</label><input class="uj-input" value="Locked" disabled></div>
+      <div class="uj-field"><label>Select</label><select class="uj-select"><option>Coastal farm</option></select></div>
+    </div>
+    <div class="uj-field"><label>Textarea</label><textarea class="uj-textarea" placeholder="Notes about the light"></textarea><span class="uj-help">Optional. Up to 500 characters.</span></div>
+  </section>
+  <section class="g"><h3>Choices</h3>
+    <div class="row"><label class="uj-check"><input type="checkbox">Off</label><label class="uj-check"><input type="checkbox" checked>On</label><label class="uj-check"><input type="checkbox" data-indeterminate>Some</label><label class="uj-check"><input type="checkbox" disabled>Disabled</label></div>
+    <div class="row"><label class="uj-check"><input type="radio" name="r">Radio</label><label class="uj-check"><input type="radio" checked>Chosen</label><label class="uj-switch"><input type="checkbox" role="switch" checked><span>Switch</span><span class="uj-switch-state"></span></label><label class="uj-switch"><input type="checkbox" role="switch"><span>Switch</span><span class="uj-switch-state"></span></label></div>
+    <div><input class="uj-slider" type="range" min="-3" max="3" step="0.5" value="0.5" aria-label="Exposure compensation"><div class="uj-scale" aria-hidden="true"><span>−3</span><span>−2</span><span>−1</span><span>0</span><span>+1</span><span>+2</span><span>+3</span></div></div>
+  </section>
+  <section class="g"><h3>Navigation</h3>
+    <div class="uj-tabs" role="tablist"><button role="tab" aria-selected="true">All <span class="uj-count">48</span></button><button role="tab" aria-selected="false" tabindex="-1">Landscape</button><button role="tab" aria-selected="false" tabindex="-1">Night</button></div>
+    <div class="grid2"><nav class="uj-nav" aria-label="Demo"><a href="#" aria-current="page">Current place <span class="uj-count">12</span></a><a href="#" class="is-hover">Hover</a><a href="#">Default</a></nav>
+      <div style="display:grid;gap:12px;align-content:start"><div class="uj-segmented" role="group" aria-label="Density"><button aria-pressed="true">Comfortable</button><button aria-pressed="false">Compact</button></div>
+      <nav class="uj-breadcrumbs" aria-label="Breadcrumb"><a href="#">Library</a><span aria-hidden="true">/</span><a href="#">Accessions</a><span aria-hidden="true">/</span><span aria-current="page">AC-01103</span></nav></div></div>
+  </section>
+  <section class="g"><h3>Chips and status</h3>
+    <div class="row"><button class="uj-chip" aria-pressed="false">Filter off</button><button class="uj-chip" aria-pressed="true">Filter on</button><span class="uj-chip">Removable <button class="uj-remove" aria-label="Remove">×</button></span></div>
+    <div class="row"><span class="uj-badge">Neutral</span><span class="uj-badge is-positive" data-icon="ok" data-icon-class="">Viable</span><span class="uj-badge is-caution" data-icon="alert" data-icon-class="">Low</span><span class="uj-badge is-info" data-icon="info" data-icon-class="">Testing</span><span class="uj-badge is-negative" data-icon="error" data-icon-class="">Failed</span></div>
+    <div class="uj-banner"><span class="uj-banner-icon" data-icon="info"></span><span>Information: values are rounded to whole stops.</span></div>
+    <div class="uj-banner is-positive"><span class="uj-banner-icon" data-icon="ok"></span><span>Saved. 24 rows exported.</span></div>
+    <div class="uj-banner is-caution"><span class="uj-banner-icon" data-icon="alert"></span><span>Check-in closes in 15 minutes.</span></div>
+    <div class="uj-banner is-negative"><span class="uj-banner-icon" data-icon="error"></span><span>Couldn't reach the server. Your changes are kept; try again.</span></div>
+  </section>
+  <section class="g"><h3>Surfaces</h3>
+    <div class="grid2"><div class="uj-card"><span class="uj-readout">Card</span><p class="uj-small">Surface on the canvas.</p></div><div class="uj-card is-selected"><span class="uj-readout">Selected</span><p class="uj-small">Tint and a line.</p></div></div>
+    <table class="uj-table is-dense"><thead><tr><th>Row</th><th class="is-num">Value</th></tr></thead><tbody><tr><td>Default</td><td class="is-num">142</td></tr><tr class="is-hover-row"><td style="background:var(--ujc-table-row-hover)">Hover</td><td class="is-num" style="background:var(--ujc-table-row-hover)">88</td></tr><tr aria-selected="true"><td>Selected</td><td class="is-num">310</td></tr></tbody></table>
+    <div class="row"><span class="static-pop"><span class="uj-tooltip">Tooltip: 1/250 s</span></span>
+      <div class="uj-menu" role="menu" style="width:220px"><button role="menuitem">Open</button><button role="menuitem" class="is-hover">Duplicate <kbd>⌘D</kbd></button><hr><button role="menuitem" class="is-destructive">Delete</button></div></div>
+    <div class="scrim-demo"><div class="mini-dialog"><b class="uj-subheading">Delete 12 frames?</b><span class="uj-small uj-secondary">They leave the library. Edited frames are kept.</span><div class="row" style="justify-content:flex-end"><button class="uj-button">Cancel</button><button class="uj-button is-destructive">Delete 12 frames</button></div></div></div>
+    <div class="uj-toast" style="animation:none"><svg class="uj-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/></svg><span>Archived 3 accessions</span><button class="uj-toast-action">Undo</button></div>
+  </section>
+  <section class="g"><h3>Progress, loading, empty</h3>
+    <div class="uj-meter" style="--value:62%"><span class="uj-label">Importing 62 of 100</span><div class="uj-meter-track"><div class="uj-meter-fill"></div></div><div class="uj-meter-pointer"></div></div>
+    <div class="uj-meter is-indeterminate"><span class="uj-label">Waiting for the server</span><div class="uj-meter-track"><div class="uj-meter-fill"></div></div></div>
+    <div style="display:grid;gap:8px"><span class="uj-skeleton" style="height:14px;width:60%"></span><span class="uj-skeleton" style="height:14px;width:85%"></span><span class="uj-skeleton" style="height:14px;width:40%"></span></div>
+    <div class="uj-well"><div class="uj-empty" style="padding:16px"><svg class="uj-empty-mark uj-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="13" rx="2"/><path d="M4 11h5l1.5 2h3L15 11h5"/></svg><b class="uj-subheading">Nothing here yet</b><span class="uj-small uj-secondary">Add your first accession to start the library.</span><button class="uj-button is-primary is-small">New accession</button></div></div>
+  </section>
+  <section class="g"><h3>Type</h3>
+    <div class="ty" style="display:grid;gap:6px"><span class="uj-display">Display 48</span><span class="uj-title">Title 34</span><span class="uj-heading">Heading 24</span><span class="uj-subheading">Subheading 18</span><span>Body 16, the default for interfaces.</span><span class="uj-small">Body small 14, dense tables and side notes.</span><span class="uj-label">Label 14, controls</span><span class="uj-caption">Caption 12, metadata</span><span class="uj-readout">Readout 11, section labels</span><span class="uj-numeral">1,240 · 87%</span><span class="uj-code">code { 13px mono }</span><span class="uj-exif">1/250 s · f/8 · ISO 100</span><span lang="gu">ગુજરાતી: સવારનો પ્રકાશ</span></div>
+  </section>
+  <section class="g"><h3>Colour roles</h3>
+    <div class="sw">
+      <div style="background:var(--uj-bg-canvas)"><span>canvas</span></div><div style="background:var(--uj-bg-surface)"><span>surface</span></div><div style="background:var(--uj-bg-raised)"><span>raised</span></div><div style="background:var(--uj-bg-sunken)"><span>sunken</span></div><div style="background:var(--uj-state-selected)"><span>selected</span></div>
+      <div style="background:var(--uj-text-primary);color:var(--uj-text-inverse)"><span>text 1</span></div><div style="background:var(--uj-text-secondary);color:var(--uj-text-inverse)"><span>text 2</span></div><div style="background:var(--uj-text-tertiary);color:var(--uj-text-inverse)"><span>text 3</span></div><div style="background:var(--uj-border-strong);color:var(--uj-text-inverse)"><span>edge</span></div><div style="background:var(--uj-accent-fill);color:var(--uj-accent-on)"><span>accent</span></div>
+      <div style="background:var(--uj-positive-fill);color:var(--uj-positive-on-fill)"><span>positive</span></div><div style="background:var(--uj-negative-fill);color:var(--uj-negative-on-fill)"><span>negative</span></div><div style="background:var(--uj-caution-fill);color:var(--uj-caution-on-fill)"><span>caution</span></div><div style="background:var(--uj-info-fill);color:var(--uj-info-on-fill)"><span>info</span></div><div style="background:var(--uj-bg-inverse);color:var(--uj-text-inverse)"><span>inverse</span></div>
+    </div>
+    <div class="sw" style="grid-template-columns:repeat(8,minmax(0,1fr))">
+      <div style="background:var(--uj-data-series-1)"></div><div style="background:var(--uj-data-series-2)"></div><div style="background:var(--uj-data-series-3)"></div><div style="background:var(--uj-data-series-4)"></div><div style="background:var(--uj-data-series-5)"></div><div style="background:var(--uj-data-series-6)"></div><div style="background:var(--uj-data-series-7)"></div><div style="background:var(--uj-data-series-8)"></div>
+    </div>
+    <span class="uj-caption">Dispersion: the data palette is a spectrum at one lightness, in wavelength order. Pair it with labels or markers.</span>
+  </section>
+</template>
+<script>
+  // the same markup in both themes, so the comparison is exact
+  document.querySelectorAll("[data-col]").forEach((col) => {
+    col.appendChild(document.getElementById("g").content.cloneNode(true));
+    col.querySelector(".mode").textContent = col.dataset.theme === "light" ? "Savār · light" : "Rāt · dark";
+    col.querySelectorAll("[data-indeterminate]").forEach((c) => c.indeterminate = true);
+  });
+  if (new URLSearchParams(location.search).get("theme")) {
+    const t = new URLSearchParams(location.search).get("theme");
+    document.querySelectorAll("[data-col]").forEach((c) => { if (c.dataset.theme !== t) c.remove(); });
+    document.querySelector(".gal").classList.add("single");
+  }
+</script>
+<script src="shared.js"></script>
+</body>
+</html>

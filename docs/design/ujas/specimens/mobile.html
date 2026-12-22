@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile flow · Ujās specimen</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../tokens/ujas.css">
+<link rel="stylesheet" href="../reference/ujas-components.css">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-items: start; padding: var(--uj-space-32) var(--uj-space-16) var(--uj-space-64); gap: var(--uj-space-16); }
+  .phone { width: min(390px, 100%); min-height: 780px; background: var(--uj-bg-canvas); border-radius: 28px; overflow: hidden; display: flex; flex-direction: column;
+    box-shadow: 0 0 0 1px var(--uj-border-subtle), var(--uj-elevation-e3); }
+  @media (max-width: 480px) { .stage { padding: 0; } .phone { border-radius: 0; box-shadow: none; min-height: 100vh; } .stage > p { display: none; } }
+  .ph-top { display: flex; align-items: center; gap: var(--uj-space-8); padding: var(--uj-space-16) var(--uj-space-16) var(--uj-space-8); }
+  .ph-top h1 { font: var(--uj-type-subheading); }
+  .ph-steps { padding: 0 var(--uj-space-16) var(--uj-space-12); }
+  .ph-body { flex: 1; padding: var(--uj-space-16); display: grid; gap: var(--uj-space-16); align-content: start; }
+  .ph-foot { padding: var(--uj-space-12) var(--uj-space-16) var(--uj-space-24); border-top: 1px solid var(--uj-border-subtle); background: var(--uj-bg-surface); display: grid; gap: var(--uj-space-8); }
+  .ph-foot .uj-button { width: 100%; }
+  .stepper { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 var(--uj-space-4) 0 var(--uj-space-16);
+    background: var(--uj-bg-surface); border-radius: var(--uj-radius-m); box-shadow: var(--uj-elevation-e1); }
+  .stepper .ctl { display: flex; align-items: center; gap: var(--uj-space-8); }
+  .stepper output { min-width: 2ch; text-align: center; font: var(--uj-type-subheading); font-variant-numeric: tabular-nums; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--uj-space-12); }
+  .route { display: grid; gap: 2px; background: var(--uj-bg-surface); border-radius: var(--uj-radius-m); box-shadow: var(--uj-elevation-e1); overflow: hidden; }
+  .route label { display: flex; align-items: center; gap: var(--uj-space-12); min-height: 56px; padding: 0 var(--uj-space-16); cursor: pointer; }
+  .route label + label { border-top: 1px solid var(--uj-border-subtle); }
+  .route label:has(input:checked) { background: var(--uj-state-selected); box-shadow: inset 3px 0 0 var(--uj-state-selected-line); }
+  .route .meta { margin-left: auto; text-align: right; }
+  .summary { display: grid; grid-template-columns: 1fr auto; gap: var(--uj-space-8) var(--uj-space-16); font: var(--uj-type-body-small); }
+  .summary dt { color: var(--uj-text-tertiary); } .summary dd { margin: 0; text-align: right; }
+  .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--uj-border-strong); padding-top: var(--uj-space-12); }
+  [data-step][hidden] { display: none !important; }
+  .done { display: grid; justify-items: center; text-align: center; gap: var(--uj-space-12); padding-top: var(--uj-space-48); }
+  .done .ring { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; background: var(--uj-positive-soft); color: var(--uj-positive-text); }
+  .done .ring svg { width: 36px; height: 36px; stroke-width: 2; }
+</style>
+</head>
+<body class="uj">
+<a class="sp-skip uj-link" href="#app">Skip to content</a>
+<header class="sp-bar">
+  <a class="sp-brand" href="index.html"><span class="sp-mark" aria-hidden="true"></span><b>Ujās</b><span class="uj-caption">specimen</span></a>
+  <nav aria-label="Specimens"><a href="reading.html">Reading</a><a href="workspace.html">Workspace</a><a href="mobile.html" aria-current="page">Mobile</a><a href="components.html">Components</a></nav>
+  <div class="sp-end"><div class="uj-segmented" data-theme-switch role="group" aria-label="Theme"><button data-set="light">Savār</button><button data-set="dark">Rāt</button></div></div>
+</header>
+<div class="stage">
+  <p class="uj-caption">A consumer flow at phone size: touch targets 44 px or more, one primary action per step, errors in words.</p>
+  <div class="phone" id="app" role="main">
+    <div class="ph-top">
+      <button class="uj-button is-quiet is-icon" id="back" aria-label="Back" style="visibility:hidden"><svg class="uj-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <h1 id="step-title">Book a crossing</h1>
+    </div>
+    <div class="ph-steps">
+      <div class="uj-meter" role="progressbar" aria-label="Booking progress" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" id="prog" style="--value:33%">
+        <div style="display:flex;justify-content:space-between"><span class="uj-readout" id="step-label">Step 1 of 3</span></div>
+        <div class="uj-meter-track"><div class="uj-meter-fill"></div></div>
+      </div>
+    </div>
+
+    <form class="ph-body" data-step="1" novalidate>
+      <div class="uj-segmented" data-single role="group" aria-label="Trip" style="justify-self:start">
+        <button type="button" aria-pressed="true">One way</button><button type="button" aria-pressed="false">Return</button></div>
+      <fieldset class="route" style="border:0;margin:0;padding:0"><legend class="uj-vh">Sailing</legend>
+        <label><input type="radio" name="sail" value="07:10" style="accent-color:var(--uj-accent-fill)" checked><span><span class="uj-label">07:10 → 08:45</span><span class="uj-caption" style="display:block">Harbour to Island</span></span><span class="meta"><span class="uj-label num">$18</span><span class="uj-caption" style="display:block">12 seats</span></span></label>
+        <label><input type="radio" name="sail" value="11:30" style="accent-color:var(--uj-accent-fill)"><span><span class="uj-label">11:30 → 13:05</span><span class="uj-caption" style="display:block">Harbour to Island</span></span><span class="meta"><span class="uj-label num">$18</span><span class="uj-caption" style="display:block">3 seats</span></span></label>
+        <label><input type="radio" name="sail" value="16:00" disabled><span class="uj-tertiary"><span class="uj-label">16:00 → 17:35</span><span class="uj-caption" style="display:block">Full</span></span><span class="meta uj-badge">Full</span></label>
+      </fieldset>
+      <div class="uj-field"><label for="date">Date</label><input class="uj-input" id="date" type="date" value="2027-01-09"></div>
+      <div class="stepper"><span class="uj-label" id="pax-l">Passengers</span>
+        <span class="ctl"><button type="button" class="uj-button is-icon" id="minus" aria-label="Fewer passengers">−</button><output id="pax" aria-labelledby="pax-l" aria-live="polite">1</output><button type="button" class="uj-button is-icon" id="plus" aria-label="More passengers">+</button></span></div>
+    </form>
+
+    <form class="ph-body" data-step="2" hidden novalidate>
+      <div class="uj-field" id="f-name"><label for="m-name">Full name</label><input class="uj-input" id="m-name" autocomplete="name" aria-describedby="m-name-e"><span class="uj-error" id="m-name-e" hidden></span></div>
+      <div class="uj-field" id="f-mail"><label for="m-mail">Email</label><input class="uj-input" id="m-mail" type="email" autocomplete="email" inputmode="email" aria-describedby="m-mail-h m-mail-e"><span class="uj-help" id="m-mail-h">We send the ticket here. Nothing else.</span><span class="uj-error" id="m-mail-e" hidden></span></div>
+      <label class="uj-switch"><input type="checkbox" role="switch" id="sms"><span>Text me if the sailing changes</span><span class="uj-switch-state"></span></label>
+      <label class="uj-check"><input type="checkbox" id="bike"><span>Bringing a bicycle (+$4)</span></label>
+    </form>
+
+    <div class="ph-body" data-step="3" hidden>
+      <div class="uj-card" style="display:grid;gap:12px">
+        <div class="uj-readout">Your crossing</div>
+        <dl class="summary" id="summary"></dl>
+        <div class="total"><span class="uj-label">Total</span><span class="uj-numeral" style="font-size:32px;line-height:36px" id="total"></span></div>
+      </div>
+      <div class="uj-banner is-caution"><span class="uj-banner-icon" data-icon="alert"></span><span>Check-in closes 15 minutes before sailing.</span></div>
+    </div>
+
+    <div class="ph-body done" data-step="4" hidden>
+      <div class="ring"><svg class="uj-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+      <h2 class="uj-heading" tabindex="-1" id="done-h">Booked</h2>
+      <p class="uj-secondary" id="done-p"></p>
+      <span class="uj-exif">REF FX-4K7-209</span>
+    </div>
+
+    <div class="ph-foot">
+      <button class="uj-button is-primary is-large" id="next">Continue</button>
+      <span class="uj-caption" style="text-align:center" id="foot-note">No account needed.</span>
+    </div>
+  </div>
+</div>
+<script src="shared.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+let step = 1, pax = 1;
+const titles = { 1: "Book a crossing", 2: "Your details", 3: "Review", 4: "Done" };
+function show() {
+  document.querySelectorAll("[data-step]").forEach((el) => el.hidden = +el.dataset.step !== step);
+  $("#step-title").textContent = titles[step];
+  $("#back").style.visibility = step > 1 && step < 4 ? "visible" : "hidden";
+  const p = Math.min(step, 3); $("#prog").style.setProperty("--value", (p / 3 * 100) + "%"); $("#prog").setAttribute("aria-valuenow", p);
+  $("#step-label").textContent = step < 4 ? `Step ${step} of 3` : "Complete";
+  $("#next").textContent = step === 3 ? "Confirm booking" : step === 4 ? "Book another" : "Continue";
+  $("#foot-note").textContent = step === 3 ? "You pay at the terminal. Free cancellation until the day before." : "No account needed.";
+  if (step === 3) {
+    const sail = document.querySelector("input[name=sail]:checked").value, bike = $("#bike").checked;
+    $("#summary").innerHTML = `<dt>Sailing</dt><dd>${sail}, ${$("#date").value}</dd><dt>Passengers</dt><dd class="num">${pax} × $18</dd>${bike ? "<dt>Bicycle</dt><dd class='num'>$4</dd>" : ""}<dt>Name</dt><dd>${$("#m-name").value.replace(/[<>&]/g, "")}</dd>`;
+    $("#total").textContent = "$" + (pax * 18 + (bike ? 4 : 0));
+  }
+  if (step === 4) { $("#done-p").textContent = `Your ticket is on its way to ${$("#m-mail").value.replace(/[<>&]/g, "")}.`; $("#done-h").focus(); }
+}
+function field(f, input, err, msg) { $(f).classList.toggle("is-invalid", !!msg); $(input).setAttribute("aria-invalid", String(!!msg));
+  $(err).hidden = !msg; $(err).innerHTML = msg ? ujIcon("error", "") + msg : ""; return !msg; }
+function valid() {
+  const n = field("#f-name", "#m-name", "#m-name-e", $("#m-name").value.trim() ? "" : "Enter the name on your ID.");
+  const m = field("#f-mail", "#m-mail", "#m-mail-e", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#m-mail").value.trim()) ? "" : "Enter an email like name@example.com.");
+  return n && m;
+}
+let tried = false;
+["#m-name", "#m-mail"].forEach((s) => $(s).addEventListener("input", () => tried && valid()));
+$("#next").addEventListener("click", () => {
+  if (step === 2) { tried = true; if (!valid()) { document.querySelector(".is-invalid .uj-input").focus(); return; } }
+  step = step === 4 ? 1 : step + 1; show();
+});
+$("#back").addEventListener("click", () => { step = Math.max(1, step - 1); show(); });
+$("#plus").addEventListener("click", () => { pax = Math.min(9, pax + 1); $("#pax").textContent = pax; });
+$("#minus").addEventListener("click", () => { pax = Math.max(1, pax - 1); $("#pax").textContent = pax; });
+show();
+</script>
+</body>
+</html>

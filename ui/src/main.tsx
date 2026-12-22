@@ -13,6 +13,9 @@ import "@fontsource-variable/plus-jakarta-sans/wght.css";
 // Dhruva's typeface, IBM Plex (SIL Open Font License), also loaded only when that theme is on.
 import "@fontsource-variable/ibm-plex-sans/wght.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
+// Ujās's typefaces, Anek Gujarati and Martian Mono (SIL Open Font License), also loaded only when that theme is on.
+import "@fontsource-variable/anek-gujarati/standard.css";
+import "@fontsource-variable/martian-mono/standard.css";
 import "./tokens.css";
 import "./styles.css";
 import { App } from "./App";

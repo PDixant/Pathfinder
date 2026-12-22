@@ -11,7 +11,9 @@
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@daypicker/react": "^10.0.3",
+    "@fontsource-variable/anek-gujarati": "^5.3.1",
     "@fontsource-variable/ibm-plex-sans": "^5.3.1",
+    "@fontsource-variable/martian-mono": "^5.3.1",
     "@fontsource-variable/mona-sans": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@fontsource/geist-mono": "^5.3.1",

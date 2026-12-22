@@ -1,0 +1,761 @@
+{
+  "$description": "Ujās 1.0.0 primitives. Named by lightness, never by role.",
+  "color": {
+    "$type": "color",
+    "zone": {
+      "00": {
+        "$value": "#000000"
+      },
+      "03": {
+        "$value": "#0B0B0B"
+      },
+      "05": {
+        "$value": "#111111"
+      },
+      "08": {
+        "$value": "#181818"
+      },
+      "12": {
+        "$value": "#1F1F1F"
+      },
+      "17": {
+        "$value": "#2A2A2A"
+      },
+      "22": {
+        "$value": "#353535"
+      },
+      "30": {
+        "$value": "#474747"
+      },
+      "35": {
+        "$value": "#525252"
+      },
+      "40": {
+        "$value": "#5E5E5E"
+      },
+      "45": {
+        "$value": "#6A6A6A"
+      },
+      "50": {
+        "$value": "#777777"
+      },
+      "55": {
+        "$value": "#848484"
+      },
+      "62": {
+        "$value": "#969696"
+      },
+      "65": {
+        "$value": "#9E9E9E"
+      },
+      "72": {
+        "$value": "#B0B0B0"
+      },
+      "82": {
+        "$value": "#CCCCCC"
+      },
+      "88": {
+        "$value": "#DDDDDD"
+      },
+      "93": {
+        "$value": "#EBEBEB"
+      },
+      "97": {
+        "$value": "#F6F6F6"
+      },
+      "99": {
+        "$value": "#FCFCFC"
+      },
+      "100": {
+        "$value": "#FFFFFF"
+      },
+      "$description": "True greys named by CIE L*. zone-50 is the 18% grey card."
+    },
+    "leaf": {
+      "97": {
+        "$value": "#E5FFD3"
+      },
+      "93": {
+        "$value": "#C0FE8A"
+      },
+      "90": {
+        "$value": "#B6F480"
+      },
+      "86": {
+        "$value": "#A9E773"
+      },
+      "82": {
+        "$value": "#9DD966"
+      },
+      "80": {
+        "$value": "#96D35F"
+      },
+      "76": {
+        "$value": "#8AC652"
+      },
+      "70": {
+        "$value": "#78B23D"
+      },
+      "66": {
+        "$value": "#6CA52E"
+      },
+      "62": {
+        "$value": "#60991D"
+      },
+      "57": {
+        "$value": "#528901"
+      },
+      "50": {
+        "$value": "#447202"
+      },
+      "43": {
+        "$value": "#355C00"
+      },
+      "36": {
+        "$value": "#284700"
+      },
+      "28": {
+        "$value": "#193000"
+      },
+      "$description": "The one light. A living green, the only chromatic colour in the chrome."
+    },
+    "tide": {
+      "97": {
+        "$value": "#D6FFFE"
+      },
+      "93": {
+        "$value": "#88FFFE"
+      },
+      "90": {
+        "$value": "#6CF7F7"
+      },
+      "86": {
+        "$value": "#5DE9E9"
+      },
+      "82": {
+        "$value": "#4DDCDC"
+      },
+      "80": {
+        "$value": "#44D6D6"
+      },
+      "76": {
+        "$value": "#31C8C9"
+      },
+      "70": {
+        "$value": "#0DB5B5"
+      },
+      "66": {
+        "$value": "#05A7A7"
+      },
+      "62": {
+        "$value": "#009A9A"
+      },
+      "57": {
+        "$value": "#078989"
+      },
+      "50": {
+        "$value": "#067272"
+      },
+      "43": {
+        "$value": "#055C5C"
+      },
+      "36": {
+        "$value": "#004747"
+      },
+      "28": {
+        "$value": "#003030"
+      },
+      "$description": "Positive outcomes."
+    },
+    "sky": {
+      "97": {
+        "$value": "#EFF6FF"
+      },
+      "93": {
+        "$value": "#D9EAFF"
+      },
+      "90": {
+        "$value": "#C9E0FE"
+      },
+      "86": {
+        "$value": "#B3D4FF"
+      },
+      "82": {
+        "$value": "#9DC7FE"
+      },
+      "80": {
+        "$value": "#91C1FF"
+      },
+      "76": {
+        "$value": "#7AB4FE"
+      },
+      "70": {
+        "$value": "#5FA1F3"
+      },
+      "66": {
+        "$value": "#5294E6"
+      },
+      "62": {
+        "$value": "#4687D8"
+      },
+      "57": {
+        "$value": "#3778C8"
+      },
+      "50": {
+        "$value": "#2063B0"
+      },
+      "43": {
+        "$value": "#024E9A"
+      },
+      "36": {
+        "$value": "#003B7A"
+      },
+      "28": {
+        "$value": "#002855"
+      },
+      "$description": "Information."
+    },
+    "amber": {
+      "97": {
+        "$value": "#FFF3E4"
+      },
+      "93": {
+        "$value": "#FEE3BF"
+      },
+      "90": {
+        "$value": "#FED7A1"
+      },
+      "86": {
+        "$value": "#FEC675"
+      },
+      "82": {
+        "$value": "#FCB442"
+      },
+      "80": {
+        "$value": "#F5AE39"
+      },
+      "76": {
+        "$value": "#E8A127"
+      },
+      "70": {
+        "$value": "#D28F09"
+      },
+      "66": {
+        "$value": "#C38406"
+      },
+      "62": {
+        "$value": "#B37903"
+      },
+      "57": {
+        "$value": "#A06B01"
+      },
+      "50": {
+        "$value": "#865900"
+      },
+      "43": {
+        "$value": "#6C4701"
+      },
+      "36": {
+        "$value": "#543600"
+      },
+      "28": {
+        "$value": "#3A2400"
+      },
+      "$description": "Caution."
+    },
+    "ember": {
+      "97": {
+        "$value": "#FFF2F0"
+      },
+      "93": {
+        "$value": "#FEE0DB"
+      },
+      "90": {
+        "$value": "#FFD2CB"
+      },
+      "86": {
+        "$value": "#FEBFB6"
+      },
+      "82": {
+        "$value": "#FEABA0"
+      },
+      "80": {
+        "$value": "#FFA194"
+      },
+      "76": {
+        "$value": "#FE8B7D"
+      },
+      "70": {
+        "$value": "#F66E60"
+      },
+      "66": {
+        "$value": "#E86154"
+      },
+      "62": {
+        "$value": "#D95448"
+      },
+      "57": {
+        "$value": "#C8443A"
+      },
+      "50": {
+        "$value": "#AF2B25"
+      },
+      "43": {
+        "$value": "#970A0D"
+      },
+      "36": {
+        "$value": "#780004"
+      },
+      "28": {
+        "$value": "#540001"
+      },
+      "$description": "Errors and destructive actions."
+    },
+    "spectrum-savar": {
+      "1": {
+        "$value": "#B45248"
+      },
+      "2": {
+        "$value": "#A86003"
+      },
+      "3": {
+        "$value": "#8A7304"
+      },
+      "4": {
+        "$value": "#478638"
+      },
+      "5": {
+        "$value": "#04877C"
+      },
+      "6": {
+        "$value": "#077FA8"
+      },
+      "7": {
+        "$value": "#5F6CC0"
+      },
+      "8": {
+        "$value": "#9A579E"
+      }
+    },
+    "spectrum-rat": {
+      "1": {
+        "$value": "#F49286"
+      },
+      "2": {
+        "$value": "#E79F5C"
+      },
+      "3": {
+        "$value": "#C9B04F"
+      },
+      "4": {
+        "$value": "#87C47A"
+      },
+      "5": {
+        "$value": "#3BCABB"
+      },
+      "6": {
+        "$value": "#51BFEE"
+      },
+      "7": {
+        "$value": "#9BABFD"
+      },
+      "8": {
+        "$value": "#D896DB"
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "0": {
+      "$value": "0px"
+    },
+    "2": {
+      "$value": "2px"
+    },
+    "3": {
+      "$value": "3px"
+    },
+    "4": {
+      "$value": "4px"
+    },
+    "6": {
+      "$value": "6px"
+    },
+    "8": {
+      "$value": "8px"
+    },
+    "12": {
+      "$value": "12px"
+    },
+    "16": {
+      "$value": "16px"
+    },
+    "24": {
+      "$value": "24px"
+    },
+    "32": {
+      "$value": "32px"
+    },
+    "48": {
+      "$value": "48px"
+    },
+    "64": {
+      "$value": "64px"
+    },
+    "96": {
+      "$value": "96px"
+    },
+    "128": {
+      "$value": "128px"
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "none": {
+      "$value": "0px"
+    },
+    "xs": {
+      "$value": "3px"
+    },
+    "s": {
+      "$value": "5px"
+    },
+    "m": {
+      "$value": "8px"
+    },
+    "l": {
+      "$value": "13px"
+    },
+    "round": {
+      "$value": "999px"
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "control-s": {
+      "$value": "32px"
+    },
+    "control-m": {
+      "$value": "40px"
+    },
+    "control-l": {
+      "$value": "48px"
+    },
+    "touch": {
+      "$value": "44px"
+    },
+    "icon-s": {
+      "$value": "16px"
+    },
+    "icon-m": {
+      "$value": "20px"
+    },
+    "icon-l": {
+      "$value": "24px"
+    },
+    "row-dense": {
+      "$value": "36px"
+    },
+    "row": {
+      "$value": "44px"
+    },
+    "row-relaxed": {
+      "$value": "56px"
+    },
+    "measure": {
+      "$value": "680px"
+    }
+  },
+  "border": {
+    "$type": "dimension",
+    "hair": {
+      "$value": "1px"
+    },
+    "control": {
+      "$value": "1px"
+    },
+    "focus": {
+      "$value": "2px"
+    },
+    "indicator": {
+      "$value": "3px"
+    }
+  },
+  "duration": {
+    "$type": "duration",
+    "instant": {
+      "$value": "67ms"
+    },
+    "quick": {
+      "$value": "125ms"
+    },
+    "base": {
+      "$value": "250ms"
+    },
+    "slow": {
+      "$value": "500ms"
+    },
+    "long": {
+      "$value": "1000ms"
+    }
+  },
+  "easing": {
+    "$type": "cubicBezier",
+    "settle": {
+      "$value": [
+        0.32,
+        0.0,
+        0.15,
+        1.0
+      ]
+    },
+    "exit": {
+      "$value": [
+        0.4,
+        0.0,
+        1.0,
+        1.0
+      ]
+    },
+    "move": {
+      "$value": [
+        0.5,
+        0.0,
+        0.15,
+        1.0
+      ]
+    }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "sans": {
+      "$value": [
+        "Anek Gujarati Variable",
+        "Anek Gujarati",
+        "Noto Sans Gujarati",
+        "system-ui",
+        "sans-serif"
+      ]
+    },
+    "mono": {
+      "$value": [
+        "Martian Mono Variable",
+        "Martian Mono",
+        "ui-monospace",
+        "SFMono-Regular",
+        "Menlo",
+        "monospace"
+      ]
+    }
+  },
+  "type": {
+    "display": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "48px",
+        "lineHeight": "52px",
+        "fontWeight": 620,
+        "letterSpacing": "-0.012em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "86%",
+          "textTransform": null
+        }
+      }
+    },
+    "title": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "34px",
+        "lineHeight": "40px",
+        "fontWeight": 600,
+        "letterSpacing": "-0.01em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "90%",
+          "textTransform": null
+        }
+      }
+    },
+    "heading": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "24px",
+        "lineHeight": "30px",
+        "fontWeight": 600,
+        "letterSpacing": "-0.006em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "94%",
+          "textTransform": null
+        }
+      }
+    },
+    "subheading": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "18px",
+        "lineHeight": "24px",
+        "fontWeight": 600,
+        "letterSpacing": "0em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "100%",
+          "textTransform": null
+        }
+      }
+    },
+    "body": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": "{theme.type.weight-body}",
+        "letterSpacing": "0em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "100%",
+          "textTransform": null
+        }
+      }
+    },
+    "body-long": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "18px",
+        "lineHeight": "30px",
+        "fontWeight": "{theme.type.weight-body}",
+        "letterSpacing": "0em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "100%",
+          "textTransform": null
+        }
+      }
+    },
+    "body-small": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "14px",
+        "lineHeight": "20px",
+        "fontWeight": "{theme.type.weight-body}",
+        "letterSpacing": "{theme.type.tracking-small}"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "100%",
+          "textTransform": null
+        }
+      }
+    },
+    "label": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "14px",
+        "lineHeight": "20px",
+        "fontWeight": 540,
+        "letterSpacing": "{theme.type.tracking-small}"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "100%",
+          "textTransform": null
+        }
+      }
+    },
+    "caption": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": 520,
+        "letterSpacing": "{theme.type.tracking-small}"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "100%",
+          "textTransform": null
+        }
+      }
+    },
+    "readout": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "11px",
+        "lineHeight": "16px",
+        "fontWeight": 600,
+        "letterSpacing": "0.08em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "118%",
+          "textTransform": "uppercase"
+        }
+      }
+    },
+    "numeral": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "40px",
+        "lineHeight": "44px",
+        "fontWeight": 520,
+        "letterSpacing": "-0.01em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "84%",
+          "textTransform": null
+        }
+      }
+    },
+    "code": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.mono}",
+        "fontSize": "13px",
+        "lineHeight": "20px",
+        "fontWeight": 400,
+        "letterSpacing": "0em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "87.5%",
+          "textTransform": null
+        }
+      }
+    },
+    "exif": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.mono}",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": 450,
+        "letterSpacing": "0.02em"
+      },
+      "$extensions": {
+        "org.ujas": {
+          "fontStretch": "75%",
+          "textTransform": null
+        }
+      }
+    }
+  }
+}
