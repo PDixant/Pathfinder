@@ -1,0 +1,42 @@
+/* Kanso, Pathfinder's design language: warm paper, ink, one colour of light. Colours are its published tokens. */
+:root {
+  color-scheme: light dark;
+  --canvas: #FDFBF2; --surface: #FFFFFF; --text: #111314; --quiet: #5B676B; --line: #E1DFD7; --edge: #848E8E;
+  --paint: #1C4286; --on-paint: #FFFFFF; --positive: #437742; --negative: #AB2439;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --canvas: #111314; --surface: #171C1E; --text: #F4F1E6; --quiet: #A9B2B4; --line: #2A3236; --edge: #7C888B; --paint: #9DB8EA; --on-paint: #111314; --positive: #8FC48D; --negative: #F09AA6; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--canvas); color: var(--text); font: 15px/1.45 "Jost", "Futura PT", "Avenir Next", system-ui, sans-serif; }
+h1, h2 { font-family: "Instrument Serif", "Libre Caslon Display", Georgia, serif; font-weight: 400; line-height: 1.15; margin: 0; }
+h1 { font-size: 26px; } h2 { font-size: 22px; }
+p { margin: 0; overflow-wrap: anywhere; }
+.quiet { color: var(--quiet); font-size: 13px; }
+label { display: block; font-size: 13px; margin-top: 12px; }
+input:not([type=checkbox]), textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; }
+textarea { resize: vertical; }
+button { font: inherit; color: inherit; min-height: 36px; padding: 6px 14px; background: transparent; border: 1px solid var(--edge); border-radius: 6px; cursor: pointer; }
+button:hover { border-color: var(--text); }
+button.primary { background: var(--paint); border-color: var(--paint); color: var(--on-paint); }
+button:disabled { opacity: .55; cursor: default; }
+a { color: var(--paint); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--paint); outline-offset: 2px; }
+#status { min-height: 1.45em; margin-top: 12px; }
+#status[data-kind=done] { color: var(--positive); } #status[data-kind=problem] { color: var(--negative); }
+
+.popup { width: 340px; } .popup main { padding: 16px; }
+.popup .primary { width: 100%; margin-top: 16px; }
+#url { font-size: 13px; } #url-note { margin-top: 4px; }
+
+.page main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+.page header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; } .page h1 { font-size: 38px; }
+#jobs { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
+#jobs li { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.title { font-size: 17px; overflow-wrap: anywhere; } .notes { margin-top: 6px; white-space: pre-wrap; }
+.actions { display: flex; gap: 8px; align-items: start; }
+.editor { grid-column: 1 / -1; } .editor > div { display: flex; gap: 8px; margin-top: 14px; }
+#empty, #export { margin-top: 40px; } #empty p, #export p { margin-top: 6px; max-width: 56ch; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 15px; margin: 14px 0; }
+@media (max-width: 480px) { #jobs li { grid-template-columns: 1fr; } }
