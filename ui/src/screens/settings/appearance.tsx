@@ -23,6 +23,7 @@ const PAINT_CHOICES: { id: PaintChoice; label: string; note: string }[] = [
   { id: "nori", label: "Nori", note: "Pale sage and dusky green. In dark, a deep forest green with ivory light." },
   { id: "sumi", label: "Sumi", note: "Paper and ink only, no colour at all." },
   { id: "sandhya", label: "Sandhyā", note: "Twilight, drawn from photographs, with its own typeface. Light is Ekānta: cool mist and ember, soft and slow. Dark is Sūkṣma: warm night and amber, square and exact." },
+  { id: "dhruva", label: "Dhruva", note: "The fixed point. Geometry and type stay the same day and night; only the light changes. Light is Prabhāta: clear stone and emerald. Dark is Niśā: deep mineral green, with a bronze focus ring." },
   { id: "utthana", label: "Utthāna", note: "Rising up, by Mridul Sharma for EmotionallyElevated. Light is Prasāda: warm paper and one purple light. Dark is Āvega: midnight blue and lilac." },
 ];
 

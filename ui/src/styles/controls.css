@@ -57,7 +57,7 @@
 }
 :where(input, select, textarea):hover:not(:disabled):not(:focus) { border-color: var(--text-secondary); }
 :where(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
-  outline: 2px solid var(--light); outline-offset: 2px; border-color: var(--text);
+  outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--text);
 }
 :where(textarea) { height: auto; padding: var(--s3) var(--s4); resize: vertical; width: 100%; }
 :where(select) {
@@ -77,7 +77,7 @@ input[type="checkbox"] {
   transition: background-color var(--dur-feedback) var(--glide), border-color var(--dur-feedback) var(--glide);
 }
 input[type="checkbox"]:checked { background: var(--control-on) var(--tick) center / 20px no-repeat; border-color: var(--control-on); }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* switch: 44 x 26 pill, ink track when on, canvas knob that glides (Kanso p.19) */
 .switch { display: inline-flex; gap: var(--s4); align-items: center; cursor: pointer; font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
@@ -92,7 +92,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 }
 .switch input:checked { background: var(--control-on); }
 .switch input:checked::after { transform: translateX(18px); }
-.switch input:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+.switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .check { display: inline-flex; gap: var(--s3); align-items: center; cursor: pointer; font: 400 14px/20px var(--font-sans); }
 
 /* a filter that looks like a pill and opens the native menu */
@@ -197,7 +197,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 .stat-tile.is-zero .stat-tile-value { color: var(--text-tertiary); }
 
 /* Segmented items: the same focus ring as every other control, stated here so it does not rest on a coss utility */
-[data-slot="segmented-control-item"]:focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px; }
+[data-slot="segmented-control-item"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Phase 2 UX: a tab with a long name shows its short name where the row is narrow, so no tab is cut off */
 .tab .tab-short { display: none; }
 @media (max-width: 1180px) {

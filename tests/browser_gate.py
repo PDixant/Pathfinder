@@ -2295,7 +2295,7 @@ def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages
 
 
 # ------------------------------------------------------------------ colour roles, rendered, in every theme
-THEMES = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana")
+THEMES = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva")
 ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indicators 3)
     ("text", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight", "selected-bg"), 4.5),
     ("text-secondary", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight"), 4.5),
@@ -2306,6 +2306,7 @@ ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indic
     ("on-action", ("action",), 4.5), ("on-paint", ("paint",), 4.5), ("on-negative-fill", ("negative-fill",), 4.5),
     ("line-strong", ("canvas", "surface", "surface-raised"), 3), ("light", ("canvas", "surface", "surface-raised"), 3),
     ("control-on", ("surface", "surface-raised"), 3), ("selected-line", ("canvas", "surface"), 3),
+    ("focus", ("canvas", "surface", "surface-raised", "surface-sunken"), 3),
 )
 # Recorded in docs/design-system/existing-theme-audit.md. Kanso's book sets line-strong #64696A (3.35:1 on its
 # canvas); on the raised tone it is 2.82:1, and Utthāna's colours are Mridul Sharma's to change, not ours.

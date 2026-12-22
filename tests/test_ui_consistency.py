@@ -279,7 +279,7 @@ def test_shipped_theme_contrast_and_density_tokens():
     assert css.count("--bonnet: 32px") == 1 and css.count("--row-h: 52px") == 1
     compact = rule_body(css, r':root\[data-density="compact"\]')
     assert "--bonnet: 16px" in compact and "--row-h: 40px" in compact
-    assert ":focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px;" in css
+    assert ":focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;" in css  # the focus role, per theme
     card = rule_body(css, r"(?m)^\.card")
     assert "box-shadow: var(--edge)" in card and "border:" not in card
     dark = rule_body(css, r":root:where\(\[data-theme=\"dark\"\]\)")

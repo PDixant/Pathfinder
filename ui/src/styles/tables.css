@@ -121,7 +121,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .jobs-workspace > .quick-view { order: 2; }
 .quick-view-actions { display: flex; flex: none; align-items: center; gap: var(--s3); }
 .quick-view:focus { outline: none; }
-.quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--paint); }
+.quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--focus); }
 .jobs-workspace.has-inspector .quick-view.is-drawer { flex-basis: 380px; width: 380px; }
 /* The job inspector (R2 04) grows to 648 px but always leaves the list 400 px (plus the 16 px gap). */
 .jobs-workspace.has-inspector .quick-view.is-wide { flex-basis: clamp(360px, calc(100% - 416px), 648px); width: clamp(360px, calc(100% - 416px), 648px); }

@@ -16,7 +16,7 @@ primitives (a language's own palette)
 |---|---|---|
 | `data-theme-choice` | the server, from the saved appearance | `system`, `light`, `dark` |
 | `data-theme` | `public/theme-boot.js` before first paint, then `theme.ts` | `light`, `dark` |
-| `data-paint-choice` | the server, from the saved appearance | `screen` (Kanso), `structural`, `tiger-eye`, `infrared`, `nori`, `sumi`, `sandhya`, `utthana` |
+| `data-paint-choice` | the server, from the saved appearance | `screen` (Kanso), `structural`, `tiger-eye`, `infrared`, `nori`, `sumi`, `sandhya`, `utthana`, `dhruva` |
 | `data-density` | `localStorage` | `comfortable`, `compact` |
 
 In Kanso (`screen`), each page also carries `data-paint` (Structural on Jobs, Nori on Applications, Sumi in Settings).
@@ -37,15 +37,16 @@ dark it is always the readable paint text, never the raw fill.
 
 ## Roles
 
-| Role | Means | Kanso | Sandhyā | Utthāna |
-|---|---|---|---|---|
-| `--action` / `--on-action` | the primary button | ink / canvas | structural light / on-paint | paint / on-paint |
-| `--hover-bg` | the wash under a pointer | ink at 6% | same | same |
-| `--pressed-bg` | a pressed wash | ink at 10% | same | same |
-| `--selected-bg` / `--selected-line` | a chosen row, filter, toggle or option | surface-highlight / ink | same | same |
-| `--control-on` / `--on-control-on` | a ticked box, a switch that is on | ink / canvas | same | same |
-| `--negative-fill` / `--on-negative-fill` | a destructive button | negative / white (dark: canvas) | `#B91315` / white, `#E5484D` / `#0E0C0A` | negative |
-| `--positive-soft`, `--negative-soft`, `--caution-soft`, `--info-soft` | status badge and notice grounds | 12% over the surface (light), 10% over the canvas (dark) | same | same |
+| Role | Means | Kanso | Sandhyā | Utthāna | Dhruva |
+|---|---|---|---|---|---|
+| `--action` / `--on-action` | the primary button | ink / canvas | structural light / on-paint | paint / on-paint | emerald / on-paint |
+| `--hover-bg` | the wash under a pointer | ink at 6% | same | same | emerald at 7% |
+| `--pressed-bg` | a pressed wash | ink at 10% | same | same | emerald at 12% |
+| `--selected-bg` / `--selected-line` | a chosen row, filter, toggle or option | surface-highlight / ink | same | same | surface-highlight / emerald |
+| `--control-on` / `--on-control-on` | a ticked box, a switch that is on | ink / canvas | same | same | emerald / on-paint |
+| `--negative-fill` / `--on-negative-fill` | a destructive button | negative / white (dark: canvas) | `#B91315` / white, `#E5484D` / `#0E0C0A` | negative | `#B3261E` / white, `#E5675C` / `#06120D` |
+| `--focus` | the keyboard focus ring | `--light` | same | same | bronze `--bronze` |
+| `--positive-soft`, `--negative-soft`, `--caution-soft`, `--info-soft` | status badge and notice grounds | 12% over the surface (light), 10% over the canvas (dark) | same | same | same |
 
 Rules:
 
@@ -87,3 +88,9 @@ The exceptions are listed, with their reasons, in `existing-theme-audit.md`.
 3. Add the id to `PaintChoice` in `ui/src/theme.ts`, to `PAINTS` in `jobwatcher/server.py`, and to the picker in
    `ui/src/screens/settings/appearance.tsx` (with its preview colours).
 4. Add it to `THEMES` in the browser gate, and run both suites.
+5. If the language has its own token file (as Dhruva does in `docs/design/dhruva/tokens`), add a test that the
+   Pathfinder block matches it, like `test_dhruva_in_pathfinder_matches_its_tokens`.
+
+Focus rings read `--focus` everywhere (`:focus-visible`, checkboxes, switches, segmented controls, the quick view).
+It defaults to `--light`; before this, the quick view's ring used `--paint`, which in every Kanso dark paint is the
+raw fill and barely showed on the dark canvas.

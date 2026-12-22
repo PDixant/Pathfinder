@@ -15,7 +15,7 @@
   align-self: flex-start; margin-right: calc(-1 * var(--margin)); border-radius: 0;
   box-shadow: -1px 0 0 var(--line-hair);
 }
-.jobs-workspace[data-layout] .quick-view.is-wide:focus-visible { box-shadow: -1px 0 0 var(--line-hair), inset 0 0 0 2px var(--paint); }
+.jobs-workspace[data-layout] .quick-view.is-wide:focus-visible { box-shadow: -1px 0 0 var(--line-hair), inset 0 0 0 2px var(--focus); }
 /* Two-column panel content from 760 px of panel (08 §5.1). */
 .jobs-workspace[data-panel="two"] .quick-view .details-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
 .jobs-workspace[data-panel="one"] .quick-view .details-split { display: block; }

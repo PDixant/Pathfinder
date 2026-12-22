@@ -248,6 +248,7 @@
   --pressed-bg: color-mix(in srgb, var(--text) 10%, transparent);
   --selected-bg: var(--surface-highlight);                       /* Kanso: "selected rows, highlighted text" */
   --selected-line: var(--text);
+  --focus: var(--light);             /* the keyboard ring: the theme's light, never a dark paint fill */
   --control-on: var(--text);        /* checkbox ticked, switch on: ink (Kanso p.19) */
   --on-control-on: var(--canvas);
   --negative-fill: var(--negative); /* destructive buttons, inside confirmations only */

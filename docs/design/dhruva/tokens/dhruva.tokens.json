@@ -1,0 +1,513 @@
+{
+  "$description": "Dhruva design language, v1.0, by Dixant Patel. Fixed geometry, type and motion; two lights.",
+  "$extensions": {
+    "dev.dhruva": {
+      "version": "1.0.0",
+      "license": "MIT",
+      "themes": [
+        "light",
+        "dark"
+      ]
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "0": {
+      "$value": "0px"
+    },
+    "1": {
+      "$value": "4px"
+    },
+    "2": {
+      "$value": "8px"
+    },
+    "3": {
+      "$value": "12px"
+    },
+    "4": {
+      "$value": "16px"
+    },
+    "5": {
+      "$value": "24px"
+    },
+    "6": {
+      "$value": "32px"
+    },
+    "7": {
+      "$value": "48px"
+    },
+    "8": {
+      "$value": "64px"
+    },
+    "9": {
+      "$value": "96px"
+    },
+    "10": {
+      "$value": "128px"
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "xs": {
+      "$value": "2px"
+    },
+    "s": {
+      "$value": "6px"
+    },
+    "m": {
+      "$value": "10px"
+    },
+    "l": {
+      "$value": "16px"
+    },
+    "pill": {
+      "$value": "999px"
+    }
+  },
+  "duration": {
+    "$type": "duration",
+    "instant": {
+      "$value": "90ms"
+    },
+    "quick": {
+      "$value": "160ms"
+    },
+    "base": {
+      "$value": "260ms"
+    },
+    "considered": {
+      "$value": "380ms"
+    },
+    "grand": {
+      "$value": "520ms"
+    }
+  },
+  "easing": {
+    "$type": "cubicBezier",
+    "settle": {
+      "$value": [
+        0.3,
+        0.7,
+        0.2,
+        1
+      ]
+    },
+    "exit": {
+      "$value": [
+        0.5,
+        0,
+        0.9,
+        0.6
+      ]
+    }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "sans": {
+      "$value": [
+        "IBM Plex Sans",
+        "system-ui",
+        "sans-serif"
+      ]
+    },
+    "mono": {
+      "$value": [
+        "IBM Plex Mono",
+        "ui-monospace",
+        "monospace"
+      ]
+    }
+  },
+  "type": {
+    "$type": "typography",
+    "display": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "44px",
+        "lineHeight": "52px",
+        "fontWeight": 600,
+        "letterSpacing": "-0.015em"
+      }
+    },
+    "title": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "32px",
+        "lineHeight": "40px",
+        "fontWeight": 600,
+        "letterSpacing": "-0.012em"
+      }
+    },
+    "heading": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "24px",
+        "lineHeight": "32px",
+        "fontWeight": 600,
+        "letterSpacing": "-0.008em"
+      }
+    },
+    "subheading": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "18px",
+        "lineHeight": "26px",
+        "fontWeight": 600,
+        "letterSpacing": "0em"
+      }
+    },
+    "body": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "16px",
+        "lineHeight": "24px",
+        "fontWeight": 400,
+        "letterSpacing": "0em"
+      }
+    },
+    "body-small": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "14px",
+        "lineHeight": "20px",
+        "fontWeight": 400,
+        "letterSpacing": "0em"
+      }
+    },
+    "label": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "14px",
+        "lineHeight": "20px",
+        "fontWeight": 500,
+        "letterSpacing": "0.005em"
+      }
+    },
+    "caption": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": 500,
+        "letterSpacing": "0.02em"
+      }
+    },
+    "overline": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "11px",
+        "lineHeight": "16px",
+        "fontWeight": 600,
+        "letterSpacing": "0.1em"
+      }
+    },
+    "code": {
+      "$value": {
+        "fontFamily": "{font.mono}",
+        "fontSize": "13px",
+        "lineHeight": "20px",
+        "fontWeight": 400,
+        "letterSpacing": "0em"
+      }
+    },
+    "numeral": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": "32px",
+        "lineHeight": "36px",
+        "fontWeight": 500,
+        "letterSpacing": "-0.01em"
+      }
+    }
+  },
+  "theme": {
+    "light": {
+      "$description": "Prabhāta (daybreak)",
+      "color": {
+        "$type": "color",
+        "bg": {
+          "canvas": {
+            "$value": "#F3F5F2",
+            "$description": "The page. Light: camphor-clear stone. Dark: deep mineral green."
+          },
+          "surface": {
+            "$value": "#FCFDFB",
+            "$description": "Cards and panels on the canvas."
+          },
+          "raised": {
+            "$value": "#FFFFFF",
+            "$description": "Menus, popovers, dialogs, dragged cards."
+          },
+          "sunken": {
+            "$value": "#E8ECE8",
+            "$description": "Wells: inputs at rest, board columns, code."
+          },
+          "highlight": {
+            "$value": "#DCEBE3",
+            "$description": "Selection: chosen rows, set filters, marked text."
+          }
+        },
+        "text": {
+          "primary": {
+            "$value": "#13201A",
+            "$description": "Body and headings. Green-black ink; moonstone at night."
+          },
+          "secondary": {
+            "$value": "#3A4842",
+            "$description": "Supporting text, labels."
+          },
+          "tertiary": {
+            "$value": "#53615A",
+            "$description": "Hints, metadata, placeholders. Still 4.5:1 on every surface."
+          },
+          "disabled": {
+            "$value": "#A2ACA7",
+            "$description": "Disabled text only. Exempt from contrast, never used for meaning."
+          }
+        },
+        "line": {
+          "hair": {
+            "$value": "#D3DBD6",
+            "$description": "Dividers and quiet card edges. Decorative."
+          },
+          "strong": {
+            "$value": "#77857E",
+            "$description": "Input borders and any edge that must be seen: 3:1 on canvas, surface and raised."
+          }
+        },
+        "accent": {
+          "base": {
+            "$value": "#0B6E4F",
+            "$description": "The one light, emerald. Primary action, selection line, active place, ticked controls."
+          },
+          "on": {
+            "$value": "#FFFFFF",
+            "$description": "Text and icons on an accent fill."
+          },
+          "soft": {
+            "$value": "#E3EFE8",
+            "$description": "A whisper of the accent behind an accent-coloured label."
+          }
+        },
+        "focus": {
+          "ring": {
+            "$value": "#8F4F2E",
+            "$description": "Bronze. The keyboard focus ring and nothing else."
+          }
+        },
+        "status": {
+          "positive": {
+            "$value": "#3F6B12",
+            "$description": "Success, gains. Leaf olive, kept apart from the emerald accent."
+          },
+          "negative": {
+            "$value": "#B3261E",
+            "$description": "Errors and losses, as text and icons."
+          },
+          "negative-fill": {
+            "$value": "#B3261E",
+            "$description": "Destructive buttons, inside confirmations only."
+          },
+          "on-negative-fill": {
+            "$value": "#FFFFFF",
+            "$description": "Text on the destructive fill."
+          },
+          "caution": {
+            "$value": "#C99A16",
+            "$description": "Caution as a fill, bar or dot."
+          },
+          "caution-text": {
+            "$value": "#6E5A00",
+            "$description": "Caution as text."
+          },
+          "info": {
+            "$value": "#2C5C85",
+            "$description": "Information, neutral notices, links inside status text."
+          }
+        },
+        "scrim": {
+          "$value": "rgba(19, 32, 26, 0.44)",
+          "$description": "Behind dialogs."
+        }
+      },
+      "shadow": {
+        "edge": {
+          "$type": "shadow",
+          "$value": "none",
+          "$description": "A lit top edge on dark surfaces.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        },
+        "e1": {
+          "$type": "shadow",
+          "$value": "0 0 0 1px #D3DBD6",
+          "$description": "A card that needs an edge.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        },
+        "e2": {
+          "$type": "shadow",
+          "$value": "0 1px 0 rgba(19, 32, 26, 0.04), 0 10px 28px -18px rgba(19, 32, 26, 0.28)",
+          "$description": "Menus and popovers.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        },
+        "e3": {
+          "$type": "shadow",
+          "$value": "0 28px 64px -28px rgba(19, 32, 26, 0.36)",
+          "$description": "Dialogs.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        }
+      }
+    },
+    "dark": {
+      "$description": "Niśā (night)",
+      "color": {
+        "$type": "color",
+        "bg": {
+          "canvas": {
+            "$value": "#0B110F",
+            "$description": "The page. Light: camphor-clear stone. Dark: deep mineral green."
+          },
+          "surface": {
+            "$value": "#111A17",
+            "$description": "Cards and panels on the canvas."
+          },
+          "raised": {
+            "$value": "#17221E",
+            "$description": "Menus, popovers, dialogs, dragged cards."
+          },
+          "sunken": {
+            "$value": "#070C0A",
+            "$description": "Wells: inputs at rest, board columns, code."
+          },
+          "highlight": {
+            "$value": "#1C2D26",
+            "$description": "Selection: chosen rows, set filters, marked text."
+          }
+        },
+        "text": {
+          "primary": {
+            "$value": "#E3ECE7",
+            "$description": "Body and headings. Green-black ink; moonstone at night."
+          },
+          "secondary": {
+            "$value": "#A7B6AF",
+            "$description": "Supporting text, labels."
+          },
+          "tertiary": {
+            "$value": "#8C9B94",
+            "$description": "Hints, metadata, placeholders. Still 4.5:1 on every surface."
+          },
+          "disabled": {
+            "$value": "#4C5852",
+            "$description": "Disabled text only. Exempt from contrast, never used for meaning."
+          }
+        },
+        "line": {
+          "hair": {
+            "$value": "#22302A",
+            "$description": "Dividers and quiet card edges. Decorative."
+          },
+          "strong": {
+            "$value": "#6B7E75",
+            "$description": "Input borders and any edge that must be seen: 3:1 on canvas, surface and raised."
+          }
+        },
+        "accent": {
+          "base": {
+            "$value": "#5CCB9F",
+            "$description": "The one light, emerald. Primary action, selection line, active place, ticked controls."
+          },
+          "on": {
+            "$value": "#06120D",
+            "$description": "Text and icons on an accent fill."
+          },
+          "soft": {
+            "$value": "#12271F",
+            "$description": "A whisper of the accent behind an accent-coloured label."
+          }
+        },
+        "focus": {
+          "ring": {
+            "$value": "#C18E62",
+            "$description": "Bronze. The keyboard focus ring and nothing else."
+          }
+        },
+        "status": {
+          "positive": {
+            "$value": "#A3D67A",
+            "$description": "Success, gains. Leaf olive, kept apart from the emerald accent."
+          },
+          "negative": {
+            "$value": "#F08A80",
+            "$description": "Errors and losses, as text and icons."
+          },
+          "negative-fill": {
+            "$value": "#E5675C",
+            "$description": "Destructive buttons, inside confirmations only."
+          },
+          "on-negative-fill": {
+            "$value": "#06120D",
+            "$description": "Text on the destructive fill."
+          },
+          "caution": {
+            "$value": "#E8C84E",
+            "$description": "Caution as a fill, bar or dot."
+          },
+          "caution-text": {
+            "$value": "#E8C84E",
+            "$description": "Caution as text."
+          },
+          "info": {
+            "$value": "#8FB8DF",
+            "$description": "Information, neutral notices, links inside status text."
+          }
+        },
+        "scrim": {
+          "$value": "rgba(0, 0, 0, 0.62)",
+          "$description": "Behind dialogs."
+        }
+      },
+      "shadow": {
+        "edge": {
+          "$type": "shadow",
+          "$value": "inset 0 1px 0 rgba(227, 236, 231, 0.06)",
+          "$description": "A lit top edge on dark surfaces.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        },
+        "e1": {
+          "$type": "shadow",
+          "$value": "0 0 0 1px #22302A",
+          "$description": "A card that needs an edge.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        },
+        "e2": {
+          "$type": "shadow",
+          "$value": "inset 0 1px 0 rgba(227, 236, 231, 0.06), 0 0 0 1px #22302A, 0 12px 32px -16px rgba(0, 0, 0, 0.6)",
+          "$description": "Menus and popovers.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        },
+        "e3": {
+          "$type": "shadow",
+          "$value": "inset 0 1px 0 rgba(227, 236, 231, 0.08), 0 0 0 1px #2B3B34, 0 32px 72px -24px rgba(0, 0, 0, 0.7)",
+          "$description": "Dialogs.",
+          "$extensions": {
+            "dev.dhruva.css": true
+          }
+        }
+      }
+    }
+  }
+}

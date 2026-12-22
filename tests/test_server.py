@@ -852,7 +852,7 @@ def test_light_or_dark_and_paint(client):
     # the paint is saved on its own, and the page arrives already wearing it
     assert client.put("/api/appearance", json={"paint": "tiger-eye"}).json() == {"theme": "dark", "paint": "tiger-eye"}
     assert 'data-paint-choice="tiger-eye"' in client.get("/").text
-    for language in ("sandhya", "utthana"):
+    for language in ("sandhya", "utthana", "dhruva"):
         assert client.put("/api/appearance", json={"paint": language}).json()["paint"] == language
     assert client.put("/api/appearance", json={"paint": "chartreuse"}).status_code == 400
     assert client.put("/api/appearance", json={}).status_code == 400
