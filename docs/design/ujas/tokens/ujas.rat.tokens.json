@@ -1,0 +1,435 @@
+{
+  "$description": "Ujās 1.0.0 semantic tokens, Rāt (રાત, night): the dark theme.",
+  "theme": {
+    "bg": {
+      "canvas": {
+        "$type": "color",
+        "$value": "{color.zone.08}",
+        "$description": "The page behind everything."
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "{color.zone.12}",
+        "$description": "Cards, panels, table bodies."
+      },
+      "raised": {
+        "$type": "color",
+        "$value": "{color.zone.17}",
+        "$description": "Menus, popovers, dialogs, dragged items."
+      },
+      "sunken": {
+        "$type": "color",
+        "$value": "{color.zone.05}",
+        "$description": "Wells: input rest, code, board columns, tracks."
+      },
+      "inverse": {
+        "$type": "color",
+        "$value": "{color.zone.93}",
+        "$description": "Tooltips and toasts."
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": "rgba(0, 0, 0, 0.62)",
+        "$extensions": {
+          "org.ujas": {
+            "alpha": {
+              "color": "{color.zone.00}",
+              "alpha": 0.62
+            }
+          }
+        },
+        "$description": "Behind dialogs and drawers."
+      }
+    },
+    "text": {
+      "primary": {
+        "$type": "color",
+        "$value": "{color.zone.93}",
+        "$description": "Body and headings."
+      },
+      "secondary": {
+        "$type": "color",
+        "$value": "{color.zone.72}",
+        "$description": "Supporting text, labels, table headers."
+      },
+      "tertiary": {
+        "$type": "color",
+        "$value": "{color.zone.65}",
+        "$description": "Hints, metadata, placeholders. 4.5:1 on every ground."
+      },
+      "disabled": {
+        "$type": "color",
+        "$value": "{color.zone.35}",
+        "$description": "Disabled controls only."
+      },
+      "inverse": {
+        "$type": "color",
+        "$value": "{color.zone.08}"
+      },
+      "placeholder": {
+        "$type": "color",
+        "$value": "{color.zone.65}"
+      }
+    },
+    "border": {
+      "subtle": {
+        "$type": "color",
+        "$value": "{color.zone.22}",
+        "$description": "Dividers and card edges (decorative)."
+      },
+      "strong": {
+        "$type": "color",
+        "$value": "{color.zone.50}",
+        "$description": "Edges that must be seen: inputs, unchecked boxes, secondary buttons (3:1)."
+      },
+      "inverse": {
+        "$type": "color",
+        "$value": "{color.zone.72}"
+      }
+    },
+    "accent": {
+      "fill": {
+        "$type": "color",
+        "$value": "{color.leaf.80}",
+        "$description": "The one light: primary action fill, ticked controls, current position."
+      },
+      "fill-hover": {
+        "$type": "color",
+        "$value": "{color.leaf.86}"
+      },
+      "fill-pressed": {
+        "$type": "color",
+        "$value": "{color.leaf.76}"
+      },
+      "on": {
+        "$type": "color",
+        "$value": "{color.zone.08}"
+      },
+      "text": {
+        "$type": "color",
+        "$value": "{color.leaf.82}",
+        "$description": "Accent as text and links."
+      },
+      "line": {
+        "$type": "color",
+        "$value": "{color.leaf.80}"
+      },
+      "soft": {
+        "$type": "color",
+        "$value": "#2B3423",
+        "$extensions": {
+          "org.ujas": {
+            "mix": {
+              "color": "{color.leaf.70}",
+              "alpha": 0.14,
+              "over": "{color.zone.12}"
+            }
+          }
+        },
+        "$description": "Ground under an accent-coloured label."
+      }
+    },
+    "focus": {
+      "ring": {
+        "$type": "color",
+        "$value": "{color.zone.93}",
+        "$description": "The AF frame: keyboard focus, always neutral."
+      },
+      "halo": {
+        "$type": "color",
+        "$value": "{color.zone.08}",
+        "$description": "The gap between ring and control."
+      }
+    },
+    "state": {
+      "hover": {
+        "$type": "color",
+        "$value": "rgba(235, 235, 235, 0.06)",
+        "$extensions": {
+          "org.ujas": {
+            "alpha": {
+              "color": "{color.zone.93}",
+              "alpha": 0.06
+            }
+          }
+        }
+      },
+      "pressed": {
+        "$type": "color",
+        "$value": "rgba(235, 235, 235, 0.1)",
+        "$extensions": {
+          "org.ujas": {
+            "alpha": {
+              "color": "{color.zone.93}",
+              "alpha": 0.1
+            }
+          }
+        }
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#2B3423",
+        "$extensions": {
+          "org.ujas": {
+            "mix": {
+              "color": "{color.leaf.70}",
+              "alpha": 0.14,
+              "over": "{color.zone.12}"
+            }
+          }
+        },
+        "$description": "Selected rows, set filters, chosen options."
+      },
+      "selected-line": {
+        "$type": "color",
+        "$value": "{color.leaf.80}",
+        "$description": "The line that marks a selection."
+      },
+      "disabled-fill": {
+        "$type": "color",
+        "$value": "{color.zone.17}"
+      },
+      "skeleton": {
+        "$type": "color",
+        "$value": "{color.zone.17}"
+      },
+      "skeleton-glint": {
+        "$type": "color",
+        "$value": "{color.zone.22}"
+      },
+      "text-selection": {
+        "$type": "color",
+        "$value": "{color.leaf.36}"
+      }
+    },
+    "positive": {
+      "text": {
+        "$type": "color",
+        "$value": "{color.tide.80}"
+      },
+      "fill": {
+        "$type": "color",
+        "$value": "{color.tide.76}"
+      },
+      "on-fill": {
+        "$type": "color",
+        "$value": "{color.zone.08}"
+      },
+      "soft": {
+        "$type": "color",
+        "$value": "#172B2B",
+        "$extensions": {
+          "org.ujas": {
+            "mix": {
+              "color": "{color.tide.70}",
+              "alpha": 0.12,
+              "over": "{color.zone.08}"
+            }
+          }
+        }
+      },
+      "line": {
+        "$type": "color",
+        "$value": "{color.tide.76}"
+      }
+    },
+    "negative": {
+      "text": {
+        "$type": "color",
+        "$value": "{color.ember.76}"
+      },
+      "fill": {
+        "$type": "color",
+        "$value": "{color.ember.70}"
+      },
+      "on-fill": {
+        "$type": "color",
+        "$value": "{color.zone.08}"
+      },
+      "soft": {
+        "$type": "color",
+        "$value": "#332221",
+        "$extensions": {
+          "org.ujas": {
+            "mix": {
+              "color": "{color.ember.70}",
+              "alpha": 0.12,
+              "over": "{color.zone.08}"
+            }
+          }
+        }
+      },
+      "line": {
+        "$type": "color",
+        "$value": "{color.ember.70}"
+      }
+    },
+    "caution": {
+      "text": {
+        "$type": "color",
+        "$value": "{color.amber.82}"
+      },
+      "fill": {
+        "$type": "color",
+        "$value": "{color.amber.80}"
+      },
+      "on-fill": {
+        "$type": "color",
+        "$value": "{color.zone.08}"
+      },
+      "soft": {
+        "$type": "color",
+        "$value": "#2E2616",
+        "$extensions": {
+          "org.ujas": {
+            "mix": {
+              "color": "{color.amber.70}",
+              "alpha": 0.12,
+              "over": "{color.zone.08}"
+            }
+          }
+        }
+      },
+      "line": {
+        "$type": "color",
+        "$value": "{color.amber.76}"
+      }
+    },
+    "info": {
+      "text": {
+        "$type": "color",
+        "$value": "{color.sky.80}"
+      },
+      "fill": {
+        "$type": "color",
+        "$value": "{color.sky.76}"
+      },
+      "on-fill": {
+        "$type": "color",
+        "$value": "{color.zone.08}"
+      },
+      "soft": {
+        "$type": "color",
+        "$value": "#212832",
+        "$extensions": {
+          "org.ujas": {
+            "mix": {
+              "color": "{color.sky.70}",
+              "alpha": 0.12,
+              "over": "{color.zone.08}"
+            }
+          }
+        }
+      },
+      "line": {
+        "$type": "color",
+        "$value": "{color.sky.76}"
+      }
+    },
+    "data": {
+      "axis": {
+        "$type": "color",
+        "$value": "{color.zone.50}"
+      },
+      "grid": {
+        "$type": "color",
+        "$value": "{color.zone.22}"
+      },
+      "label": {
+        "$type": "color",
+        "$value": "{color.zone.72}"
+      },
+      "series-1": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.1}"
+      },
+      "series-2": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.2}"
+      },
+      "series-3": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.3}"
+      },
+      "series-4": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.4}"
+      },
+      "series-5": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.5}"
+      },
+      "series-6": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.6}"
+      },
+      "series-7": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.7}"
+      },
+      "series-8": {
+        "$type": "color",
+        "$value": "{color.spectrum-rat.8}"
+      }
+    },
+    "scrollbar": {
+      "thumb": {
+        "$type": "color",
+        "$value": "{color.zone.35}"
+      },
+      "thumb-hover": {
+        "$type": "color",
+        "$value": "{color.zone.50}"
+      }
+    },
+    "elevation": {
+      "edge": {
+        "$type": "shadow",
+        "$value": "inset 0 1px 0 rgba(255, 255, 255, 0.07)",
+        "$extensions": {
+          "org.ujas": {
+            "css": true
+          }
+        }
+      },
+      "e1": {
+        "$type": "shadow",
+        "$value": "inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px #353535",
+        "$extensions": {
+          "org.ujas": {
+            "css": true
+          }
+        }
+      },
+      "e2": {
+        "$type": "shadow",
+        "$value": "inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px #353535, 0 16px 40px -16px rgba(0, 0, 0, 0.7)",
+        "$extensions": {
+          "org.ujas": {
+            "css": true
+          }
+        }
+      },
+      "e3": {
+        "$type": "shadow",
+        "$value": "inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px #474747, 0 32px 72px -24px rgba(0, 0, 0, 0.8)",
+        "$extensions": {
+          "org.ujas": {
+            "css": true
+          }
+        }
+      }
+    },
+    "type": {
+      "weight-body": {
+        "$value": "380"
+      },
+      "weight-strong": {
+        "$value": "580"
+      },
+      "tracking-small": {
+        "$value": "0.012em"
+      }
+    }
+  }
+}

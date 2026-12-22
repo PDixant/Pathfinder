@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 UI = Path(__file__).resolve().parent.parent / "ui" / "src"
-THEME_FILES = {"styles/kanso.css", "styles/dhruva.css"}  # where colour values are allowed
+THEME_FILES = {"styles/kanso.css", "styles/dhruva.css", "styles/ujas.css"}  # where colour values are allowed
 # Raw colours outside the theme files, each for a reason that a role can't serve.
 ALLOWED_LITERALS = {
     "styles/responsive.css": {"#FDFBF2", "#111314", "#FCFAF0"},  # the light / dark / system preview swatches
@@ -161,3 +161,35 @@ def test_dhruva_in_pathfinder_matches_its_tokens():
     assert build.check()[1] == [], "a Dhruva pair is below its contrast floor"
     assert (kit / "tokens" / "dhruva.css").read_text(encoding="utf-8") == build.css(), "run docs/design/dhruva/tools/build.py"
     assert json.loads((kit / "tokens" / "dhruva.tokens.json").read_text(encoding="utf-8")) == build.tokens_json()
+
+
+UJAS_MAP = {  # Pathfinder name -> Ujās semantic token (docs/design/ujas/tokens/ujas.resolved.json)
+    "canvas": "bg.canvas", "surface": "bg.surface", "surface-raised": "bg.raised", "surface-sunken": "bg.sunken",
+    "surface-highlight": "state.selected", "text": "text.primary", "text-secondary": "text.secondary",
+    "text-tertiary": "text.tertiary", "text-disabled": "text.disabled", "line-hair": "border.subtle",
+    "line-strong": "border.strong", "line-character": "text.primary", "paint": "accent.fill", "on-paint": "accent.on",
+    "paint-text": "accent.text", "paint-soft": "accent.soft", "light": "accent.fill", "positive": "positive.text",
+    "negative": "negative.text", "caution": "caution.fill", "caution-text": "caution.text", "info": "info.text",
+    "action": "accent.fill", "on-action": "accent.on", "selected-bg": "state.selected", "selected-line": "state.selected-line",
+    "control-on": "accent.fill", "on-control-on": "accent.on", "focus": "focus.ring", "negative-fill": "negative.fill",
+    "on-negative-fill": "negative.on-fill", "positive-soft": "positive.soft", "negative-soft": "negative.soft",
+    "caution-soft": "caution.soft", "info-soft": "info.soft", "hover-bg": "state.hover", "pressed-bg": "state.pressed",
+}
+
+
+def test_ujas_adapter_matches_the_frozen_language():
+    """Ujās is canonical in docs/design/ujas (frozen v1.0, checksummed). Pathfinder's adapter only maps it, value for value."""
+    import hashlib
+    import json
+    kit = UI.parent.parent / "docs" / "design" / "ujas"
+    manifest = json.loads((kit / "MANIFEST.json").read_text(encoding="utf-8"))
+    for entry in manifest["canonical"]:
+        assert hashlib.sha256((kit / entry["path"]).read_bytes()).hexdigest() == entry["sha256"], f"frozen Ujās file changed: {entry['path']}"
+    resolved = json.loads((kit / "tokens" / "ujas.resolved.json").read_text(encoding="utf-8"))["themes"]
+    css = (UI / "styles" / "ujas.css").read_text(encoding="utf-8")
+    for theme, selector in (("savar", ':root[data-paint-choice="ujas"]:not([data-theme="dark"])'),
+                            ("rat", ':root[data-paint-choice="ujas"][data-theme="dark"]')):
+        text = blocks(css, selector)
+        for ours, theirs in UJAS_MAP.items():
+            value = resolved[theme][theirs]
+            assert re.search(rf"--{ours}:\s*{re.escape(value)}(;|\s)", text, re.I), f"Ujās {theme} --{ours} should be {value}"

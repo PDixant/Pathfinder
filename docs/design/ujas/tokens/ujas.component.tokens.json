@@ -1,0 +1,396 @@
+{
+  "$description": "Ujās 1.0.0 component tokens. Theme-free: every value refers to a semantic token.",
+  "component": {
+    "button.primary": {
+      "bg": {
+        "$value": "{theme.accent.fill}"
+      },
+      "bg-hover": {
+        "$value": "{theme.accent.fill-hover}"
+      },
+      "bg-pressed": {
+        "$value": "{theme.accent.fill-pressed}"
+      },
+      "fg": {
+        "$value": "{theme.accent.on}"
+      },
+      "radius": {
+        "$value": "{radius.s}"
+      }
+    },
+    "button.secondary": {
+      "bg": {
+        "$value": "{theme.bg.surface}"
+      },
+      "bg-hover": {
+        "$value": "{theme.state.hover}"
+      },
+      "bg-pressed": {
+        "$value": "{theme.state.pressed}"
+      },
+      "fg": {
+        "$value": "{theme.text.primary}"
+      },
+      "border": {
+        "$value": "{theme.border.strong}"
+      },
+      "radius": {
+        "$value": "{radius.s}"
+      }
+    },
+    "button.quiet": {
+      "bg": {
+        "$value": "transparent"
+      },
+      "bg-hover": {
+        "$value": "{theme.state.hover}"
+      },
+      "bg-pressed": {
+        "$value": "{theme.state.pressed}"
+      },
+      "fg": {
+        "$value": "{theme.text.primary}"
+      }
+    },
+    "button.destructive": {
+      "bg": {
+        "$value": "{theme.negative.fill}"
+      },
+      "fg": {
+        "$value": "{theme.negative.on-fill}"
+      }
+    },
+    "button.disabled": {
+      "bg": {
+        "$value": "{theme.state.disabled-fill}"
+      },
+      "fg": {
+        "$value": "{theme.text.disabled}"
+      }
+    },
+    "link": {
+      "fg": {
+        "$value": "{theme.accent.text}"
+      },
+      "fg-visited": {
+        "$value": "{theme.text.secondary}"
+      },
+      "underline": {
+        "$value": "{theme.accent.line}"
+      }
+    },
+    "input": {
+      "bg": {
+        "$value": "{theme.bg.surface}"
+      },
+      "bg-rest-filled": {
+        "$value": "{theme.bg.surface}"
+      },
+      "fg": {
+        "$value": "{theme.text.primary}"
+      },
+      "placeholder": {
+        "$value": "{theme.text.placeholder}"
+      },
+      "border": {
+        "$value": "{theme.border.strong}"
+      },
+      "border-hover": {
+        "$value": "{theme.text.secondary}"
+      },
+      "border-focus": {
+        "$value": "{theme.text.primary}"
+      },
+      "border-invalid": {
+        "$value": "{theme.negative.line}"
+      },
+      "message-invalid": {
+        "$value": "{theme.negative.text}"
+      },
+      "radius": {
+        "$value": "{radius.s}"
+      }
+    },
+    "check": {
+      "box": {
+        "$value": "{theme.border.strong}"
+      },
+      "box-bg": {
+        "$value": "{theme.bg.surface}"
+      },
+      "on-bg": {
+        "$value": "{theme.accent.fill}"
+      },
+      "on-mark": {
+        "$value": "{theme.accent.on}"
+      }
+    },
+    "switch": {
+      "track": {
+        "$value": "{theme.bg.sunken}"
+      },
+      "track-border": {
+        "$value": "{theme.border.strong}"
+      },
+      "thumb": {
+        "$value": "{theme.text.secondary}"
+      },
+      "track-on": {
+        "$value": "{theme.accent.fill}"
+      },
+      "thumb-on": {
+        "$value": "{theme.accent.on}"
+      }
+    },
+    "slider": {
+      "track": {
+        "$value": "{theme.bg.sunken}"
+      },
+      "fill": {
+        "$value": "{theme.accent.fill}"
+      },
+      "tick": {
+        "$value": "{theme.border.strong}"
+      },
+      "thumb": {
+        "$value": "{theme.text.primary}"
+      }
+    },
+    "tabs": {
+      "fg": {
+        "$value": "{theme.text.secondary}"
+      },
+      "fg-current": {
+        "$value": "{theme.text.primary}"
+      },
+      "indicator": {
+        "$value": "{theme.accent.line}"
+      },
+      "rule": {
+        "$value": "{theme.border.subtle}"
+      }
+    },
+    "nav": {
+      "fg": {
+        "$value": "{theme.text.secondary}"
+      },
+      "fg-current": {
+        "$value": "{theme.text.primary}"
+      },
+      "pointer": {
+        "$value": "{theme.accent.fill}"
+      },
+      "bg-hover": {
+        "$value": "{theme.state.hover}"
+      }
+    },
+    "chip": {
+      "bg": {
+        "$value": "{theme.bg.surface}"
+      },
+      "border": {
+        "$value": "{theme.border.strong}"
+      },
+      "fg": {
+        "$value": "{theme.text.primary}"
+      },
+      "bg-on": {
+        "$value": "{theme.state.selected}"
+      },
+      "border-on": {
+        "$value": "{theme.state.selected-line}"
+      }
+    },
+    "badge.neutral": {
+      "bg": {
+        "$value": "{theme.bg.sunken}"
+      },
+      "fg": {
+        "$value": "{theme.text.secondary}"
+      }
+    },
+    "badge.positive": {
+      "bg": {
+        "$value": "{theme.positive.soft}"
+      },
+      "fg": {
+        "$value": "{theme.positive.text}"
+      }
+    },
+    "badge.negative": {
+      "bg": {
+        "$value": "{theme.negative.soft}"
+      },
+      "fg": {
+        "$value": "{theme.negative.text}"
+      }
+    },
+    "badge.caution": {
+      "bg": {
+        "$value": "{theme.caution.soft}"
+      },
+      "fg": {
+        "$value": "{theme.caution.text}"
+      }
+    },
+    "badge.info": {
+      "bg": {
+        "$value": "{theme.info.soft}"
+      },
+      "fg": {
+        "$value": "{theme.info.text}"
+      }
+    },
+    "card": {
+      "bg": {
+        "$value": "{theme.bg.surface}"
+      },
+      "shadow": {
+        "$value": "{theme.elevation.e1}"
+      },
+      "radius": {
+        "$value": "{radius.m}"
+      }
+    },
+    "table": {
+      "header-fg": {
+        "$value": "{theme.text.secondary}"
+      },
+      "header-rule": {
+        "$value": "{theme.border.strong}"
+      },
+      "row-rule": {
+        "$value": "{theme.border.subtle}"
+      },
+      "row-hover": {
+        "$value": "{theme.state.hover}"
+      },
+      "row-selected": {
+        "$value": "{theme.state.selected}"
+      },
+      "row-selected-line": {
+        "$value": "{theme.state.selected-line}"
+      }
+    },
+    "tooltip": {
+      "bg": {
+        "$value": "{theme.bg.inverse}"
+      },
+      "fg": {
+        "$value": "{theme.text.inverse}"
+      }
+    },
+    "menu": {
+      "bg": {
+        "$value": "{theme.bg.raised}"
+      },
+      "shadow": {
+        "$value": "{theme.elevation.e2}"
+      },
+      "item-hover": {
+        "$value": "{theme.state.hover}"
+      },
+      "radius": {
+        "$value": "{radius.m}"
+      }
+    },
+    "dialog": {
+      "bg": {
+        "$value": "{theme.bg.raised}"
+      },
+      "shadow": {
+        "$value": "{theme.elevation.e3}"
+      },
+      "scrim": {
+        "$value": "{theme.bg.scrim}"
+      },
+      "radius": {
+        "$value": "{radius.l}"
+      }
+    },
+    "drawer": {
+      "bg": {
+        "$value": "{theme.bg.raised}"
+      },
+      "shadow": {
+        "$value": "{theme.elevation.e3}"
+      },
+      "scrim": {
+        "$value": "{theme.bg.scrim}"
+      }
+    },
+    "toast": {
+      "bg": {
+        "$value": "{theme.bg.inverse}"
+      },
+      "fg": {
+        "$value": "{theme.text.inverse}"
+      }
+    },
+    "progress": {
+      "track": {
+        "$value": "{theme.bg.sunken}"
+      },
+      "fill": {
+        "$value": "{theme.accent.fill}"
+      },
+      "tick": {
+        "$value": "{theme.border.strong}"
+      }
+    },
+    "skeleton": {
+      "bg": {
+        "$value": "{theme.state.skeleton}"
+      },
+      "glint": {
+        "$value": "{theme.state.skeleton-glint}"
+      }
+    },
+    "focus": {
+      "ring": {
+        "$value": "{theme.focus.ring}"
+      },
+      "halo": {
+        "$value": "{theme.focus.halo}"
+      },
+      "width": {
+        "$value": "{border.focus}"
+      }
+    },
+    "chart": {
+      "axis": {
+        "$value": "{theme.data.axis}"
+      },
+      "grid": {
+        "$value": "{theme.data.grid}"
+      },
+      "label": {
+        "$value": "{theme.data.label}"
+      },
+      "series-1": {
+        "$value": "{theme.data.series-1}"
+      },
+      "series-2": {
+        "$value": "{theme.data.series-2}"
+      },
+      "series-3": {
+        "$value": "{theme.data.series-3}"
+      },
+      "series-4": {
+        "$value": "{theme.data.series-4}"
+      },
+      "series-5": {
+        "$value": "{theme.data.series-5}"
+      },
+      "series-6": {
+        "$value": "{theme.data.series-6}"
+      },
+      "series-7": {
+        "$value": "{theme.data.series-7}"
+      },
+      "series-8": {
+        "$value": "{theme.data.series-8}"
+      }
+    }
+  }
+}
