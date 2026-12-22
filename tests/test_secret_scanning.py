@@ -85,16 +85,20 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
     git(repo, "config", "user.name", "test")
     shutil.copy2(IGNORE, repo / ".gitleaksignore")  # the repository's real dismissals apply
     alnum = string.ascii_letters + string.digits
+    # Generic keys from letters and digits without vowels: Gitleaks drops a generic-api-key match whose value
+    # contains a common word (its stopword list, e.g. "dead", "face"), so random letters made this test fail about
+    # one run in eight. Provider-specific keys (GitHub, AWS) are not word-filtered and keep their real alphabets.
+    wordless = "".join(c for c in string.ascii_letters + string.digits if c.lower() not in "aeiouy")
     # Same file, rule and line numbers as the dismissed findings, in a different commit: still reported.
     lines = [f"# line {i}" for i in range(1, 97)]
-    lines += [f'api_key = "{fake(alnum, 32)}"', "# line 98", f'API_KEY = "{fake(alnum, 32)}"']
+    lines += [f'api_key = "{fake(wordless, 32)}"', "# line 98", f'API_KEY = "{fake(wordless, 32)}"']
     (repo / "tests").mkdir()
     (repo / "tests" / "test_phase5.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
     # And elsewhere, with provider-specific shapes.
     (repo / "settings.py").write_text(
         f'GITHUB_TOKEN = "ghp_{fake(alnum, 36)}"\n'
         f'AWS_ACCESS_KEY_ID = "AKIA{fake(string.ascii_uppercase + "234567", 16)}"\n'
-        f'hunter_api_key = "{fake("0123456789abcdef", 40)}"\n', encoding="utf-8")
+        f'hunter_api_key = "{fake(wordless, 40)}"\n', encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "planted test credentials")
     code, findings = scan(binary, repo, tmp_path)
