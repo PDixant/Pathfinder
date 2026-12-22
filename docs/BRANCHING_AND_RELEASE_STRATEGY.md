@@ -47,7 +47,7 @@ It never merges the pull request, never pushes to `main` or `prod-beta`, and nev
 
 **Merge a sync with "Create a merge commit".** After a squash or rebase, Git no longer knows that `prod-beta` has those changes, and they come back as conflicts.
 
-**A conflict** pushes nothing and picks no side. The run turns red, and one issue lists the files and both commits. Whoever last changed those files on `prod-beta` fixes them by hand.
+**A conflict** pushes nothing and picks no side. The run turns red, and one issue lists the files and both commits. Whoever last changed those files on `prod-beta` fixes them by hand. `jobwatcher/ui_dist` is built from `ui/`: rebuild it with `npm run build` instead of editing it. Tests check that it matches.
 
 ### By hand
 

@@ -18,6 +18,7 @@ SOURCE, TARGET = "main", "prod-beta"
 BRANCH = "sync/main-to-prod-beta-auto"
 ISSUE_TITLE = "main does not merge cleanly into prod-beta"
 CHECKS = "tests.yml"
+BUILT = "jobwatcher/ui_dist/"  # made from ui/, so a conflict there is rebuilt, not edited
 TRIES = 3
 
 
@@ -83,11 +84,13 @@ def open_pull():
 
 def describe(main, beta, conflicts=()):
     """Text for the pull request or issue. Only file names and commits: this repository is public."""
-    names = "\n".join(f"- `{re.sub(r'[`\r\n]', '?', f)}`" for f in conflicts[:50])
+    names = "\n".join("- `" + re.sub(r"[`\r\n]", "?", f) + "`" for f in conflicts[:50])
     head = f"| | Commit |\n|---|---|\n| `{SOURCE}` | {main} |\n| `{TARGET}` | {beta} |\n\n"
     by_hand = (f"```bash\ngit fetch origin\ngit switch -c {BRANCH} origin/{TARGET}\ngit merge --no-ff origin/{SOURCE}\n"
                f"# fix the files, run the tests, then:\ngit commit\ngit push origin {BRANCH}\n```\n\n"
                f"Then open a pull request into `{TARGET}`. Use **Create a merge commit**. Don't squash or rebase.")
+    if any(f.startswith(BUILT) for f in conflicts):
+        names += f"\n\n`{BUILT}` is built from `ui/`. Fix the files in `ui/` first, then rebuild it: `cd ui && npm ci && npm run build`."
     if conflicts:
         return (f"The latest `{SOURCE}` changes the same lines as `{TARGET}`. Nothing was pushed, and no side was chosen.\n\n{head}**Files**\n\n{names}\n\n"
                 f"**Who:** whoever last changed these files on `{TARGET}`.\n\n**Fix it by hand**\n\n{by_hand}\n\nThe next sync keeps your fixes and closes this issue.")

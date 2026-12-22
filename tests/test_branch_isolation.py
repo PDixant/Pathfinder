@@ -228,6 +228,10 @@ def test_file_names_cannot_break_out_of_the_report(world):
     assert "- `x??# @everyone`" in text
 
 
+def test_a_conflict_in_the_built_interface_says_to_rebuild_it(world):
+    assert "npm run build" in world.sync.describe("a" * 40, "b" * 40, ["jobwatcher/ui_dist/assets/app.js"])
+
+
 # ---------------------------------------------------------------- the way back is closed
 def guard(world, head, base="main"):
     git(world.dev, "fetch", "-q", "origin")
