@@ -1,11 +1,11 @@
 # Lean checks on pull requests (only jobs touched by the diff).
 # Python/test PRs also run Windows so main-only flakes are caught before merge.
-# Full matrix on main, workflow changes, and manual workflow_dispatch.
+# Full matrix on main and prod-beta, workflow changes, and manual workflow_dispatch (which the prod-beta sync uses).
 name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, prod-beta]
   workflow_dispatch:
     inputs:
       full:
@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           full=false
-          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+          if [[ "${{ github.event_name }}" == "push" ]]; then
             full=true
           fi
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.full }}" == "true" ]]; then
@@ -380,11 +380,29 @@ jobs:
           npm ci
           npm audit --omit=dev --audit-level=high
 
+  # Beta work reaches main only by a decision, never by an ordinary pull request. See docs/BRANCHING_AND_RELEASE_STRATEGY.md
+  beta-stays-out:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No beta work in a pull request into main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git show "$BASE:.github/scripts/keep_beta_out.py" > "$RUNNER_TEMP/keep_beta_out.py" || cp .github/scripts/keep_beta_out.py "$RUNNER_TEMP/"
+          python3 "$RUNNER_TEMP/keep_beta_out.py" "$BASE" "$HEAD"
+
   # One name that is always there, so branch protection can require it. The other jobs cannot be required one by one:
   # a job that isn't needed for a change is skipped before its matrix names exist, and GitHub would wait for them forever.
   # tests/test_ci_gate.py checks that every job is listed here.
   all-checks:
-    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, secrets, dependencies]
+    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, secrets, dependencies, beta-stays-out]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -395,7 +413,7 @@ jobs:
         run: |
           import json, os, sys
           results = {name: job["result"] for name, job in json.loads(os.environ["NEEDS"]).items()}
-          always = {"changes", "secrets", "dependencies"}
+          always = {"changes", "secrets", "dependencies", "beta-stays-out"}
           bad = {name: result for name, result in results.items() if result != "success" and (result != "skipped" or name in always)}
           print("\n".join(f"{result:10} {name}" for name, result in results.items()))
           sys.exit(f"Not passed: {', '.join(bad)}" if bad or not always <= results.keys() else 0)
