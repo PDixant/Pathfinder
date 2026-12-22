@@ -63,12 +63,15 @@ def fake(alphabet, n):
     return "".join(secrets.choice(alphabet) for _ in range(n))
 
 
-def scan(binary, repo, tmp_path, ignore=None):
+def scan(binary, repo, tmp_path, ignore=None, head_only=False):
     report = tmp_path / "report.json"
     # The dismissals come only from the file named here (or the scanned folder): never the working folder.
-    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(ignore or repo), "--redact",
-                           "--no-banner", "--exit-code", "2", "--report-format", "json", "--report-path", str(report)],
-                          capture_output=True, text=True, timeout=300, cwd=repo)
+    # head_only: the history of the checked-out commit. Gitleaks' default (--all) also reads every other fetched
+    # branch, so an unmerged branch elsewhere in the repository could fail this commit's check.
+    history = ["--log-opts", "--full-history HEAD"] if head_only else []
+    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(ignore or repo),
+                           *history, "--redact", "--no-banner", "--exit-code", "2", "--report-format", "json",
+                           "--report-path", str(report)], capture_output=True, text=True, timeout=300, cwd=repo)
     return done.returncode, json.loads(report.read_text(encoding="utf-8") or "[]")
 
 
@@ -110,19 +113,19 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
     assert "github-pat" in rules and "aws-access-token" in rules and "generic-api-key" in rules
 
 
-def test_this_repository_history_is_clean_with_only_the_two_dismissals(tmp_path):
+def test_this_commits_history_is_clean_with_only_the_two_dismissals(tmp_path):
     binary = gitleaks()
     shallow = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--is-shallow-repository"],
                              capture_output=True, text=True)
     if shallow.stdout.strip() != "false":
         pytest.skip("needs the full history (fetch-depth: 0)")
-    code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE)
+    code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE, head_only=True)
     assert code == 0 and findings == []
     # Without the dismissals (a shared clone with no .gitleaksignore) the same scan reports exactly those two
     # findings and nothing else.
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(ROOT), str(clone)], check=True,
                    capture_output=True, timeout=300)
-    code, findings = scan(binary, clone, tmp_path)
+    code, findings = scan(binary, clone, tmp_path, head_only=True)
     assert code == 2 and {f["Fingerprint"] for f in findings} >= DISMISSED
     assert {f["Fingerprint"] for f in findings} == DISMISSED
