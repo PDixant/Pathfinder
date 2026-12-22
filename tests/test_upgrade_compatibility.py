@@ -92,6 +92,6 @@ def test_previous_updater_still_rejects_unsafe_or_private_paths(legacy):
     for name in (".gitleaksignore", "my_settings.toml", "jobwatcher/.env",
                  "docs/private.db", "ui/node_modules/example.js"):
         assert not legacy["source_file"](name)
-    assert legacy["source_file"](".github/gitleaks-fingerprints.txt")
+    assert legacy["source_file"](".github/gitleaks/false-positives.gitleaksignore")
     with pytest.raises(legacy["ArchiveProblem"]):
         legacy["safe_name"]("../outside.txt")

@@ -179,6 +179,42 @@ jobs:
       - name: Tray tests on the real framework
         run: python -m pytest -v --tb=short tests/test_tray_native.py tests/test_tray.py
 
+  upgrade-from-published:
+    # A real upgrade, no mocks: a disposable v1.10.0 install (its own installer, so pystray and Pillow), updated to this
+    # commit by v1.10.0's own Update and restart code while it has Pillow loaded and postings.db open, then finished by
+    # this version's start-up maintenance. Synthetic data only. See install/validation/upgrade_from_published.py.
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        variant: [git, download]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Upgrade v1.10.0 to this commit with v1.10.0's own Update
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: python install/validation/upgrade_from_published.py --candidate "${{ env.CANDIDATE }}" --branch "${{ env.BRANCH }}" --variant ${{ matrix.variant }} --work "${{ runner.temp }}/upgrade" --report "${{ runner.temp }}/upgrade-report.json"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-report-${{ matrix.os }}-${{ matrix.variant }}
+          path: ${{ runner.temp }}/upgrade-report.json
+          if-no-files-found: ignore
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
@@ -292,19 +328,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # Existing released source updaters reject new root-level files. Materialize the
-      # scanner's default ignore file only in CI; the tracked list lives at an allowed path.
-      - name: Prepare exact historical Gitleaks fingerprints
+      # The reviewed false positives live under .github/ because a tracked root file outside the published
+      # updater's allow-list would make every older copy refuse the update (tests/test_published_updater.py).
+      # Gitleaks reads .gitleaksignore from the repository root, so the job copies it there; the copy is not tracked.
+      - name: Exact Gitleaks dismissals
         run: |
           test ! -e .gitleaksignore
-          cp .github/gitleaks-fingerprints.txt .gitleaksignore
+          cp .github/gitleaks/false-positives.gitleaksignore .gitleaksignore
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Remove temporary scanner file
+      - name: Remove the temporary root copy
         if: always()
         run: rm -f .gitleaksignore
-      # The tracked fingerprints stay exact, and new credentials are still caught.
+      # The dismissals in .gitleaksignore stay exact, and new credentials are still caught (tests/test_secret_scanning.py).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -317,7 +354,7 @@ jobs:
           echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks" && tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks" gitleaks
           python -m pip install --disable-pip-version-check -q pytest
-          PATH="$RUNNER_TEMP/gitleaks:$PATH" python -m pytest -q -p no:cacheprovider tests/test_secret_scanning.py tests/test_upgrade_compatibility.py
+          PATH="$RUNNER_TEMP/gitleaks:$PATH" python -m pytest -q -p no:cacheprovider tests/test_secret_scanning.py tests/test_published_updater.py
 
   dependencies:
     runs-on: ubuntu-latest

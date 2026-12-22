@@ -1,4 +1,4 @@
-"""Secret scanning stays strict: the reviewed fingerprint list dismisses only two exact historical findings, and Gitleaks still
+"""Secret scanning stays strict: .gitleaksignore dismisses only two exact historical findings, and Gitleaks still
 catches realistic credentials added anywhere else, including in the same file, rule and line numbers.
 
 The credentials below are generated when the test runs and live only in a throwaway Git repository, so nothing
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-IGNORE = ROOT / ".github" / "gitleaks-fingerprints.txt"
+IGNORE = ROOT / ".github" / "gitleaks" / "false-positives.gitleaksignore"
 DISMISSED = {
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:97",
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:99",
@@ -44,6 +44,8 @@ def test_every_dismissal_is_one_exact_finding():
 def test_there_is_no_allowlist_config_that_could_hide_paths_rules_or_commits():
     for name in (".gitleaks.toml", "gitleaks.toml"):
         assert not (ROOT / name).exists()
+    tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", ".gitleaksignore"], capture_output=True, text=True)
+    assert tracked.stdout.strip() == ""  # the CI job copies the reviewed list to the root; it is never tracked there
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "GITLEAKS_CONFIG" not in workflow and "--no-git" not in workflow and "log-opts" not in workflow
 
@@ -61,12 +63,15 @@ def fake(alphabet, n):
     return "".join(secrets.choice(alphabet) for _ in range(n))
 
 
-def scan(binary, repo, tmp_path, *, ignore=None):
+def scan(binary, repo, tmp_path, ignore=None, head_only=False):
     report = tmp_path / "report.json"
-    # Use the reviewed file explicitly, or the scanned repository only for the no-dismissals control.
-    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(ignore if ignore is not None else repo), "--redact",
-                           "--no-banner", "--exit-code", "2", "--report-format", "json", "--report-path", str(report)],
-                          capture_output=True, text=True, timeout=300, cwd=repo)
+    # The dismissals come only from the file named here (or the scanned folder): never the working folder.
+    # head_only: the history of the checked-out commit. Gitleaks' default (--all) also reads every other fetched
+    # branch, so an unmerged branch elsewhere in the repository could fail this commit's check.
+    history = ["--log-opts", "--full-history HEAD"] if head_only else []
+    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(ignore or repo),
+                           *history, "--redact", "--no-banner", "--exit-code", "2", "--report-format", "json",
+                           "--report-path", str(report)], capture_output=True, text=True, timeout=300, cwd=repo)
     return done.returncode, json.loads(report.read_text(encoding="utf-8") or "[]")
 
 
@@ -81,22 +86,25 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
     git(repo, "init", "-q")
     git(repo, "config", "user.email", "test@example.invalid")
     git(repo, "config", "user.name", "test")
-    ignore = repo / "gitleaks-fingerprints.txt"
-    shutil.copy2(IGNORE, ignore)  # the same reviewed dismissals apply
+    shutil.copy2(IGNORE, repo / ".gitleaksignore")  # the repository's real dismissals apply
     alnum = string.ascii_letters + string.digits
+    # Generic keys from letters and digits without vowels: Gitleaks drops a generic-api-key match whose value
+    # contains a common word (its stopword list, e.g. "dead", "face"), so random letters made this test fail about
+    # one run in eight. Provider-specific keys (GitHub, AWS) are not word-filtered and keep their real alphabets.
+    wordless = "".join(c for c in string.ascii_letters + string.digits if c.lower() not in "aeiouy")
     # Same file, rule and line numbers as the dismissed findings, in a different commit: still reported.
     lines = [f"# line {i}" for i in range(1, 97)]
-    lines += [f'api_key = "{fake(alnum, 32)}"', "# line 98", f'API_KEY = "{fake(alnum, 32)}"']
+    lines += [f'api_key = "{fake(wordless, 32)}"', "# line 98", f'API_KEY = "{fake(wordless, 32)}"']
     (repo / "tests").mkdir()
     (repo / "tests" / "test_phase5.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
     # And elsewhere, with provider-specific shapes.
     (repo / "settings.py").write_text(
         f'GITHUB_TOKEN = "ghp_{fake(alnum, 36)}"\n'
         f'AWS_ACCESS_KEY_ID = "AKIA{fake(string.ascii_uppercase + "234567", 16)}"\n'
-        f'hunter_api_key = "{fake("0123456789abcdef", 40)}"\n', encoding="utf-8")
+        f'hunter_api_key = "{fake(wordless, 40)}"\n', encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "planted test credentials")
-    code, findings = scan(binary, repo, tmp_path, ignore=ignore)
+    code, findings = scan(binary, repo, tmp_path)
     assert code == 2, "gitleaks must fail the scan"
     found = {(f["File"], f["RuleID"], f["StartLine"]) for f in findings}
     assert ("tests/test_phase5.py", "generic-api-key", 97) in found
@@ -105,19 +113,19 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
     assert "github-pat" in rules and "aws-access-token" in rules and "generic-api-key" in rules
 
 
-def test_this_repository_history_is_clean_with_only_the_two_dismissals(tmp_path):
+def test_this_commits_history_is_clean_with_only_the_two_dismissals(tmp_path):
     binary = gitleaks()
     shallow = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--is-shallow-repository"],
                              capture_output=True, text=True)
     if shallow.stdout.strip() != "false":
         pytest.skip("needs the full history (fetch-depth: 0)")
-    code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE)
+    code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE, head_only=True)
     assert code == 0 and findings == []
     # Without the dismissals (a shared clone with no .gitleaksignore) the same scan reports exactly those two
     # findings and nothing else.
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(ROOT), str(clone)], check=True,
                    capture_output=True, timeout=300)
-    code, findings = scan(binary, clone, tmp_path)
+    code, findings = scan(binary, clone, tmp_path, head_only=True)
     assert code == 2 and {f["Fingerprint"] for f in findings} >= DISMISSED
     assert {f["Fingerprint"] for f in findings} == DISMISSED
