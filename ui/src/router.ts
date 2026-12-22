@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 
-/** The four places (Dec 2026 redesign) plus the footer. Older names still parse and are redirected by canonical(). */
-export type Place = "jobs" | "applications" | "companies" | "setup" | "settings" | "how";
-type Legacy = "dashboard" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "analytics" | "activity";
+/** The places in the sidebar (Dec 2026 redesign; Analytics is its own place again) plus the footer. Older names still parse and are redirected by canonical(). */
+export type Place = "jobs" | "applications" | "analytics" | "companies" | "setup" | "settings" | "how";
+type Legacy = "dashboard" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "activity";
 export type Screen = Place | Legacy;
-const SCREENS: Screen[] = ["jobs", "applications", "companies", "setup", "settings", "how",
-  "dashboard", "applied", "postings", "google", "close", "pipeline", "outreach", "analytics", "activity"];
+const SCREENS: Screen[] = ["jobs", "applications", "analytics", "companies", "setup", "settings", "how",
+  "dashboard", "applied", "postings", "google", "close", "pipeline", "outreach", "activity"];
 
 export type Route = { screen: Place; params: URLSearchParams };
 
@@ -27,7 +27,6 @@ export function canonical(screen: Screen, params: URLSearchParams): Route {
     case "postings": return to("jobs", { view: "all" });
     case "google": return to("companies", { tab: "searches" });
     case "activity": return to("companies", { tab: "activity" });
-    case "analytics": return to("applications", { view: "stats" });
     case "outreach": return to("applications", { view: "outreach" });
     case "applied": return to("applications", { view: "list" });
     case "pipeline": {
@@ -44,6 +43,7 @@ export function canonical(screen: Screen, params: URLSearchParams): Route {
       return to("settings");
     }
     case "applications": {
+      if (p.get("view") === "stats") return to("analytics", {}, ["view"]); // it was an Applications tab in 1.10.0
       // A4: List first, then whichever of List and Board you used last.
       if (!p.get("view") && !p.get("group")) {
         let last = "list";

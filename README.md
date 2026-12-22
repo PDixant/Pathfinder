@@ -57,7 +57,7 @@ Revisit **Interested** roles, track applications in **List** or **Board**, and c
 </tr>
 </table>
 
-Use **Settings** in the sidebar footer for connections, schedules, alerts and themes. Open **Help** to report a problem.
+Use **Settings** in the sidebar footer for connections, schedules, alerts and themes. Open **Help** to report a problem or check for updates. **Suggest a feature** and **Support Pathfinder** are below it.
 
 <details>
 <summary><strong>Where did Today, Pipeline and Analytics go?</strong></summary>
@@ -69,9 +69,9 @@ Older links redirect automatically. Jobs is now the starting view.
 | Today | Jobs |
 | Found on Google | Companies → Searches |
 | Pipeline | Applications → Board |
-| Analytics | Applications → Stats |
+| Analytics | Analytics, in the sidebar |
 
-**Stats** counts recorded applications even after they move to an interview, offer or rejection.
+**Analytics** counts recorded applications even after they move to an interview, offer or rejection.
 
 </details>
 

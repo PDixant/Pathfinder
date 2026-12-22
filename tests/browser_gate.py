@@ -10,9 +10,9 @@ from browser_fixture import CLOSED, KEY, OLDER, TITLE
 from ui_gates import contrast_ratio, filter_contract, status_contract
 pytest_plugins = ("browser_fixture",)
 SIZES = {"phone": (390, 844), "desktop": (1366, 800)}
-# Dec 2026 redesign: four places plus Settings and Help. Outreach and Stats are Applications views; Found on Google
+# Five places plus Settings and Help. Analytics is a place; Outreach is an Applications view; Found on Google
 # is Companies › Searches and the run log Companies › Activity; All saved postings is a Jobs view.
-SCREENS = ("Jobs", "Companies", "Applications", "Search setup", "Settings")
+SCREENS = ("Jobs", "Companies", "Applications", "Analytics", "Search setup", "Settings")
 
 
 def _nav(page, name):
@@ -25,8 +25,10 @@ def _companies_tab(page, name):
 
 def _open(page, where):
     """Old places, reached the new way."""
-    place, view = {"Outreach": ("Applications", "Outreach"), "Stats": ("Applications", "(Search and application stats|Stats)"),
-                   "Run log": ("Companies", "Activity"), "Found on Google": ("Companies", "Searches"),
+    if where == "Stats":
+        _nav(page, "Analytics").click()
+        return
+    place, view = {"Outreach": ("Applications", "Outreach"), "Run log": ("Companies", "Activity"), "Found on Google": ("Companies", "Searches"),
                    "All saved postings": ("Jobs", "Everything")}[where]
     _nav(page, place).click()
     if place == "Applications":
@@ -96,8 +98,8 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     expect(page.get_by_text("No runs yet. Check Search setup and your resume, then press Run now. The first check reads every watched company.", exact=True)).to_be_visible()
     nav = page.get_by_role("complementary", name="Sidebar")
     places = page.get_by_role("navigation", name="Places").get_by_role("button")
-    expect(places).to_have_count(4)
-    assert [b.inner_text().split("\n")[0].strip() for b in places.all()] == ["Jobs", "Applications", "Companies", "Search setup"]
+    expect(places).to_have_count(5)
+    assert [b.inner_text().split("\n")[0].strip() for b in places.all()] == ["Jobs", "Applications", "Analytics", "Companies", "Search setup"]
     expect(page.get_by_role("navigation", name="System").get_by_role("button", name="Settings")).to_be_visible()
     expect(nav.get_by_role("button", name="Report a problem", exact=True)).to_have_count(0)
     help = page.get_by_role("button", name="Help")
@@ -106,8 +108,9 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     menu = page.get_by_role("menu", name="Help")
     expect(menu.get_by_role("menuitem", name="How Pathfinder works")).to_be_visible()
     expect(menu.get_by_role("menuitem", name="Report a problem")).to_be_visible()
-    expect(menu.get_by_role("menuitem", name="Suggest a feature")).to_be_visible()
-    expect(menu.get_by_role("menuitem", name="Support Pathfinder")).to_be_visible()
+    expect(menu.get_by_role("menuitem", name="Check for updates")).to_be_visible()
+    # Suggest and Support are sidebar items of their own, not in the menu.
+    expect(menu.get_by_role("menuitem", name=re.compile("Suggest a feature|Support Pathfinder"))).to_have_count(0)
     menu.get_by_role("menuitem", name="Report a problem").click()
     report = page.get_by_role("dialog", name="Report a problem")
     expect(report).to_be_visible()
@@ -121,6 +124,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
+        "Analytics": page.get_by_role("heading", name="Matches found", exact=True),
         "Search setup": page.get_by_role("textbox", name="Job titles", exact=True),
     }
 
@@ -1015,12 +1019,13 @@ def test_old_addresses_redirect_to_the_four_places(apps, pages):
         "#/pipeline": "#/applications?view=board", "#/pipeline?view=board": "#/applications?view=board",
         "#/pipeline?view=list": "#/applications?view=list", "#/applied": "#/applications?view=list",
         "#/pipeline?view=followups": "#/applications?view=list&group=needs-you",
-        "#/outreach?c=Maple": "#/applications?c=Maple&view=outreach", "#/analytics": "#/applications?view=stats",
+        "#/outreach?c=Maple": "#/applications?c=Maple&view=outreach", "#/analytics": "#/analytics",
+        "#/applications?view=stats": "#/analytics",
         "#/settings?tab=jobs": "#/setup", "#/settings?tab=keys": "#/settings?tab=connections&section=sec-keys",
         "#/settings?tab=claude": "#/settings?tab=connections&section=sec-claude", "#/settings?tab=appearance": "#/settings?tab=appearance",
         "#/how": "#/how",
     }
-    place = {"jobs": "Jobs", "applications": "Applications", "companies": "Companies", "setup": "Search setup",
+    place = {"jobs": "Jobs", "applications": "Applications", "analytics": "Analytics", "companies": "Companies", "setup": "Search setup",
              "settings": "Settings"}
     for old, new in cases.items():
         page.evaluate("h => { location.hash = h }", old)
@@ -1052,7 +1057,7 @@ def test_sidebar_and_section_navigation(apps, pages, theme):
             "icons => icons.map(i => {const r = i.getBoundingClientRect(); return r.x + r.width / 2})")
         assert len(centers) >= 7 and max(centers) - min(centers) <= 1, centers
         help_button.press("Enter")
-        expect(page.get_by_role("menuitem", name=re.compile("What's new"))).to_be_visible()
+        expect(page.get_by_role("menuitem", name=re.compile("Check for updates"))).to_be_visible()
         page.keyboard.press("Escape")
         expect(help_button).to_be_focused()
         page.locator(".nav-rail-toggle").click()
@@ -1541,6 +1546,32 @@ def test_settings_is_one_grouped_list(apps, pages):
     page.set_viewport_size({"width": 1000, "height": 700})
     expect(nav.locator(".settings-nav-sections")).to_be_hidden()
     expect(nav.get_by_role("link", name=re.compile("^Updates"))).to_be_in_viewport()
+
+
+def test_suggest_support_and_update_check_are_one_press_away(apps, pages):
+    """Suggest a feature and Support Pathfinder sit in the sidebar foot; Check for updates in Help asks GitHub again."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    foot = page.get_by_role("navigation", name="System")
+    support = foot.get_by_role("link", name=re.compile("^Support Pathfinder"))
+    expect(support).to_have_attribute("href", re.compile("^https://github.com/sponsors/"))
+    suggest = foot.get_by_role("button", name="Suggest a feature")
+    suggest.click()
+    dialog = page.get_by_role("dialog", name="Suggest a feature")
+    expect(dialog.get_by_label("The idea, in a few words")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(suggest).to_be_focused()
+    _nav(page, "Help").click()
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/update" and "force=true" in r.url):
+        page.get_by_role("menuitem", name="Check for updates").click()
+    expect(page.get_by_role("heading", name="Updates", exact=True)).to_be_visible()
+    expect(page.get_by_text("You have the latest version.")).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    for item in foot.locator(".nav-item").all():  # the foot wraps on a phone instead of running past the edge
+        box = item.bounding_box()
+        assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390, (item.inner_text(), box)
 
 
 def test_keyboard_shortcuts_from_help_and_question_mark(apps, pages):
@@ -2056,7 +2087,7 @@ def test_counts_charts_and_the_details_panel_explain_themselves_without_hover(ap
     if "," in (label or ""):
         expect(tip).to_be_visible()
         assert tip.inner_text() in label
-    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    page.evaluate("h => { location.hash = h }", "#/analytics")
     toggle = page.get_by_role("button", name="Show the numbers").first
     toggle.wait_for()
     table = page.locator(f'#{toggle.get_attribute("aria-controls")}'.replace(":", "\\:"))
@@ -2262,7 +2293,7 @@ def test_stats_say_no_runs_yet_and_recover_from_a_failed_read(apps, pages):
     page.route(re.compile(r".*/api/analytics\?.*"), no_runs)
     _fail(page, re.compile(r".*/api/analytics\?.*"))  # registered last, so it answers first, twice
     app.open(page)
-    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    page.evaluate("h => { location.hash = h }", "#/analytics")
     note = page.locator(".error-note").filter(has_text="Fixture: read failed")
     expect(note).to_be_visible(timeout=15000)
     expect(page.get_by_text("Working out your charts")).to_have_count(0)

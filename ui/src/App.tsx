@@ -6,7 +6,7 @@ import { APP_NAME, AUTHOR, REPO_URL } from "./brand";
 import { Welcome } from "./components/Welcome";
 import { RunControls } from "./components/RunControls";
 import { UpdateBeforeRun, UpdateNotice, WhatsNew } from "./components/Update";
-import { HelpButton } from "./components/Feedback";
+import { HelpButton, SuggestButton, SupportLink } from "./components/Feedback";
 import { applyPaint, applyTheme, currentPaint, onPaintChange, type PaintChoice, type ThemeChoice } from "./theme";
 import { n } from "./format";
 import { connect, dismissToast, holdToast, onLiveRefresh, releaseToast, setRun, useLive, type RefreshKind } from "./live";
@@ -26,7 +26,7 @@ import { Pipeline, usePipeline } from "./screens/Pipeline";
 
 // One paint per screen. Structural is the default; the application journey wears Nori; Settings is ink.
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
-const PAINT: Partial<Record<Place, string>> = { applications: "nori", settings: "sumi", setup: "sumi" };
+const PAINT: Partial<Record<Place, string>> = { applications: "nori", analytics: "nori", settings: "sumi", setup: "sumi" };
 
 /** A place in the sidebar (08 §7 nav item): a number, a dot, or a warning count, each with an accessible name. */
 type NavItem = { screen: Place; label: string; icon: string; count?: number; dot?: boolean; warn?: number; badgeLabel?: string };
@@ -143,6 +143,7 @@ export function App() {
     { screen: "jobs", label: NAV.jobs, icon: "jobs", count: jobs.count, dot: jobs.dot, badgeLabel: jobs.label },
     { screen: "applications", label: NAV.applications, icon: "applications", count: needsYou || undefined,
       badgeLabel: needsYou ? `${needsYou} need you` : undefined },
+    { screen: "analytics", label: NAV.analytics, icon: "analytics" },
     { screen: "companies", label: NAV.companies, icon: "companies", warn: issues || undefined,
       badgeLabel: issues ? `${issues} could not be read` : undefined },
     { screen: "setup", label: NAV.setup, icon: "setup" },
@@ -220,16 +221,23 @@ export function App() {
           )}
           {meta.data?.code_changed && <RestartNotice canRestart={Boolean(meta.data.can_restart)} />}
           {route.screen === "jobs" && (view === "all" ? <PostingsScreen /> : <JobsScreen view={view === "close" ? "close" : view === "skipped" ? "skipped" : "jobs"} />)}
-          {route.screen === "applications" && (view === "outreach" || view === "stats" ? (
+          {route.screen === "applications" && (view === "outreach" ? (
             <>
               <header className="page-head with-tabs">
                 <h1>{NAV.applications}</h1>
                 <ApplicationsTabs view={view} />
               </header>
               <hr className="character" style={{ marginBottom: 32 }} />
-              {view === "outreach" ? <Outreach embedded /> : <StatsScreen view="analytics" />}
+              <Outreach embedded />
             </>
           ) : <Pipeline />)}
+          {route.screen === "analytics" && (
+            <>
+              <header className="page-head"><h1>{NAV.analytics}</h1></header>
+              <hr className="character" style={{ marginBottom: 32 }} />
+              <StatsScreen view="analytics" />
+            </>
+          )}
           {route.screen === "companies" && <CompaniesPlace tab={companiesTab} />}
           {(route.screen === "settings" || route.screen === "setup") && <Settings place={route.screen} />}
           {route.screen === "how" && <HowPathfinderWorks />}
@@ -279,7 +287,7 @@ function CompaniesPlace({ tab }: { tab: CompaniesTab }) {
   );
 }
 
-/** Four places, then Settings and Help at the foot. In the rail each item is an icon with a tooltip;
+/** The places, then Settings, Help, Suggest a feature and Support Pathfinder at the foot. In the rail each item is an icon with a tooltip;
  *  its accessible name always carries the label and the badge. */
 /** The sidebar scrolls, so its tip is fixed to the window and placed beside the item it explains. */
 function placeTip(e: React.SyntheticEvent<HTMLElement>) {
@@ -313,6 +321,8 @@ function SideNav({ places, footer, screen, rail }: { places: NavItem[]; footer: 
       <nav className="nav nav-footer" aria-label="System">
         {footer.map(item)}
         <HelpButton inNav active={screen === "how"} rail={rail} />
+        <SuggestButton rail={rail} />
+        <SupportLink rail={rail} />
         <button type="button" className="nav-item nav-rail-toggle" aria-pressed={railIsChosen()}
           aria-label={railIsChosen() ? "Show labels" : "Icons only"} title={railIsChosen() ? "Show labels" : "Icons only"}
           onClick={() => setRailChosen(!railIsChosen())}>

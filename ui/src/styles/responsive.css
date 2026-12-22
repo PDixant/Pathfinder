@@ -67,6 +67,7 @@
   .sidenav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: var(--s3) var(--s5); border-right: 0; border-bottom: 1px solid var(--line-hair); }
   .brand { height: 40px; padding: 0; }
   .nav { flex-direction: row; flex-wrap: wrap; margin: 0; }
+  .nav-footer { flex: 1 1 100%; } /* wraps like the places above it, so no item runs past the edge */
   .nav-label, .sidenav-foot { display: none; }
   .nav-item.is-active { background: var(--paint-soft); }
   .offline-note { margin-top: 0; padding-top: 0; }
