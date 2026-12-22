@@ -29,3 +29,47 @@ export function chartShare(part: number, whole: number): string | null {
   const pct = Math.round(part / whole * 1000) / 10;
   return `${pct}%`;
 }
+
+/** Calendar dates are local dates, not UTC instants. Parse at local noon to avoid day drift. */
+export function chartDay(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + "T12:00:00" : iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+type DailyValue = { key: string; value: number | null; good?: number; current?: boolean };
+export type WeeklyValue = DailyValue & { name: string; tick: string; partial: boolean };
+
+/** Group consecutive local calendar dates into Monday–Sunday sums.
+ * UTC is used only for calendar arithmetic on ISO dates, never for display.
+ * A bucket with any unknown/invalid observation stays unknown rather than undercounting.
+ */
+export function weeklySums(items: DailyValue[]): WeeklyValue[] | null {
+  const buckets = new Map<string, DailyValue[]>();
+  let previous: number | undefined;
+  const hasGood = items.some(x => x.good !== undefined);
+  for (const item of items) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(item.key)) return null;
+    const date = new Date(item.key + "T00:00:00Z");
+    const time = date.getTime();
+    if (!Number.isFinite(time) || date.toISOString().slice(0, 10) !== item.key ||
+        (previous !== undefined && time - previous !== 86400000)) return null;
+    previous = time;
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+    const monday = date.toISOString().slice(0, 10);
+    const bucket = buckets.get(monday) ?? [];
+    bucket.push(item);
+    buckets.set(monday, bucket);
+  }
+  return [...buckets].map(([key, bucket]) => {
+    const current = bucket.some(x => x.current);
+    const partial = bucket.length < 7 || current;
+    const valid = bucket.every(x => validObservation(x.value, x.good) && (!hasGood || validCount(x.good)));
+    const total = valid ? bucket.reduce((sum, x) => sum + (x.value as number), 0) : null;
+    const good = valid && hasGood ? bucket.reduce((sum, x) => sum + (x.good as number), 0) : undefined;
+    const available = validCount(total) && (!hasGood || validObservation(total, good));
+    const first = bucket[0].key, last = bucket[bucket.length - 1].key;
+    return { key, name: first + " – " + last, tick: chartDay(first), value: available ? total : null,
+      good: available ? good : undefined, current, partial };
+  });
+}

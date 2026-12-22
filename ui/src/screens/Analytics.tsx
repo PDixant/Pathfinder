@@ -5,7 +5,8 @@ import { Empty, ErrorNote, StatTile } from "../components/bits";
 import { useRunActions } from "../components/RunControls";
 import { TableSkeleton } from "../components/Table";
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
-import { day, n, when } from "../format";
+import { n, when } from "../format";
+import { chartDay as day } from "../components/charts/chart-data";
 import { go } from "../router";
 import { usePipeline } from "./Pipeline";
 import { TimeSeriesChart as Columns } from "../components/charts/TimeSeriesChart";
@@ -87,7 +88,7 @@ export function Analytics() {
         <>
           <div className="an-tiles">
             {/* R2 16: matches, applications, replies and follow-ups. Good or Strong rides on Open matches; postings
-                opened stay in the funnel and in Your usage. Every number comes from the tracker; none are estimated. */}
+                opened stay in the activity counts and in Your usage. Every number comes from the tracker; none are estimated. */}
             <Tile label="Open matches" value={d.totals.open_matches} ratio={[`${n(d.totals.good)} Good or Strong`, ratioOf(d.totals.good, d.totals.open_matches, "of open")].filter(Boolean).join(", ")} />
             {/* P-09: every application record, repeat postings included, the same number as the Board */}
             <Tile label="Applied" value={d.totals.applied} ratio="every posting you applied to" />
@@ -101,7 +102,7 @@ export function Analytics() {
             <Card title={`New matches a day, last ${span} days`} wide>
               <Columns items={d.matches_by_day.map((x) => ({ key: x.day, value: x.value, good: x.good,
                 current: x.day === d.days[d.days.length - 1], tip: <><strong>{n(x.value)} new {x.value === 1 ? "match" : "matches"}</strong>{day(x.day)}: {n(x.good)} Good or Strong</> }))}
-                first={day(d.days[0])} last="Today" label="New matches a day" />
+                daily unit="matches" first={day(d.days[0])} last="Today" label="New matches a day" />
             </Card>
             <Card title="Open matches by Match score"><HBars items={d.quality} tones onPick={(label) => go("jobs", { score: label, found: "any" })} /></Card>
             <Card title="Open matches by place"><HBars items={d.regions} withGood onPick={(label) => go("jobs", { region: label, found: "any" })} /></Card>
@@ -124,8 +125,8 @@ export function Analytics() {
                 else go("jobs", { found: "any" });
               }} />
             </Card>
-            <Card title={`Postings you opened a day, last ${span} days`}>
-              <Columns items={d.opened_by_day.map((x) => ({ key: x.day, value: x.value,
+            <Card title={`Postings you opened a day, last ${span} days`} note="Counts of opening events, including repeat opens.">
+              <Columns daily unit="open events" items={d.opened_by_day.map((x) => ({ key: x.day, value: x.value, current: x.day === d.days[d.days.length - 1],
                 tip: <><strong>{n(x.value)} opened</strong>{day(x.day)}</> }))} first={day(d.days[0])} last="Today" label="Postings opened a day" />
             </Card>
           </div>
@@ -133,7 +134,7 @@ export function Analytics() {
           <h2 className="an-section">Runs and job boards</h2>
           <div className="an-grid">
             <Card title={`Postings first seen a day, last ${span} days`} note="Every posting on every board, matched or not.">
-              <Columns items={d.postings_by_day.map((x) => ({ key: x.day, value: x.value,
+              <Columns daily unit="postings" items={d.postings_by_day.map((x) => ({ key: x.day, value: x.value, current: x.day === d.days[d.days.length - 1],
                 tip: <><strong>{n(x.value)} postings</strong>{day(x.day)}</> }))} first={day(d.days[0])} last="Today" label="Postings first seen a day" />
             </Card>
             <Card title="Companies by what happened on the last run" note={`${n(d.totals.watched)} companies watched.`}>
@@ -200,18 +201,18 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
           </div>
           <div className="an-grid" style={{ marginBottom: 32 }}>
             <Card title={`Events a day, last ${shown} days`} wide>
-              <Columns
+              <Columns daily unit="events"
                 items={data.events_by_day.map((x) => ({
-                  key: x.day, value: x.value,
+                  key: x.day, value: x.value, current: x.day === data.days[data.days.length - 1],
                   tip: <><strong>{n(x.value)} {x.value === 1 ? "event" : "events"}</strong>{day(x.day)}</>,
                 }))}
                 first={first} last={last} label={`Events a day, last ${shown} days`}
               />
             </Card>
             <Card title={`Postings opened a day, last ${shown} days`}>
-              <Columns
+              <Columns daily unit="open events"
                 items={data.opens_by_day.map((x) => ({
-                  key: x.day, value: x.value,
+                  key: x.day, value: x.value, current: x.day === data.days[data.days.length - 1],
                   tip: <><strong>{n(x.value)} opened</strong>{day(x.day)}</>,
                 }))}
                 first={first} last={last} label={`Postings opened a day, last ${shown} days`}
@@ -284,7 +285,7 @@ function RunCharts({ runs }: { runs: Run[] }) {
   const detail = (r: Run) => `${when(r.at)}: ${n(r.boards_read)} boards, ${n(r.requests)} requests, ${r.minutes} min`;
   const chart = (title: string, note: string | undefined, pick: (r: Run) => number, unit: string) => (
     <Card title={title} note={note}>
-      <Columns items={runs.map((r) => ({ key: r.at, name: when(r.at), tick: day(r.at), value: pick(r), tip: <><strong>{n(pick(r))} {unit}</strong>{detail(r)}</> }))}
+      <Columns items={runs.map((r) => ({ key: r.at, name: Number.isNaN(Date.parse(r.at)) ? r.at : new Date(r.at).toLocaleString(), tick: day(r.at), value: pick(r), tip: <><strong>{n(pick(r))} {unit}</strong>{detail(r)}</> }))}
         first={first} last={last} label={title} unit={unit} note="One column per finished run, in run order." />
     </Card>
   );

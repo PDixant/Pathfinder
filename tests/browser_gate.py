@@ -2516,4 +2516,9 @@ def test_shared_visualization_daily_values_and_keyboard(apps, pages):
         page.set_viewport_size({"width": width, "height": 880})
         assert chart.locator(".chart-area").evaluate("e => e.clientWidth > 0")
         expect(chart.locator(".chart-mark")).to_have_count(90)
+    chart.get_by_role("button", name="Show weekly sums").click()
+    assert chart.locator(".chart-mark").count() < 90
+    expect(chart.locator("tbody tr")).to_have_count(90)
+    chart.get_by_role("button", name="Show daily columns").click()
+    expect(chart.locator(".chart-mark")).to_have_count(90)
     expect(page.get_by_role("heading", name="Tracker activity and current stages")).to_be_visible()

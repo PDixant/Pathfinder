@@ -148,13 +148,14 @@ function CompanyMap({ companies, live, reading, onPick }: {
   const [hover, setHover] = useState<Company | null>(null);
   const [selected, setSelected] = useState("");
   const selectedCompany = companies.find(c => c.company === selected);
+  const sortedCompanies = useMemo(() => [...companies].sort((a, b) => a.company.localeCompare(b.company)), [companies]);
 
   const groups = useMemo(() => {
-    const byName = [...companies].sort((a, b) => a.company.localeCompare(b.company));
+    const byName = sortedCompanies;
     if (reading) return [{ result: null as string | null, items: byName }];
     return RESULT_ORDER.map((r) => ({ result: r as string | null, items: byName.filter((c) => c.result === r) }))
       .filter((g) => g.items.length);
-  }, [companies, reading]);
+  }, [sortedCompanies, reading]);
 
   function tone(c: Company) {
     if (!reading || SKIPPED.includes(c.result)) return resultInfo(c.result).tone;
@@ -165,8 +166,8 @@ function CompanyMap({ companies, live, reading, onPick }: {
   function note(c: Company | null) {
     if (!c) {
       const readNow = Object.keys(live).length;
-      return reading ? `${plural(readNow, "board")} checked so far this run. Point at a square to see the company.`
-        : "Point at a square to see the company. Click it to open it in Companies.";
+      return reading ? `${plural(readNow, "board")} checked so far this run. Point at a square or choose a company above to inspect it.`
+        : "Point at a square or choose a company above to inspect it. Open it in Companies for details.";
     }
     if (reading && c.company in live) {
       const said = { read: "read this run", missing: "no job board found yet", paused: "paused by a rate limit, read again next run",
@@ -184,7 +185,7 @@ function CompanyMap({ companies, live, reading, onPick }: {
       <div className="chart-readout">
         <label>Inspect company <select value={selectedCompany?.company ?? ""} onChange={e => setSelected(e.target.value)}>
           <option value="">Choose a company</option>
-          {[...companies].sort((a, b) => a.company.localeCompare(b.company)).map(c => <option key={c.company} value={c.company}>{c.company} · {resultInfo(c.result).label}</option>)}
+          {sortedCompanies.map(c => <option key={c.company} value={c.company}>{c.company} · {resultInfo(c.result).label}</option>)}
         </select></label>
         <button type="button" className="text-button" disabled={!selectedCompany} onClick={() => selectedCompany && onPick(selectedCompany.company)}>Open selected company</button>
       </div>

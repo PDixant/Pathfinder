@@ -169,7 +169,7 @@ function FindingSummary() {
       </div>
       {skipNewer && <p className="notice info finding-skip">{SKIP[last_skip.reason]}</p>}
       <TimeSeriesChart label="New companies a day" unit="companies" first={days.length ? day(days[0].day) : undefined} last="Today"
-        note="A solid baseline mark means a search ran and added no companies. A dotted mark means no search ran."
+        note="A solid baseline mark means a search ran and added no companies. A dotted mark means no search was recorded."
         items={days.map(x => ({ key: x.day, value: x.runs || x.added ? x.added : null, zeroMarker: x.runs > 0 && x.added === 0,
           tip: x.runs ? <><strong>{plural(x.added, "new company", "new companies")}</strong>{plural(x.boards, "job board")} in the results · {plural(x.queries, "search", "searches")}</> : <>No search recorded</>,
         }))} />
