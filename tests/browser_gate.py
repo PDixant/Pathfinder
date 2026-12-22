@@ -2449,7 +2449,7 @@ def test_a_posting_that_left_its_list_says_not_confirmed(apps, pages):
 
 
 # ------------------------------------------------------------------ colour roles, rendered, in every theme
-THEMES = ("screen", "sandhya", "dhruva", "utthana")
+THEMES = ("screen", "sandhya", "dhruva", "ujas", "utthana")
 ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indicators 3)
     ("text", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight", "selected-bg"), 4.5),
     ("text-secondary", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight"), 4.5),
@@ -2527,7 +2527,7 @@ def test_switching_theme_leaves_no_value_behind(apps, pages):
 
 
 def test_appearance_groups_and_choice_text_width(apps, pages):
-    """Kanso, Sandhya and Dhruva are one group, Utthana sits under Community themes, and the two groups are one choice.
+    """Kanso, Sandhya, Dhruva and Ujas are one group, Utthana sits under Community themes, and the two groups are one choice.
     Every choice's text gets the row's width, on a desktop and on a phone, with or without a swatch."""
     app = apps()
     page = pages(app, size=(1340, 900))
@@ -2536,7 +2536,7 @@ def test_appearance_groups_and_choice_text_width(apps, pages):
     page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Appearance")).click()
     themes = page.get_by_role("radiogroup", name="Theme", exact=True)
     community = page.get_by_role("radiogroup", name="Community themes", exact=True)
-    expect(themes.get_by_role("radio")).to_have_count(3)
+    expect(themes.get_by_role("radio")).to_have_count(4)
     expect(community.get_by_role("radio")).to_have_count(1)
     for retired in ("Structural", "Tiger Eye", "Infrared", "Nori", "Sumi"):
         expect(page.get_by_role("radio", name=retired, exact=True)).to_have_count(0)

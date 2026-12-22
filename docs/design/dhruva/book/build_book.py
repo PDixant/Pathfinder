@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location("dhruva_build", KIT / "tools" / "b
 B = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(B)
 C = B.COLOR
-TOTAL = 18
+TOTAL = 16
 
 
 def e(s):
@@ -26,7 +26,7 @@ def e(s):
 
 def page(n, kicker, body, theme="light", cls=""):
     head = "" if n == 1 else (
-        f'<div class="run"><span>DHRUVA · DESIGN LANGUAGE V1.0</span><span>{n:02d} · {e(kicker.upper())}</span></div>')
+        f'<div class="run"><span>DHRUVA · DESIGN LANGUAGE V1.1</span><span>{n:02d} · {e(kicker.upper())}</span></div>')
     foot = "" if n == 1 else f'<div class="foot"><span>DIXANT PATEL · DECEMBER 2026</span><span>{n:02d} / {TOTAL}</span></div>'
     return f'<section class="page {cls}" data-theme="{theme}">{head}<div class="inner">{body}</div>{foot}</section>'
 
@@ -111,7 +111,7 @@ def pages():
     P = []
     P.append(page(1, "", f"""
       <div class="cover">
-        <div class="c-top"><span>DHRUVA · DESIGN LANGUAGE</span><span>V1.0 · DECEMBER 2026</span></div>
+        <div class="c-top"><span>DHRUVA · DESIGN LANGUAGE</span><span>V1.1 · DECEMBER 2026</span></div>
         <div class="c-mid">
           <div class="dev">ध्रुव</div>
           <div class="c-line"><span class="mk"></span>dhruva · fixed, steady, the pole star</div>
@@ -125,18 +125,18 @@ def pages():
           <div class="cc" data-theme="dark"><span class="dv">निशा</span><b>Niśā</b><small>Dark · night</small>
             <div class="dots">{''.join(f'<i style="background:{C[r][1]}"></i>' for r in ['bg.canvas','text.primary','accent.base','focus.ring','status.positive','status.info','status.negative'])}</div></div>
         </div>
-        <div class="c-foot"><div><b>SOURCE</b><p>North and the fixed point; emerald, bronze and clear stone; the first light after sunrise; research on brightness and surround.</p></div>
+        <div class="c-foot"><div><b>IDEA</b><p>Shape, type and motion stay fixed. Only the light changes. One emerald accent, with bronze kept for keyboard focus.</p></div>
           <div><b>TYPE</b><p>IBM Plex Sans and IBM Plex Mono, under the SIL Open Font License.</p></div>
           <div><b>USE</b><p>Any product. Tokens in DTCG JSON and CSS. Pathfinder is the first implementation.</p></div></div>
       </div>""", theme="dark", cls="is-cover"))
 
     P.append(page(2, "Read me first", """
       <div class="num">01</div><h2>Read me first</h2>
-      <p class="lead">Dhruva is a design language: a feeling, six principles and a fixed set of values that interfaces can be built from. It is meant for any product. Pathfinder wears it first, but nothing in it depends on Pathfinder.</p>
+      <p class="lead">Dhruva is a design language: six principles and a fixed set of values that interfaces can be built from. It is meant for any product. Pathfinder wears it first, but nothing in it depends on Pathfinder.</p>
       <div class="cols2">
-        <div><h5>What it is</h5><p>Dixant's third language, after Kanso (warm paper, ink and one paint) and Sandhyā (twilight, drawn from his photographs). Kanso is a craftsman's bench and Sandhyā is a mood. Dhruva is an instrument, something you orient by.</p>
+        <div><h5>What it is</h5><p>Dixant's third language, after Kanso (warm paper, ink and one paint) and Sandhyā (twilight, with one warm light). Kanso is a craftsman's bench and Sandhyā is a mood. Dhruva is an instrument, something you orient by.</p>
           <h5>The one idea</h5><p>Everything that can stay fixed does. Size, corner, weight, spacing, duration and easing are identical in light and dark. Only the light changes, so a component is designed once and a person never re-learns a screen when evening comes.</p></div>
-        <div><h5>How to use this document</h5><p>Pages 3 to 6 explain the feeling and the principles. Pages 7 to 13 give every value. Pages 14 to 16 show components in both themes. Page 17 explains adoption and page 18 lists the tokens.</p>
+        <div><h5>How to use this document</h5><p>Pages 3 and 4 explain the principles and the two themes. Pages 5 to 11 give every value. Pages 12 and 13 show components in both themes, and page 14 the mark. Page 15 explains adoption and page 16 lists the tokens.</p>
           <h5>Where the values live</h5><p><code>docs/design/dhruva/tokens/dhruva.tokens.json</code> is the source of truth. <code>dhruva.css</code> exposes the same values as <code>--dh-*</code> custom properties. Every number in this book is printed from the same source.</p></div>
       </div>
       <h5 class="sp">The words</h5>
@@ -145,39 +145,8 @@ def pages():
         <tr><td>Prabhāta</td><td>प्रभात</td><td>Daybreak, early morning</td><td>The light theme</td></tr>
         <tr><td>Niśā</td><td>निशा</td><td>Night</td><td>The dark theme</td></tr></tbody></table>"""))
 
-    P.append(page(3, "The feeling", """
-      <div class="num">02</div><h2>The feeling</h2>
-      <p class="quote">Dhruva should feel like checking a good instrument before setting out. It is quiet, exact and already pointing the right way. Nothing moves that does not need to.</p>
-      <div class="cols3">
-        <div class="k"><h5>Steady</h5><p>The same shape in every light. Nothing jumps, reflows or bounces.</p></div>
-        <div class="k"><h5>Exact</h5><p>Aligned edges, tabular numbers, a 4 px rhythm. Precision you feel without noticing.</p></div>
-        <div class="k"><h5>Clear</h5><p>Neutrals like cut stone: neither warm paper nor dead grey. No haze, no glow.</p></div>
-        <div class="k"><h5>Oriented</h5><p>One emerald point says where you are or what to do next. You never hunt for it.</p></div>
-        <div class="k"><h5>Unhurried</h5><p>Motion settles like a needle finding north: quick to start, slow to stop, never overshooting.</p></div>
-        <div class="k"><h5>Earned</h5><p>Detail is one deliberate step away and rewards a closer look.</p></div>
-      </div>
-      <h5 class="sp">What it is not</h5>
-      <ul class="not"><li>Not cosmic. There are no stars, compasses, charts or zodiac motifs in the interface. The pole star is in the name and the principles, not in the chrome.</li>
-        <li>Not symbolic. Its sources are personal inspiration, translated into values; no belief or emblem is drawn.</li>
-        <li>Not a recoloured Kanso or Sandhyā. It has its own neutrals, type, roles and rules (page 6).</li>
-        <li>Not loud. One accent. If a screen needs two, it needs a different design.</li></ul>"""))
-
-    P.append(page(4, "Where it comes from", """
-      <div class="num">03</div><h2>Where it comes from</h2>
-      <p class="lead">Dhruva was drawn from things that carry personal meaning for Dixant, translated into design decisions. None of them appears literally in an interface.</p>
-      <table class="t big"><thead><tr><th>Source</th><th>What it suggested</th><th>What Dhruva does with it</th></tr></thead><tbody>
-        <tr><td>North, and the pole star as the fixed point for navigation</td><td>One point that doesn't move; orientation over decoration</td><td>Fixed geometry and motion across themes; one emerald "you are here"</td></tr>
-        <tr><td>Green and emerald</td><td>A deep, clear, cut green rather than a leafy or minty one</td><td>The single accent, at 6:1 by day and 9:1 by night</td></tr>
-        <tr><td>Bell-metal bronze</td><td>A metal that rings out: attention, not decoration</td><td>The keyboard focus ring, and nothing else</td></tr>
-        <tr><td>The clarity of cut stone</td><td>Clear neutrals; exact facets</td><td>Stone neutrals with a trace of green; crisp 1 px edges; no gradients</td></tr>
-        <tr><td>The first clear light after sunrise</td><td>A morning that is bright but not warm</td><td>Prabhāta: camphor-clear canvas, green-black ink</td></tr>
-        <tr><td>Night and landscape photography: fog, ridges, long exposures</td><td>Dark that keeps its colour; quiet surfaces</td><td>Niśā: deep mineral green, moonstone text, raised surfaces with a lit edge</td></tr>
-        <tr><td>Published research on how a surround changes perceived brightness</td><td>Surfaces must stay distinct whatever surrounds the screen</td><td>A non-black canvas and dark surface steps large enough to survive a bright room</td></tr>
-        <tr><td>Japanese restraint and careful craft, shared with Kanso</td><td>Few elements, each finished</td><td>One accent, one metal, a short list of components</td></tr></tbody></table>
-      <p class="note">Private source material was read only to find these themes. It is not reproduced or described in this book, the tokens or any product.</p>"""))
-
-    P.append(page(5, "Principles", """
-      <div class="num">04</div><h2>Six principles</h2>
+    P.append(page(3, "Principles", """
+      <div class="num">02</div><h2>Six principles</h2>
       <p class="lead">When a value or a pattern doesn't settle a decision, these do, in order. If two disagree, the earlier one wins.</p>
       <div class="pr"><span>01</span><div><h3>One fixed point.</h3><p>Each view has exactly one emerald thing: the action to take, or where you are. If two things compete for the light, one of them is wrong.</p></div></div>
       <div class="pr"><span>02</span><div><h3>Only the light changes.</h3><p>A component is designed once. Light and dark share every size, radius, duration and weight, so nothing reflows when the theme flips.</p></div></div>
@@ -186,8 +155,8 @@ def pages():
       <div class="pr"><span>05</span><div><h3>Exact outside, easy inside.</h3><p>Structure is precise: alignment, tabular numerals, a 4 px rhythm. Reading surfaces are calm and roomy: 16 px body, 24 px lines, wide margins.</p></div></div>
       <div class="pr"><span>06</span><div><h3>Detail on request.</h3><p>The first view says what matters in plain words. The rest is one deliberate step away.</p></div></div>"""))
 
-    P.append(page(6, "Two lights, one shape", f"""
-      <div class="num">05</div><h2>Two lights, one shape</h2>
+    P.append(page(4, "Two lights, one shape", f"""
+      <div class="num">03</div><h2>Two lights, one shape</h2>
       <p class="lead">Prabhāta and Niśā are the same interface under two lights. Compare Sandhyā, where light and dark are two moods with different corners and speeds. Dhruva deliberately doesn't do that.</p>
       <div class="two">
         <div class="tc" data-theme="light"><span class="dv">प्रभात</span><h3>Prabhāta</h3><small>DAYBREAK</small><p>Camphor-clear stone, green-black ink and one emerald light. Bright without warmth, like the first hour after sunrise.</p>
@@ -202,12 +171,12 @@ def pages():
         <tr><td>Light vs dark</td><td>Same shapes</td><td>Two moods</td><td>Same shapes, same motion</td></tr>
         <tr><td>Success colour</td><td>Green</td><td>Olive</td><td>Leaf olive, never the accent</td></tr></tbody></table>"""))
 
-    P.append(page(7, "Colour · Prabhāta", '<div class="num">06</div><h2>Colour: Prabhāta</h2>' + palette(0)))
-    P.append(page(8, "Colour · Niśā", '<div class="num">07</div><h2>Colour: Niśā</h2>' + palette(1), theme="dark"))
+    P.append(page(5, "Colour · Prabhāta", '<div class="num">04</div><h2>Colour: Prabhāta</h2>' + palette(0)))
+    P.append(page(6, "Colour · Niśā", '<div class="num">05</div><h2>Colour: Niśā</h2>' + palette(1), theme="dark"))
 
     st = ["status.positive", "status.negative", "status.caution", "status.caution-text", "status.info", "status.negative-fill"]
-    P.append(page(9, "Status", f"""
-      <div class="num">08</div><h2>Status, and the one light</h2>
+    P.append(page(7, "Status", f"""
+      <div class="num">06</div><h2>Status, and the one light</h2>
       <p class="lead">Status colours are their own hues. None of them borrows the emerald, so "this is selected" and "this succeeded" never look alike.</p>
       <table class="t"><thead><tr><th>Role</th><th>Prabhāta</th><th>Niśā</th><th>Use</th></tr></thead><tbody>
       {''.join(f'<tr><td><code>{r}</code></td><td><i class="d" style="background:{C[r][0]}"></i>{C[r][0]}</td><td><i class="d" style="background:{C[r][1]}"></i>{C[r][1]}</td><td>{e(C[r][2])}</td></tr>' for r in st)}
@@ -218,38 +187,38 @@ def pages():
           <table class="t sm"><tbody><tr><td>accent / positive</td><td>{B_de('accent.base','status.positive',0)} · {B_de('accent.base','status.positive',1)}</td></tr><tr><td>positive / caution text</td><td>{B_de('status.positive','status.caution-text',0)} · {B_de('status.positive','status.caution-text',1)}</td></tr><tr><td>info / accent</td><td>{B_de('status.info','accent.base',0)} · {B_de('status.info','accent.base',1)}</td></tr><tr><td>negative / focus</td><td>{B_de('status.negative','focus.ring',0)} · {B_de('status.negative','focus.ring',1)}</td></tr></tbody></table></div>
       </div>"""))
 
-    P.append(page(10, "Contrast", '<div class="num">09</div><h2>Contrast</h2><p class="lead">Every pair a component may rely on, in both themes, measured with the WCAG 2.2 formula. Text needs 4.5:1, edges and indicators 3:1. The build refuses to write tokens if any pair fails. The full matrix is in <code>tokens/contrast.md</code>.</p>' + contrast_table() + '<p class="note">Exempt by design: <code>text.disabled</code> (disabled controls only) and <code>line.hair</code> (decorative dividers).</p>'))
+    P.append(page(8, "Contrast", '<div class="num">07</div><h2>Contrast</h2><p class="lead">Every pair a component may rely on, in both themes, measured with the WCAG 2.2 formula. Text needs 4.5:1, edges and indicators 3:1. The build refuses to write tokens if any pair fails. The full matrix is in <code>tokens/contrast.md</code>.</p>' + contrast_table() + '<p class="note">Exempt by design: <code>text.disabled</code> (disabled controls only) and <code>line.hair</code> (decorative dividers).</p>'))
 
-    P.append(page(11, "Type", '<div class="num">10</div><h2>Type</h2><p class="lead">IBM Plex Sans for everything; IBM Plex Mono for code, IDs and lens-style values. Plex is engineered but humane, with real italics and tabular figures. One family keeps the shape fixed; weight and size do the work.</p>' + type_scale()))
+    P.append(page(9, "Type", '<div class="num">08</div><h2>Type</h2><p class="lead">IBM Plex Sans for everything; IBM Plex Mono for code, IDs and lens-style values. Plex is engineered but humane, with real italics and tabular figures. One family keeps the shape fixed; weight and size do the work.</p>' + type_scale()))
 
     sp = "".join(f'<div class="spc"><i style="width:{v}px"></i><code>space.{k} · {v}</code></div>' for k, v in B.SPACE.items() if k != "0")
     rd = "".join(f'<div class="rad"><i style="border-radius:{min(v, 40)}px"></i><code>{k} · {v if v < 999 else "pill"}</code></div>' for k, v in B.RADIUS.items())
-    P.append(page(12, "Space, shape, depth", f"""
-      <div class="num">11</div><h2>Space, shape and depth</h2>
+    P.append(page(10, "Space, shape, depth", f"""
+      <div class="num">09</div><h2>Space, shape and depth</h2>
       <div class="cols2"><div><h5>Space · 4 px rhythm</h5>{sp}<p class="note">Controls 32, 40 and 48 px. Rows 48 px (dense 40). Cards pad 24 px.</p></div>
       <div><h5>Corners</h5><div class="rads">{rd}</div><p class="note">2 px marks and tags, 6 px controls, 10 px cards and menus, 16 px dialogs. The same in both themes.</p>
       <h5 class="sp">Depth</h5>{both('<div class="elev"><div style="box-shadow:var(--dh-shadow-e1)">e1</div><div style="box-shadow:var(--dh-shadow-e2)">e2</div><div style="box-shadow:var(--dh-shadow-e3)">e3</div></div>')}
       <p class="note">By day, depth is a soft low shadow. By night, a lit top edge and a 1 px ring, because shadows vanish on dark ground.</p></div></div>"""))
 
     mv = "".join(f'<tr><td><code>{k}</code></td><td>{v} ms</td><td>{u}</td></tr>' for (k, v), u in zip(B.DURATION.items(), ["hover, press, toggles", "menus, tooltips, tabs", "dialogs, panels", "page changes", "first arrival only"]))
-    P.append(page(13, "Motion", f"""
-      <div class="num">12</div><h2>Motion</h2>
+    P.append(page(11, "Motion", f"""
+      <div class="num">10</div><h2>Motion</h2>
       <p class="lead">Motion settles like a needle finding north: it starts promptly, slows into place and never overshoots. It is the same by day and night.</p>
       <div class="cols2"><div><h5>Durations</h5><table class="t"><tbody>{mv}</tbody></table></div>
       <div><h5>Easing</h5><table class="t"><tbody><tr><td><code>settle</code></td><td>cubic-bezier({', '.join(map(str, B.EASING['settle']))})</td><td>entering</td></tr><tr><td><code>exit</code></td><td>cubic-bezier({', '.join(map(str, B.EASING['exit']))})</td><td>leaving, one step shorter</td></tr></tbody></table>
       <svg viewBox="0 0 200 120" class="curve"><path d="M10 110 C 64 40, 50 10, 190 10" fill="none" stroke="var(--dh-color-accent-base)" stroke-width="2"/><path d="M10 110 L190 110 M10 110 L10 10" stroke="var(--dh-color-line-strong)" stroke-width="1"/></svg></div></div>
       <ul class="not sp"><li>No bounce, no spring overshoot, no scale on press.</li><li>Things move a short distance (4 to 8 px) and fade; they don't fly in.</li><li>Under <code>prefers-reduced-motion</code> every duration is zero; meaning never depends on motion.</li></ul>"""))
 
-    P.append(page(14, "Components I", '<div class="num">13</div><h2>Components: controls</h2><p class="lead">Buttons, chips, badges, checks and fields. One primary per view; bronze only for focus; success in leaf olive.</p>' + both(COMPONENTS_A)))
-    P.append(page(15, "Components II", '<div class="num">14</div><h2>Components: places and lists</h2><p class="lead">The current place, tab and selected row share one signal: a 2 px emerald line. The full specification is in <code>components.md</code>.</p>' + both(COMPONENTS_B)))
+    P.append(page(12, "Components I", '<div class="num">11</div><h2>Components: controls</h2><p class="lead">Buttons, chips, badges, checks and fields. One primary per view; bronze only for focus; success in leaf olive.</p>' + both(COMPONENTS_A)))
+    P.append(page(13, "Components II", '<div class="num">12</div><h2>Components: places and lists</h2><p class="lead">The current place, tab and selected row share one signal: a 2 px emerald line. The full specification is in <code>components.md</code>.</p>' + both(COMPONENTS_B)))
 
-    P.append(page(16, "The mark", """
-      <div class="num">15</div><h2>The mark, and what Dhruva leaves out</h2>
+    P.append(page(14, "The mark", """
+      <div class="num">13</div><h2>The mark, and what Dhruva leaves out</h2>
       <div class="cols2"><div><div class="bigmark"><span></span></div><p>A square turned on its point, in emerald. It is the only mark Dhruva has: a facet, a fixed point, a bullet for the one line that matters. Use it 8 to 12 px, at most once per screen.</p></div>
-      <div><h5>Left out on purpose</h5><ul class="not"><li>Stars, constellations, compass roses, orbits, charts or zodiac signs</li><li>Religious or ritual symbols as decoration</li><li>Gradients, glass, blur and glow on surfaces</li><li>A second accent colour</li><li>Theme-specific shapes or speeds</li><li>Random or session-only themes: a person's choice is stored and respected</li></ul></div></div>"""))
+      <div><h5>Left out on purpose</h5><ul class="not"><li>Gradients, glass, blur and glow on surfaces</li><li>A second accent colour</li><li>Theme-specific shapes or speeds</li><li>Random or session-only themes: a person's choice is stored and respected</li></ul></div></div>"""))
 
-    P.append(page(17, "Adopting", """
-      <div class="num">16</div><h2>Adopting Dhruva</h2>
+    P.append(page(15, "Adopting", """
+      <div class="num">14</div><h2>Adopting Dhruva</h2>
       <p class="lead">Any product, any stack. The JSON is the source; everything else is a translation. The full guide is <code>ADOPT.md</code>, and <code>AGENT_PROMPT.md</code> gives a coding agent the same rules.</p>
       <ol class="steps"><li><b>Bring in the values.</b> Import <code>dhruva.css</code> on the web, map it in Tailwind's <code>@theme</code>, or import the JSON into Style Dictionary, Tokens Studio or Figma variables with two modes.</li>
         <li><b>Bundle the type.</b> IBM Plex Sans and Mono, from the product, not a runtime CDN.</li>
@@ -260,7 +229,7 @@ def pages():
       <p class="note">MIT. Please credit “Dhruva design language by Dixant Patel”.</p>"""))
 
     toks = "".join(f'<tr><td><code>--dh-color-{r.replace(".", "-")}</code></td><td>{C[r][0]}</td><td>{C[r][1]}</td></tr>' for r in C)
-    P.append(page(18, "Tokens", f'<div class="num">17</div><h2>Token reference</h2><table class="t xs"><thead><tr><th>CSS custom property</th><th>Prabhāta</th><th>Niśā</th></tr></thead><tbody>{toks}</tbody></table><p class="note">Plus <code>space.0–10</code>, <code>radius.xs–pill</code>, <code>duration.instant–grand</code>, <code>easing.settle/exit</code>, <code>font.sans/mono</code>, eleven <code>type.*</code> styles and <code>shadow.edge/e1/e2/e3</code>. Source: <code>tokens/dhruva.tokens.json</code>.</p>'))
+    P.append(page(16, "Tokens", f'<div class="num">15</div><h2>Token reference</h2><table class="t xs"><thead><tr><th>CSS custom property</th><th>Prabhāta</th><th>Niśā</th></tr></thead><tbody>{toks}</tbody></table><p class="note">Plus <code>space.0–10</code>, <code>radius.xs–pill</code>, <code>duration.instant–grand</code>, <code>easing.settle/exit</code>, <code>font.sans/mono</code>, eleven <code>type.*</code> styles and <code>shadow.edge/e1/e2/e3</code>. Source: <code>tokens/dhruva.tokens.json</code>.</p>'))
     return "".join(P)
 
 
@@ -376,7 +345,7 @@ ol.steps { padding-left: 14pt; } ol.steps li { margin-bottom: 8pt; color: var(--
 
 
 def main():
-    doc = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dhruva design language v1.0</title>'
+    doc = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dhruva design language v1.1</title>'
            f'<link rel="stylesheet" href="../fonts/fonts.css"><link rel="stylesheet" href="../tokens/dhruva.css">'
            f'<style>{CSS}</style></head><body>{pages()}</body></html>')
     out = KIT / "book" / "dhruva-book.html"

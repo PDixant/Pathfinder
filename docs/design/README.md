@@ -13,7 +13,7 @@
   <tr>
     <td align="center"><b><a href="Kanso-Design-Language.pdf">Kanso (PDF, 27 pages)</a></b></td>
     <td align="center"><b><a href="Sandhya-Design-Language.pdf">Sandhyā (PDF, 20 pages)</a></b></td>
-    <td align="center"><b><a href="Dhruva-Design-Language.pdf">Dhruva (PDF, 18 pages)</a></b></td>
+    <td align="center"><b><a href="Dhruva-Design-Language.pdf">Dhruva (PDF, 16 pages)</a></b></td>
   </tr>
 </table>
 
@@ -35,7 +35,7 @@ Warm paper, black ink and one colour of light. Kanso sets out the feelings, ten 
 | **Space** | A long lead-in above each page, white cards on the paper with no borders, and one ink line under each page title. |
 | **Detail on request** | Simple first: your companies show as one bar until you ask to see every company, and Settings sums itself up in plain words. |
 | **Light and dark** | Pathfinder follows your computer's setting, or the one you pick under Settings, Appearance. Dark mode has its own values from the PDF, not an automatic flip. |
-| **Themes** | Beyond Kanso itself, each of its paints can dress the whole app: Structural, Tiger Eye, Infrared, Nori and Sumi. |
+| **Themes** | Kanso changes its paint by screen: Structural, Nori and Sumi. Sandhyā, Dhruva, Ujās and the community theme Utthāna each dress the whole app. |
 
 ## Sandhyā
 
@@ -60,7 +60,7 @@ Warm paper, black ink and one colour of light. Kanso sets out the feelings, ten 
 
 ## Dhruva
 
-*Dhruva* (ध्रुव) is Sanskrit for fixed and steady, and the old name for the pole star. It is Dixant's third language and the first made for any product, not just this one: its tokens, component spec, adoption guide, agent prompt and a non-Pathfinder specimen live in [`dhruva/`](dhruva/). Its one rule: geometry, type and motion are identical by day and night, and only the light changes.
+*Dhruva* (ध्रुव) is Sanskrit for fixed and steady, and a name for the pole star. It is Dixant's third language and the first made for any product, not just this one: its tokens, component spec, adoption guide, agent prompt and a non-Pathfinder specimen live in [`dhruva/`](dhruva/). Its one rule: geometry, type and motion are identical by day and night, and only the light changes.
 
 | | Prabhāta (प्रभात), light | Niśā (निशा), dark |
 |---|---|---|
@@ -78,6 +78,19 @@ Warm paper, black ink and one colour of light. Kanso sets out the feelings, ten 
 </table>
 
 **To use it:** Settings, Appearance, Theme, Dhruva. The type is IBM Plex Sans with IBM Plex Mono. In Pathfinder, Dhruva's values come from [`dhruva/tokens/dhruva.tokens.json`](dhruva/tokens/dhruva.tokens.json) and a test fails if [`ui/src/styles/dhruva.css`](../../ui/src/styles/dhruva.css) drifts from it.
+
+## Ujās
+
+*Ujās* (ઉજાસ) means light, brightness, radiance: a design language of measured light, made for any product. It uses true greys on a photographic zone scale and one leaf green. The light theme is **Savār** (morning) and the dark theme is **Rāt** (night); Rāt is metered again rather than inverted. The complete, frozen kit is in [`ujas/`](ujas/): the [book](ujas/Ujas-Design-Language.pdf), specification, DTCG tokens, reference CSS, specimens, adoption guide and agent prompt. Pathfinder adopts it through one adapter ([notes](../design-system/ujas-adapter.md)).
+
+<table>
+  <tr>
+    <td width="50%"><img src="../screenshots/ujas-light.png" alt="Jobs in Savār: true greys and one leaf-green button"></td>
+    <td width="50%"><img src="../screenshots/ujas-dark.png" alt="Applications in Rāt: dark greys, rim-lit cards and a light leaf-green button"></td>
+  </tr>
+</table>
+
+**To use it:** Settings, Appearance, Theme, Ujās.
 
 ## Utthāna
 
@@ -149,4 +162,4 @@ And for Dhruva:
 
 Every value is a CSS custom property at the top of [`ui/src/styles.css`](../../ui/src/styles.css), named after the PDF's tokens (`--canvas`, `--surface`, `--paint`, `--light` and so on). Dark values sit under `:where([data-theme="dark"])`, so they apply when the theme (set from Settings, Appearance, or your computer) is dark, without changing which rule wins. Sandhyā and Utthāna are each one block under "whole themes", on `:root[data-paint-choice="sandhya"]` and `"utthana"`. The shared pieces (icons, the Mesh texture, the jewel dots, tabs with the sliding line) are in [`ui/src/components/bits.tsx`](../../ui/src/components/bits.tsx).
 
-<sub>Kanso design language © 2026 Dixant Patel, under the [MIT license](../../LICENSE). Kanso draws on Wealthsimple, Sanzo Wada's *A Dictionary of Color Combinations* and three cars, as credited on its last page. Those names are trademarks of their owners, referenced only as inspiration; neither Kanso nor Pathfinder is affiliated with or endorsed by any of them. Sandhyā design language © 2026 Dixant Patel, under the same license; none of the photographs it draws on are included here. Utthāna design language © Mridul Sharma, used with permission and not covered by the MIT license. Dhruva design language © 2026 Dixant Patel, under the same license. Instrument Serif, Jost, Geist Mono, Mona Sans, Monaspace Neon, Plus Jakarta Sans and IBM Plex are under the SIL Open Font License.</sub>
+<sub>Kanso design language © 2026 Dixant Patel, under the [MIT license](../../LICENSE). Kanso draws on Wealthsimple, Sanzo Wada's *A Dictionary of Color Combinations* and three cars, as credited on its last page. Those names are trademarks of their owners, referenced only as inspiration; neither Kanso nor Pathfinder is affiliated with or endorsed by any of them. Sandhyā design language © 2026 Dixant Patel, under the same license; none of the photographs it draws on are included here. Utthāna design language © Mridul Sharma, used with permission and not covered by the MIT license. Dhruva design language © 2026 Dixant Patel, under the same license. Instrument Serif, Jost, Geist Mono, Mona Sans, Monaspace Neon, Plus Jakarta Sans, IBM Plex, Anek Gujarati and Martian Mono are under the SIL Open Font License. Ujās design language © 2026 Dixant Patel, MIT.</sub>

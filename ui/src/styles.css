@@ -1,6 +1,7 @@
 /* Pathfinder Kanso styles. Partials keep the original cascade order. */
 @import "./styles/kanso.css";
 @import "./styles/dhruva.css";
+@import "./styles/ujas.css";
 @import "./styles/base.css";
 @import "./styles/controls.css";
 @import "./styles/surfaces.css";

@@ -16,7 +16,7 @@ primitives (a language's own palette)
 |---|---|---|
 | `data-theme-choice` | the server, from the saved appearance | `system`, `light`, `dark` |
 | `data-theme` | `public/theme-boot.js` before first paint, then `theme.ts` | `light`, `dark` |
-| `data-paint-choice` | the server, from the saved appearance | `screen` (Kanso), `sandhya`, `dhruva`, `utthana` (community). The retired `structural`, `tiger-eye`, `infrared`, `nori` and `sumi` open as `screen`. |
+| `data-paint-choice` | the server, from the saved appearance | `screen` (Kanso), `sandhya`, `dhruva`, `ujas`, `utthana` (community). The retired `structural`, `tiger-eye`, `infrared`, `nori` and `sumi` open as `screen`. |
 | `data-density` | `localStorage` | `comfortable`, `compact` |
 
 In Kanso (`screen`), each page also carries `data-paint` (Structural on Jobs, Nori on Applications, Sumi in Settings).

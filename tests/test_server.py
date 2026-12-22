@@ -859,7 +859,7 @@ def test_light_or_dark_and_paint(client):
         server.set_meta_value(server.load_config(), "paint", retired)  # as a copy from before the change saved it
         assert client.get("/api/appearance").json()["paint"] == "screen"
         assert 'data-paint-choice="screen"' in client.get("/").text
-    for language in ("sandhya", "utthana", "dhruva"):
+    for language in ("sandhya", "utthana", "dhruva", "ujas"):
         assert client.put("/api/appearance", json={"paint": language}).json()["paint"] == language
     assert client.put("/api/appearance", json={"paint": "chartreuse"}).status_code == 400
     assert client.put("/api/appearance", json={}).status_code == 400
