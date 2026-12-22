@@ -292,6 +292,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # The reviewed false positives live under .github/ because a tracked root file outside the published
+      # updater's allow-list would make every older copy refuse the update (tests/test_published_updater.py).
+      # Gitleaks reads .gitleaksignore from the repository root, so the job copies it there; the copy is not tracked.
+      - name: Exact Gitleaks dismissals
+        run: cp .github/gitleaks/false-positives.gitleaksignore .gitleaksignore
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

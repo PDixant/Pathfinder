@@ -21,7 +21,7 @@ MAX_EXPANDED = 240_000_000
 TRANSACTION = ".jobwatcher-update"
 VERSION = ".jobwatcher-version"
 ROOT_FILES = frozenset({
-    ".env.example", ".gitignore", ".gitleaksignore", "CHANGELOG.md", "CONTRIBUTING.md", "Install Pathfinder.bat",
+    ".env.example", ".gitignore", "CHANGELOG.md", "CONTRIBUTING.md", "Install Pathfinder.bat",
     "Uninstall Pathfinder.bat", "LICENSE", "README.md", "SECURITY.md", "about_me.example.md",
     "resume_rules.example.md", "app.py", "companies.csv", "config.toml", "install.sh",
     "job_watcher.py", "outreach.py", "pyproject.toml", "requirements.txt", "requirements-app.txt",

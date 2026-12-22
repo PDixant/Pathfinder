@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-IGNORE = ROOT / ".gitleaksignore"
+IGNORE = ROOT / ".github" / "gitleaks" / "false-positives.gitleaksignore"
 DISMISSED = {
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:97",
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:99",
@@ -44,6 +44,8 @@ def test_every_dismissal_is_one_exact_finding():
 def test_there_is_no_allowlist_config_that_could_hide_paths_rules_or_commits():
     for name in (".gitleaks.toml", "gitleaks.toml"):
         assert not (ROOT / name).exists()
+    tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", ".gitleaksignore"], capture_output=True, text=True)
+    assert tracked.stdout.strip() == ""  # the CI job copies the reviewed list to the root; it is never tracked there
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "GITLEAKS_CONFIG" not in workflow and "--no-git" not in workflow and "log-opts" not in workflow
 
@@ -61,10 +63,10 @@ def fake(alphabet, n):
     return "".join(secrets.choice(alphabet) for _ in range(n))
 
 
-def scan(binary, repo, tmp_path):
+def scan(binary, repo, tmp_path, ignore=None):
     report = tmp_path / "report.json"
-    # The ignore file is read from the scanned repository only (Gitleaks' default is the working folder).
-    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(repo), "--redact",
+    # The dismissals come only from the file named here (or the scanned folder): never the working folder.
+    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(ignore or repo), "--redact",
                            "--no-banner", "--exit-code", "2", "--report-format", "json", "--report-path", str(report)],
                           capture_output=True, text=True, timeout=300, cwd=repo)
     return done.returncode, json.loads(report.read_text(encoding="utf-8") or "[]")
@@ -110,7 +112,7 @@ def test_this_repository_history_is_clean_with_only_the_two_dismissals(tmp_path)
                              capture_output=True, text=True)
     if shallow.stdout.strip() != "false":
         pytest.skip("needs the full history (fetch-depth: 0)")
-    code, findings = scan(binary, ROOT, tmp_path)
+    code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE)
     assert code == 0 and findings == []
     # Without the dismissals (a shared clone with no .gitleaksignore) the same scan reports exactly those two
     # findings and nothing else.
