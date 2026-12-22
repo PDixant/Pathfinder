@@ -104,9 +104,10 @@ export function App() {
     const keys = kind === "saved" ? [["jobs"], ["summary"], ["pipeline"]]
       : kind === "changed" ? [["jobs"], ["summary"], ["pipeline"], ["outreach"]]
       : kind === "schedule" ? [["schedule"], ["summary"]]
+      : kind === "account" ? [["account"]]
       : [["jobs"], ["summary"], ["pipeline"], ["outreach"], ["companies"], ["runs"], ["discovery"],
         ["analytics"], ["found-on-google"], ["google-checks"], ["postings"], ["companies-missing"], ["log"], ["schedule"]];
-    if (kind !== "schedule") keys.push(["review-inventory"], ["scan-ledger"]);
+    if (kind !== "schedule" && kind !== "account") keys.push(["review-inventory"], ["scan-ledger"]);
     if (kind === "finished") keys.push(["site-candidates"]);
     for (const queryKey of keys) queued.current.set(queryKey.join("\0"), queryKey);
     window.clearTimeout(refreshTimer.current);

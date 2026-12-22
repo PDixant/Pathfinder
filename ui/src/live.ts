@@ -131,7 +131,7 @@ export function dismissToast(id: number) {
   set({ toasts: state.toasts.filter((t) => t.id !== id) });
 }
 
-export type RefreshKind = "saved" | "changed" | "schedule" | "reconnect" | "finished";
+export type RefreshKind = "saved" | "changed" | "schedule" | "reconnect" | "finished" | "account";
 const refreshers = new Set<(kind: RefreshKind) => void>();
 
 /** Server-owned screens subscribe here. One event kind is one refresh, even when several events arrive together. */
@@ -232,6 +232,9 @@ function handle(m: Message) {
     case "recruiters_done":
       if (m.problem) toast(`Stopped looking up recruiters. ${m.problem}`, "bad");
       else toast(`Found someone to write to at ${m.found} of ${m.asked} ${m.asked === 1 ? "company" : "companies"}.`, "good");
+      break;
+    case "account_changed":
+      refresh("account");
       break;
     case "schedule_changed":
       refresh("schedule");
