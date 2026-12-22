@@ -129,7 +129,8 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return [...document.querySelectorAll('.page *')].filter(e => {
-                if (e.closest('.board, .table-wrap, .tabs, .settings-tabs, pre, .week-bars')) return false;
+                // .sr-only content is clipped to 1 px for screen readers only: it can't widen the page.
+                if (e.closest('.board, .table-wrap, .tabs, .settings-tabs, pre, .week-bars, .sr-only')) return false;
                 const r = e.getBoundingClientRect();
                 return r.width > 0 && r.right > innerWidth + 1;
             }).map(e => `${e.tagName}.${e.className}`).slice(0, 5);
@@ -372,7 +373,8 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     expect(page.get_by_text("Rated apply", exact=True)).to_have_count(0)
     expect(page.get_by_text("Shortlisted", exact=True)).to_be_visible()
     expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
-    expect(page.locator(".stats .week").last).to_have_class(re.compile(r"\bis-current\b"))
+    # The shared time-series chart (#128) marks the week in progress on its last column.
+    expect(page.locator(".stats .chart-mark").last).to_have_class(re.compile(r"\bis-current\b"))
     _assert_board_lanes_usable(page, board)
     # The board is the default view, so the follow-up list is not sitting on top of it.
     expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
@@ -401,7 +403,7 @@ def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     app.open(page)
     _open(page, "Stats")
     expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
-    expect(page.get_by_text("of open")).to_be_visible()
+    expect(page.get_by_text(re.compile(r"% of open\b"))).to_be_visible()  # not "Counts of opening events"
     levels = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by level", exact=True))
     expect(levels.locator(".hbar-label").last).to_have_text("Unlabelled")
     companies = page.locator(".an-card").filter(
@@ -412,7 +414,7 @@ def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     assert good_bar.evaluate("el => el.getBoundingClientRect().width") < 3
     places = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by place", exact=True))
     assert places.locator(".hbar-fill.is-total").first.evaluate("el => el.getBoundingClientRect().width") > 8
-    colors = page.locator(".an-card .hbar-fill, .an-columns .week-bar").evaluate_all(
+    colors = page.locator(".an-card .hbar-fill, .an-columns .chart-bar").evaluate_all(
         "els => els.map(el => getComputedStyle(el).backgroundColor)")
     assert colors, "analytics rendered no bars"
     for color in colors:
@@ -2058,10 +2060,10 @@ def test_counts_charts_and_the_details_panel_explain_themselves_without_hover(ap
     toggle = page.get_by_role("button", name="Show the numbers").first
     toggle.wait_for()
     table = page.locator(f'#{toggle.get_attribute("aria-controls")}'.replace(":", "\\:"))
-    assert table.evaluate("t => t.classList.contains('sr-only')")
+    assert table.evaluate("t => Boolean(t.closest('.sr-only'))")  # hidden in a clipped box until asked for
     toggle.click()
     expect(page.get_by_role("button", name="Hide the numbers").first).to_have_attribute("aria-expanded", "true")
-    assert not table.evaluate("t => t.classList.contains('sr-only')")
+    assert not table.evaluate("t => Boolean(t.closest('.sr-only'))")
     assert table.locator("tbody tr").count() >= 1
 
 

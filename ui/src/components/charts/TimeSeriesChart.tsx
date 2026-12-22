@@ -66,8 +66,10 @@ export function TimeSeriesChart({ items, label, first, last, unit = "count", not
   return (
     <figure className={`weeks an-columns chart-series ${compact ? "chart-compact" : ""}`} aria-labelledby={id + "-caption"}>
       <figcaption id={id + "-caption"} className={compact ? "eyebrow" : "sr-only"}>{label}</figcaption>
-      {(first || last) && <p className="chart-scope">{[first, last].filter(Boolean).join(" – ")} · {unit === "count" ? "Count" : unit}</p>}
-      {note && <p className="hint">{note}</p>}
+      {/* Compact (the strip above the Applications board) keeps the plot, its dates and the numbers table, so the board
+          still starts near the top; the scope line, note and readout are for the full-size charts. */}
+      {!compact && (first || last) && <p className="chart-scope">{[first, last].filter(Boolean).join(" – ")} · {unit === "count" ? "Count" : unit}</p>}
+      {note && !compact && <p className="hint">{note}</p>}
       {daily && <p className="chart-scope">Today is in progress.</p>}
       {grouped && <div className="chart-period"><button type="button" className="text-button" aria-pressed={weeklyMode}
         onClick={() => { setWeekly(v => !v); setSelected(null); setHovered(null); }}>{weeklyMode ? "Show daily columns" : "Show weekly sums"}</button>
@@ -83,7 +85,8 @@ export function TimeSeriesChart({ items, label, first, last, unit = "count", not
           <div className="chart-marks" style={{ gridTemplateColumns: `repeat(${plotted.length}, minmax(0, 1fr))` }}
             onPointerLeave={() => setHovered(null)}>
             {plotted.map(x => (
-              <div key={x.key} className={`chart-mark ${x.key === active.key ? "chart-active" : ""}`}
+              <div key={x.key} className={`chart-mark ${x.key === active.key ? "chart-active" : ""} ${x.current || x.partial ? "is-current" : ""}`}
+                title={compact ? `${name(x)}${period(x)}: ${exact(x.value)}` : undefined}
                 onPointerEnter={() => setHovered(x.key)}>
                 {valid(x) && (x.value as number) > 0 && <div className={`chart-bar ${subset ? "chart-other" : ""} ${x.current || x.partial ? "chart-current" : ""}`}
                   style={{ height: height(x.value as number) }}>
@@ -103,18 +106,20 @@ export function TimeSeriesChart({ items, label, first, last, unit = "count", not
           })}
         </div>
       </div>
-      <div className="chart-readout">
+      {!compact && <div className="chart-readout">
         <label htmlFor={id + "-point"}>Inspect value</label>
         <select id={id + "-point"} value={chosen.key} onChange={e => { setSelected(e.target.value); setHovered(null); }}>
           {plotted.map(x => <option key={x.key} value={x.key}>{name(x)} · {exact(x.value)}{period(x)}</option>)}
         </select>
         <div className="chart-detail"><span>{name(active)}{period(active)}</span>
           <span>{valid(active) ? detail(active) : <>Not available for plotting. {detail(active)}</>}</span></div>
-      </div>
+      </div>}
       <button type="button" className="text-button an-numbers-toggle" aria-expanded={numbers} aria-controls={id}
         onClick={() => setNumbers(v => !v)}>{numbers ? "Hide the numbers" : "Show the numbers"}</button>
-      <div className={numbers ? "chart-table-wrap" : undefined}>
-        <table id={id} className={numbers ? "an-numbers chart-table" : "sr-only"}>
+      {/* Hidden, the table sits in a 1 px clipped box: a table ignores width: 1px on itself, so on a phone its columns
+          ran past the window edge. */}
+      <div className={numbers ? "chart-table-wrap" : "sr-only"}>
+        <table id={id} className={numbers ? "an-numbers chart-table" : undefined}>
           <caption className={numbers ? "sr-only" : undefined}>{label} — exact {daily ? "daily " : ""}values</caption>
           <thead><tr><th scope="col">Observation</th><th scope="col">{unit === "count" ? "Total" : unit}</th>{subset && <th scope="col">Good or Strong</th>}<th scope="col">Details</th></tr></thead>
           <tbody>{items.map(x => <tr key={x.key}><th scope="row">{name(x)}{period(x)}</th>
