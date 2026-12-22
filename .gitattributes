@@ -1,0 +1,2 @@
+# The frozen Ujās kit is checksummed byte for byte (MANIFEST.json), so Git must not rewrite its line endings on checkout.
+docs/design/ujas/** -text
