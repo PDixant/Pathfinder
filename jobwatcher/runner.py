@@ -19,7 +19,7 @@ from .filters import *  # noqa: F401,F403
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
-from .countries import places_in_countries
+from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
 
@@ -800,9 +800,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         _ROBOTS.clear()
     rules = Rules(cfg)
     SETTINGS["rules"] = rules
-    SETTINGS["countries"], unknown = places_in_countries(cfg["regions"])
+    SETTINGS["countries"], unknown = scoping_countries(cfg)
     if unknown and not offline:
-        log.info("Workday companies are read in full: Pathfinder doesn't know which country \"%s\" is in.", unknown)
+        log.info("Workday companies are read in full: %s.", unknown)
     excel_path = BASE / cfg.get("excel_file", "job_tracker.xlsx")
     state = load_state(cfg)  # tracked jobs come from postings.db; Excel edits apply until the app is used
     run_times = clocks(cfg, state)

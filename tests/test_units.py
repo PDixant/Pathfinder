@@ -2565,3 +2565,36 @@ def test_d05_open_list_lookup_retries_unanswered_boards_and_rechecks_a_new_list(
     answers["quietfixture"] = {"slug": "quietfixture", "jobs": []}
     found = discovery.boards_from_open_list(state, rows[1:], now + dt.timedelta(days=3), list(rows[1:]))
     assert [r["company"] for r in found] == ["Quietfixture"]  # the newer list re-opened a 3-day-old settled lookup
+
+
+def test_i05_country_narrowing_only_when_every_kept_job_is_inside_it():
+    """I05: a bare "Remote" place, a remote preference with no country, or an unknown place means remote jobs filed
+    under any country can be kept, so Workday is read in full; named places and remote regions widen the countries."""
+    from jobwatcher.countries import scoping_countries
+    R = lambda *places: [{"name": "x", "match": list(places)}]  # noqa: E731
+    assert scoping_countries({"regions": R("Toronto", "Vancouver")})[0] == {"canada", "united states"}
+    for regions in (R("Toronto", "Remote"), R("Toronto", "=Remote"), R("Toronto", "Remote, Anywhere")):
+        countries, why = scoping_countries({"regions": regions})
+        assert countries is None and "any country" in why, regions
+    countries, why = scoping_countries({"regions": R("Toronto"), "remote_regions": ["Worldwide"]})
+    assert countries is None and "Worldwide" in why
+    assert scoping_countries({"regions": R("Ontario"), "remote_regions": ["United States"]})[0] == {"canada", "united states"}
+    assert scoping_countries({"regions": R("Ontario"), "onsite_cities": ["Mexico"]})[0] == {"canada", "mexico"}
+    assert scoping_countries({"regions": R("Ontario"), "remote_regions": ["Zurich"]})[0] is None  # unknown: read all
+    assert scoping_countries({"regions": R("Remote US", "=Remote US")})[0] == {"united states"}  # a named remote country
+
+
+def test_i05_a_remote_job_filed_under_another_country_is_still_read(monkeypatch):
+    """The recall hole: with Canada and a bare "Remote" kept, a US-filed remote posting used to be cut by the country
+    filter before any rule saw it. Now the site is read in full and the read is never reported as scoped."""
+    from jobwatcher.countries import scoping_countries
+    counts = {"United States": 40, "India": 30, "Canada": 10}
+    facet = [{"facetParameter": "locationCountry", "values": _choices(United_States=40, India=30, Canada=10)}]
+    countries, _ = scoping_countries({"regions": [{"name": "x", "match": ["Toronto", "Remote"]}]})
+    site, got = _workday(monkeypatch, counts, facet, countries)
+    assert not any(a[0] for a in site.asked) and not got["places_only"]
+    assert Counter(j["locations"][0] for j in got["jobs"])["United States"] == 40
+    # the same site with only Canada named is still narrowed, and that read is "scoped": it never closes jobs elsewhere
+    countries, _ = scoping_countries({"regions": [{"name": "x", "match": ["Toronto"]}]})
+    site, got = _workday(monkeypatch, counts, facet, countries)
+    assert got["places_only"] and all(a[0] == ["Canada"] for a in site.asked[1:])
