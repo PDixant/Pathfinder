@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace · Ujās specimen</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../tokens/ujas.css">
+<link rel="stylesheet" href="../reference/ujas-components.css">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .ws { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: calc(100vh - 56px); }
+  .ws-side { border-right: 1px solid var(--uj-border-subtle); padding: var(--uj-space-24) var(--uj-space-12); display: flex; flex-direction: column; gap: var(--uj-space-24); }
+  .ws-side .uj-readout { padding: 0 var(--uj-space-12); }
+  .ws-main { padding: var(--uj-space-32) var(--uj-space-32) var(--uj-space-64); display: grid; gap: var(--uj-space-24); align-content: start; min-width: 0; }
+  .ws-head { display: flex; align-items: flex-end; gap: var(--uj-space-16); flex-wrap: wrap; }
+  .ws-head .uj-title { margin-top: 4px; }
+  .ws-head .end { margin-left: auto; display: flex; gap: var(--uj-space-8); }
+  .ws-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--uj-space-16); }
+  .ws-stats .uj-card { padding: var(--uj-space-16) var(--uj-space-24); display: grid; gap: 4px; }
+  .ws-row2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--uj-space-16); }
+  .ws-tools { display: flex; gap: var(--uj-space-8); align-items: center; flex-wrap: wrap; }
+  .ws-search { position: relative; width: 300px; max-width: 100%; }
+  .ws-search .uj-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--uj-text-tertiary); pointer-events: none; }
+  .ws-search .uj-input { padding-left: 36px; }
+  .ws-bulk { display: flex; align-items: center; gap: var(--uj-space-8); padding: var(--uj-space-8) var(--uj-space-12); border-radius: var(--uj-radius-m);
+    background: var(--uj-state-selected); box-shadow: inset 3px 0 0 var(--uj-state-selected-line); }
+  .ws-bulk[hidden] { display: none; }
+  .ws-tablecard { padding: 0; overflow: auto; max-height: 560px; }
+  .ws-tablecard th:first-child, .ws-tablecard td:first-child { width: 44px; padding-left: var(--uj-space-16); }
+  .ws-tablecard .name { font-weight: var(--uj-type-weight-strong); }
+  .ws-tablecard .sub { display: block; font: var(--uj-type-caption); color: var(--uj-text-tertiary); }
+  .ws-foot { display: flex; align-items: center; gap: var(--uj-space-12); justify-content: space-between; }
+  .chart { width: 100%; height: 220px; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--uj-space-12); font: var(--uj-type-caption); color: var(--uj-text-secondary); }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .drawer-body { padding: var(--uj-space-32); display: grid; gap: var(--uj-space-16); }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: var(--uj-space-8) var(--uj-space-16); font: var(--uj-type-body-small); }
+  .kv dt { color: var(--uj-text-tertiary); } .kv dd { margin: 0; }
+  @media (max-width: 1100px) { .ws-stats { grid-template-columns: repeat(2, 1fr); } .ws-row2 { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .ws { grid-template-columns: 1fr; } .ws-side { display: none; } .ws-main { padding: var(--uj-space-16); } }
+</style>
+</head>
+<body class="uj">
+<a class="sp-skip uj-link" href="#main">Skip to content</a>
+<header class="sp-bar">
+  <a class="sp-brand" href="index.html"><span class="sp-mark" aria-hidden="true"></span><b>Ujās</b><span class="uj-caption">specimen</span></a>
+  <nav aria-label="Specimens"><a href="reading.html">Reading</a><a href="workspace.html" aria-current="page">Workspace</a><a href="mobile.html">Mobile</a><a href="components.html">Components</a></nav>
+  <div class="sp-end"><div class="uj-segmented" data-theme-switch role="group" aria-label="Theme"><button data-set="light">Savār</button><button data-set="dark">Rāt</button></div></div>
+</header>
+<div class="ws">
+  <aside class="ws-side" aria-label="Library">
+    <nav class="uj-nav" aria-label="Sections">
+      <a href="#" data-icon="layers" aria-current="page">Accessions <span class="uj-count">248</span></a>
+      <a href="#" data-icon="calendar">Germination tests <span class="uj-count">31</span></a>
+      <a href="#" data-icon="archive">Archive <span class="uj-count">1,042</span></a>
+    </nav>
+    <div>
+      <div class="uj-readout">Saved views</div>
+      <nav class="uj-nav" aria-label="Saved views"><a href="#">Needs retest</a><a href="#">Collected this year</a></nav>
+    </div>
+    <nav class="uj-nav" aria-label="Account" style="margin-top:auto"><a href="#" data-icon="settings">Settings</a></nav>
+  </aside>
+  <main class="ws-main" id="main">
+    <div class="ws-head">
+      <div><div class="uj-readout">Seed library · Winter season</div><h1 class="uj-title">Accessions</h1></div>
+      <div class="end">
+        <button class="uj-button" data-icon="download" id="export">Export</button>
+        <button class="uj-button is-primary" data-icon="plus" data-open-dialog="new-dialog">New accession</button>
+      </div>
+    </div>
+
+    <section class="ws-stats" aria-label="Summary">
+      <div class="uj-card"><span class="uj-readout">Viable stock</span><span class="uj-numeral">212</span><span class="uj-caption">of 248 accessions</span></div>
+      <div class="uj-card"><span class="uj-readout">Median germination</span><span class="uj-numeral">87%</span><span class="uj-caption">last 90 days</span></div>
+      <div class="uj-card"><span class="uj-readout">Due for retest</span><span class="uj-numeral">14</span><span class="uj-caption">older than 3 years</span></div>
+      <div class="uj-card"><span class="uj-readout">Failed tests</span><span class="uj-numeral">3</span><span class="uj-caption">this season</span></div>
+    </section>
+
+    <div class="ws-row2">
+      <section class="uj-card" aria-labelledby="chart-h">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+          <h2 class="uj-subheading" id="chart-h">Germination rate by month</h2>
+          <div class="legend" id="legend"></div>
+        </div>
+        <svg class="chart" id="chart" role="img" aria-labelledby="chart-h chart-desc" viewBox="0 0 640 220" preserveAspectRatio="none"></svg>
+        <p class="uj-caption" id="chart-desc">Three crop groups, January to December. Grains stay above 85%; brassicas dip to 71% in July. Values are also in the table below.</p>
+      </section>
+      <section class="uj-card" aria-labelledby="bar-h" style="display:grid;gap:12px">
+        <h2 class="uj-subheading" id="bar-h">Stock by storage room</h2>
+        <div id="bars" style="display:grid;gap:10px"></div>
+        <div class="uj-meter" role="progressbar" aria-label="Cold room capacity" aria-valuenow="68" aria-valuemin="0" aria-valuemax="100" style="--value:68%">
+          <div style="display:flex;justify-content:space-between"><span class="uj-label">Cold room capacity</span><span class="uj-label num">68%</span></div>
+          <div class="uj-meter-track"><div class="uj-meter-fill"></div></div><div class="uj-meter-pointer"></div>
+        </div>
+      </section>
+    </div>
+
+    <section aria-label="Accessions table" style="display:grid;gap:12px">
+      <div class="ws-tools">
+        <label class="ws-search">
+          <svg class="uj-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          <input class="uj-input" id="q" type="search" placeholder="Name, accession or origin" aria-label="Search accessions"></label>
+        <div role="group" aria-label="Filter by state" style="display:flex;gap:6px;flex-wrap:wrap" id="filters">
+          <button class="uj-chip" data-toggle data-state="Viable" aria-pressed="false">Viable</button>
+          <button class="uj-chip" data-toggle data-state="Low" aria-pressed="false">Low viability</button>
+          <button class="uj-chip" data-toggle data-state="Testing" aria-pressed="false">Testing</button>
+          <button class="uj-chip" data-toggle data-state="Failed" aria-pressed="false">Failed</button>
+        </div>
+        <div style="margin-left:auto;position:relative">
+          <button class="uj-button is-quiet" data-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="view-menu" data-icon="filter">View</button>
+          <div class="uj-menu" id="view-menu" role="menu" hidden style="position:absolute;right:0;top:44px;z-index:10">
+            <button role="menuitemradio" aria-checked="true" id="dense-off">Comfortable rows</button>
+            <button role="menuitemradio" aria-checked="false" id="dense-on">Compact rows</button>
+            <hr><button role="menuitem">Columns… <kbd>C</kbd></button>
+          </div>
+        </div>
+      </div>
+      <div class="ws-bulk" id="bulk" hidden role="region" aria-label="Bulk actions">
+        <span class="uj-label" id="bulk-count">0 selected</span>
+        <button class="uj-button is-small" id="bulk-retest">Mark for retest</button>
+        <button class="uj-button is-small" data-icon="archive" id="bulk-archive">Archive</button>
+        <button class="uj-button is-small is-quiet" id="bulk-clear" style="margin-left:auto">Clear selection</button>
+      </div>
+      <div class="uj-card ws-tablecard" tabindex="0" aria-label="Accessions, scrollable">
+        <table class="uj-table" id="table">
+          <thead><tr>
+            <th scope="col"><label class="uj-check" style="min-height:0"><input type="checkbox" id="all" aria-label="Select all shown"></label></th>
+            <th scope="col" aria-sort="none"><button data-sort="name">Accession</button></th>
+            <th scope="col" aria-sort="none"><button data-sort="origin">Origin</button></th>
+            <th scope="col" aria-sort="descending"><button data-sort="collected">Collected</button></th>
+            <th scope="col" class="is-num" aria-sort="none"><button data-sort="germ">Germination</button></th>
+            <th scope="col" class="is-num" aria-sort="none"><button data-sort="qty">Seeds</button></th>
+            <th scope="col">State</th>
+            <th scope="col"><span class="uj-vh">Actions</span></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="uj-empty" id="empty" hidden>
+          <svg class="uj-empty-mark uj-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="13" rx="2"/><path d="M4 11h5l1.5 2h3L15 11h5"/></svg>
+          <h3 class="uj-subheading">No accessions match</h3>
+          <p class="uj-secondary">Nothing matches this search and these filters. Clear them to see all 248.</p>
+          <button class="uj-button" id="clear-all">Clear search and filters</button>
+        </div>
+      </div>
+      <div class="ws-foot"><span class="uj-caption" id="showing"></span>
+        <div style="display:flex;gap:6px"><button class="uj-button is-small" disabled>Previous</button><button class="uj-button is-small">Next</button></div></div>
+    </section>
+  </main>
+</div>
+
+<dialog class="uj-drawer" id="drawer" aria-labelledby="d-title">
+  <div class="drawer-body">
+    <div style="display:flex;align-items:flex-start;gap:12px">
+      <div><div class="uj-readout" id="d-id"></div><h2 class="uj-heading" id="d-title"></h2></div>
+      <button class="uj-button is-quiet is-icon" data-close aria-label="Close details" data-icon="x" style="margin-left:auto"></button>
+    </div>
+    <div id="d-badge"></div>
+    <dl class="kv" id="d-kv"></dl>
+    <div class="uj-banner is-caution" id="d-warn" hidden><span class="uj-banner-icon" data-icon="alert"></span><span>Germination fell below 70% at the last test. Plan a retest before distributing seed.</span></div>
+    <div style="display:flex;gap:8px;margin-top:8px"><button class="uj-button is-primary" data-close>Schedule retest</button><button class="uj-button" data-close>Close</button></div>
+  </div>
+</dialog>
+
+<dialog class="uj-dialog" id="new-dialog" aria-labelledby="n-title">
+  <form method="dialog" class="uj-dialog-body" id="new-form" novalidate>
+    <h2 class="uj-heading" id="n-title">New accession</h2>
+    <p class="uj-secondary">Add a seed lot to the library. You can add test results later.</p>
+    <div class="uj-field" id="f-name"><label for="n-name">Name</label><input class="uj-input" id="n-name" placeholder="e.g. Kale, Lacinato" aria-describedby="n-name-e"><span class="uj-error" id="n-name-e" hidden></span></div>
+    <div class="uj-field"><label for="n-origin">Origin</label><select class="uj-select" id="n-origin"><option>Coastal farm</option><option>Valley exchange</option><option>Northern trial plot</option></select></div>
+    <div class="uj-field" id="f-qty"><label for="n-qty">Seeds</label><input class="uj-input" id="n-qty" inputmode="numeric" placeholder="e.g. 400" aria-describedby="n-qty-h n-qty-e"><span class="uj-help" id="n-qty-h">Whole number, 10 or more.</span><span class="uj-error" id="n-qty-e" hidden></span></div>
+  </form>
+  <div class="uj-dialog-actions"><button class="uj-button" data-close>Cancel</button><button class="uj-button is-primary" id="n-save">Add accession</button></div>
+</dialog>
+
+<script src="shared.js"></script>
+<script>
+const R = (s) => { let x = s; return () => (x = (x * 9301 + 49297) % 233280) / 233280; };
+const rnd = R(7);
+const crops = ["Kale, Lacinato","Barley, Hulless","Bean, Runner","Squash, Delicata","Mustard, Red","Oat, Naked","Pea, Snow","Radish, Daikon","Amaranth","Millet, Proso","Chard, Rainbow","Lentil, Black","Bok choy","Spelt","Turnip, Purple top","Fava, Broad","Sorghum","Collards","Buckwheat","Carrot, Nantes","Cabbage, Savoy","Rye, Winter","Cowpea","Leek"];
+const origins = ["Coastal farm","Valley exchange","Northern trial plot","River delta","Hill garden"];
+const data = crops.map((c, i) => {
+  const germ = Math.round(55 + rnd() * 44);
+  const state = germ < 62 ? (rnd() < 0.5 ? "Failed" : "Low") : (rnd() < 0.15 ? "Testing" : germ < 72 ? "Low" : "Viable");
+  const y = 2021 + Math.floor(rnd() * 5), m = 1 + Math.floor(rnd() * 12), d = 1 + Math.floor(rnd() * 27);
+  return { id: "AC-" + String(1040 + i * 7).padStart(5, "0"), name: c, origin: origins[Math.floor(rnd() * origins.length)],
+    collected: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`, germ, qty: Math.round(80 + rnd() * 1900), state };
+});
+const STATE = { Viable: ["is-positive", "ok", "Viable"], Low: ["is-caution", "alert", "Low viability"], Testing: ["is-info", "info", "Testing"], Failed: ["is-negative", "error", "Failed"] };
+let sort = { key: "collected", dir: -1 }, selected = new Set();
+const $ = (s) => document.querySelector(s);
+function shown() {
+  const q = $("#q").value.trim().toLowerCase();
+  const on = [...document.querySelectorAll("#filters [aria-pressed='true']")].map((b) => b.dataset.state);
+  return data.filter((r) => (!q || (r.name + r.id + r.origin).toLowerCase().includes(q)) && (!on.length || on.includes(r.state)))
+    .sort((a, b) => (a[sort.key] > b[sort.key] ? 1 : a[sort.key] < b[sort.key] ? -1 : 0) * sort.dir);
+}
+function render() {
+  const rows = shown();
+  $("#rows").innerHTML = rows.map((r) => {
+    const [cls, ic, word] = STATE[r.state];
+    return `<tr class="uj-approach" aria-selected="${selected.has(r.id)}" data-id="${r.id}">
+      <td><label class="uj-check" style="min-height:0"><input type="checkbox" ${selected.has(r.id) ? "checked" : ""} aria-label="Select ${r.name}"></label></td>
+      <td><span class="name">${r.name}</span><span class="sub uj-exif">${r.id}</span></td>
+      <td>${r.origin}</td><td><time>${r.collected}</time></td>
+      <td class="is-num">${r.germ}%</td><td class="is-num">${r.qty.toLocaleString()}</td>
+      <td><span class="uj-badge ${cls}">${ujIcon(ic, "")}${word}</span></td>
+      <td><button class="uj-button is-quiet is-small uj-reveal" data-open="${r.id}">Details</button></td></tr>`;
+  }).join("");
+  $("#empty").hidden = rows.length > 0;
+  $("#table").hidden = rows.length === 0;
+  $("#showing").textContent = `Showing ${rows.length} of ${data.length} on this page · 248 in the library`;
+  const n = selected.size;
+  $("#bulk").hidden = n === 0; $("#bulk-count").textContent = `${n} selected`;
+  const all = $("#all"), vis = rows.filter((r) => selected.has(r.id)).length;
+  all.checked = vis > 0 && vis === rows.length; all.indeterminate = vis > 0 && vis < rows.length;
+}
+$("#rows").addEventListener("change", (e) => { const id = e.target.closest("tr").dataset.id; e.target.checked ? selected.add(id) : selected.delete(id); render(); });
+$("#all").addEventListener("change", (e) => { shown().forEach((r) => e.target.checked ? selected.add(r.id) : selected.delete(r.id)); render(); });
+$("#q").addEventListener("input", render);
+$("#filters").addEventListener("uj-toggle", render);
+$("#clear-all").addEventListener("click", () => { $("#q").value = ""; document.querySelectorAll("#filters [aria-pressed]").forEach((b) => b.setAttribute("aria-pressed", "false")); render(); $("#q").focus(); });
+$("#bulk-clear").addEventListener("click", () => { selected.clear(); render(); });
+$("#bulk-archive").addEventListener("click", () => { const n = selected.size; const gone = data.filter((r) => selected.has(r.id));
+  gone.forEach((r) => data.splice(data.indexOf(r), 1)); selected.clear(); render();
+  ujToast(`Archived ${n} accession${n === 1 ? "" : "s"}`, { label: "Undo", run: () => { data.push(...gone); render(); } }); });
+$("#bulk-retest").addEventListener("click", () => { const n = selected.size; data.forEach((r) => { if (selected.has(r.id)) r.state = "Testing"; }); selected.clear(); render(); ujToast(`${n} marked for retest`); });
+$("#export").addEventListener("click", () => ujToast("Export ready: 24 rows, CSV"));
+document.querySelectorAll("th [data-sort]").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.sort; sort = { key: k, dir: sort.key === k ? -sort.dir : 1 };
+  document.querySelectorAll("th[aria-sort]").forEach((th) => th.setAttribute("aria-sort", "none"));
+  b.parentElement.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending"); render(); }));
+$("#rows").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (!b) return;
+  const r = data.find((x) => x.id === b.dataset.open), [cls, ic, word] = STATE[r.state];
+  $("#d-id").textContent = r.id; $("#d-title").textContent = r.name;
+  $("#d-badge").innerHTML = `<span class="uj-badge ${cls}">${ujIcon(ic, "")}${word}</span>`;
+  $("#d-kv").innerHTML = `<dt>Origin</dt><dd>${r.origin}</dd><dt>Collected</dt><dd><time>${r.collected}</time></dd><dt>Germination</dt><dd class="num">${r.germ}%</dd><dt>Seeds in stock</dt><dd class="num">${r.qty.toLocaleString()}</dd><dt>Storage</dt><dd>Cold room, shelf ${1 + (r.qty % 9)}</dd>`;
+  $("#d-warn").hidden = r.germ >= 70; $("#drawer").showModal(); });
+$("#dense-on").addEventListener("click", () => { $("#table").classList.add("is-dense"); $("#dense-on").setAttribute("aria-checked", "true"); $("#dense-off").setAttribute("aria-checked", "false"); });
+$("#dense-off").addEventListener("click", () => { $("#table").classList.remove("is-dense"); $("#dense-on").setAttribute("aria-checked", "false"); $("#dense-off").setAttribute("aria-checked", "true"); });
+// form validation: errors appear on submit and then update as you type
+function validate(live) {
+  const name = $("#n-name").value.trim(), qty = $("#n-qty").value.trim(); let ok = true;
+  const set = (f, input, err, msg) => { $(f).classList.toggle("is-invalid", !!msg); $(input).setAttribute("aria-invalid", String(!!msg));
+    $(err).hidden = !msg; $(err).innerHTML = msg ? ujIcon("error", "") + msg : ""; if (msg) ok = false; };
+  set("#f-name", "#n-name", "#n-name-e", name ? "" : "Enter a name for the seed lot.");
+  set("#f-qty", "#n-qty", "#n-qty-e", /^\d+$/.test(qty) && +qty >= 10 ? "" : qty ? "Use a whole number of 10 or more." : "Enter how many seeds there are.");
+  return ok;
+}
+let tried = false;
+["#n-name", "#n-qty"].forEach((s) => $(s).addEventListener("input", () => tried && validate(true)));
+$("#n-save").addEventListener("click", () => { tried = true; if (!validate()) { $(".is-invalid .uj-input").focus(); return; }
+  data.unshift({ id: "AC-0" + (2000 + data.length), name: $("#n-name").value.trim(), origin: $("#n-origin").value, collected: "2026-12-22", germ: 0, qty: +$("#n-qty").value, state: "Testing" });
+  $("#new-dialog").close(); render(); ujToast("Accession added. It shows as Testing until a result is in."); });
+// charts: spectrum series, labelled directly, distinct markers so colour is never the only cue
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function charts() {
+  const svg = $("#chart"), W = 640, H = 220, P = { l: 36, r: 12, t: 12, b: 26 };
+  const series = [{ name: "Grains", v: [91,92,90,93,94,92,90,89,91,93,94,95], c: "--uj-data-series-6", dash: "" },
+    { name: "Legumes", v: [84,86,85,88,87,83,80,82,85,86,88,87], c: "--uj-data-series-4", dash: "6 4" },
+    { name: "Brassicas", v: [80,81,79,78,76,73,71,74,77,79,82,83], c: "--uj-data-series-1", dash: "2 3" }];
+  const x = (i) => P.l + i * (W - P.l - P.r) / 11, y = (v) => P.t + (100 - v) / 40 * (H - P.t - P.b);
+  let g = "";
+  for (let v = 60; v <= 100; v += 10) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="${css("--uj-data-grid")}"/><text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="${css("--uj-data-label")}">${v}</text>`;
+  "JFMAMJJASOND".split("").forEach((m, i) => g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${css("--uj-data-label")}">${m}</text>`);
+  g += `<line x1="${P.l}" x2="${W - P.r}" y1="${H - P.b}" y2="${H - P.b}" stroke="${css("--uj-data-axis")}"/>`;
+  series.forEach((s, si) => { const col = css(s.c);
+    g += `<polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-dasharray="${s.dash}" points="${s.v.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`;
+    s.v.forEach((v, i) => { if (i % 3 === 2) g += si === 0 ? `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${col}"/>` : si === 1 ? `<rect x="${x(i) - 3.5}" y="${y(v) - 3.5}" width="7" height="7" fill="${col}"/>` : `<path d="M${x(i)} ${y(v) - 4.5} L${x(i) + 4.5} ${y(v) + 3.5} L${x(i) - 4.5} ${y(v) + 3.5}Z" fill="${col}"/>`; });
+  });
+  svg.innerHTML = g;
+  $("#legend").innerHTML = series.map((s) => `<span><i style="background:var(${s.c})"></i>${s.name}</span>`).join("");
+  const rooms = [["Cold room", 1240, "--uj-data-series-6"], ["Dry store", 860, "--uj-data-series-4"], ["Field boxes", 310, "--uj-data-series-2"]];
+  $("#bars").innerHTML = rooms.map(([n, v, c]) => `<div style="display:grid;grid-template-columns:96px 1fr 56px;gap:8px;align-items:center"><span class="uj-small">${n}</span><span style="height:10px;border-radius:2px;background:var(--uj-bg-sunken)"><span style="display:block;height:100%;width:${v / 14}%;background:var(${c});border-radius:2px"></span></span><span class="uj-small num" style="text-align:right">${v.toLocaleString()}</span></div>`).join("");
+}
+render(); charts();
+new MutationObserver(charts).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+</body>
+</html>

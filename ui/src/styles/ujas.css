@@ -1,0 +1,71 @@
+/* ================================================================ Ujās adapter
+   Pathfinder's adapter for the Ujās design language (docs/design/ujas, v1.0, frozen, by Dixant Patel).
+   The language is canonical in docs/design/ujas/tokens; this file only maps its frozen values onto Pathfinder's
+   shared roles (docs/design-system/token-contract.md). Values are copied from tokens/ujas.resolved.json and a test
+   (tests/test_design_tokens.py) fails if they drift. Nothing here changes the language itself.
+   Light is Savār (morning): true greys and one leaf green. Dark is Rāt (night): wider grey steps, rim light,
+   lighter body weight. App-level accommodations are marked "app:" and listed in docs/design-system/ujas-adapter.md. */
+
+:root[data-paint-choice="ujas"] {
+  --font-display: "Anek Gujarati Variable", "Anek Gujarati", "Noto Sans Gujarati", system-ui, sans-serif;
+  --font-sans: "Anek Gujarati Variable", "Anek Gujarati", "Noto Sans Gujarati", system-ui, sans-serif;
+  --font-mono: "Martian Mono Variable", "Martian Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --display-weight: 600; --display-tracking: -0.01em;
+  /* geometry and motion are the same in both themes: radius xs 3, s 5, m 8, l 13; shutter-speed durations */
+  --r-xs: 3px; --r-s: 5px; --r-m: 8px; --r-l: 13px;
+  --launch: cubic-bezier(0.32, 0, 0.15, 1); --glide: cubic-bezier(0.32, 0, 0.15, 1); --brake: cubic-bezier(0.4, 0, 1, 1);
+  --instant: 67ms; --quick: 125ms; --base: 250ms; --considered: 500ms; --grand: 500ms;
+  font-synthesis: none;
+}
+
+/* Savār, light */
+:root[data-paint-choice="ujas"]:not([data-theme="dark"]) {
+  --canvas: #F6F6F6; --surface: #FCFCFC; --surface-raised: #FFFFFF; --surface-sunken: #EBEBEB; --surface-highlight: #E8EEDE;
+  --text: #1F1F1F; --text-secondary: #525252; --text-tertiary: #6A6A6A; --text-disabled: #B0B0B0;
+  --line-hair: #DDDDDD; --line-strong: #848484; --line-character: #1F1F1F; --steel: #B0B0B0;
+  --paint: #447202; --on-paint: #FFFFFF; --paint-text: #355C00; --paint-soft: #E8EEDE; --light: #447202; --brand-jewel: #447202;
+  --positive: #055C5C; --negative: #AF2B25; --caution: #E8A127; --caution-text: #6C4701; --info: #2063B0;
+  --scrim: rgba(31, 31, 31, 0.44); --edge: none;
+  --e2: 0 1px 2px rgba(31, 31, 31, 0.06), 0 8px 24px -12px rgba(31, 31, 31, 0.22);
+  --e3: 0 2px 4px rgba(31, 31, 31, 0.06), 0 24px 56px -24px rgba(31, 31, 31, 0.34);
+}
+
+/* Rāt, dark */
+:root[data-paint-choice="ujas"][data-theme="dark"] {
+  --canvas: #181818; --surface: #1F1F1F; --surface-raised: #2A2A2A; --surface-sunken: #111111; --surface-highlight: #2B3423;
+  --text: #EBEBEB; --text-secondary: #B0B0B0; --text-tertiary: #9E9E9E; --text-disabled: #525252;
+  --line-hair: #353535; --line-strong: #777777; --line-character: #EBEBEB; --steel: #525252;
+  --paint: #96D35F; --on-paint: #181818; --paint-text: #9DD966; --paint-soft: #2B3423; --light: #96D35F; --brand-jewel: #96D35F;
+  --positive: #44D6D6; --negative: #FE8B7D; --caution: #F5AE39; --caution-text: #FCB442; --info: #91C1FF;
+  --scrim: rgba(0, 0, 0, 0.62); --edge: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --e2: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px #353535, 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+  --e3: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px #474747, 0 32px 72px -24px rgba(0, 0, 0, 0.8);
+}
+
+/* roles: Ujās's own semantic tokens, mapped onto Pathfinder's contract */
+:root[data-paint-choice="ujas"]:not([data-theme="dark"]) {
+  --action: #447202; --on-action: #FFFFFF; --hover-bg: rgba(31, 31, 31, 0.05); --pressed-bg: rgba(31, 31, 31, 0.09);
+  --selected-bg: #E8EEDE; --selected-line: #447202; --control-on: #447202; --on-control-on: #FFFFFF;
+  --focus: #1F1F1F; --negative-fill: #AF2B25; --on-negative-fill: #FFFFFF;
+  --positive-soft: #DFEEEE; --negative-soft: #F6E6E5; --caution-soft: #F4E6CB; --info-soft: #E4ECF6;
+}
+:root[data-paint-choice="ujas"][data-theme="dark"] {
+  --action: #96D35F; --on-action: #181818; --hover-bg: rgba(235, 235, 235, 0.06); --pressed-bg: rgba(235, 235, 235, 0.1);
+  --selected-bg: #2B3423; --selected-line: #96D35F; --control-on: #96D35F; --on-control-on: #181818;
+  --focus: #EBEBEB; --negative-fill: #F66E60; --on-negative-fill: #181818;
+  --positive-soft: #172B2B; --negative-soft: #332221; --caution-soft: #2E2616; --info-soft: #212832;
+}
+/* Rāt sets light text a little lighter, because light type on a dark ground reads heavier (Ujās type.weight-body) */
+:root[data-paint-choice="ujas"][data-theme="dark"] body { font-weight: 380; }
+
+/* the zero pointer: Ujās marks the current place with a small triangle, not a line (spec/05-components.md, Navigation) */
+:root[data-paint-choice="ujas"] .nav-item.is-active { border-left-color: transparent; font-weight: 600; }
+:root[data-paint-choice="ujas"] .nav-item.is-active::after {
+  content: ""; position: absolute; left: 1px; top: 50%; transform: translateY(-50%); width: 0; height: 0;
+  border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 7px solid var(--light);
+}
+/* the AF frame: keyboard focus is a neutral ring with a halo, on every ground */
+:root[data-paint-choice="ujas"] :focus-visible { outline-color: transparent; box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--focus); }
+
+.theme-preview.is-ujas { --pv-canvas: #F6F6F6; --pv-surface: #FCFCFC; --pv-light: #447202; }
+:where([data-theme="dark"]) .theme-preview.is-ujas { --pv-canvas: #181818; --pv-surface: #2A2A2A; --pv-light: #96D35F; }
