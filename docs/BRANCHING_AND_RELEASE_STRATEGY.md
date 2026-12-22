@@ -77,7 +77,7 @@ git fetch origin && git merge-base --is-ancestor origin/main origin/prod-beta &&
 - `trusted-gate` judges each pull request from `main`, where the pull request can't change the rules. It sets a status on the exact commit that was tested, so a new commit starts without one. It works from the first pull request after it reaches `main`.
 - `prod-beta` gets no tag, release or installer. That needs its own decision, and a separate app name, data folder and update channel.
 
-**A pull request that changes the checks** gets a red `trusted-gate`, even when everything passed. Read those files, then merge on purpose. A sync that brings `main`'s own checks to `prod-beta` stays green.
+**A pull request that changes the checks** gets a red `trusted-gate`, even when everything passed. Read those files, then merge on purpose. A sync stays green unless `prod-beta` has its own version of a file that `main` changed.
 
 These catch accidents. They can't recognize beta code that someone rewrote, and anyone who can push to the repository can change a workflow or set a status by hand. Reading the change is still what decides.
 
