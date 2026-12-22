@@ -177,7 +177,7 @@ class Files:
 
 THEMES = ("system", "light", "dark")  # Settings, Appearance: follow the computer, or always light or dark
 # Settings, Appearance, Theme: "screen" is Kanso itself (one body, a paint per screen); the rest are whole themes.
-PAINTS = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva", "ujas")
+PAINTS = ("screen", "sandhya", "dhruva", "ujas", "utthana")  # a saved theme that is no longer offered opens as Kanso
 AFTER_UPDATE_MODES = ("full", "since", "search")  # runs that can wait for an update to finish first
 
 

@@ -15,16 +15,16 @@ const THEME_CHOICES: { id: ThemeChoice; label: string; note: string }[] = [
   { id: "dark", label: "Dark", note: "Always dark, whatever your computer is set to." },
 ];
 
-const PAINT_CHOICES: { id: PaintChoice; label: string; note: string }[] = [
+type PaintOption = { id: PaintChoice; label: string; note: string };
+/** Pathfinder's own design languages, by Dixant Patel. */
+const PAINT_CHOICES: PaintOption[] = [
   { id: "screen", label: "Kanso", note: "Warm paper and ink, with a colour that changes by screen: blue for finding jobs, green for your applications, ink in Settings." },
-  { id: "structural", label: "Structural", note: "Cool grey paper and deep blue. In dark, a midnight blue." },
-  { id: "tiger-eye", label: "Tiger Eye", note: "Warm sand and burnt orange. In dark, a deep brown." },
-  { id: "infrared", label: "Infrared", note: "Blush paper and carmine red. In dark, a red-tinged black. Losses and errors keep their own red, with a sign or an icon." },
-  { id: "nori", label: "Nori", note: "Pale sage and dusky green. In dark, a deep forest green with ivory light." },
-  { id: "sumi", label: "Sumi", note: "Paper and ink only, no colour at all." },
   { id: "sandhya", label: "Sandhyā", note: "Twilight, drawn from photographs, with its own typeface. Light is Ekānta: cool mist and ember, soft and slow. Dark is Sūkṣma: warm night and amber, square and exact." },
   { id: "dhruva", label: "Dhruva", note: "The fixed point. Geometry and type stay the same day and night; only the light changes. Light is Prabhāta: clear stone and emerald. Dark is Niśā: deep mineral green, with a bronze focus ring." },
   { id: "ujas", label: "Ujās", note: "Measured light. True greys and one leaf green. Light is Savār, the morning; dark is Rāt, the night, metered again rather than inverted." },
+];
+/** Made by other designers for Pathfinder, credited to them. */
+const COMMUNITY_CHOICES: PaintOption[] = [
   { id: "utthana", label: "Utthāna", note: "Rising up, by Mridul Sharma for EmotionallyElevated. Light is Prasāda: warm paper and one purple light. Dark is Āvega: midnight blue and lilac." },
 ];
 
@@ -209,21 +209,35 @@ export function Appearance() {
       <DensityChoices />
 
       <h3 className="theme-group" id="appearance-paint">Theme</h3>
-      <p className="hint">The whole look: page, cards, text and accent. Each has a light and a dark version. Sandhyā and Utthāna are design languages of their own; the rest come from Kanso.</p>
+      <p className="hint">The whole look: page, cards, text and accent. Each has a light and a dark version, set above.</p>
       <RadioGroup className="theme-choices" aria-labelledby="appearance-paint" value={paint}
         onValueChange={(next) => next && save({ paint: next as PaintChoice })}>
-        {PAINT_CHOICES.map((c) => (
-          <label key={c.id} className={`theme-choice ${paint === c.id ? "is-on" : ""}`}>
-            <Radio value={c.id} />
-            <span className={`theme-preview is-${c.id}`} aria-hidden="true" />
-            <span className="theme-text">
-              <span className="theme-label">{c.label}</span>
-              <span className="hint">{c.note}</span>
-            </span>
-          </label>
-        ))}
+        {PAINT_CHOICES.map((c) => <PaintRow key={c.id} choice={c} on={paint === c.id} />)}
+      </RadioGroup>
+      {/* A second group with the same value: picking one here clears the one above, and the reverse. */}
+      <div className="theme-subgroup">
+        <h4 className="theme-group" id="appearance-community">Community themes</h4>
+        <p className="hint">Made for Pathfinder by other designers, and credited to them.</p>
+      </div>
+      <RadioGroup className="theme-choices" aria-labelledby="appearance-community" value={paint}
+        onValueChange={(next) => next && save({ paint: next as PaintChoice })}>
+        {COMMUNITY_CHOICES.map((c) => <PaintRow key={c.id} choice={c} on={paint === c.id} />)}
       </RadioGroup>
     </section>
+  );
+}
+
+
+function PaintRow({ choice, on }: { choice: PaintOption; on: boolean }) {
+  return (
+    <label className={`theme-choice ${on ? "is-on" : ""}`}>
+      <Radio value={choice.id} />
+      <span className={`theme-preview is-${choice.id}`} aria-hidden="true" />
+      <span className="theme-text">
+        <span className="theme-label">{choice.label}</span>
+        <span className="hint">{choice.note}</span>
+      </span>
+    </label>
   );
 }
 
@@ -238,7 +252,7 @@ export function DensityChoices() {
     <RadioGroup className="theme-choices" aria-labelledby="appearance-density" value={density}
       onValueChange={(next) => { if (!next) return; applyDensity(next as DensityChoice); setDensity(next as DensityChoice); }}>
       {choices.map((c) => (
-        <label key={c.id} className={`theme-choice ${density === c.id ? "is-on" : ""}`}>
+        <label key={c.id} className={`theme-choice is-plain ${density === c.id ? "is-on" : ""}`}>
           <Radio value={c.id} />
           <span className="theme-text">
             <span className="theme-label">{c.label}</span>

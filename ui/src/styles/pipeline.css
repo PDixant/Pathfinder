@@ -12,13 +12,10 @@
 .week { height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
 .week-bar { width: 100%; max-width: 20px; background: var(--paint); transition: opacity var(--dur-control) var(--glide); }
 /* dark */ :where([data-theme="dark"]) .week-bar { background: var(--light); }
-[data-paint="infrared"] .week-bar { background: var(--text-secondary); } /* counts are never drawn in red */
 /* Pipeline weeks: earlier bars are steel; only this week takes paint. */
 .stats .week-bar { background: var(--steel); }
 .stats .week.is-current .week-bar { background: var(--paint); }
 /* dark */ :where([data-theme="dark"]) .stats .week.is-current .week-bar { background: var(--light); }
-[data-paint="infrared"] .stats .week-bar { background: var(--steel); }
-[data-paint="infrared"] .stats .week.is-current .week-bar { background: var(--text-secondary); }
 .week-bars:hover .week-bar { opacity: 0.45; }
 .week-bars .week:hover .week-bar { opacity: 1; }
 .week-axis { display: flex; justify-content: space-between; margin-top: var(--s3); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }

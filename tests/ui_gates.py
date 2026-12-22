@@ -32,7 +32,7 @@ LEGACY_FILTER = (
     "More{count ?",
 )
 P1_FILTER = ("ActiveFilterStrip", "active-filter-strip", "filter-chip")
-PAINTS = ("structural", "tiger-eye", "infrared", "nori", "sandhya", "utthana", "dhruva", "ujas")
+PAINTS = ("sandhya", "utthana", "dhruva", "ujas")
 
 
 def styles_text():

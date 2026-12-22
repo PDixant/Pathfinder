@@ -77,7 +77,7 @@ export const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[
   { id: "keys", tab: "connections",
     hay: "keys and accounts password store serper brave serpapi hunter anthropic gemini openai ollama local free install download google claude gmail ntfy api key set active remove ai providers" },
   { id: "appearance", tab: "appearance",
-    hay: "appearance light dark theme density comfortable compact kanso structural tiger eye infrared nori sumi sandhya utthana match my computer" },
+    hay: "appearance light dark theme density comfortable compact kanso sandhya dhruva utthana community themes match my computer" },
   { id: "privacy", tab: "privacy",
     hay: "privacy usage local usage log share weekly summary install id telemetry analytics amplitude" },
   { id: "updates", tab: "updates",

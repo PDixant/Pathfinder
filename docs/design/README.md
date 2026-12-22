@@ -35,7 +35,7 @@ Warm paper, black ink and one colour of light. Kanso sets out ten principles and
 | **Space** | A long lead-in above each page, white cards on the paper with no borders, and one ink line under each page title. |
 | **Detail on request** | Simple first: your companies show as one bar until you ask to see every company, and Settings sums itself up in plain words. |
 | **Light and dark** | Pathfinder follows your computer's setting, or the one you pick under Settings, Appearance. Dark mode has its own values from the PDF, not an automatic flip. |
-| **Themes** | Beyond Kanso itself, each of its paints can dress the whole app: Structural, Tiger Eye, Infrared, Nori and Sumi. |
+| **Themes** | Kanso changes its paint by screen: Structural, Nori and Sumi. Sandhyā, Dhruva, Ujās and the community theme Utthāna each dress the whole app. |
 
 ## Sandhyā
 

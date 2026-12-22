@@ -92,8 +92,6 @@
   .google-check-list li { grid-template-columns: auto minmax(0, 1fr); }
   .google-check-list .text-button { grid-column: 2; justify-self: start; }
   .search-actions { justify-content: flex-start; }
-  .theme-choice { grid-template-columns: 20px minmax(0, 1fr); }
-  .theme-choice .theme-swatch, .theme-choice .theme-preview { display: none; }
   .save-bar { flex-wrap: wrap; }
   .toolbar > * { flex: 1 1 100%; }
 }
@@ -116,6 +114,16 @@
 .theme-choice { display: grid; grid-template-columns: 20px 48px minmax(0, 1fr); align-items: center; gap: var(--s4);
   padding: var(--s4) var(--s5); border-radius: var(--r-m); border: 1px solid var(--line-hair); cursor: pointer; }
 .theme-choice.is-on { border-color: var(--light); box-shadow: inset 2px 0 0 var(--light); }
+/* Density has no preview swatch: its text takes the whole row instead of the 48 px swatch column. */
+.theme-choice.is-plain { grid-template-columns: 20px minmax(0, 1fr); }
+.theme-subgroup { margin-top: var(--s4); }
+.theme-subgroup .hint { margin: 2px 0 0; }
+/* Phones drop the swatch, so every choice takes the plain two-column row. This sits after the base rule on purpose:
+   placed earlier, the three-column base rule won and squeezed the text into the swatch's 48 px column. */
+@media (max-width: 520px) {
+  .theme-choice { grid-template-columns: 20px minmax(0, 1fr); }
+  .theme-choice .theme-swatch, .theme-choice .theme-preview { display: none; }
+}
 .theme-choice input { margin: 0; accent-color: var(--paint); }
 .theme-text { display: grid; gap: 2px; }
 .theme-label { font: 500 16px/22px var(--font-sans); }
