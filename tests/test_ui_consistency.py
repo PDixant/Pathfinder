@@ -9,7 +9,7 @@ from threading import Barrier
 
 import pytest
 
-from ui_gates import contrast_ratio, filter_contract, mix_hex, rule_body, status_contract, styles_text, theme_tokens
+from ui_gates import contrast_ratio, filter_contract, rule_body, status_contract, styles_text, theme_tokens
 from jobwatcher import tracked
 from jobwatcher.server import pipeline_stats
 
