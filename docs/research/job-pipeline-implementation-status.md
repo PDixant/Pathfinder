@@ -2,6 +2,13 @@
 
 Approval: all three phases, per user decision on audit PR #110. Keep preference-based acquisition; pending investigation for missing metadata; title/skills/experience mostly soft with explicit vetoes; snooze rather than disable companies; keep older eligible jobs accessible; retain open descriptions within budget; opt-in bounded public endpoint discovery; preserve unrelated features and data.
 
+**Current state (2026-12-21, PR #118 head):** 30 of the 31 audit items are implemented and verified offline. I02 is
+partly implemented, and its remaining work is tracked in issue #120. No item is verified against live job sites.
+CI on the PR head passed on Ubuntu and Windows (Python 3.10 and 3.12), including the frontend build and the browser
+gate. The only red check is the dependency audit (CVE-2026-137940 in Pillow), which this PR does not cause and which
+#119 addresses. The slice sections below are kept as history; where they say "CI pending", "not yet" or "first
+slice", the final matrix and "Closure round" sections supersede them.
+
 ## First implementation slice (draft)
 - Phase 1: Dayforce requires a consistent reported total and unique valid records before claiming completeness; partial failures are flagged. ADP/UKG keep all locations. Discovered employers are snoozed for 24h after three complete unscoped geographically irrelevant scans; unknown/partial reads don't count, manual checks and changed region policies bypass the snooze. Existing manually disabled rows are left unchanged.
 - Phase 2: do not merge opaque postings based solely on title or boilerplate; require matching URL and preserve meaningful query parameters. Cross-provider clusters must pass pairwise checks. Stack gate and resume matching share skill spelling patterns; add uppercase TS alias and configured aliases.
@@ -42,8 +49,9 @@ Superseded by the final matrix below.
 
 ## Final integration on `cline/cb7ff` (2026-12-21), closure on `feature/job-pipeline-completion` (PR #118)
 
-Includes main through #116. "Verified" means offline tests with synthetic data on Windows. No live job
-site, real settings, real postings or paid service was used, and CI has not run on this branch.
+Includes main through #117. "Verified" means offline tests with synthetic data: first on Windows (on `cline/cb7ff`),
+then in the closure round on Linux and in CI on Ubuntu and Windows. No live job site, real settings, real postings or
+paid service was used.
 
 | Audit ID | Status | What it does now | Evidence |
 |---|---|---|---|
@@ -131,9 +139,44 @@ None of this was run on a real postings.db.
 - `test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception`: fixed sleeps replaced by a settled-screen
   wait. The earlier failure was not reproduced here (6 normal and 5 contended runs each); the cause is unproven.
 
-### Gates on the final head (Linux)
-Typecheck; two byte-identical production builds (20 files) matching the committed ui_dist; pytest 668 passed,
-1 skipped (needs PowerShell); browser gate 60 passed; pyflakes (CI scope) and `git diff --check` clean. Outgoing
-history (24 commits) scanned for keys, tokens, private paths, personal data and recovery artifacts: none found; no
-dependency changes. CI results are on PR #118. CI's dependency audit reports CVE-2026-137940 in Pillow 13.0.0, the
-latest release, with no fixed version; this PR does not change dependencies, and main's next run will see it too.
+### Gates on the final head
+- Local (Linux, Python 3.13 and 3.10): typecheck; two byte-identical production builds (20 files) matching the
+  committed ui_dist; pytest 668 passed, 1 skipped (needs PowerShell); browser gate 60 passed; pyflakes (CI scope) and
+  `git diff --check` clean. The outgoing history was scanned for keys, tokens, private paths, personal data and
+  recovery artifacts: none found. There are no dependency changes.
+- CI on eced196: passed `changes`, `test` on ubuntu-latest and windows-latest × Python 3.10 and 3.12, `frontend`,
+  `browser` and `secrets`. `source-install` was skipped, because this PR does not change the workflow or packaging.
+  The macOS test jobs only run when workflow files change, so they did not run here.
+- The only failure is `dependencies`. `pip-audit` reports CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) in Pillow 13.0.0,
+  the newest release on PyPI; the fixed 13.1.0 named by the advisory is not published. Pillow comes only from the
+  tray library (pystray), and Pathfinder never reaches the affected `ImageMath` code. The fix is separate: PR #119
+  replaces pystray with a native tray (Windows NotifyIcon, macOS menu bar) and removes Pillow, with no audit exception.
+
+### Migration changes, in one place
+The first time a PostingStore opens `postings.db`, it adds:
+- 2 tables: `inventory_revision` and `posting_alias`;
+- 6 postings columns: `facts`, `evicted_at`, `availability` (default `unverified`), `relevance`, `decision`,
+  `decision_key`, plus `detail_checked` on files older than that;
+- 1 index: `postings_review`.
+No existing table, column or row is removed or rewritten.
+
+### Live and real-data validation (prepared, not run)
+- `tools/live_validation.py` is a read-only check of I05 (Workday narrowed vs full), I06/I07 (pages, reported totals,
+  unique records, complete flag) and S02 (a listed posting's page and an address that cannot exist) against a small
+  seeded sample from the shipped companies.csv. It:
+  - uses a throwaway Pathfinder folder, so it never touches your settings, company list or database;
+  - stops at `--max-requests` (default 60) and spaces requests to one site by `--interval` seconds (default 2);
+  - uses no paid APIs;
+  - writes counts and outcomes only to Downloads.
+  It was smoke-tested in a workspace that blocks outside sites, which showed the budget stop and the per-site
+  errors, so no live results exist yet.
+- `tools/Test-PathfinderUpgrade.ps1` (Windows) works on a copy of your real `postings.db`. It:
+  - refuses to run while Pathfinder runs;
+  - checks the originals' SHA-256 before and after;
+  - backs the copy up with SQLite's backup API and runs `integrity_check`;
+  - upgrades only a separate test copy, with an empty Pathfinder folder;
+  - compares row counts, schema, `integrity_check` and `foreign_key_check`, and checks that a second open changes
+    nothing;
+  - writes a redacted report to Downloads.
+  It passed on a synthetic file with PowerShell 7.4 on Linux. It has not run on Windows PowerShell 5.1 or on a real
+  database.
