@@ -201,14 +201,18 @@ def _windows_wait(pid, seconds):
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.c_void_p,) * 4
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
     times = ctypes.c_ulonglong * 4
 
     def created(handle):
         t = times()
-        if not kernel.GetProcessTimes(handle, ctypes.byref(t, 0), ctypes.byref(t, 8), ctypes.byref(t, 16),
-                                      ctypes.byref(t, 24)):
+        base = ctypes.addressof(t)
+        if not kernel.GetProcessTimes(handle, base, base + 8, base + 16, base + 24):
             return None
-        return t[0]
+        return t[0]  # creation time, 100 ns units since 1601
 
     handle = kernel.OpenProcess(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
@@ -387,7 +391,8 @@ def install_packages(root, log, python=None, tries=2):
     """pip install -e <root>[extras] with Pathfinder's own interpreter. One retry after a pause for a file Windows
     still had open."""
     extras = install_extras(root)
-    cmd = [*(python or [sys.executable]), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-q", "-e", f"{root}[{extras}]"]
+    cmd = [*(python or [sys.executable]), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-q",
+           "-e", f"{root}[{extras}]"]
     env = {"PIP_CACHE_DIR": str(Path(sys.prefix) / "pip-cache")}
     for attempt in range(1, tries + 1):
         done = run(cmd, PIP_SECONDS, env)
@@ -404,7 +409,8 @@ def install_packages(root, log, python=None, tries=2):
 
 def remove_retired(root, log, python=None):
     """Run retired.py by path (it imports nothing from Pathfinder) and report what it decided."""
-    done = run([*(python or [sys.executable]), "-I", str(Path(root) / "jobwatcher" / "retired.py"), "--json"], CHECK_SECONDS)
+    done = run([*(python or [sys.executable]), "-I", str(Path(root) / "jobwatcher" / "retired.py"), "--json"],
+               CHECK_SECONDS)
     report = None
     for line in reversed((done.stdout or "").splitlines()):
         if line.startswith("{"):
