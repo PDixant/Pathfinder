@@ -1,8 +1,8 @@
 """Read-only live check of three audit items against a small sample of public careers sites. Run it by hand only;
 CI never runs it.
 
-    python tools/live_validation.py                    # 3 Workday, 3 boards, 3 careers sites from companies.csv
-    python tools/live_validation.py --max-requests 40 --sample 2 --out PATH
+    python install/validation/live_validation.py                    # 3 Workday, 3 boards, 3 careers sites from companies.csv
+    python install/validation/live_validation.py --max-requests 40 --sample 2 --out PATH
 
 What it checks
 - I05: each sampled Workday site is read twice, narrowed to Canada and in full, using Pathfinder's own reader. It
@@ -36,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]  # install/validation/ -> the Pathfinder source folder
 
 
 class Budget:

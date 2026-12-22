@@ -161,7 +161,7 @@ The first time a PostingStore opens `postings.db`, it adds:
 No existing table, column or row is removed or rewritten.
 
 ### Live and real-data validation (prepared, not run)
-- `tools/live_validation.py` is a read-only check of I05 (Workday narrowed vs full), I06/I07 (pages, reported totals,
+- `install/validation/live_validation.py` is a read-only check of I05 (Workday narrowed vs full), I06/I07 (pages, reported totals,
   unique records, complete flag) and S02 (a listed posting's page and an address that cannot exist) against a small
   seeded sample from the shipped companies.csv. It:
   - uses a throwaway Pathfinder folder, so it never touches your settings, company list or database;
@@ -170,7 +170,7 @@ No existing table, column or row is removed or rewritten.
   - writes counts and outcomes only to Downloads.
   It was smoke-tested in a workspace that blocks outside sites, which showed the budget stop and the per-site
   errors, so no live results exist yet.
-- `tools/Test-PathfinderUpgrade.ps1` (Windows) works on a copy of your real `postings.db`. It:
+- `install/validation/Test-PathfinderUpgrade.ps1` (Windows) works on a copy of your real `postings.db`. It:
   - refuses to run while Pathfinder runs;
   - checks the originals' SHA-256 before and after;
   - backs the copy up with SQLite's backup API and runs `integrity_check`;

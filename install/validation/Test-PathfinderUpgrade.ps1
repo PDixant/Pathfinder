@@ -23,7 +23,7 @@
   from a source folder, pass that folder.
 
 .PARAMETER SourceFolder
-  The Pathfinder source to test (a checkout of the new version). Default: the folder above this script.
+  The Pathfinder source to test (a checkout of the new version). Default: the source folder this script is in.
 
 .PARAMETER Python
   The Python that runs that source. Default: SourceFolder\.venv\Scripts\python.exe, then "py -3".
@@ -32,14 +32,14 @@
   Where the copies, the backup and the test copy go. Default: %LOCALAPPDATA%\Pathfinder-upgrade-check\<time>.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File tools\Test-PathfinderUpgrade.ps1
+  powershell -ExecutionPolicy Bypass -File install\validation\Test-PathfinderUpgrade.ps1
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File tools\Test-PathfinderUpgrade.ps1 -DataFolder "C:\code\Pathfinder"
+  powershell -ExecutionPolicy Bypass -File install\validation\Test-PathfinderUpgrade.ps1 -DataFolder "C:\code\Pathfinder"
 #>
 [CmdletBinding()]
 param(
     [string]$DataFolder = (Join-Path $env:APPDATA "JobWatcher"),
-    [string]$SourceFolder = (Split-Path -Parent $PSScriptRoot),
+    [string]$SourceFolder = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
     [string]$Python = "",
     [string]$WorkFolder = ""
 )
