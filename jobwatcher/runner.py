@@ -264,6 +264,9 @@ def lane_of(row, state):
     return prefix if prefix in FETCHERS else "other"
 
 
+TRANSIENT_OUTCOMES = ("retryable", "rate_limited")  # a failure to answer, not evidence about the board
+
+
 def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, on_saved=None, everyone=False):
     """Step 1: download each board's full list into the local store, one board per request
     wherever possible. Boards are saved a batch at a time as they're read, and on_saved(boards)
@@ -305,7 +308,10 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                 and prev.get("snooze_policy") == place_policy):
             stats["snoozed"] += 1
             continue
-        if missing and not again and last and now - last < recheck:
+        # D05: a page or board that failed to answer (a timeout, a 5xx, a rate limit) is not "not found". It follows
+        # the short retry_at backoff above (5 minutes doubling to about 5 hours) instead of the daily or 14-day wait.
+        transient = prev.get("coverage") in TRANSIENT_OUTCOMES
+        if missing and not again and last and now - last < recheck and not transient:
             stats["skipped"] += 1
             continue
         if (prev.get("result") == "NO JOBS READ" and not again and last
@@ -431,7 +437,9 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             log.warning("%s: %s", company, out["error"])
             return
         if out.get("missing"):
-            if reads_website(row) or (SETTINGS["career_sites"] and row.get("careers_url")):
+            if outcome in TRANSIENT_OUTCOMES:
+                why = "The site didn't answer this time. Tried again within a few hours."
+            elif reads_website(row) or (SETTINGS["career_sites"] and row.get("careers_url")):
                 why = ("The careers page could not be loaded (it may be down or block scripts). "
                        "Tried again once a day.")
             else:

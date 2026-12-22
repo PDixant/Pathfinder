@@ -627,6 +627,10 @@ def _missing(row, state):
     return None  # read fine, or not tried yet: a run reads its careers page first
 
 
+OPEN_LIST_RECHECK = dt.timedelta(days=60)  # a name settled against the list; a new list download re-opens it
+OPEN_LIST_RETRY = dt.timedelta(hours=6)  # a candidate board did not answer
+
+
 def boards_from_open_list(state, rows, now, todo, limit=100):
     """Companies whose name is a board in the open company list: checked with one request each,
     no search needed. Returns the rows given a board."""
@@ -641,38 +645,51 @@ def boards_from_open_list(state, rows, now, todo, limit=100):
         by_name.setdefault(norm_name(slug), []).append((provider, slug))
     watched = {board_key(r.get("board"), r.get("slug")) for r in rows if r.get("slug")}
     checked = state.setdefault("open_list_checked", {})
+    # D05: a lookup that could not finish (a board did not answer) is retried in hours, not in 60 days, and a newly
+    # downloaded list is looked through again, since the company may have joined it.
+    retry = state.setdefault("open_list_retry", {})
+    listed_at = parse_date((state.get("explore") or {}).get("list_downloaded"))
     found = []
     for r in todo:
         if len(found) >= limit:
             break
-        last = parse_date(checked.get(r["company"]))
-        if last and now - last < dt.timedelta(days=60):
+        company = r["company"]
+        last = parse_date(checked.get(company))
+        wait = parse_date(retry.get(company))
+        if wait and now < wait:
             continue
-        checked[r["company"]] = now.astimezone().date().isoformat()
+        if last and now - last < OPEN_LIST_RECHECK and not (listed_at and listed_at.date() > last.date()):
+            continue
         # Only the full name: a shortened one ("Phoenix" for Phoenix Labs) is too often another company.
-        name = norm_name(re.sub(r"\(.*?\)", "", r["company"]))
+        name = norm_name(re.sub(r"\(.*?\)", "", company))
+        unanswered = False
         for provider, slug in (by_name.get(name, []) if len(name) >= 5 else []):
             if board_key(provider, slug) in watched:
                 continue
             try:
                 res = FETCHERS[provider](slug, None, False)
-            except RateLimited:
-                return found
-            except Stopped:
-                checked.pop(r["company"], None)  # not checked after all
-                return found
+            except (RateLimited, Stopped):
+                return found  # not checked after all: nothing is recorded for this company
             except Exception:
-                res = None
+                res, unanswered = None, True
             if res is not None:
+                checked[company] = now.astimezone().date().isoformat()
+                retry.pop(company, None)
                 r.update(board=provider, slug=res["slug"], status="", verified="")
                 r["notes"] = _append_note(r.get("notes"), f"{provider.title()} board found in the open company list "
                                                          f"{now.astimezone().date().isoformat()}")
-                state["companies"].pop(r["company"], None)
-                state.setdefault("missing_boards", {}).pop(r["company"], None)
-                emit("company_added", company=r["company"], board=provider, how="open company list", new=False)
-                log.info("  BOARD  %s: %s %s (open company list)", r["company"], provider, res["slug"])
+                state["companies"].pop(company, None)
+                state.setdefault("missing_boards", {}).pop(company, None)
+                emit("company_added", company=company, board=provider, how="open company list", new=False)
+                log.info("  BOARD  %s: %s %s (open company list)", company, provider, res["slug"])
                 found.append(r)
                 break
+        else:
+            if unanswered:  # a candidate board failed to answer: the name is not settled either way
+                retry[company] = (now + OPEN_LIST_RETRY).isoformat()
+            else:
+                checked[company] = now.astimezone().date().isoformat()
+                retry.pop(company, None)
     return found
 
 

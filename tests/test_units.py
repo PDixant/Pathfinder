@@ -2493,3 +2493,75 @@ def test_partial_board_cannot_close_existing_postings_even_if_complete_flag_is_s
         assert stats["coverage_partial"] == 1 and stats["posting_records_received"] == 0
     finally:
         store.close()
+
+
+def test_d05_a_site_that_did_not_answer_is_retried_within_hours_not_daily(tmp_path, monkeypatch):
+    """D05: a careers page that timed out or answered 5xx/429 is a failure to answer, not "not found". It follows the
+    short retry backoff; a page or board that really is not there still waits the daily recheck."""
+    from jobwatcher import runner
+    from jobwatcher.store import PostingStore
+    asked = []
+    cfg = jw.load_config()
+
+    def fake_board(row, *args):
+        asked.append(row["company"])
+        return {"row": row, "missing": True}
+    monkeypatch.setattr(runner, "fetch_board", fake_board)
+    row = lambda name: {"company": name, "board": "website", "slug": "", "careers_url": f"https://{name[:4].lower()}.example", "enabled": "yes"}  # noqa: E731
+    now, store = dt.datetime.now(dt.timezone.utc), PostingStore(tmp_path / "p.db")
+    ago = lambda **kw: (now - dt.timedelta(**kw)).isoformat()  # noqa: E731
+    later = lambda **kw: (now + dt.timedelta(**kw)).isoformat()  # noqa: E731
+    rows = [row("Down Co"), row("Slow Co"), row("Gone Co"), row("Wait Co")]
+    state = {"resolved": {}, "jobs": {}, "companies": {
+        # failed to answer 2 hours ago; its backoff has run out
+        "Down Co": {"result": "NOT FOUND", "coverage": "retryable", "checked": ago(hours=2), "retry_at": ago(minutes=1),
+                    "careers_url": "https://down.example"},
+        "Slow Co": {"result": "NOT FOUND", "coverage": "rate_limited", "checked": ago(hours=2), "retry_at": ago(minutes=1),
+                    "careers_url": "https://slow.example"},
+        # really not there (404): the daily wait still applies
+        "Gone Co": {"result": "NOT FOUND", "coverage": "not_found", "checked": ago(hours=2), "careers_url": "https://gone.example"},
+        # failed to answer, backoff still running: not asked yet
+        "Wait Co": {"result": "NOT FOUND", "coverage": "retryable", "checked": ago(hours=2), "retry_at": later(hours=1),
+                    "careers_url": "https://wait.example"}}}
+    runner.fetch_all(cfg, state, store, rows, jw.filters.Rules(cfg), now, dt.timedelta(days=1), None, False)
+    assert sorted(asked) == ["Down Co", "Slow Co"]
+    store.close()
+
+
+def test_d05_open_list_lookup_retries_unanswered_boards_and_rechecks_a_new_list(monkeypatch):
+    """D05: the 60-day open-list wait only follows a settled lookup. A candidate board that failed to answer is retried
+    in 6 hours, a rate limit or stop records nothing, and a newly downloaded list is looked through again."""
+    from jobwatcher import discovery, openlists
+    now = dt.datetime(2026, 12, 21, 12, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(openlists, "load_list", lambda state, when: [("greenhouse", "fixtureworks"), ("lever", "quietfixture")])
+    answers = {}
+
+    def fetcher(slug, *a):
+        outcome = answers.get(slug)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+    monkeypatch.setattr(discovery, "FETCHERS", {"greenhouse": fetcher, "lever": fetcher})
+    rows = [{"company": "Fixtureworks", "board": "auto", "slug": ""}, {"company": "Quietfixture", "board": "auto", "slug": ""},
+            {"company": "Nolisting Fixture", "board": "auto", "slug": ""}]
+    state = {"companies": {}, "explore": {"list_downloaded": (now - dt.timedelta(days=3)).isoformat()}}
+
+    answers.update(fixtureworks=OSError("timed out"), quietfixture=None)
+    assert discovery.boards_from_open_list(state, rows, now, list(rows)) == []
+    assert "Fixtureworks" not in state["open_list_checked"]  # unanswered: not settled
+    assert state["open_list_retry"]["Fixtureworks"] == (now + discovery.OPEN_LIST_RETRY).isoformat()
+    assert {"Quietfixture", "Nolisting Fixture"} <= set(state["open_list_checked"])  # settled: no board
+
+    answers["fixtureworks"] = {"slug": "fixtureworks", "jobs": []}
+    assert discovery.boards_from_open_list(state, rows, now + dt.timedelta(hours=1), list(rows)) == []  # still waiting
+    found = discovery.boards_from_open_list(state, rows, now + dt.timedelta(hours=7), list(rows))
+    assert [r["company"] for r in found] == ["Fixtureworks"] and "Fixtureworks" not in state["open_list_retry"]
+
+    answers["quietfixture"] = jw.RateLimited("slow down")
+    state["explore"]["list_downloaded"] = (now + dt.timedelta(days=2)).isoformat()  # a newer list arrived
+    before = dict(state["open_list_checked"])
+    assert discovery.boards_from_open_list(state, rows[1:], now + dt.timedelta(days=3), list(rows[1:])) == []
+    assert state["open_list_checked"]["Quietfixture"] == before["Quietfixture"]  # rate limited: nothing recorded
+    answers["quietfixture"] = {"slug": "quietfixture", "jobs": []}
+    found = discovery.boards_from_open_list(state, rows[1:], now + dt.timedelta(days=3), list(rows[1:]))
+    assert [r["company"] for r in found] == ["Quietfixture"]  # the newer list re-opened a 3-day-old settled lookup
