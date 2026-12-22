@@ -1110,6 +1110,26 @@ def test_chart_alignment(apps, pages):
         })"""), width
 
 
+
+def test_jobs_actions_stay_inside_their_column(apps, pages):
+    """Tailor resume and Find recruiter used to run 25 px past the table's right edge."""
+    app = apps()
+    page = pages(app)
+    page.set_viewport_size({"width": 1920, "height": 900})  # narrower windows hide this column
+    app.open(page)
+    page.locator("td.col-do .do-cell").first.wait_for()
+    for width in (1536, 1600, 1920, 2560):
+        page.set_viewport_size({"width": width, "height": 900})
+        over = page.evaluate("""() => Math.max(0, ...[...document.querySelectorAll('td.col-do')]
+          .filter(td => td.offsetParent).flatMap(td => {
+            const edge = td.getBoundingClientRect().right - parseFloat(getComputedStyle(td).paddingRight);
+            return [...td.querySelectorAll('.do-cell > *')].map(e => e.getBoundingClientRect().right - edge);
+          }))""")
+        assert over <= 0.5, f"{width}px: {over:.1f}px past the column"
+        label = page.locator("td.col-do .recruiter-label").first
+        if width > 1100 and label.is_visible():
+            assert label.evaluate("e => e.scrollWidth <= e.clientWidth"), f"{width}px: Find recruiter is cut short"
+
 @pytest.mark.parametrize("motion", ["no-preference", "reduce"])
 def test_jobs_panel_frames(apps, pages, motion):
     app = apps()

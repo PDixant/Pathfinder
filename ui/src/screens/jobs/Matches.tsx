@@ -881,7 +881,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => <OutreachSelect quiet job={c.row.original} meta={meta} onEdit={(ch) => onEdit(c.row.original.key, ch)} />,
     },
     {
-      id: "do", header: () => <><span className="th-long">Resume · Recruiter</span><span className="th-short" aria-hidden="true">Do</span></>, size: 224, enableSorting: false,
+      id: "do", header: () => <><span className="th-long">Resume · Recruiter</span><span className="th-short" aria-hidden="true">Do</span></>, size: 252, enableSorting: false,
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;
