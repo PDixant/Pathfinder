@@ -410,7 +410,11 @@ def open_window(url, app, runs, base, start_hidden=False):
     icon = window_icon()
     try:
         # Not private: the window remembers your filters and when you last looked at new matches.
-        webview.start(private_mode=False, storage_path=str(base / ".app_window"),
+        # A window started hidden for the tray is shown once the event loop runs if the icon could not start.
+        shown_if_no_tray = None
+        if tray and start_hidden and not getattr(app.state, "tray", False):
+            shown_if_no_tray = bring_forward
+        webview.start(func=shown_if_no_tray, private_mode=False, storage_path=str(base / ".app_window"),
                       icon=str(icon) if icon.exists() else None)
     finally:
         if tray:
@@ -581,107 +585,96 @@ def keep_in_tray():
 
 
 class Tray:
-    """The icon by the clock, only when you turn on 'keep running after closing': Pathfinder then
-    keeps running there when you close the window, so scheduled runs happen. Windows only for now."""
+    """The icon that keeps Pathfinder running after you close its window, when you turn on 'keep running after
+    closing': in the notification area by the clock on Windows, in the menu bar on macOS (jobwatcher/tray). The menu,
+    the scheduler and the run controls are shared here; jobwatcher/tray draws them natively. Elsewhere, or when the
+    platform's framework will not load, there is no icon and closing the window quits as before."""
 
     @staticmethod
     def available():
-        if sys.platform != "win32":
-            return False
-        try:
-            import pystray  # noqa: F401
-            from PIL import Image  # noqa: F401
-            return True
-        except ImportError:
-            return False
+        from .tray import backend_class
+        return backend_class() is not None
 
     def __init__(self, app, runs):
         self.app, self.runs = app, runs
         self.quitting = False
-        self.icon = None
+        self.backend = None
         self.told = False
 
-    def start(self, show, window):
-        import pystray
-        from PIL import Image
+    def menu(self, show, window):
         from .config import ConfigError, load_config
-
-        with Image.open(Path(__file__).resolve().parent / "assets" / "icon.png") as original:
-            image = original.copy()
+        from .tray import MenuItem, TrayMenu
         scheduler = self.app.state.scheduler
 
-        def paused(_item=None):
+        def paused():
             try:
                 return scheduler.paused(load_config())
             except ConfigError:
                 return False
 
-        def toggle_pause(icon, item):
+        def toggle_pause():
             scheduler.set_paused(load_config(), not paused())
 
-        def run_now(icon, item):
+        def run_now():
             try:
                 self.runs.start("full", source="tray")
             except Exception as exc:  # already running, or another run elsewhere
                 self.notify("Pathfinder", getattr(exc, "detail", str(exc)))
 
-        def quit_app(icon, item):
+        def quit_app():
             self.quitting = True
             window.destroy()
 
-        menu = pystray.Menu(
-            pystray.MenuItem("Open Pathfinder", lambda icon, item: show(), default=True),
-            pystray.MenuItem("Run now", run_now),
-            pystray.MenuItem("Pause automatic runs", toggle_pause, checked=paused),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", quit_app))
-        self.icon = pystray.Icon("jobwatcher", image, "Pathfinder", menu)
+        return TrayMenu("Pathfinder", "Pathfinder", [
+            MenuItem("Open Pathfinder", show, default=True),
+            MenuItem("Run now", run_now),
+            MenuItem("Pause automatic runs", toggle_pause, checked=paused),
+            MenuItem.divider(),
+            MenuItem("Quit", quit_app)])
+
+    def start(self, show, window):
+        from .base import log
+        from .tray import backend_class
         self.app.state.tray = False
+        backend = backend_class()
 
-        def unavailable():
-            from .base import log
-            log.exception("The system tray is unavailable; opening the Pathfinder window.")
-            if not self.quitting:
-                show()
+        def failed(exc):
+            log.error("Tray menu action failed: %s", exc)
 
-        def ready(icon):
-            try:
-                icon.visible = True
-                self.runs.notify = self.notify
-                self.app.state.tray = True
-            except Exception:
-                unavailable()
-
-        def work():
-            try:
-                self.icon.run(setup=ready)
-            except Exception:
-                unavailable()
-            finally:
-                self.app.state.tray = False
-                if self.runs.notify == self.notify:
-                    self.runs.notify = None
-
-        threading.Thread(target=work, name="jobwatcher-tray", daemon=True).start()
+        try:
+            if backend is None:
+                raise RuntimeError("no tray on this computer")
+            self.backend = backend()
+            self.backend.start(self.menu(show, window), failed)
+        except Exception:
+            log.exception("The tray icon is unavailable; Pathfinder opens its window instead.")
+            self.backend = None
+            return  # open_window shows the window once its event loop runs
+        self.runs.notify = self.notify
+        self.app.state.tray = True
 
     def notify(self, title, message=""):
         try:
-            if self.icon:
-                self.icon.notify(message or title, title)
+            if self.backend:
+                self.backend.notify(title, message)
         except Exception:
             pass
 
     def hidden_once(self):
         if not self.told:
             self.told = True
-            self.notify("Pathfinder is still running",
-                        "It keeps checking on schedule. Right-click the icon by the clock to open or quit it.")
+            from .tray import hidden_message
+            self.notify(*hidden_message())
 
     def stop(self):
         self.quitting = True
+        backend, self.backend = self.backend, None
+        self.app.state.tray = False
+        if getattr(self.runs, "notify", None) == self.notify:
+            self.runs.notify = None
         try:
-            if self.icon:
-                self.icon.stop()
+            if backend:
+                backend.stop()
         except Exception:
             pass
 

@@ -145,6 +145,40 @@ jobs:
       - name: Tests (full dev dependencies)
         run: python -m pytest -v --tb=short --durations=30 tests
 
+  tray-native:
+    # The tray (Windows) and menu-bar (macOS) icon on the real frameworks, no mocks: Python.NET + Windows Forms and
+    # PyObjC + AppKit, both installed by pywebview from requirements-app.txt. Also proves the app's own requirements
+    # pull in neither Pillow nor pystray on either system.
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+      PATHFINDER_REQUIRE_NATIVE_TRAY: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements-app.txt pytest
+      - name: The app's dependencies include no image library
+        shell: python
+        run: |
+          import importlib.util, sys
+          found = [m for m in ("PIL", "pystray") if importlib.util.find_spec(m)]
+          print("Image or tray libraries installed:", found or "none")
+          sys.exit(1 if found else 0)
+      - name: Tray tests on the real framework
+        run: python -m pytest -v --tb=short tests/test_tray_native.py tests/test_tray.py
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'

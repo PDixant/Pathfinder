@@ -253,6 +253,8 @@ def install(minimal=False):
     step("Installing Pathfinder and its packages (a few minutes the first time)")
     extras = "app" if minimal else "app,extras"
     pip_install(["-e", f"{ROOT}[{extras}]"])
+    # pystray and Pillow from earlier versions: removed when nothing else needs them (best effort)
+    subprocess.run([str(PYTHON), "-m", "jobwatcher.retired"], check=False)
     run([PYTHON, "-c", "import jobwatcher.server, jobwatcher.desktop; import webview, tomlkit, keyring"])
 
     app_exe = SCRIPTS / ("jobwatcher-app.exe" if WINDOWS else "jobwatcher-app")
