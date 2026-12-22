@@ -123,7 +123,9 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
             <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
             {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
             <div><dt>Board</dt><dd>{job.provider}</dd></div>
-            {job.open && <div><dt>Closed</dt><dd>Still open</dd></div>}
+            {job.open && <div><dt>Closed</dt><dd>{job.availability === "unknown"
+              ? "Not confirmed: the last read couldn't show it is still listed, and nothing shows it closed. Check the posting."
+              : "Still open"}</dd></div>}
           </dl>
         </details>
       </section>

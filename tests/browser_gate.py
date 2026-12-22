@@ -2370,3 +2370,26 @@ def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages
     note.get_by_role("button", name="Try again").click()
     expect(note).to_have_count(0)
     expect(page.locator("table.data tbody tr").first).to_be_visible()
+
+
+def test_a_posting_that_left_its_list_says_not_confirmed(apps, pages):
+    """S02: open, but its careers site's list no longer shows it and nothing proves it closed: the row and the details
+    say "Not confirmed" instead of "Still open"."""
+    app = apps()
+    page = pages(app, (1340, 880))
+
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        for j in rows:
+            if j.get("title") == TITLE:
+                j["availability"] = "unknown"
+        route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+    app.open(page)
+    row = page.locator("table.data tbody tr", has_text=TITLE).first
+    expect(row.locator(".row-state")).to_have_text("Not confirmed")
+    row.click()
+    page.locator("#job-details").get_by_text("More details").click()
+    expect(page.locator("#job-details")).to_contain_text("Not confirmed: the last read couldn't show it is still listed")

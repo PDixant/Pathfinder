@@ -221,6 +221,33 @@ class PostingStore:
             self.db.commit()
         return new
 
+    def unverified_postings(self, before, per_board=5, total=200, provider="website"):
+        """S02: careers-site postings a list stopped showing, not seen since `before`: {board: [(key, url)]}, oldest
+        first, at most per_board each and total overall, so the recheck stays bounded on a large store."""
+        out = {}
+        for r in self.db.execute(
+                "SELECT key, board, url FROM (SELECT key, board, url, last_seen, ROW_NUMBER() OVER"
+                " (PARTITION BY board ORDER BY last_seen, key) AS n FROM postings WHERE open=1 AND provider=?"
+                " AND availability='unverified' AND last_seen<? AND url LIKE 'http%') WHERE n<=? ORDER BY last_seen, key LIMIT ?",
+                (provider, before, per_board, total)):
+            out.setdefault(r["board"], []).append((r["key"], r["url"]))
+        return out
+
+    def resolve_unverified(self, board, states, stamp):
+        """Apply what postings' own pages said: "gone" closes (positive evidence), "present" makes it open again.
+        Anything else leaves it unverified. Only this board's open, unverified rows are touched."""
+        changed = 0
+        for key, state in states.items():
+            if state == "gone":
+                changed += self.db.execute("UPDATE postings SET open=0, availability='closed', closed=? WHERE key=?"
+                                           " AND board=? AND open=1 AND availability='unverified'", (stamp, key, board)).rowcount
+            elif state == "present":
+                changed += self.db.execute("UPDATE postings SET availability='open' WHERE key=? AND board=? AND open=1"
+                                           " AND availability='unverified'", (key, board)).rowcount
+        if changed:
+            self._touch()
+        return changed
+
     def mark_unverified(self, board, stamp):
         if self.db.execute("UPDATE postings SET availability='unverified' WHERE board=? AND open=1 "
                            "AND last_seen<? AND availability='open'", (board, stamp)).rowcount:

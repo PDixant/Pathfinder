@@ -296,8 +296,7 @@ def job_from_jsonld(jp, page_url):
                 tzinfo=dt.timezone.utc)) < dt.datetime.now(dt.timezone.utc)}
 
 
-def jobs_on_page(parsed, page_url):
-    """Job postings a page publishes in standard form (JSON-LD, or microdata as a fallback)."""
+def _jsonld_postings(parsed):
     found = []
     for block in parsed.jsonld:
         block = re.sub(r"^\s*(?:<!--|/[/*]\s*<!\[CDATA\[(?:\s*\*/)?)|(?:-->|/[/*]\s*\]\]>(?:\s*\*/)?)\s*$", "",
@@ -306,7 +305,12 @@ def jobs_on_page(parsed, page_url):
             _walk_jsonld(json.loads(block, strict=False), found)
         except ValueError:
             continue
-    jobs = [job_from_jsonld(jp, page_url) for jp in found]
+    return found
+
+
+def jobs_on_page(parsed, page_url):
+    """Job postings a page publishes in standard form (JSON-LD, or microdata as a fallback)."""
+    jobs = [job_from_jsonld(jp, page_url) for jp in _jsonld_postings(parsed)]
     if not jobs and parsed.has_microdata_job and parsed.micro.get("title"):
         m = parsed.micro
         loc = ", ".join(x for x in (m.get("addressLocality"), m.get("addressRegion"),
@@ -317,6 +321,34 @@ def jobs_on_page(parsed, page_url):
                      "text": m.get("description") or " ".join(" ".join(parsed.text).split()),
                      "url": page_url, "expired": False})
     return [j for j in jobs if j["title"] and not j["expired"]]
+
+
+def posting_page_state(url):
+    """S02: what a posting's own page says about it, for a posting a careers site's (never complete) list stopped
+    showing. "gone": the page answers 404/410, or its own JobPosting data has passed its validThrough date.
+    "present": the page still publishes a current JobPosting. None: anything else (a redirect to the careers page, an
+    error, a page with no job data, robots.txt says no): no evidence either way, so the posting stays unverified.
+    Uses the same polite, address-checked fetch as every careers read; never follows anything else on the page."""
+    try:
+        if not robots_allow(url):
+            return None
+    except BlockedAddress:
+        return None
+    with _acq.scan_context() as evidence:  # its own evidence: a failure here says nothing about the company's list
+        try:
+            got = get_page(url, retries=1)
+        except BlockedAddress:
+            return None
+        if got is None:
+            return "gone" if evidence.failure == "not_found" else None
+    final, text = got
+    postings = _jsonld_postings(parse_page(text))
+    if not postings:
+        return None
+    now = dt.datetime.now(dt.timezone.utc)
+    states = {"gone" if (parse_date(jp.get("validThrough")) or now + dt.timedelta(days=1)) < now else "present"
+              for jp in postings}
+    return states.pop() if len(states) == 1 else None
 
 
 JOB_PATH_RE = re.compile(r"/(?:jobs?|careers?|positions?|openings?|opportunit(?:y|ies)|"

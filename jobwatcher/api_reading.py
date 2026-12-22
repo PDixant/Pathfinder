@@ -343,7 +343,9 @@ def register(app, ctx):
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
                 # D5: open, but its company's last read failed, so Pathfinder cannot say it is still posted.
-                "availability": ("closed" if not j.get("open") else "unknown" if j.get("company") in unread else "open"),
+                # S02: the posting itself left its careers site's list without proof it closed: also unknown.
+                "availability": ("closed" if not j.get("open") else "unknown"
+                                 if j.get("company") in unread or j.get("availability") == "unverified" else "open"),
                 "catchup": bool(j.get("catchup")),
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
                 **({"application_recorded": True} if j.get("application_recorded") else {}),

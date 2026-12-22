@@ -264,7 +264,34 @@ def lane_of(row, state):
     return prefix if prefix in FETCHERS else "other"
 
 
-TRANSIENT_OUTCOMES = ("retryable", "rate_limited")  # a failure to answer, not evidence about the board
+TRANSIENT_OUTCOMES = ("retryable", "rate_limited")
+RECHECK_AFTER = dt.timedelta(days=2)  # unseen this long on its careers site's list before its own page is asked
+RECHECK_EVERY = dt.timedelta(days=3)  # and not asked again sooner
+RECHECK_PER_BOARD = 5
+
+
+def recheck_missing(out, unverified):
+    """S02, in the worker thread: ask the own pages of a careers site's postings its list stopped showing. Only for a
+    website read that was not complete (a complete read closes them itself), at most RECHECK_PER_BOARD a board."""
+    if out.get("provider") != "website" or not out.get("res") or out["res"].get("complete"):
+        return
+    from .website import posting_page_state
+    listed = {p["key"] for p in out.get("postings") or ()}
+    board = f"website:{out['res']['slug']}"
+    said = {}
+    for key, url in [(k, u) for k, u in unverified.get(board, ()) if k not in listed][:RECHECK_PER_BOARD]:
+        if stopping():
+            break
+        try:
+            said[key] = posting_page_state(url)
+        except RateLimited:
+            break
+        except Stopped:
+            raise
+        except Exception:
+            said[key] = None
+    if said:
+        out["rechecked"] = said  # a failure to answer, not evidence about the board
 
 
 def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, on_saved=None, everyone=False):
@@ -338,6 +365,14 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         todo.append(r)
 
     detail_state, known_boards = store.detail_states(), store.boards()
+    # S02: careers-site postings their list stopped showing, unseen for RECHECK_AFTER and not asked within RECHECK_EVERY,
+    # get one bounded look at their own page while their company is read (at most RECHECK_PER_BOARD each).
+    rechecks = state.setdefault("posting_rechecks", {})
+    for key in [k for k, at in rechecks.items() if not (parse_date(at) and now - parse_date(at) < dt.timedelta(days=30))]:
+        del rechecks[key]
+    unverified = {board: [(k, u) for k, u in items if not (parse_date(rechecks.get(k))
+                                                          and now - parse_date(rechecks[k]) < RECHECK_EVERY)]
+                  for board, items in store.unverified_postings((now - RECHECK_AFTER).isoformat(), RECHECK_PER_BOARD * 3).items()}
     tracked = set(state.get("jobs") or ())
     detail_cap = int(cfg.get("max_detail_requests_per_board", 25))
     delay = cfg.get("request_delay_seconds", 0)
@@ -357,6 +392,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                 out = fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards,
                                   detail_cap, tracked, store.keep_days, shown)
                 scan.attach(out)
+            recheck_missing(out, unverified)
             out["attempted"] = True
         except Stopped:
             return {"row": row, "deferred": "the run was cancelled"}
@@ -476,6 +512,12 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                 del reads[board]
         store.save_board(board, company, provider, out["postings"], now, complete,
                          board not in known_boards, commit=False, keep_keys=tracked)
+        if out.get("rechecked"):  # S02: what missing postings' own pages said, applied after this read's save
+            store.resolve_unverified(board, out["rechecked"], now.isoformat())
+            rechecks = state.setdefault("posting_rechecks", {})
+            for key, said in out["rechecked"].items():
+                rechecks[key] = now.isoformat()
+                stats["recheck_" + (said or "unknown")] += 1
         stats.update(store.last_save)
         metrics.update(store.last_save, pending_details=pending)
         stats["new_postings"] += store.last_save["new"]

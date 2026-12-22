@@ -800,6 +800,10 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               {latest && <span className="jewel" aria-label="From your last run" />}
               <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); convert.onPeek(job.key); }}>{job.title}</button>
               {!job.open && <span className="row-state">Closed</span>}
+              {job.open && job.availability === "unknown" && (
+                // S02: no longer on its careers site's list, and nothing proves it closed
+                <span className="row-state" title="Pathfinder couldn't confirm this posting is still listed">Not confirmed</span>
+              )}
             </span>
             <span className="cell-sub job-sub" title={[job.company, place, pay ? `${pay.range}${pay.unit ? ` ${pay.unit}` : ""}` : "", flagText(job)].filter(Boolean).join(" · ")}>
               <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>
