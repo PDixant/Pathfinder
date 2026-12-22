@@ -291,6 +291,11 @@ def test_only_main_can_publish_a_release():
         assert "pull_request_target" not in text, path.name
 
 
+def test_no_installer_is_built_from_prod_beta():
+    text = workflow("windows-candidates.yml")
+    assert "pull_request:\n    branches: [main]" in text and "if: github.ref_name != 'prod-beta'" in text
+
+
 def test_the_sync_can_only_go_one_way():
     sync, script = workflow("sync-prod-beta.yml"), (SCRIPTS / "sync_prod_beta.py").read_text(encoding="utf-8")
     assert "github.ref == 'refs/heads/main'" in sync and "cancel-in-progress: false" in sync and "\npermissions: {}\n" in sync
