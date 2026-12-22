@@ -347,7 +347,7 @@ export function Background() {
       <h2 id="sec-background">Running in the background</h2>
       <p className="hint">
         {s.tray
-          ? "Closing the window keeps Pathfinder running by the clock, so automatic runs happen. Quit it from that icon."
+          ? "Closing the window keeps Pathfinder running in the tray (Windows) or the menu bar (macOS), so automatic runs happen. Quit it from that icon."
           : "Pathfinder runs only while its window is open. Closing the window quits it, so automatic runs happen only while it's open."}
       </p>
       {s.startup_supported && (
