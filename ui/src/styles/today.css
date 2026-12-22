@@ -116,7 +116,7 @@
 
 /* Sunken grounds sit a step darker than the canvas the tertiary ink was checked against (Ekānta: 4.36:1), so
    captions on them use the secondary ink. One rule here, instead of a different grey per component. */
-.shell :is(.segmented, .well, .query-help, .search-list li, .board-col, .person-choice, .job-group, .add-person, .confirm, .resume-drop, .data tbody tr.is-selected, .data tbody tr:hover, [data-slot="segmented-control"], kbd) {
+.shell :is(.segmented, .well, .query-help, .search-list li, .board-col, .person-choice, .job-group, .add-person, .confirm, .resume-drop, .data tbody tr.is-selected, .data tbody tr:hover, .data thead th, [data-slot="segmented-control"], kbd) {
   --text-tertiary: var(--text-secondary);
 }
 
@@ -136,7 +136,7 @@
 :root[data-paint-choice="utthana"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 700; }
 :root[data-paint-choice="utthana"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
 :root[data-paint-choice="utthana"] :is(.eyebrow, .badge) { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
-:root[data-paint-choice="utthana"]:not([data-theme="dark"]) .shell :is(.segmented, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected, .board-col, .job-group, [data-slot="segmented-control"], kbd) { --text-secondary: #5E5C62; --text-tertiary: #5E5C62; }
+:root[data-paint-choice="utthana"]:not([data-theme="dark"]) .shell :is(.segmented, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected, .data thead th, .board-col, .job-group, [data-slot="segmented-control"], kbd) { --text-secondary: #5E5C62; --text-tertiary: #5E5C62; }
 
 /* Phase 2 Jobs */
 .page-head.with-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4) var(--s6); }
@@ -144,7 +144,7 @@
 .search-with-key { display: inline-flex; align-items: center; gap: var(--s2); }
 .job-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .job-title:hover { text-decoration: underline; text-decoration-color: var(--light); }
-.job-group td { height: 36px; background: var(--surface-sunken); font: 500 13px/18px var(--font-sans); }
+.data tr.job-group td { height: 36px; background: var(--surface-sunken); font: 500 13px/18px var(--font-sans); border-radius: var(--r-m); }
 .job-group-label { margin-right: var(--s3); }
 .do-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); width: 100%; min-width: 0; white-space: normal; }
 .do-cell > * { flex: 0 0 auto; }

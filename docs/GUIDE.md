@@ -27,6 +27,9 @@ Everything in detail. New here? Start with the [README](../README.md).
 - **One run at a time.** A second run, from the app or a terminal, waits its turn.
 - **Polite to job sites.** Requests are spaced out. If a site says "too many requests", Pathfinder waits as asked and comes back on the next run.
 - **New since your last run.** **Today** lists what your latest run found apart from what came earlier in the day, and **Jobs → Found: Your last run** filters to the same jobs. Run it at night and again in the morning, and the morning list is just what was posted overnight.
+- **Posted, not just found.** **Jobs → Posted** filters by when the employer posted the job (last 24 hours, 3, 7, 14
+  or 30 days), separately from when Pathfinder found it. A run after a few weeks away can find postings that are
+  months old; Posted keeps only the recent ones. Postings with no date on them are left out while it is set.
 - **New becomes Old after two days.** A match still marked New is Old once it is more than two days old (the board's posted date, or when Pathfinder found it if the board gave no date). Opening the app to look at your last run keeps that run's New matches New for 24 hours, even when the run's dates are already older than two days. After that day they become Old too. Applied, Interviewing, Offer, Rejected and Skipped are never changed.
 - **"What did I miss?"** Under **Run now**, **Other ways to run → Run and list what's new** shows only postings that appeared since you last looked.
 - **Every step shows.** After the job boards are read, a run still saves the postings, finds your matches, writes `all_postings.csv` and saves your tracker. **Today** lists those steps as they happen, and **Cancel** gives way to "Finishing up" once there's nothing left to stop.
@@ -160,7 +163,25 @@ After an update, Pathfinder opens with a short note on what's new. Versions are 
 |---|---|
 | `git clone` | Fast-forwards to the reviewed commit. If you changed code yourself, it stops and tells you which files. Staged changes and deleted files are left for Git. |
 | Download ZIP | Downloads that reviewed commit, checks every file against GitHub's manifest, and can restore the folder if replacement is interrupted. |
-| Windows installer or portable app | Shows the release notes only. In-app installation stays unavailable until a Windows installer and portable archive can be verified; use the source install instead. |
+| Windows installer or portable app | Shows the release notes only. In-app installation stays unavailable until signed, verifiable installer and portable files are published; until then install the new version yourself, or use the source install. |
+
+**What happens when you click Update now (source installs, Windows and macOS).** You never need to reinstall,
+install packages yourself or open a terminal. Pathfinder:
+1. downloads the reviewed version and checks it against GitHub's commit and file list;
+2. lets a run that is going save what it found, closes the window and removes its tray or menu-bar icon;
+3. starts again, and before loading anything else waits until the old window has really closed (up to two minutes);
+4. backs up your job database to `backups/postings-before-update-<date>.db` in your data folder, using SQLite's own
+   backup, and checks the copy (the last three are kept);
+5. installs anything new the version needs into its own `.venv`, and removes packages it no longer uses (such as
+   pystray and Pillow), but only from a `.venv` that Install Pathfinder made for this folder and that holds nothing
+   else;
+6. checks that the new version loads, then opens it. Where it can, a small "Finishing the update" window shows meanwhile.
+
+If a step fails (no internet, not enough disk space, a scan still running), Pathfinder says so, keeps your data as it
+was and tries again the next time you open it. It doesn't change your job database until its backup has worked.
+`update_maintenance.log` in your data folder says what happened. Packages that something else might need, or that you
+installed yourself, are left alone, and the log says how to remove them if you want to. To restore a backup: quit
+Pathfinder, delete `postings.db-wal` and `postings.db-shm`, and copy the backup over `postings.db`.
 
 Your settings, jobs and keys are never touched. Career pages on companies already in your list can be refreshed from the shared list when that list has a newer verified date. Companies you added, and whether you watch each one, stay as they are. If Pathfinder cannot open after a downloaded-folder update, restore the interrupted replacement without importing the app:
 

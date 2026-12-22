@@ -51,6 +51,36 @@ export function columnsFor(layout: RowLayout, chosen: string[], contentWidth: nu
   return ids;
 }
 
+/** Role keeps at least this much width; the fixed columns give way first (UX: a title must never be cut mid-word). */
+export const TITLE_MIN = 240;
+/** Decide shown as its compact stage menu instead of the Interested, Applied, Skip buttons. */
+export const DECIDE_COMPACT = 152;
+const WIDTHS: Record<string, number> = {
+  pick: 40, company: 160, match: 88, fit: 124, found: 120, pay: 148, decide: 320, do: 252, status: 188, outreach: 124,
+  board: 110, posted: 96,
+};
+
+/** When the chosen columns would leave Role under TITLE_MIN, they give way in this order: Resume · Recruiter and
+ *  Outreach leave (both are in the job panel), Decide becomes its compact menu (triage buttons stay longest), then
+ *  Pay (which moves under the role), Fit, the tick box and Company leave. */
+export function fitColumns(ids: Set<string>, contentWidth: number, widths: Record<string, number> = WIDTHS):
+  { ids: Set<string>; compactDecide: boolean } {
+  const kept = new Set(ids);
+  let compactDecide = false;
+  const used = () => [...kept].reduce((sum, id) => sum + (id === "title" ? 0
+    : id === "decide" && compactDecide ? DECIDE_COMPACT : widths[id] ?? 0), 0);
+  const steps: (() => void)[] = [
+    () => kept.delete("do"), () => kept.delete("outreach"),
+    () => { if (kept.has("decide")) compactDecide = true; },
+    () => kept.delete("pay"), () => kept.delete("fit"), () => kept.delete("pick"), () => kept.delete("company"),
+  ];
+  for (const step of steps) {
+    if (contentWidth - used() >= TITLE_MIN) break;
+    step();
+  }
+  return { ids: kept, compactDecide };
+}
+
 function useWindowWidth() {
   const [width, setWidth] = useState(() => window.innerWidth);
   useEffect(() => {

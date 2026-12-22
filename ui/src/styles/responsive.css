@@ -16,10 +16,11 @@
 /* Jobs at 1100 px and below (Match is hidden): compact Found, Decide and Do so Title keeps 240 px or more */
 @media (max-width: 1100px) {
   .jobs-main .col-found { display: table-cell; }
-  .jobs-main th.col-pick, .jobs-main td.col-pick { width: 32px !important; }
-  .jobs-main th.col-found, .jobs-main td.col-found { width: 100px !important; }
-  .jobs-main th.col-decide, .jobs-main td.col-decide { width: 206px !important; }
-  .jobs-main th.col-do, .jobs-main td.col-do { width: 128px !important; }
+  /* Jobs (.is-laid-out) sizes its columns in code; these fixed widths are for the other lists only. */
+  .jobs-main:not(.is-laid-out) th.col-pick, .jobs-main:not(.is-laid-out) td.col-pick { width: 32px !important; }
+  .jobs-main:not(.is-laid-out) th.col-found, .jobs-main:not(.is-laid-out) td.col-found { width: 100px !important; }
+  .jobs-main:not(.is-laid-out) th.col-decide, .jobs-main:not(.is-laid-out) td.col-decide { width: 206px !important; }
+  .jobs-main:not(.is-laid-out) th.col-do, .jobs-main:not(.is-laid-out) td.col-do { width: 128px !important; }
   .jobs-main .col-do .convert-resume .icon { display: none; }
   .jobs-main th.col-do .th-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .jobs-main th.col-do .th-short { display: inline; }

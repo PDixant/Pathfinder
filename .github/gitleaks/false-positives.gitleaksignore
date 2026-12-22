@@ -1,5 +1,6 @@
-# Gitleaks false positives, dismissed one exact finding at a time (commit:file:rule:line). Never add wildcards,
-# whole files, rules or commit ranges here. Each entry needs a reason, and a test checks the list (tests/test_secret_scanning.py).
+# Gitleaks false positives, dismissed one exact finding at a time (commit:file:rule:line). The CI secrets job copies
+# this file to .gitleaksignore; locally run  gitleaks detect -i .github/gitleaks/false-positives.gitleaksignore
+# Never add wildcards, whole files, rules or commit ranges here. Each entry needs a reason, and a test checks the list (tests/test_secret_scanning.py).
 #
 # 8a205d8 (2026-11-21) added a log-redaction test with two made-up placeholder keys, a "hunter-secret-" word plus
 # 123456 as HUNTER_API_KEY and a nine-character z/9/y pattern as a SerpApi api_key parameter. Neither has the shape of

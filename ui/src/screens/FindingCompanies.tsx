@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send } from "../api";
-import { Confirm, External, useTip } from "../components/bits";
+import { Confirm, External } from "../components/bits";
+import { TimeSeriesChart } from "../components/charts/TimeSeriesChart";
 import { n, when } from "../format";
 import { toast } from "../live";
 import { go } from "../router";
@@ -101,7 +102,6 @@ export function FindingCompanies() {
 
 function FindingSummary() {
   const d = useQuery({ queryKey: ["discovery"], queryFn: () => api<Discovery>("discovery"), staleTime: 60_000 });
-  const tip = useTip();
   const [open, setOpen] = useState(false);
   if (!d.data) return null;
   if (!d.data.enabled) return <><OtherSources data={d.data} /><MissingBoards card /></>;
@@ -111,7 +111,6 @@ function FindingSummary() {
   const searches = (d.data.searches ?? []).filter((s) => !s.retired);
   const retired = (d.data.searches ?? []).filter((s) => s.retired).length;
   const found = [...new Set((d.data.searches ?? []).flatMap((s) => s.companies))];
-  const max = Math.max(1, ...days.map((x) => x.added));
   const skipNewer = last_skip && (!last || last_skip.at > last.at);
   const copyList = async () => {
     try {
@@ -169,26 +168,11 @@ function FindingSummary() {
         </span>
       </div>
       {skipNewer && <p className="notice info finding-skip">{SKIP[last_skip.reason]}</p>}
-      <figure className="weeks finding-chart">
-        <figcaption className="sr-only">New companies a day</figcaption>
-        <div className="week-bars days" onMouseLeave={tip.hide} style={{ gridTemplateColumns: `repeat(${days.length}, 1fr)` }}>
-          {days.map((x) => (
-            <div key={x.day} className="week"
-              onMouseMove={(e) => tip.show(e, x.runs
-                ? <><strong>{plural(x.added, "new company", "new companies")}</strong>{day(x.day)}: {plural(x.boards, "job board")} in the results, {plural(x.queries, "search", "searches")}</>
-                : <><strong>No search</strong>{day(x.day)}</>)}>
-              {x.added > 0 && <div className="week-bar" style={{ height: `${(x.added / max) * 100}%` }} />}
-              {x.runs > 0 && x.added === 0 && <div className="week-tick" />}
-            </div>
-          ))}
-        </div>
-        <div className="week-axis" aria-hidden="true"><span>{day(days[0].day)}</span><span>Today</span></div>
-        <table className="sr-only">
-          <caption>New companies a day</caption>
-          <tbody>{days.map((x) => <tr key={x.day}><th>{day(x.day)}</th><td>{x.added}</td></tr>)}</tbody>
-        </table>
-        {tip.node}
-      </figure>
+      <TimeSeriesChart label="New companies a day" unit="companies" first={days.length ? day(days[0].day) : undefined} last="Today"
+        note="A solid baseline mark means a search ran and added no companies. A dotted mark means no search was recorded."
+        items={days.map(x => ({ key: x.day, value: x.runs || x.added ? x.added : null, zeroMarker: x.runs > 0 && x.added === 0,
+          tip: x.runs ? <><strong>{plural(x.added, "new company", "new companies")}</strong>{plural(x.boards, "job board")} in the results · {plural(x.queries, "search", "searches")}</> : <>No search recorded</>,
+        }))} />
       {last?.failed && <p className="hint">The last search stopped early: {last.failed}</p>}
       <SearchScores data={d.data} />
       <OtherSources data={d.data} inside />

@@ -129,7 +129,8 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
             await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return [...document.querySelectorAll('.page *')].filter(e => {
-                if (e.closest('.board, .table-wrap, .tabs, .settings-tabs, pre, .week-bars')) return false;
+                // .sr-only content is clipped to 1 px for screen readers only: it can't widen the page.
+                if (e.closest('.board, .table-wrap, .tabs, .settings-tabs, pre, .week-bars, .sr-only')) return false;
                 const r = e.getBoundingClientRect();
                 return r.width > 0 && r.right > innerWidth + 1;
             }).map(e => `${e.tagName}.${e.className}`).slice(0, 5);
@@ -372,7 +373,8 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     expect(page.get_by_text("Rated apply", exact=True)).to_have_count(0)
     expect(page.get_by_text("Shortlisted", exact=True)).to_be_visible()
     expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
-    expect(page.locator(".stats .week").last).to_have_class(re.compile(r"\bis-current\b"))
+    # The shared time-series chart (#128) marks the week in progress on its last column.
+    expect(page.locator(".stats .chart-mark").last).to_have_class(re.compile(r"\bis-current\b"))
     _assert_board_lanes_usable(page, board)
     # The board is the default view, so the follow-up list is not sitting on top of it.
     expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
@@ -401,7 +403,7 @@ def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     app.open(page)
     _open(page, "Stats")
     expect(page.get_by_role("heading", name="What you did", exact=True)).to_be_visible()
-    expect(page.get_by_text("of open")).to_be_visible()
+    expect(page.get_by_text(re.compile(r"% of open\b"))).to_be_visible()  # not "Counts of opening events"
     levels = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by level", exact=True))
     expect(levels.locator(".hbar-label").last).to_have_text("Unlabelled")
     companies = page.locator(".an-card").filter(
@@ -412,7 +414,7 @@ def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     assert good_bar.evaluate("el => el.getBoundingClientRect().width") < 3
     places = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Open matches by place", exact=True))
     assert places.locator(".hbar-fill.is-total").first.evaluate("el => el.getBoundingClientRect().width") > 8
-    colors = page.locator(".an-card .hbar-fill, .an-columns .week-bar").evaluate_all(
+    colors = page.locator(".an-card .hbar-fill, .an-columns .chart-bar").evaluate_all(
         "els => els.map(el => getComputedStyle(el).backgroundColor)")
     assert colors, "analytics rendered no bars"
     for color in colors:
@@ -2058,10 +2060,10 @@ def test_counts_charts_and_the_details_panel_explain_themselves_without_hover(ap
     toggle = page.get_by_role("button", name="Show the numbers").first
     toggle.wait_for()
     table = page.locator(f'#{toggle.get_attribute("aria-controls")}'.replace(":", "\\:"))
-    assert table.evaluate("t => t.classList.contains('sr-only')")
+    assert table.evaluate("t => Boolean(t.closest('.sr-only'))")  # hidden in a clipped box until asked for
     toggle.click()
     expect(page.get_by_role("button", name="Hide the numbers").first).to_have_attribute("aria-expanded", "true")
-    assert not table.evaluate("t => t.classList.contains('sr-only')")
+    assert not table.evaluate("t => Boolean(t.closest('.sr-only'))")
     assert table.locator("tbody tr").count() >= 1
 
 
@@ -2491,3 +2493,92 @@ def test_switching_theme_leaves_no_value_behind(apps, pages):
         page.evaluate("(p) => document.documentElement.setAttribute('data-paint-choice', p)", paint)
     page.wait_for_timeout(100)
     assert _roles(page) == fresh
+
+
+def test_shared_visualization_daily_values_and_keyboard(apps, pages):
+    """The chart is readable without hover; resizing never drops a daily observation."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _open(page, "Stats")
+    page.get_by_role("button", name="90 days", exact=True).click()
+    chart = page.locator(".chart-series").first
+    expect(chart.locator(".chart-mark")).to_have_count(90)
+    selector = chart.locator("select")
+    expect(selector.locator("option")).to_have_count(90)
+    selector.focus()
+    page.keyboard.press("Home")
+    assert selector.evaluate("s => s.selectedIndex") == 0
+    toggle = chart.get_by_role("button", name="Show the numbers")
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(chart.locator("tbody tr")).to_have_count(90)
+    expect(chart.get_by_role("button", name="Hide the numbers")).to_have_attribute("aria-expanded", "true")
+    for width in (390, 768, 1340, 1920):
+        page.set_viewport_size({"width": width, "height": 880})
+        assert chart.locator(".chart-area").evaluate("e => e.clientWidth > 0")
+        expect(chart.locator(".chart-mark")).to_have_count(90)
+    chart.get_by_role("button", name="Show weekly sums").click()
+    assert chart.locator(".chart-mark").count() < 90
+    expect(chart.locator("tbody tr")).to_have_count(90)
+    chart.get_by_role("button", name="Show daily columns").click()
+    expect(chart.locator(".chart-mark")).to_have_count(90)
+    expect(page.get_by_role("heading", name="Tracker activity and current stages")).to_be_visible()
+
+
+def test_jobs_title_keeps_its_width_with_the_panel_open(apps, pages):
+    """A narrow window with the job panel open squeezed Role to ~55 px, cutting titles mid-word ("Develope", "Not conf").
+    Decide now compacts and the other fixed columns leave first, so Role keeps 240 px and nothing in it is cut."""
+    app = apps()
+    page = pages(app)
+    page.set_viewport_size({"width": 1600, "height": 900})
+    app.open(page)
+    page.get_by_role("combobox", name="Found").select_option(label="Any time")
+    page.get_by_role("row").filter(has_text=TITLE).locator("button.job-title").click()
+    expect(page.locator(".quick-view")).to_be_visible()
+    for width in (960, 1100, 1200, 1288, 1340, 1440, 1599, 1600, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(150)
+        report = page.evaluate("""() => {
+          const cells = [...document.querySelectorAll('.jobs-workspace tbody td.col-title')].filter(td => td.offsetParent);
+          const cut = [...document.querySelectorAll('.jobs-workspace td.col-title :is(.job-title, .row-state)')]
+            .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
+          const table = document.querySelector('.jobs-workspace table'), wrap = table?.parentElement;
+          return { min: Math.min(...cells.map(td => td.getBoundingClientRect().width)), cut,
+                   over: table && wrap ? table.getBoundingClientRect().width - wrap.getBoundingClientRect().width : 0 };
+        }""")
+        assert report["min"] >= 239, f"{width}px: Role is {report['min']:.0f} px"
+        assert report["cut"] == [], f"{width}px: cut off: {report['cut']}"
+        assert report["over"] <= 1, f"{width}px: the table runs {report['over']:.0f} px past the list"
+
+
+def test_jobs_rows_have_rounded_ends(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    row = page.get_by_role("row").filter(has_text=TITLE)
+    row.locator("button.job-title").wait_for()
+    radius = row.locator("td").first.evaluate("td => parseFloat(getComputedStyle(td).borderTopLeftRadius)")
+    expected = page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--r-m'))")
+    assert radius == expected and radius > 0
+    assert page.locator("table.data").first.evaluate("t => getComputedStyle(t).borderCollapse") == "separate"
+
+
+def test_jobs_posted_filter(apps, pages):
+    """Posted filters by when the employer posted, separately from when Pathfinder found it."""
+    app = apps()
+    page = pages(app)
+    page.set_viewport_size({"width": 1600, "height": 900})
+    app.open(page)
+    page.get_by_role("combobox", name="Found").select_option(label="Any time")
+    rows = page.get_by_role("row")
+    expect(rows.filter(has_text=OLDER)).to_have_count(1)  # posted six days ago
+    posted = page.get_by_role("combobox", name="Posted")
+    posted.select_option(label="Last 24 hours")
+    expect(rows.filter(has_text=TITLE)).to_have_count(1)
+    expect(rows.filter(has_text=OLDER)).to_have_count(0)
+    expect(page.get_by_role("button", name="Remove Posted: Last 24 hours")).to_be_visible()
+    posted.select_option(label="Last 7 days")
+    expect(rows.filter(has_text=OLDER)).to_have_count(1)
+    page.get_by_role("button", name="Remove Posted: Last 7 days").click()
+    expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
