@@ -413,8 +413,21 @@ def _apply(reviewed, save_changes, step, before_install):
         cache_path().unlink(missing_ok=True)
     except OSError:
         log.warning("Couldn't clear the old update check; applied revision will still be checked before applying again.")
+    _mark_pending(result)
     log.info("Updated Pathfinder from %s to %s.", result.get("from") or "an older version", result["to"])
     return result
+
+
+def _mark_pending(result):
+    """The next start finishes this update before anything else loads (see jobwatcher/maintenance.py): it waits for
+    this copy to exit, backs up postings.db, installs and removes packages if needed, and checks the result."""
+    from . import maintenance
+    try:
+        target = archive.regular_target(ROOT, maintenance.PENDING)
+        target.write_text(json.dumps({"to": result.get("to"), "packages": bool(result.get("packages"))}),
+                          encoding="utf-8")
+    except (OSError, archive.ArchiveProblem):
+        log.warning("Couldn't record the update for the next start; packages are still installed then if needed.")
 
 
 class ChangedCode(UpdateProblem):
@@ -689,7 +702,7 @@ def remove_retired_packages(env=None):
     if "PIL" in sys.modules and sys.platform == "win32":
         # openpyxl loads Pillow when it is installed, and Windows keeps a running program's files locked.
         log.info("Pathfinder no longer uses pystray or Pillow. Windows keeps Pillow's files in use while Pathfinder "
-                 "runs, so they stay for now: double-click Install Pathfinder once to remove them.")
+                 "runs, so they are removed before the app loads, the next time an update is finished.")
         return False
     try:  # run by path, not as part of the jobwatcher package, so the cleanup itself never loads Pillow
         done = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("retired.py"))], capture_output=True,
@@ -707,8 +720,8 @@ def install_packages_if_needed():
     (before, Windows would refuse to replace files the running app had open)."""
     legacy = BASE / ".app_window" / "update-packages"
     flags = [p for p in (packages_flag(), legacy) if p.exists()]
-    if not flags or getattr(sys, "frozen", False):
-        return False
+    if not flags or getattr(sys, "frozen", False) or os.environ.get("PATHFINDER_MAINTENANCE_RAN"):
+        return False  # jobwatcher.maintenance already tried this start; it tries again at the next one
     if sys.prefix == sys.base_prefix:
         log.warning("Pathfinder was updated and needs new packages, but it isn't running from its own "
                     "environment. Double-click Install Pathfinder to install them.")

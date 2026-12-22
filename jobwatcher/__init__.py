@@ -1,6 +1,10 @@
 """Pathfinder core package. job_watcher.py, outreach.py and the desktop app all use it."""
 __version__ = "1.10.0"
-from .base import *  # noqa: F401,F403
+# First, before any third-party package loads: finish an update that is waiting (installs and removes packages, so
+# nothing may hold them open). Standard library only; returns at once when there is nothing to do.
+from . import maintenance as _maintenance
+_maintenance.before_import()
+from .base import *  # noqa: F401,F403,E402
 from .config import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
 from .website import *  # noqa: F401,F403

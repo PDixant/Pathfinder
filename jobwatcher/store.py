@@ -50,6 +50,13 @@ def _merged_facts(before, fresh, described):
     return facts
 
 
+UPGRADE_COLUMNS = ("detail_checked", "facts", "evicted_at", "availability", "relevance", "decision", "decision_key")
+
+
+class UpgradeBlocked(RuntimeError):
+    """postings.db needs this version's additions, and the update has not backed it up yet."""
+
+
 class PostingStore:
     """Every posting from every board, kept locally in SQLite. Filtering reads from here,
     so changing your rules or re-running the filters never touches the job boards."""
@@ -61,9 +68,10 @@ class PostingStore:
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
+        self._refuse_unbacked_upgrade(path)
         self.db.executescript(POSTINGS_SCHEMA)
         columns = {r["name"] for r in self.db.execute("PRAGMA table_info(postings)")}
-        for name, kind in (("detail_checked", "TEXT"), ("facts", "TEXT"), ("evicted_at", "TEXT"),
+        for name, kind in (("detail_checked", "TEXT"), ("facts", "TEXT"), ("evicted_at", "TEXT"),  # UPGRADE_COLUMNS
                            ("availability", "TEXT DEFAULT 'unverified'"), ("relevance", "INTEGER DEFAULT 0"),
                            ("decision", "TEXT"), ("decision_key", "TEXT")):
             if name not in columns:
@@ -79,6 +87,21 @@ class PostingStore:
             with self.db:
                 self.db.execute("INSERT OR IGNORE INTO inventory_revision VALUES(1,?)", (uuid.uuid4().hex,))
         self.last_save = {}
+
+    def _refuse_unbacked_upgrade(self, path):
+        """An existing postings.db that this version would change (new tables or columns) is changed only once the
+        update that brought this version has backed it up (jobwatcher/maintenance.py). New and current files open."""
+        tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "postings" not in tables:
+            return
+        columns = {r[1] for r in self.db.execute("PRAGMA table_info(postings)")}
+        if {"inventory_revision", "posting_alias"} <= tables and set(UPGRADE_COLUMNS) <= columns:
+            return
+        from . import maintenance
+        blocked = maintenance.migration_blocked()
+        if blocked:
+            self.db.close()
+            raise UpgradeBlocked(f"{blocked} ({Path(path).name} was not changed.)")
 
     def revision(self):
         return self.db.execute("SELECT token FROM inventory_revision WHERE id=1").fetchone()[0]
