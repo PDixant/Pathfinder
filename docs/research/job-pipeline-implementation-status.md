@@ -96,7 +96,7 @@ site, real settings, real postings or paid service was used, and CI has not run 
 
 ## Closure round (2026-12-21, cloud workspace, Linux)
 
-Matrix now: 29 of 31 implemented and verified offline; I02 partly implemented; no item claimed verified live. I06, I07
+Matrix now: 30 of 31 implemented and verified offline; I02 partly implemented; no item claimed verified live. I06, I07
 and S02 rely on provider and careers-site behaviour that only a live, opt-in check could confirm.
 
 ### Database upgrade safety (synthetic databases only)
