@@ -24,7 +24,7 @@ export function CompaniesHead({ tab, actions }: { tab: CompaniesTab; actions?: R
   );
 }
 
-export type ApplicationsView = "list" | "interested" | "board" | "followups" | "outreach" | "stats";
+export type ApplicationsView = "list" | "interested" | "board" | "followups" | "outreach";
 
 export function ApplicationsTabs({ view, pick, counts = {} }: {
   view: ApplicationsView; pick?: (view: ApplicationsView) => void; counts?: Partial<Record<ApplicationsView, string>>;
@@ -39,7 +39,6 @@ export function ApplicationsTabs({ view, pick, counts = {} }: {
       { id: "board", label: "Board" },
       { id: "followups", label: "Follow-ups", count: counts.followups ?? "" },
       { id: "outreach", label: NAV.outreach },
-      { id: "stats", label: NAV.stats, short: "Stats" }, // the full name where the row has room (Phase 2 UX, H-02)
     ]} />
   );
 }

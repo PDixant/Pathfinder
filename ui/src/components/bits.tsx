@@ -26,6 +26,9 @@ const PATHS: Record<string, ReactNode> = {
   // Places (Dec 2026 redesign): shown alone only in the rail, where each has a tooltip and an accessible name.
   jobs: <><path d="M4.75 6.75H19.25M4.75 12H19.25M4.75 17.25H13.25" /></>,
   applications: <><path d="M6.75 3.75H17.25V20.25H6.75Z" /><path d="M9.5 12.25 11.25 14 14.75 10.5" /></>,
+  analytics: <><path d="M3.75 20.25H20.25" /><path d="M6.75 17.25V12.25M12 17.25V4.75M17.25 17.25V8.75" /></>,
+  suggest: <><path d="M9.25 16.25V14.6a5.75 5.75 0 1 1 5.5 0V16.25Z" /><path d="M9.75 19.25H14.25" /></>,
+  support: <path d="M12 19.25 5.2 12.4a4.1 4.1 0 0 1 5.8-5.8L12 7.6 13 6.6a4.1 4.1 0 0 1 5.8 5.8Z" />,
   companies: <><path d="M4.75 20.25V7.75L11.25 4.75V20.25" /><path d="M11.25 9.75H19.25V20.25" /><path d="M3.75 20.25H20.25" /></>,
   setup: <><path d="M4.75 7.25H19.25M4.75 16.75H19.25" /><circle cx="9" cy="7.25" r="2" /><circle cx="15" cy="16.75" r="2" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 3.75V6.25M12 17.75V20.25M3.75 12H6.25M17.75 12H20.25M6.2 6.2 7.95 7.95M16.05 16.05 17.8 17.8M6.2 17.8 7.95 16.05M16.05 7.95 17.8 6.2" /></>,
