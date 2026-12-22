@@ -24,7 +24,7 @@
   position: relative; display: flex; gap: var(--s4); align-items: flex-start; padding: var(--s4) var(--s5); border-radius: var(--r-m);
   background: var(--surface-sunken); cursor: pointer; transition: background-color var(--dur-control) var(--glide);
 }
-.person-choice.is-on { background: color-mix(in srgb, var(--positive) 16%, var(--surface)); }
+.person-choice.is-on { background: var(--selected-bg); box-shadow: inset 0 0 0 1px var(--selected-line); }
 .person-choice input { margin-top: 2px; }
 /* Choice boxes only. Jobs table checks keep the shared stroke so this pass does not restyle them.
    --line-strong is the 3:1 edge; on dark paper it is lifted with the secondary text, not by rewriting the token. */
@@ -32,10 +32,10 @@
   appearance: none; border-width: 1.5px; border-style: solid; border-color: var(--line-strong); background-color: var(--surface);
 }
 :where([data-theme="dark"]) .person-choice input[type="checkbox"] {
-  border-color: color-mix(in srgb, var(--text-secondary) 72%, var(--canvas));
+  border-color: var(--text-tertiary); /* line-strong is under 3:1 on the dark sunken well */
 }
 .person-choice input[type="checkbox"]:checked {
-  background: var(--positive) var(--tick) center / 20px no-repeat; border-color: var(--positive);
+  background: var(--control-on) var(--tick) center / 20px no-repeat; border-color: var(--control-on);
 }
 .person { display: flex; flex-direction: column; gap: var(--s1); font: 400 14px/20px var(--font-sans); }
 .person-tags { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
@@ -61,14 +61,14 @@
 .outreach-pin {
   flex: none; display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center;
   margin: var(--s4) calc(-1 * var(--s2)) calc(-1 * var(--s2)); padding: var(--s4) var(--s2) 0;
-  background: var(--fill-chip, var(--surface)); box-shadow: 0 -1px 0 var(--stroke-soft, var(--line-hair));
+  background: var(--surface); box-shadow: 0 -1px 0 var(--line-hair);
 }
 .draft-body { display: grid; gap: var(--s4); min-width: 0; }
 .workspace .draft { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-height: min(22rem, 100%); overflow: hidden; }
 .workspace .draft-body { overflow: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
 .workspace .draft .form-actions {
   flex: none; margin-top: var(--s4); padding-top: var(--s4);
-  background: var(--fill-chip, var(--surface)); box-shadow: 0 -1px 0 var(--stroke-soft, var(--line-hair));
+  background: var(--surface); box-shadow: 0 -1px 0 var(--line-hair);
 }
 .linkedin-links { display: flex; flex-wrap: wrap; gap: var(--s5); margin-top: var(--s4); font: 400 14px/20px var(--font-sans); }
 .write-row { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: center; margin-top: var(--s5); }

@@ -179,12 +179,12 @@
   border: 1px solid var(--line-strong); background: transparent; color: var(--text-secondary); cursor: pointer; font: 400 14px/20px var(--font-sans);
 }
 .skill-pill.is-on {
-  background: color-mix(in srgb, var(--positive) 18%, var(--surface));
+  background: var(--selected-bg);
   color: var(--text);
-  border-color: color-mix(in srgb, var(--positive) 58%, var(--line-hair));
+  border-color: var(--selected-line);
 }
 .skill-pill:hover { color: var(--text); border-color: var(--text-secondary); }
-.skill-pill.is-on:hover { border-color: var(--positive); }
+.skill-pill.is-on:hover { border-color: var(--text); }
 
 .search-pager { margin-top: var(--s4); }
 
@@ -265,7 +265,7 @@
 .site-link { display: inline-flex; vertical-align: -2px; margin-left: var(--s2); color: var(--text-tertiary); }
 .site-link:hover, .site-link:focus-visible { color: var(--text); }
 .finding-missing table { margin-top: var(--s3); }
-.finding-other { margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.finding-other { margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--line-hair); }
 .finding-other h3 { font: 500 14px/20px var(--font-sans); margin: 0 0 var(--s3); }
 .dash-companies { margin-top: var(--s8); }
 .is-running > .dash-companies { margin: var(--s6) 0 var(--s8); } /* on top while a run is going */
@@ -299,7 +299,7 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .match-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .match-why { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; max-width: none; font-size: 12px; line-height: 16px; }
 .close-list { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
-.close-list li { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line, #ddd); }
+.close-list li { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line-hair); }
 .close-list li > span { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .match-reasons { display: grid; gap: var(--s3); margin: 0 0 var(--s6); }
 .match-reasons ul { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; font: 400 14px/22px var(--font-sans); color: var(--text-secondary); }
@@ -309,7 +309,7 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .match-reasons .down { color: var(--negative); }
 .rank-head { display: grid; gap: 2px; }
 .rank-head-detail { font: 400 13px/18px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
-.gap-list { padding: var(--s4); border-radius: var(--r-m); background: var(--fill-sunken, var(--surface-sunken)); }
+.gap-list { padding: var(--s4); border-radius: var(--r-m); background: var(--surface-sunken); }
 .gap-list li { grid-template-columns: 5.2em minmax(0, 1fr); }
 .gap-list .num { min-width: 5.2em; font: 500 12px/18px var(--font-sans); letter-spacing: 0.02em; }
 
