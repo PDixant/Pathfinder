@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "ui" / "src"
 STYLES = UI / "styles.css"
 STYLE_PARTS = (
-    "kanso.css", "dhruva.css", "base.css", "controls.css", "surfaces.css", "shell.css", "tables.css",
+    "kanso.css", "dhruva.css", "ujas.css", "base.css", "controls.css", "surfaces.css", "shell.css", "tables.css",
     "dashboard.css", "filters.css", "jobs.css", "companies.css", "pipeline.css", "outreach.css",
     "activity.css", "settings.css", "welcome.css", "responsive.css", "analytics.css", "today.css",
 )
@@ -32,7 +32,7 @@ LEGACY_FILTER = (
     "More{count ?",
 )
 P1_FILTER = ("ActiveFilterStrip", "active-filter-strip", "filter-chip")
-PAINTS = ("structural", "tiger-eye", "infrared", "nori", "sandhya", "utthana", "dhruva")
+PAINTS = ("structural", "tiger-eye", "infrared", "nori", "sandhya", "utthana", "dhruva", "ujas")
 
 
 def styles_text():

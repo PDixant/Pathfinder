@@ -2416,7 +2416,7 @@ def test_a_posting_that_left_its_list_says_not_confirmed(apps, pages):
 
 
 # ------------------------------------------------------------------ colour roles, rendered, in every theme
-THEMES = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva")
+THEMES = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva", "ujas")
 ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indicators 3)
     ("text", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight", "selected-bg"), 4.5),
     ("text-secondary", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight"), 4.5),

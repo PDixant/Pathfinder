@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading · Ujās specimen</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../tokens/ujas.css">
+<link rel="stylesheet" href="../reference/ujas-components.css">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .rd { max-width: var(--uj-size-measure); margin: 0 auto; padding: var(--uj-space-64) var(--uj-space-24) var(--uj-space-128); }
+  .rd header { display: grid; gap: var(--uj-space-16); margin-bottom: var(--uj-space-48); }
+  .rd .lede { font: var(--uj-type-subheading); font-weight: var(--uj-type-weight-body); line-height: 30px; font-size: 21px; color: var(--uj-text-secondary); }
+  .rd .byline { display: flex; gap: var(--uj-space-16); align-items: center; flex-wrap: wrap; }
+  .rd article > * + * { margin-top: var(--uj-space-24); }
+  .rd article p { font: var(--uj-type-body-long); max-width: 64ch; }
+  .rd article h2 { font: var(--uj-type-heading); font-stretch: var(--uj-type-heading-stretch); margin-top: var(--uj-space-48); }
+  .rd figure.bleed { margin-left: calc(50% - min(50vw, 600px)); margin-right: calc(50% - min(50vw, 600px)); }
+  .plate { aspect-ratio: 3 / 2; border-radius: var(--uj-radius-xs); position: relative; overflow: hidden;
+    background: linear-gradient(180deg, var(--ujp-zone-88) 0%, var(--ujp-zone-82) 38%, var(--ujp-zone-62) 39%, var(--ujp-zone-45) 52%, var(--ujp-zone-30) 70%, var(--ujp-zone-17) 100%); }
+  .plate::after { content: ""; position: absolute; left: 0; right: 0; top: 38%; height: 16%;
+    background: radial-gradient(60% 100% at 30% 0%, var(--ujp-zone-55), transparent 70%); opacity: .8; }
+  .plate .figure-mark { position: absolute; left: 61%; top: 47%; width: 6px; height: 14px; border-radius: 2px; background: var(--ujp-zone-12); }
+  figcaption { display: flex; justify-content: space-between; gap: var(--uj-space-16); padding: var(--uj-space-8) var(--uj-space-24) 0; flex-wrap: wrap; }
+  .zones { display: grid; grid-template-columns: repeat(11, 1fr); border-radius: var(--uj-radius-xs); overflow: hidden; }
+  .zones.zl span { height: auto; color: var(--uj-text-tertiary); }
+  .zones span { height: 48px; display: grid; place-items: end center; padding-bottom: 4px; font: var(--uj-type-exif); font-stretch: 75%; }
+  blockquote { margin: var(--uj-space-48) 0; padding: 0 0 0 var(--uj-space-24); border-left: 3px solid var(--uj-accent-line); }
+  blockquote p { font: var(--uj-type-heading) !important; font-weight: 500 !important; font-stretch: 96%; color: var(--uj-text-primary); }
+  .note { font: var(--uj-type-body-small); color: var(--uj-text-secondary); border-top: 1px solid var(--uj-border-subtle); padding-top: var(--uj-space-16); }
+  pre { background: var(--uj-bg-sunken); border-radius: var(--uj-radius-m); padding: var(--uj-space-16); overflow-x: auto; font: var(--uj-type-code); font-stretch: var(--uj-type-code-stretch); }
+  sup a { font: var(--uj-type-caption); }
+  .gu { font: var(--uj-type-body-long); line-height: 1.7; }
+  table.uj-table { font: var(--uj-type-body-small); }
+</style>
+</head>
+<body class="uj">
+<a class="sp-skip uj-link" href="#main">Skip to content</a>
+<header class="sp-bar">
+  <a class="sp-brand" href="index.html"><span class="sp-mark" aria-hidden="true"></span><b>Ujās</b><span class="uj-caption">specimen</span></a>
+  <nav aria-label="Specimens"><a href="reading.html" aria-current="page">Reading</a><a href="workspace.html">Workspace</a><a href="mobile.html">Mobile</a><a href="components.html">Components</a></nav>
+  <div class="sp-end"><div class="uj-segmented" data-theme-switch role="group" aria-label="Theme"><button data-set="light">Savār</button><button data-set="dark">Rāt</button></div></div>
+</header>
+<main class="rd" id="main">
+  <header>
+    <div class="uj-readout">Field notes · Essay</div>
+    <h1 class="uj-display">Expose for the shadows, develop for the light</h1>
+    <p class="lede">A short essay on metering a winter landscape, used here to show how Ujās reads at length: long measure, quiet hierarchy, exact numbers.</p>
+    <div class="byline"><span class="uj-label">Synthetic author</span><span class="uj-caption">8 minute read</span><time class="uj-caption" datetime="2026-12-22">22 December 2026</time></div>
+  </header>
+  <article>
+    <p>A meter sees the world as one grey. Point it at a snowfield and it will make the snow grey; point it at a dark ridge and it will make the ridge grey too. The photographer's work is to decide which part of the scene matters, place it on the right step of the scale, and let everything else fall where it falls.</p>
+    <p>That decision is the whole craft. It is also a fair description of an interface: one subject per screen, a tonal hierarchy that does most of the talking, and colour kept for the moment it carries meaning.<sup><a class="uj-link" href="#n1" id="r1">1</a></sup></p>
+    <figure class="bleed">
+      <div class="plate" role="img" aria-label="Illustration: a pale sky over a dark ridge, one small dark figure on the slope"><span class="figure-mark"></span></div>
+      <figcaption><span class="uj-caption">Illustration of a metered scene. The figure sits on zone 1; the sky on zone 8.</span><span class="uj-exif">1/250 s · f/8 · ISO 100 · +0.7 EV</span></figcaption>
+    </figure>
+    <h2>Eleven steps from black to white</h2>
+    <p>The zone scale divides the range a print can hold into eleven steps, each a stop apart. Zone 5 is the middle grey a meter aims for. Zones 0 and 10 hold no detail at all; everything worth reading lives between them.</p>
+    <div class="zones" role="img" aria-label="The zone scale from 0, black, to 10, white">
+      <span style="background:var(--ujp-zone-00)"></span><span style="background:var(--ujp-zone-12)"></span><span style="background:var(--ujp-zone-22)"></span><span style="background:var(--ujp-zone-30)"></span><span style="background:var(--ujp-zone-40)"></span><span style="background:var(--ujp-zone-50)"></span><span style="background:var(--ujp-zone-62)"></span><span style="background:var(--ujp-zone-72)"></span><span style="background:var(--ujp-zone-82)"></span><span style="background:var(--ujp-zone-93)"></span><span style="background:var(--ujp-zone-100)"></span>
+    </div>
+    <div class="zones zl" aria-hidden="true"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span></div>
+    <p>Ujās borrows the scale directly. Its greys are named by lightness, its text never sits on zone 0 or 10, and its night theme is metered again rather than inverted: in a dark room the eye needs larger steps to tell two surfaces apart, so the steps grow.</p>
+    <blockquote><p>Nothing clipped, nothing muddy: you can see everything that matters, and the rest rewards a closer look.</p></blockquote>
+    <h2>A small table, read closely</h2>
+    <table class="uj-table" aria-label="Exposure at three times of day">
+      <thead><tr><th scope="col">Light</th><th scope="col" class="is-num">Shutter</th><th scope="col" class="is-num">Aperture</th><th scope="col" class="is-num">EV</th></tr></thead>
+      <tbody><tr><td>Just after sunrise</td><td class="is-num">1/125</td><td class="is-num">f/8</td><td class="is-num">13</td></tr>
+      <tr><td>Overcast noon</td><td class="is-num">1/250</td><td class="is-num">f/8</td><td class="is-num">14</td></tr>
+      <tr><td>Moonlit snow</td><td class="is-num">30 s</td><td class="is-num">f/2.8</td><td class="is-num">−2</td></tr></tbody>
+    </table>
+    <div class="uj-banner"><span class="uj-banner-icon" data-icon="info"></span><span>EV numbers in this table are rounded to whole stops. Real scenes vary by a stop either way.</span></div>
+    <h2>The same sentence, in Gujarati</h2>
+    <p>Ujās is set in Anek, which carries Gujarati and Latin in one family, so a page can change language without changing voice.</p>
+    <p class="gu" lang="gu">સવારનો પ્રકાશ નરમ હોય છે.</p>
+    <p class="uj-caption">"Morning light is soft." Gujarati text gets a taller line (1.7) for its vowel marks.</p>
+    <h2>Notes for builders</h2>
+    <pre><code>.reading { font: var(--uj-type-body-long); max-width: var(--uj-size-measure); }</code></pre>
+    <p class="note" id="n1"><a class="uj-link" href="#r1">1.</a> An interface is not a photograph, and Ujās takes only the method: decide what matters, measure it, and leave the rest quiet.</p>
+  </article>
+</main>
+<script src="shared.js"></script>
+</body>
+</html>

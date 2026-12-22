@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ujās · a design language of measured light</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../tokens/ujas.css">
+<link rel="stylesheet" href="../reference/ujas-components.css">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .hero { max-width: 1120px; margin: 0 auto; padding: var(--uj-space-96) var(--uj-space-24) var(--uj-space-48); display: grid; gap: var(--uj-space-24); }
+  .hero .word { display: flex; align-items: baseline; gap: var(--uj-space-24); flex-wrap: wrap; }
+  .hero h1 { font: 620 112px/1 var(--uj-font-sans); font-stretch: 80%; letter-spacing: -0.02em; }
+  .hero .gu { font: 400 40px/1.3 var(--uj-font-sans); color: var(--uj-text-tertiary); }
+  .hero p.lede { font: var(--uj-type-body-long); font-size: 21px; line-height: 32px; max-width: 40ch; color: var(--uj-text-secondary); }
+  .scale { display: grid; grid-template-columns: repeat(21, 1fr); height: 18px; border-radius: 2px; overflow: hidden; margin-top: var(--uj-space-16); }
+  .grid { max-width: 1120px; margin: 0 auto; padding: 0 var(--uj-space-24) var(--uj-space-96); display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--uj-space-16); }
+  .grid a.uj-card { text-decoration: none; color: inherit; display: grid; gap: var(--uj-space-8); min-height: 180px; align-content: end; }
+  .grid a.uj-card:hover { box-shadow: var(--uj-elevation-e2); }
+  .modes { max-width: 1120px; margin: 0 auto var(--uj-space-48); padding: 0 var(--uj-space-24); display: grid; grid-template-columns: 1fr 1fr; gap: var(--uj-space-16); }
+  .mode { background: var(--uj-bg-canvas); color: var(--uj-text-primary); border-radius: var(--uj-radius-l); padding: var(--uj-space-32); box-shadow: var(--uj-elevation-e1); display: grid; gap: var(--uj-space-12); }
+  .chips { display: flex; gap: 6px; } .chips i { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--uj-border-subtle); }
+  .principles { max-width: 1120px; margin: 0 auto var(--uj-space-64); padding: 0 var(--uj-space-24); display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--uj-space-24); }
+  .principles div { border-top: 1px solid var(--uj-border-strong); padding-top: var(--uj-space-12); display: grid; gap: 6px; }
+  @media (max-width: 760px) { .hero h1 { font-size: 72px; } .grid, .modes, .principles { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body class="uj">
+<a class="sp-skip uj-link" href="#main">Skip to content</a>
+<header class="sp-bar">
+  <a class="sp-brand" href="index.html"><span class="sp-mark" aria-hidden="true"></span><b>Ujās</b><span class="uj-caption">specimen</span></a>
+  <nav aria-label="Specimens"><a href="reading.html">Reading</a><a href="workspace.html">Workspace</a><a href="mobile.html">Mobile</a><a href="components.html">Components</a></nav>
+  <div class="sp-end"><div class="uj-segmented" data-theme-switch role="group" aria-label="Theme"><button data-set="light">Savār</button><button data-set="dark">Rāt</button></div></div>
+</header>
+<main id="main">
+  <section class="hero">
+    <span class="uj-readout">Design language · v1.0</span>
+    <div class="word"><h1>Ujās</h1><span class="gu" lang="gu">ઉજાસ</span></div>
+    <p class="lede">A design language of measured light. Expose for what matters, keep every detail readable, and let the rest reward a closer look.</p>
+    <div class="scale" aria-hidden="true">
+      <i style="background:var(--ujp-zone-00)"></i><i style="background:var(--ujp-zone-03)"></i><i style="background:var(--ujp-zone-05)"></i><i style="background:var(--ujp-zone-08)"></i><i style="background:var(--ujp-zone-12)"></i><i style="background:var(--ujp-zone-17)"></i><i style="background:var(--ujp-zone-22)"></i><i style="background:var(--ujp-zone-30)"></i><i style="background:var(--ujp-zone-35)"></i><i style="background:var(--ujp-zone-40)"></i><i style="background:var(--ujp-zone-45)"></i><i style="background:var(--ujp-zone-50)"></i><i style="background:var(--ujp-zone-55)"></i><i style="background:var(--ujp-zone-62)"></i><i style="background:var(--ujp-zone-72)"></i><i style="background:var(--ujp-zone-82)"></i><i style="background:var(--ujp-zone-88)"></i><i style="background:var(--ujp-zone-93)"></i><i style="background:var(--ujp-zone-97)"></i><i style="background:var(--ujp-zone-99)"></i><i style="background:var(--ujp-leaf-50)"></i>
+    </div>
+  </section>
+  <section class="modes" aria-label="The two themes">
+    <div class="mode" data-theme="light"><span class="uj-readout">Savār · સવાર · morning</span><b class="uj-heading">The day exposure</b><span class="uj-small uj-secondary">True greys, close steps, one living green.</span>
+      <div class="chips"><i style="background:var(--uj-bg-canvas)"></i><i style="background:var(--uj-text-primary)"></i><i style="background:var(--uj-accent-fill)"></i><i style="background:var(--uj-positive-text)"></i><i style="background:var(--uj-info-text)"></i><i style="background:var(--uj-caution-fill)"></i><i style="background:var(--uj-negative-text)"></i></div></div>
+    <div class="mode" data-theme="dark"><span class="uj-readout">Rāt · રાત · night</span><b class="uj-heading">The night exposure</b><span class="uj-small uj-secondary">Metered again, not inverted: wider steps, lighter type, rim-lit surfaces.</span>
+      <div class="chips"><i style="background:var(--uj-bg-canvas)"></i><i style="background:var(--uj-text-primary)"></i><i style="background:var(--uj-accent-fill)"></i><i style="background:var(--uj-positive-text)"></i><i style="background:var(--uj-info-text)"></i><i style="background:var(--uj-caution-fill)"></i><i style="background:var(--uj-negative-text)"></i></div></div>
+  </section>
+  <section class="principles" aria-label="Principles">
+    <div><span class="uj-readout">01</span><b class="uj-subheading">Expose for what matters</b><span class="uj-small uj-secondary">One subject per view. Tone does the work; colour is kept for meaning.</span></div>
+    <div><span class="uj-readout">02</span><b class="uj-subheading">Nothing clipped</b><span class="uj-small uj-secondary">Every text and edge is measured. No claim the eye can't verify.</span></div>
+    <div><span class="uj-readout">03</span><b class="uj-subheading">Re-expose, don't invert</b><span class="uj-small uj-secondary">Night is its own reading of the scene.</span></div>
+    <div><span class="uj-readout">04</span><b class="uj-subheading">Revealed on approach</b><span class="uj-small uj-secondary">Quiet at a distance, detailed up close.</span></div>
+    <div><span class="uj-readout">05</span><b class="uj-subheading">Mark the zero</b><span class="uj-small uj-secondary">Always show where you are and where you began.</span></div>
+    <div><span class="uj-readout">06</span><b class="uj-subheading">Weight without force</b><span class="uj-small uj-secondary">Motion with mass. It settles, it never bounces.</span></div>
+  </section>
+  <section class="grid" aria-label="Specimens">
+    <a class="uj-card" href="reading.html"><span class="uj-readout">Specimen 1</span><b class="uj-heading">Reading</b><span class="uj-small uj-secondary">Long-form essay: measure, figures, quotes, a table, Gujarati.</span></a>
+    <a class="uj-card" href="workspace.html"><span class="uj-readout">Specimen 2</span><b class="uj-heading">Dense workspace</b><span class="uj-small uj-secondary">Search, filters, sorting, bulk actions, drawer, dialog, charts, undo.</span></a>
+    <a class="uj-card" href="mobile.html"><span class="uj-readout">Specimen 3</span><b class="uj-heading">Mobile flow</b><span class="uj-small uj-secondary">A three-step booking with validation and a done state.</span></a>
+    <a class="uj-card" href="components.html"><span class="uj-readout">Specimen 4</span><b class="uj-heading">Components and states</b><span class="uj-small uj-secondary">Every component, every state, both themes side by side.</span></a>
+  </section>
+</main>
+<script src="shared.js"></script>
+</body>
+</html>
