@@ -2,7 +2,7 @@
 
 **A design language for steady, exact software. Fixed geometry, two lights. v1.0, by [Dixant Patel](https://github.com/PDixant).**
 
-*Dhruva* (ध्रुव) is Sanskrit for fixed, steady and certain. It is also the old name for the pole star, the one point in the night sky that stays where it is while everything else turns, and the point travellers steer by. The language takes that literally: its geometry, type, spacing and motion are identical by day and by night. Only the light changes.
+*Dhruva* (ध्रुव) is Sanskrit for fixed, steady and certain. It is also a name for the pole star. The language takes the word literally: its geometry, type, spacing and motion are identical by day and by night. Only the light changes.
 
 | | Prabhāta (प्रभात), light | Niśā (निशा), dark |
 |---|---|---|
@@ -15,7 +15,7 @@
 | **Motion** | settles in 160 to 380 ms, never bounces | the same |
 | **Type** | IBM Plex Sans and IBM Plex Mono | the same |
 
-The book is [`../Dhruva-Design-Language.pdf`](../Dhruva-Design-Language.pdf). Everything else is in this folder:
+The book (v1.1, 16 pages) is [`../Dhruva-Design-Language.pdf`](../Dhruva-Design-Language.pdf). Everything else is in this folder:
 
 | File | What it is |
 |---|---|
@@ -37,13 +37,9 @@ The book is [`../Dhruva-Design-Language.pdf`](../Dhruva-Design-Language.pdf). Ev
 5. **Exact outside, easy inside.** Structure is precise (alignment, tabular numerals, 4 px rhythm); reading surfaces are calm and roomy (16 px body, 24 px lines, wide margins).
 6. **Detail on request.** The first view says what matters in plain words; the rest is one deliberate step away, and rewards a closer look.
 
-## Where it comes from
+## The mark
 
-Dhruva is Dixant's third language, after [Kanso](../Kanso-Design-Language.pdf) (warm paper, ink and one paint) and [Sandhyā](../Sandhya-Design-Language.pdf) (twilight, drawn from his photographs). Where Kanso is a craftsman's bench and Sandhyā is a mood, Dhruva is an instrument: something you orient by.
-
-It draws on things that carry personal meaning for him: north and the pole star as the fixed point for navigation, which also anchor his night and landscape photography; green, emerald and bell-metal bronze; the clarity of cut stone; and the first clear light after sunrise. It also draws on his published research on how the surround changes perceived brightness. That is why Niśā's canvas is a deep green rather than black, and why each dark surface step is large enough to stay distinct whatever surrounds the screen.
-
-Dhruva holds no symbols. There are no stars, compasses, charts or religious marks in the interface. The pole star is in the name and the principles, not in the chrome. The one permitted mark is a small square turned on its point (◆), used where a product needs a brand or bullet glyph.
+The one mark is a small square turned on its point (◆), used where a product needs a brand or bullet glyph. Nothing else decorates the interface.
 
 ## How Dhruva differs from Kanso and Sandhyā
 
