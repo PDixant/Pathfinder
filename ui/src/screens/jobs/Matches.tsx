@@ -13,7 +13,7 @@ import { convertMany, convertOne, convertProgressLabel, useConvert } from "../..
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
 import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when } from "../../format";
 import { justInterested, loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
-import { columnsFor, useJobsGeometry } from "./layout";
+import { columnsFor, DECIDE_COMPACT, fitColumns, useJobsGeometry } from "./layout";
 import { go, useRoute } from "../../router";
 import { useRunActions } from "../../components/RunControls";
 import { APPLICATION_STATUSES, ApplicationStatus, isApplication } from "../../components/ApplicationStatus";
@@ -40,10 +40,12 @@ const ORDER_NOTES: Record<"match" | "found" | "fit" | "next", string> = {
 export type Filters = {
   text: string; regions: string[]; level: string; status: string; outreach: string; fit: string; workplace: string;
   only: string; closed: boolean; found: string; repeats: boolean; company: string; score: string; opened: boolean;
+  /** When the employer posted it (not when Pathfinder found it): a run weeks apart can still find old postings. */
+  posted: string;
 };
 export const NO_FILTERS: Filters = {
   text: "", regions: [], level: "", status: "", outreach: "", fit: "", workplace: "", only: "", closed: false, found: "",
-  repeats: false, company: "", score: "", opened: false,
+  repeats: false, company: "", score: "", opened: false, posted: "",
 };
 
 function matchQuality(score: number | null | undefined) {
@@ -55,7 +57,7 @@ function matchQuality(score: number | null | undefined) {
 }
 
 function hashFilters(params: URLSearchParams, defaults: Filters): Filters | null {
-  const keys = ["company", "region", "level", "fit", "score", "status", "only", "opened", "found", "q"];
+  const keys = ["company", "region", "level", "fit", "score", "status", "only", "opened", "found", "posted", "q"];
   if (!keys.some((key) => params.get(key))) return null;
   const next = { ...defaults, found: "", closed: true, repeats: true };
   const company = params.get("company");
@@ -77,10 +79,29 @@ function hashFilters(params: URLSearchParams, defaults: Filters): Filters | null
   if (found === "any") next.found = "";
   else if (found && found in FOUND_CHOICES) next.found = found;
   if (text) next.text = text;
+  const posted = params.get("posted");
+  if (posted && posted in POSTED_CHOICES) next.posted = posted;
   if (params.get("opened") === "1") next.opened = true;
   return next;
 }
 const FOUND_CHOICES: Record<string, string> = { recent: "Last 5 days", run: "Latest run", day: "Last 24 hours" };
+/** Posted windows, in hours. */
+const POSTED_HOURS: Record<string, number> = { day: 24, "3d": 72, week: 168, "2w": 336, month: 720 };
+const POSTED_CHOICES: Record<string, string> = {
+  day: "Last 24 hours", "3d": "Last 3 days", week: "Last 7 days", "2w": "Last 14 days", month: "Last 30 days",
+};
+
+/** Whether the employer posted the job within the window. A posting with no date is outside every window. A date with
+ *  no time (2026-12-21) counts from the start of that local day, so "Last 24 hours" keeps today's and yesterday's. */
+export function postedWithin(posted: string | null | undefined, window: string, now = Date.now()): boolean {
+  const hours = POSTED_HOURS[window];
+  if (!hours) return true;
+  if (!posted) return false;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(posted);
+  const at = dateOnly ? new Date(`${posted}T00:00:00`).getTime() : Date.parse(posted);
+  if (Number.isNaN(at)) return false;
+  return now - at <= hours * 3_600_000 + (dateOnly ? 86_400_000 : 0);
+}
 const FIT_CHOICES: Record<string, string> = { APPLY: "Apply", STRETCH: "Stretch", SKIP: "Skip", none: "Not scored" };
 const ONLY: Record<string, (j: Job) => boolean> = {
   "With a pay range": (j) => Boolean(j.pay),
@@ -189,6 +210,9 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   if (filters.found !== defaults.found) {
     add("found", `Found: ${filters.found ? (FOUND_CHOICES[filters.found] ?? filters.found) : "Any time"}`, { found: defaults.found });
   }
+  if (filters.posted && filters.posted !== defaults.posted) {
+    add("posted", `Posted: ${POSTED_CHOICES[filters.posted] ?? filters.posted}`, { posted: defaults.posted });
+  }
   for (const region of filters.regions) {
     if (!defaults.regions.includes(region)) {
       add(`region-${region}`, `Region: ${region}`, { regions: filters.regions.filter((item) => item !== region) });
@@ -286,6 +310,7 @@ export function Matches({ applied, view = "review", since }: {
       if (filters.company && j.company !== filters.company) return hide("filters");
       if (filters.score && matchQuality(j.rank?.score) !== filters.score) return hide("filters");
       if (filters.opened && !j.opened) return hide("filters");
+      if (filters.posted && !postedWithin(j.posted, filters.posted)) return hide("filters");
       if (filters.status && j.status !== filters.status) return hide("status");
       if (filters.outreach && (j.outreach || "None") !== filters.outreach) return hide("filters");
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return hide("filters");
@@ -424,9 +449,16 @@ export function Matches({ applied, view = "review", since }: {
   // UX-JOBS-001: columns leave the table in code, not by CSS, so a group row's colSpan never counts hidden columns.
   const geometry = useJobsGeometry(Boolean(job));
   const shownColumns = useMemo(() => {
-    const ids = columnsFor(geometry.layout, ["pick", ...visibleCols], geometry.contentWidth);
-    return columns.filter((column) => !column.id || ids.has(column.id));
-  }, [columns, geometry.layout, geometry.contentWidth, visibleCols]);
+    const chosen = columnsFor(geometry.layout, ["pick", ...visibleCols], geometry.contentWidth);
+    // Role keeps its width: fixed columns compact or leave first, so a title is never cut mid-word.
+    const { ids, compactDecide } = fitColumns(chosen, geometry.contentWidth);
+    return columns.filter((column) => !column.id || ids.has(column.id)).map((column) => column.id === "decide" && compactDecide
+      ? { ...column, size: DECIDE_COMPACT, cell: (c: { row: { original: Job } }) => (
+        <ApplicationStatus title={c.row.original.title} status={c.row.original.status} choices={meta.data?.statuses}
+          onChange={(status) => editStatus(c.row.original.key, { status })} />
+      ) } as typeof column
+      : column);
+  }, [columns, geometry.layout, geometry.contentWidth, visibleCols, meta.data, editStatus]);
   const foldFilters = Boolean(job) || narrowWindow || geometry.layout === "compact";
   const about = jobs.data?.find((j) => j.key === writing) ?? null;
   const chips = filterChips(filters, defaults, set);
@@ -452,7 +484,7 @@ export function Matches({ applied, view = "review", since }: {
       <div className={`jobs-workspace ${job ? "has-inspector" : ""} ${geometry.sheet ? "is-sheet" : ""}`}
         data-layout={geometry.layout} data-panel={geometry.twoColumn ? "two" : "one"}
         style={geometry.panel ? { ["--panel-w" as string]: `${geometry.panel}px` } : undefined}>
-      <div className="jobs-main" ref={geometry.list}>
+      <div className="jobs-main is-laid-out" ref={geometry.list}>
       {!applied && <ScoreUnscored />}
       <div className="toolbar jobs-toolbar" role="search">
         <span className="search-with-key">
@@ -462,6 +494,8 @@ export function Matches({ applied, view = "review", since }: {
         {!foldFilters && <>
           <PillSelect label="Found" value={filters.found} onChange={(found) => set({ found })} options={Object.keys(FOUND_CHOICES)}
             labels={FOUND_CHOICES} any="Any time" />
+          <PillSelect label="Posted" value={filters.posted} onChange={(posted) => set({ posted })} options={Object.keys(POSTED_CHOICES)}
+            labels={POSTED_CHOICES} any="Any time" />
           <RegionFilter regions={meta.data?.regions.map((r) => r.name) ?? []} value={filters.regions} onChange={(regions) => set({ regions })} />
         </>}
         <MoreFilters filters={filters} set={set} applied={applied} statuses={meta.data?.statuses ?? APPLICATION_STATUSES}
@@ -554,6 +588,7 @@ export function Matches({ applied, view = "review", since }: {
         )
       ) : (
         <Table key={order} label={label} data={order === "next" ? byNextDate(shown, next) : shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
+          flexColumn="title"
           controls={job ? "job-details" : undefined} onOpen={(j) => setSelected(j.key)} initialSort={order === "next" ? [] : [{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
           groupOf={order === "next" ? (j) => {
@@ -634,6 +669,12 @@ function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
               <select aria-label="Found" value={filters.found} onChange={(e) => set({ found: e.target.value })}>
                 <option value="">Any time</option>
                 {Object.entries(FOUND_CHOICES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <label className="field-stack">Posted
+              <select aria-label="Posted" value={filters.posted} onChange={(e) => set({ posted: e.target.value })}>
+                <option value="">Any time</option>
+                {Object.entries(POSTED_CHOICES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
             {compact.regions.length > 0 && (

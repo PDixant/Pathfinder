@@ -2491,3 +2491,61 @@ def test_switching_theme_leaves_no_value_behind(apps, pages):
         page.evaluate("(p) => document.documentElement.setAttribute('data-paint-choice', p)", paint)
     page.wait_for_timeout(100)
     assert _roles(page) == fresh
+
+
+def test_jobs_title_keeps_its_width_with_the_panel_open(apps, pages):
+    """A narrow window with the job panel open squeezed Role to ~55 px, cutting titles mid-word ("Develope", "Not conf").
+    Decide now compacts and the other fixed columns leave first, so Role keeps 240 px and nothing in it is cut."""
+    app = apps()
+    page = pages(app)
+    page.set_viewport_size({"width": 1600, "height": 900})
+    app.open(page)
+    page.get_by_role("combobox", name="Found").select_option(label="Any time")
+    page.get_by_role("row").filter(has_text=TITLE).locator("button.job-title").click()
+    expect(page.locator(".quick-view")).to_be_visible()
+    for width in (960, 1100, 1200, 1288, 1340, 1440, 1599, 1600, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(150)
+        report = page.evaluate("""() => {
+          const cells = [...document.querySelectorAll('.jobs-workspace tbody td.col-title')].filter(td => td.offsetParent);
+          const cut = [...document.querySelectorAll('.jobs-workspace td.col-title :is(.job-title, .row-state)')]
+            .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
+          const table = document.querySelector('.jobs-workspace table'), wrap = table?.parentElement;
+          return { min: Math.min(...cells.map(td => td.getBoundingClientRect().width)), cut,
+                   over: table && wrap ? table.getBoundingClientRect().width - wrap.getBoundingClientRect().width : 0 };
+        }""")
+        assert report["min"] >= 239, f"{width}px: Role is {report['min']:.0f} px"
+        assert report["cut"] == [], f"{width}px: cut off: {report['cut']}"
+        assert report["over"] <= 1, f"{width}px: the table runs {report['over']:.0f} px past the list"
+
+
+def test_jobs_rows_have_rounded_ends(apps, pages):
+    app = apps()
+    page = pages(app)
+    app.open(page)
+    row = page.get_by_role("row").filter(has_text=TITLE)
+    row.locator("button.job-title").wait_for()
+    radius = row.locator("td").first.evaluate("td => parseFloat(getComputedStyle(td).borderTopLeftRadius)")
+    expected = page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--r-m'))")
+    assert radius == expected and radius > 0
+    assert page.locator("table.data").first.evaluate("t => getComputedStyle(t).borderCollapse") == "separate"
+
+
+def test_jobs_posted_filter(apps, pages):
+    """Posted filters by when the employer posted, separately from when Pathfinder found it."""
+    app = apps()
+    page = pages(app)
+    page.set_viewport_size({"width": 1600, "height": 900})
+    app.open(page)
+    page.get_by_role("combobox", name="Found").select_option(label="Any time")
+    rows = page.get_by_role("row")
+    expect(rows.filter(has_text=OLDER)).to_have_count(1)  # posted six days ago
+    posted = page.get_by_role("combobox", name="Posted")
+    posted.select_option(label="Last 24 hours")
+    expect(rows.filter(has_text=TITLE)).to_have_count(1)
+    expect(rows.filter(has_text=OLDER)).to_have_count(0)
+    expect(page.get_by_role("button", name="Remove Posted: Last 24 hours")).to_be_visible()
+    posted.select_option(label="Last 7 days")
+    expect(rows.filter(has_text=OLDER)).to_have_count(1)
+    page.get_by_role("button", name="Remove Posted: Last 7 days").click()
+    expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
