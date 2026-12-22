@@ -292,22 +292,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # Existing released source updaters reject new root-level files. Materialize the
+      # scanner's default ignore file only in CI; the tracked list lives at an allowed path.
+      - name: Prepare exact historical Gitleaks fingerprints
+        run: |
+          test ! -e .gitleaksignore
+          cp .github/gitleaks-fingerprints.txt .gitleaksignore
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # The dismissals in .gitleaksignore stay exact, and new credentials are still caught (tests/test_secret_scanning.py).
+      - name: Remove temporary scanner file
+        if: always()
+        run: rm -f .gitleaksignore
+      # The tracked fingerprints stay exact, and new credentials are still caught.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Secret scanning still catches new credentials
         env:
           PATHFINDER_REQUIRE_GITLEAKS: "1"
+          PATHFINDER_REQUIRE_UPGRADE_HISTORY: "1"
         run: |
           curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz
           echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks" && tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks" gitleaks
           python -m pip install --disable-pip-version-check -q pytest
-          PATH="$RUNNER_TEMP/gitleaks:$PATH" python -m pytest -q -p no:cacheprovider tests/test_secret_scanning.py
+          PATH="$RUNNER_TEMP/gitleaks:$PATH" python -m pytest -q -p no:cacheprovider tests/test_secret_scanning.py tests/test_upgrade_compatibility.py
 
   dependencies:
     runs-on: ubuntu-latest
