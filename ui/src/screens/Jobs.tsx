@@ -28,11 +28,10 @@ function useLastSeen() {
   return previous;
 }
 
-/** Jobs: To review, Interested, Close matches, All saved postings (Dec 2026 redesign). */
+/** Jobs: To review, Close matches, Skipped, Everything (Dec 2026 redesign). */
 export function JobsScreen({ view }: { view: "jobs" | "close" | "skipped" }) {
   const summary = useSummary();
   const previous = useLastSeen();
-  const close = useQuery({ queryKey: ["close-matches"], queryFn: () => api<{ jobs: CloseMatch[] }>("close-matches") });
   return (
     <>
       <header className="page-head with-tabs">
@@ -40,8 +39,7 @@ export function JobsScreen({ view }: { view: "jobs" | "close" | "skipped" }) {
         {summary.data && !summary.data.last_run
           ? <p className="page-meta jobs-windows">No runs yet. Check Search setup and your resume, then press Run now. The first check reads every watched company.</p>
           : <PostedWindows />}
-        <JobsTabs view={view} yourMatches={summary.data ? n(summary.data.jobs.to_review ?? yourMatchesCount(summary.data) ?? 0) : ""}
-          closeMatches={close.data ? n(close.data.jobs.length) : ""} />
+        <JobsTabs view={view} yourMatches={summary.data ? n(summary.data.jobs.to_review ?? yourMatchesCount(summary.data) ?? 0) : ""} />
       </header>
       <hr className="character" style={{ marginBottom: 24 }} />
       {view === "jobs" && summary.data && (summary.data.last_run || (summary.data.jobs.to_review ?? 0) > 0)
@@ -60,7 +58,7 @@ export function PostingsScreen() {
     <>
       <header className="page-head with-tabs">
         <h1>{NAV.jobs}</h1>
-        <JobsTabs view="all" yourMatches="" closeMatches="" />
+        <JobsTabs view="all" yourMatches="" />
       </header>
       <hr className="character" style={{ marginBottom: 32 }} />
       <Postings />
@@ -68,19 +66,14 @@ export function PostingsScreen() {
   );
 }
 
-type CloseMatch = {
-  key: string; company: string; title: string; url: string; locations: string[]; region: string;
-  why: string; kind: string; rank?: { score: number; reasons: [string, number][] } | null;
-};
-
 /** R2-12: the same underline tabs as Applications and Stats (R2 02 draws Jobs with underline tabs). */
-function JobsTabs({ view, yourMatches, closeMatches }: {
-  view: "jobs" | "close" | "all" | "skipped"; yourMatches: string; closeMatches: string;
+function JobsTabs({ view, yourMatches }: {
+  view: "jobs" | "close" | "all" | "skipped"; yourMatches: string;
 }) {
   return (
     <Tabs label="Jobs views" active={view} onPick={(id) => go("jobs", id === "jobs" ? {} : { view: id })} items={[
       { id: "jobs", label: NAV.yourMatches, count: yourMatches },
-      { id: "close", label: "Close matches", count: closeMatches },
+      { id: "close", label: "Close matches" },
       { id: "skipped", label: "Skipped" },
       { id: "all", label: NAV.allPostings },
     ]} />
@@ -93,7 +86,7 @@ function PostedWindows() {
   const posted = typeof hours === "number" ? hours : 48;
   // R2-04: the old line ended "Found filter: days" with no number. The Found filter is the toolbar chip; this line
   // names only the Settings rule (Posted within), in the same words Settings uses.
-  return <p className="page-meta jobs-windows">Posted within {posted} hours</p>;
+  return <p className="page-meta jobs-windows">To review prioritizes postings from the last {posted} hours</p>;
 }
 
 /** 08 §6: one line under the header. What is new since you last looked, then what waits elsewhere.
@@ -141,7 +134,7 @@ function SinceStrip({ summary, previous }: { summary: Summary; previous: string 
     </section>
   );
   if (toReview === 0) {
-    return done("Nothing to review", "Every job found so far has a decision. The next run adds new ones here.", 0);
+    return done("Nothing to review", "Check Close matches for other candidates, including jobs waiting for details.", 0);
   }
   if (fresh === 0 && previous) {
     return done("You are through everything new", `Nothing new since ${sinceTime}. The new jobs are done, not your search.`, toReview);

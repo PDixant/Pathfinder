@@ -286,8 +286,13 @@ def test_failed_package_repair_keeps_pending_flag_and_install_mode(tmp_path, mon
     assert updates.install_packages_if_needed() is False and flag.exists()
     monkeypatch.setattr(updates.sys, "prefix", str(env))
 
+    cleanups = []
+
     def run(cmd, **kwargs):
         assert flag.exists()
+        if cmd[-1].endswith("retired.py"):  # after a successful install: retired packages go
+            cleanups.append(cmd)
+            return sp.CompletedProcess(cmd, 0, stdout="", stderr="")
         assert cmd[-1].endswith("[app]") and kwargs["timeout"] > 0
         outcome = next(outcomes)
         if outcome is None:
@@ -298,7 +303,9 @@ def test_failed_package_repair_keeps_pending_flag_and_install_mode(tmp_path, mon
     monkeypatch.setattr(updates.subprocess, "run", run)
     assert updates.install_packages_if_needed() is False and flag.exists()
     assert updates.install_packages_if_needed() is False and flag.exists()
+    assert cleanups == []  # never after a failed install
     assert updates.install_packages_if_needed() is True and not flag.exists()
+    assert len(cleanups) == 1
 
 
 def _download_folder(tmp_path, monkeypatch):
@@ -530,7 +537,10 @@ def test_a_linked_path_is_not_replaced(tmp_path, monkeypatch):
     outside = tmp_path / "outside.py"
     outside.write_text("safe\n")
     (folder / "jobwatcher" / "app.py").unlink()
-    (folder / "jobwatcher" / "app.py").symlink_to(outside)
+    try:
+        (folder / "jobwatcher" / "app.py").symlink_to(outside)
+    except OSError:
+        pytest.skip("can't make symbolic links here")
     zip_update(monkeypatch, "e" * 40, {"jobwatcher/app.py": "v2\n"})
     with pytest.raises(updates.UpdateProblem, match="linked path"):
         apply_current()

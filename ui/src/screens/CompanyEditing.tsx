@@ -12,14 +12,14 @@ const BOARD_HELP: Record<string, string> = {
   other: "Its own careers site; the app tries reading the careers page",
 };
 
-type Form = Pick<Company, "board" | "slug" | "careers_url" | "domain" | "region" | "priority" | "notes"> & { enabled: boolean };
+type Form = Pick<Company, "board" | "slug" | "careers_url" | "domain" | "region" | "priority" | "notes"> & { enabled: boolean; allow_public: boolean };
 
 /** The edit form in a company's details sheet. */
 export function CompanyForm({ c, locked }: { c: Company; locked: boolean }) {
   const client = useQueryClient();
   const initial = (): Form => ({
     board: c.board || "auto", slug: c.slug, careers_url: c.careers_url, domain: c.domain,
-    region: c.region, priority: c.priority, notes: c.notes, enabled: c.enabled,
+    region: c.region, priority: c.priority, notes: c.notes, enabled: c.enabled, allow_public: c.allow_public ?? false,
   });
   const [form, setForm] = useState<Form>(initial);
   const [saving, setSaving] = useState(false);
@@ -36,6 +36,9 @@ export function CompanyForm({ c, locked }: { c: Company; locked: boolean }) {
         `companies?name=${encodeURIComponent(c.company)}`, "PATCH", body);
       toast(r.queued ? r.detail ?? "Queued. Pathfinder will retry the save." : `Saved ${c.company}.`, r.queued ? "info" : "good");
       await client.invalidateQueries({ queryKey: ["companies"] });
+      void client.invalidateQueries({ queryKey: ["review-inventory"] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+      void client.invalidateQueries({ queryKey: ["summary"] });
       client.invalidateQueries({ queryKey: ["companies-missing"] });
     } catch (e) {
       toast(e instanceof Error ? e.message : "That didn't save.", "bad");
@@ -69,8 +72,13 @@ export function CompanyForm({ c, locked }: { c: Company; locked: boolean }) {
       )}
       <label className="field-stack">
         Careers page
-        <input value={form.careers_url} onChange={(e) => set({ careers_url: e.target.value })} placeholder="https://" />
+        <input value={form.careers_url} onChange={(e) => set({ careers_url: e.target.value, allow_public: false })} placeholder="https://" />
       </label>
+      {form.careers_url && <label className="switch">
+        <input type="checkbox" checked={form.allow_public} disabled={locked || saving}
+          onChange={e => set({ allow_public: e.target.checked })} />
+        Allow extra requests to discover public job listings on this careers site
+      </label>}
       <div className="form-row">
         <label className="field-stack">
           Region
@@ -119,6 +127,9 @@ export function AddCompanies({ disabled, onClose }: { disabled: boolean; onClose
       setLink("");
       setName("");
       await client.invalidateQueries({ queryKey: ["companies"] });
+      void client.invalidateQueries({ queryKey: ["review-inventory"] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+      void client.invalidateQueries({ queryKey: ["summary"] });
       client.invalidateQueries({ queryKey: ["companies-missing"] });
     } catch (e) {
       toast(e instanceof Error ? e.message : "That company wasn't added.", "bad");
@@ -148,6 +159,9 @@ export function AddCompanies({ disabled, onClose }: { disabled: boolean; onClose
       toast(`Imported. ${n(r.added)} new, ${n(r.updated)} filled in.`, "good");
       setPreview(null);
       await client.invalidateQueries({ queryKey: ["companies"] });
+      void client.invalidateQueries({ queryKey: ["review-inventory"] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+      void client.invalidateQueries({ queryKey: ["summary"] });
       client.invalidateQueries({ queryKey: ["companies-missing"] });
     } catch (e) {
       toast(e instanceof Error ? e.message : "Nothing was imported.", "bad");

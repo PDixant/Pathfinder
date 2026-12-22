@@ -55,7 +55,51 @@ function shortQuery(q: string) {
   return { sites: sites.join(", "), rest };
 }
 
+type Site = { url: string; host: string; seen: string };
+
+/** Search results that may be an employer's own careers site. Nothing is read from one until you add it. */
+function PossibleSites() {
+  const client = useQueryClient();
+  const sites = useQuery({ queryKey: ["site-candidates"], queryFn: () => api<{ total: number; sites: Site[] }>("site-candidates"), staleTime: 60_000 });
+  const [busy, setBusy] = useState(false);
+  if (!sites.data?.total) return null;
+  const act = async (site: Site, add: boolean) => {
+    setBusy(true);
+    try {
+      const done = await send<{ message?: string }>(add ? "companies/add" : "site-candidates/dismiss", "POST", add ? { link: site.url } : { url: site.url });
+      toast(done.message ?? "Dismissed.", "good");
+      await Promise.all(["site-candidates", "companies"].map((key) => client.invalidateQueries({ queryKey: [key] })));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That didn't save.", "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="card finding possible-sites">
+      <summary>Possible careers sites · {n(sites.data.total)}</summary>
+      <p className="hint">Web search found these, but they aren't a job board Pathfinder knows. It hasn't opened any of them. Check a site first, then add it to have it read.</p>
+      <ul className="close-list">
+        {sites.data.sites.map((site) => (
+          <li key={site.url}>
+            <div><External href={site.url}>{site.host}</External><p className="quiet">{site.url}</p></div>
+            <span className="finding-line-actions">
+              <button type="button" className="button small" disabled={busy} aria-label={`Add ${site.host}`} onClick={() => void act(site, true)}>Add</button>
+              <button type="button" className="text-button" disabled={busy} aria-label={`Dismiss ${site.host}`} onClick={() => void act(site, false)}>Dismiss</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {sites.data.total > sites.data.sites.length && <p className="hint">Showing the newest {n(sites.data.sites.length)}.</p>}
+    </details>
+  );
+}
+
 export function FindingCompanies() {
+  return <><FindingSummary /><PossibleSites /></>;
+}
+
+function FindingSummary() {
   const d = useQuery({ queryKey: ["discovery"], queryFn: () => api<Discovery>("discovery"), staleTime: 60_000 });
   const tip = useTip();
   const [open, setOpen] = useState(false);

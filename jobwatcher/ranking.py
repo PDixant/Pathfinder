@@ -10,7 +10,7 @@ import hashlib
 import math
 
 from .base import *  # noqa: F401,F403
-from .signals import description_zones, norm_title, regex_ascii_lower, work_auth, workplace
+from .signals import description_zones, norm_title, work_auth, workplace
 from .skills import mentioned, patterns
 
 # Statuses that mean you wanted the job, and the one that means you didn't.
@@ -63,10 +63,10 @@ class Ranker:
         step = POINTS["region_best"] / max(1, len(names) - 1)
         self.region_points = {n: round(POINTS["region_best"] - i * step, 2) for i, n in enumerate(names)}
         # What the description is checked for: when this changes, saved readings are read again.
-        self.resume = patterns((cfg.get("resume") or {}).get("skills") or [])
+        self.resume = patterns((cfg.get("resume") or {}).get("skills") or [], unique=True)
         self.idf = dict(cfg.get("skill_idf") or {})
-        self.signature = "|".join([t for t, _ in self.prefer] + ["resume", "zones"] + [t for t, _ in self.resume])
-        self._prefer_literals = [(t, p, t.lower() if t.isascii() else None) for t, p in self.prefer]
+        self.signature = "|".join([t for t, _ in self.prefer] + ["resume", "zones-v2"] + [t for t, _ in self.resume])
+        self._prefer_skills = patterns(rk.get("prefer_words") or [], unique=True)
         self.cfg = cfg
 
     def _weight(self, skill):
@@ -77,8 +77,7 @@ class Ranker:
         """What the score needs from a description, kept with the other signals."""
         text = _clip_tail(text or "")
         title = title or ""
-        low = regex_ascii_lower(text)
-        words = [t for t, p, literal in self._prefer_literals if (literal is None or literal in low) and p.search(text)]
+        words = mentioned(self._prefer_skills, text)
         zones = description_zones(text)
         found = {}
         for zone, blob in (("title", title), ("ask", zones["ask"]), ("body", zones["body"] or text),
@@ -86,7 +85,7 @@ class Ranker:
             for skill in mentioned(self.resume, blob):
                 found[skill] = max(found.get(skill, 0), ZONE[zone])
         skills = [skill for skill, _ in self.resume if skill in found]
-        prefer_title = [t for t, p, _ in self._prefer_literals if p.search(title)]
+        prefer_title = mentioned(self._prefer_skills, title)
         words = list(dict.fromkeys(prefer_title + words))
         return {"words": words, "skills": skills, "skill_zones": found,
                 "agency_text": bool(AGENCY_TEXT.search(text)),
@@ -190,7 +189,7 @@ class Ranker:
             add("posted by a recruiting agency", POINTS["agency"])
         flags = sig.get("work_auth") or rank.get("work_auth") or []
         place = sig.get("workplace") or rank.get("workplace") or ""
-        if flags or place == "on-site":
+        if any(f.get("id") != "sponsorship" for f in flags) or place == "on-site":
             add("work authorization or on-site limit", POINTS["work_auth"])
         if sig.get("pay"):
             add("pay range listed", POINTS["pay"])
@@ -242,8 +241,13 @@ def _norm_company(name):
 
 
 def _norm_url(url):
-    parsed = urlparse(url or "")
-    return (parsed.netloc.lower(), parsed.path.rstrip("/").lower())
+    try:
+        parsed = urlparse(url or "")
+        if parsed.scheme in ("https", "http") and parsed.netloc:
+            return parsed.netloc.lower(), parsed.path.rstrip("/") or "/", parsed.params, parsed.query, parsed.fragment
+    except ValueError:
+        pass
+    return None
 
 
 def simhash(text, bits=64):
@@ -276,60 +280,67 @@ def _locations_compatible(a, b):
     return bool(left & right) or any("remote" in x for x in left | right)
 
 
+def _scoped(job):
+    key = job["key"]
+    identity = requisition_identity(key)
+    if not identity:
+        return None
+    return identity, key.split(":", 2)[1]
+
+
 def _same_copy(a, b, texts):
-    """Cross-ATS copies of one job: same company, title, compatible place, and a close description or URL."""
+    """Neither boilerplate nor job title establishes identity."""
     if _norm_company(a.get("company")) != _norm_company(b.get("company")):
         return False
-    if norm_title(a.get("title")) != norm_title(b.get("title")):
-        return False
-    if not _locations_compatible(a.get("locations"), b.get("locations")):
-        return False
-    id_a, id_b = requisition_identity(a.get("key")), requisition_identity(b.get("key"))
-    if id_a and id_b and id_a[0] == id_b[0] and id_a != id_b:
-        return False
-    url_a, url_b = _norm_url(a.get("url")), _norm_url(b.get("url"))
-    if url_a[1] and url_a == url_b:
-        return True
-    ha, hb = simhash(texts.get(a["key"]) or ""), simhash(texts.get(b["key"]) or "")
-    return bool(ha and hb and _hamming(ha, hb) <= 8)
+    left, right = _scoped(a), _scoped(b)
+    if left and right and left[0][0] == right[0][0]:
+        return left == right
+    url = _norm_url(a.get("url"))
+    return bool(url and url == _norm_url(b.get("url"))
+                and norm_title(a.get("title")) == norm_title(b.get("title"))
+                and _locations_compatible(a.get("locations"), b.get("locations")))
 
 
 def same_job_groups(jobs, ranks, texts=None):
-    """Open postings of the same job in one group. The same ATS requisition stays together, including a
-    Workday repost, but two requisitions with the same title stay separate. Cross-ATS copies merge
-    only when company, title, location, and description SimHash agree. Returns {key: (first key, copies)}:
-    the first is the one you acted on, or the best scored, or the newest."""
-    texts = texts or {}
+    """Group verified reposts first, then unambiguous exact links. No all-pairs pass."""
     groups = defaultdict(list)
     for j in jobs:
-        if not j.get("open"):
+        if j.get("open"):
+            identity = _scoped(j) or ("opaque", j["key"])
+            groups[(_norm_company(j.get("company")), identity)].append(j)
+
+    by_link = defaultdict(list)
+    clusters = []
+    for group in groups.values():
+        job = group[0]
+        url = _norm_url(job.get("url"))
+        # Keep verified same-board reposts together. Do not bridge different IDs
+        # via an opaque third link or an employer's generic application page.
+        if len(group) > 1 or not url or (url[1] == "/" and not any(url[2:])):
+            clusters.append(group)
             continue
-        company = (j.get("company") or "").lower()
-        identity = requisition_identity(j.get("key"))
-        if identity:
-            groups[(company, identity)].append(j)
-        else:
-            groups[(company, norm_title(j.get("title")))].append(j)
-    clusters = [list(group) for group in groups.values()]
-    changed = True
-    while changed:
-        changed = False
-        for i, left in enumerate(clusters):
-            if not left:
-                continue
-            for k in range(i + 1, len(clusters)):
-                right = clusters[k]
-                if right and _same_copy(left[0], right[0], texts):
-                    left.extend(right)
-                    clusters[k] = []
-                    changed = True
+        by_link[(_norm_company(job.get("company")), norm_title(job.get("title")), url)].append(job)
+    for bucket in by_link.values():
+        if len(bucket) < 2:
+            continue
+        providers = [identity[0][0] for j in bucket if (identity := _scoped(j))]
+        if len(providers) != len(set(providers)):
+            continue
+        locations = [{place.casefold() for place in j.get("locations") or [] if place} for j in bucket]
+        known = [places for places in locations if places and not any("remote" in p for p in places)]
+        if known and not set.intersection(*known):
+            continue
+        clusters.append(bucket)
     out = {}
     for group in clusters:
         if len(group) < 2:
             continue
-        group.sort(key=lambda j: ((j.get("status") or "New") != "New",
-                                  (ranks.get(j["key"]) or {}).get("score", 0), j.get("found") or ""), reverse=True)
-        first = group[0]["key"]
+        def priority(j):
+            return (bool(j.get("applied") or j.get("application_recorded") or j.get("status") in WANTED),
+                    bool(j.get("notes") or j.get("outreach") or j.get("status") == "Interested"),
+                    j.get("status") != "Skipped",
+                    (ranks.get(j["key"]) or {}).get("score") or 0, j.get("found") or "", j["key"])
+        first = max(group, key=priority)["key"]
         for j in group:
             out[j["key"]] = (first, len(group) - 1)
     return out

@@ -1,5 +1,7 @@
 """Pay, work authorization and workplace reading; job-system readers; phone alerts."""
 import datetime as dt
+import secrets
+import string
 
 import jobwatcher as jw
 from jobwatcher import alerts, signals, systems
@@ -151,20 +153,35 @@ def test_phone_alerts(monkeypatch):
     assert len(alerts.suggest_topic()) > 20
 
 
+def _synthetic_secret(label):
+    """A clearly fake credential made when the test runs: "pf-test-<label>-" and 24 random hex digits. Nothing
+    key-shaped is written in the source, and every run uses a different value."""
+    return f"pf-test-{label}-{secrets.token_hex(12)}"
+
+
 def test_keys_never_reach_the_log(monkeypatch, caplog):
     import logging
-    monkeypatch.setenv("HUNTER_API_KEY", "hunter-secret-123456")
-    monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
-    assert "hunter-secret" not in jw.redact("GET /v2/domain-search?domain=x.com&api_key=hunter-secret-123456")
-    assert jw.redact("https://serpapi.com/search.json?q=a&api_key=zzz999yyy") == "https://serpapi.com/search.json?q=a&api_key=****"
-    assert "abcdefghijklmnop" not in jw.redact("login abcdefghijklmnop failed")
+    hunter, serp = _synthetic_secret("hunter"), _synthetic_secret("serp")
+    gmail = " ".join("".join(secrets.choice(string.ascii_lowercase) for _ in range(4)) for _ in range(4))
+    monkeypatch.setenv("HUNTER_API_KEY", hunter)
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", gmail)
+    # A configured key is masked wherever it appears; the whole line is otherwise unchanged.
+    hunter_url = "GET /v2/domain-search?domain=x.com&api_key=" + hunter
+    assert jw.redact(hunter_url) == "GET /v2/domain-search?domain=x.com&api_key=****"
+    assert hunter not in jw.redact(f"bad key {hunter} again {hunter}")
+    # A key in a URL parameter is masked even when it is not configured anywhere.
+    serp_url = "https://serpapi.com/search.json?q=a&api_key=" + serp
+    assert jw.redact(serp_url) == "https://serpapi.com/search.json?q=a&api_key=****"
+    # A Gmail app password is masked with and without its spaces.
+    assert jw.redact(f"login {gmail.replace(' ', '')} failed") == "login **** failed"
+    assert jw.redact(f"login {gmail} failed") == "login **** failed"
     handler = logging.Handler()
     seen = []
     handler.emit = lambda record: seen.append(record.getMessage())
     jw.guard_logs(handler)
     jw.log.addHandler(handler)
     try:
-        jw.log.warning("Hunter said %s", "bad key hunter-secret-123456")
+        jw.log.warning("Hunter said %s", "bad key " + hunter)
     finally:
         jw.log.removeHandler(handler)
     assert seen == ["Hunter said bad key ****"]

@@ -1,6 +1,10 @@
 """Your filters: titles, regions, stack keywords and posting age."""
 from __future__ import annotations
 
+import hashlib
+import threading
+import time
+
 from .base import *  # noqa: F401,F403
 from .signals import description_zones, work_auth, workplace, years_required
 from .skills import mentioned, patterns
@@ -32,6 +36,11 @@ _CANADA = re.compile(
 _US = re.compile(
     r"\b(united states|usa|u\.s\.a?|california|san francisco|los angeles|san jose|"
     r"seattle|new york|washington|texas|bay area)\b", re.I)
+POLICY_VERSION = "review-v3"
+POLICY_SETTINGS = ("titles_include", "titles_exclude", "title_aliases", "stack_keywords", "require_stack_match",
+                   "regions", "locations_exclude", "onsite_cities", "remote_regions", "years_experience",
+                   "years_over_ok", "too_many_years", "resume", "reject_clearance", "reject_no_sponsorship",
+                   "reject_on_site")
 CLOSE_DAYS = 7
 CLOSE_CAP = 30
 EXTRA_YEARS = 2
@@ -86,10 +95,9 @@ def split_locations(locations):
 
 def disambiguate_ca(places):
     """CA is Canada next to a Canadian city, and is not California on a bare Remote, CA."""
-    joined = " ".join(places)
-    canada, us = bool(_CANADA.search(joined)), bool(_US.search(joined))
     out = []
     for place in places:
+        canada, us = bool(_CANADA.search(place)), bool(_US.search(place))
         if re.search(r"(?<![A-Za-z])CA(?![A-Za-z])", place):
             if canada and not us:
                 place = re.sub(r"(?<![A-Za-z])CA(?![A-Za-z])", "Canada", place)
@@ -121,9 +129,16 @@ def compile_titles(terms):
 
 class Rules:
     def __init__(self, cfg):
+        from .ranking import Ranker
+        self.ranker = Ranker(cfg)
+        # Only the settings a decision reads, so changing an alert or a schedule keeps saved decisions.
+        self.policy_key = hashlib.sha256(json.dumps(
+            [POLICY_VERSION, {k: cfg.get(k) for k in POLICY_SETTINGS}], default=str, sort_keys=True).encode()).hexdigest()[:16]
+        self.office = Places(cfg["onsite_cities"]) if cfg.get("onsite_cities") else None
+        self.remote = Places(cfg["remote_regions"]) if cfg.get("remote_regions") else None
         self.title_in = compile_titles(cfg["titles_include"])
         self.title_out = compile_titles(cfg["titles_exclude"])
-        self.stack = compile_terms(cfg["stack_keywords"])
+        self.stack = patterns(cfg["stack_keywords"], unique=True)
         self.loc_out = compile_terms(cfg.get("locations_exclude", []))
         self.regions = [(r["name"], Places(r["match"])) for r in cfg["regions"]]
         self.require_stack = cfg.get("require_stack_match", True)
@@ -131,7 +146,7 @@ class Rules:
         self.years_over = float(cfg.get("years_over_ok") or 0)
         self.skip_too_many_years = cfg.get("too_many_years", "skip") == "skip"
         resume = cfg.get("resume") or {}
-        self.resume = patterns(resume.get("skills") or [])
+        self.resume = patterns(resume.get("skills") or [], unique=True)
         self.min_skills = min(int(resume.get("min_skills") or 0), len(self.resume))
         hours = cfg.get("max_posted_age_hours")
         if hours is None and cfg.get("max_posted_age_days"):
@@ -158,7 +173,40 @@ class Rules:
         text = self._title_text(title)
         return next((t for t, p in self.title_out if p.search(text)), None)
 
-    def region_for(self, locations):
+    def region_for(self, locations, facts=None):
+        facts = facts or {}
+        if self.office or self.remote or facts.get("remote_regions"):
+            return self._alternative_region(locations, facts)
+        return self._legacy_region(locations)
+
+    def _alternative_region(self, locations, facts):
+        """Provider restrictions govern remote work, not a separate office option."""
+        alternatives = []
+        remote = facts.get("remote_regions") or []
+        for p in facts.get("locations") or ():
+            if p.get("source") == "provider":
+                label = ", ".join(p.get(k) or "" for k in ("city", "subdivision", "country"))
+                alternatives.append((label, p.get("workplace")))
+        if not alternatives:
+            alternatives = [(p, None) for p in split_locations(locations)]
+        explicit_remote = any(_REMOTE.search(p) for p, _ in alternatives)
+        for place, mode in [*alternatives, *((f"Remote {r}", "remote") for r in remote)]:
+            if any_match(self.loc_out, place):
+                continue
+            if not mode or mode == "unknown":
+                mode = "remote" if _REMOTE.search(place) else (None if explicit_remote else facts.get("workplace"))
+            if mode == "remote" and remote and place not in [f"Remote {r}" for r in remote]:
+                continue
+            selection = self.remote if mode == "remote" else self.office
+            values = disambiguate_ca([_plain_place(place)])
+            if selection and not selection.match(values):
+                continue
+            name = self._legacy_region([place])
+            if name or selection:
+                return name or ("Remote" if mode == "remote" else "Office")
+        return None
+
+    def _legacy_region(self, locations):
         kept = [l for l in split_locations(locations) if l and not any_match(self.loc_out, l)]
         places = disambiguate_ca([p for p in map(_plain_place, kept) if p])
         # Some boards list "Remote" and the country apart: read together they say "Remote United States".
@@ -174,7 +222,7 @@ class Rules:
         return None
 
     def stack_for(self, title, text):
-        return all_matches(self.stack, f"{title}\n{text or ''}")
+        return mentioned(self.stack, f"{title}\n{text or ''}")
 
     def too_many_years(self, years):
         """True when a posting asks for more years than yours plus the allowance."""
@@ -197,7 +245,7 @@ def stack_in_evidence(rules, title, text):
     """Stack keywords in the title, the first 35%, or under an ask heading."""
     zones = description_zones(text)
     blob = f"{title}\n{zones['head']}\n{zones['ask']}"
-    return all_matches(rules.stack, blob)
+    return mentioned(rules.stack, blob)
 
 
 def generic_bar_ok(rules, title, text):
@@ -216,8 +264,6 @@ def generic_bar_ok(rules, title, text):
 
 
 def _work_reject(rules, title, locations, text):
-    if not text:
-        return None
     flags = {f["id"] for f in work_auth(text)}
     if rules.reject_clearance and ("clearance" in flags or "citizens_only" in flags):
         return "clearance", "Security clearance or citizenship is required"
@@ -228,69 +274,104 @@ def _work_reject(rules, title, locations, text):
     return None
 
 
-def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False):
-    """Every check for one posting: first fail, all misses, pending text, and a match if it fits.
-    catchup: the first time a newly readable company is shown, older postings still count."""
-    misses = []
-    title = r["title"]
-    if not rules.title_ok(title):
-        return {"code": "title", "detail": title, "match": None, "misses": [("title", title)],
-                "pending": False, "hard": True}
+def posting_facts_of(r):
+    raw = r["facts"] if "facts" in r.keys() else None
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False, *, review=False):
+    """Classify once. The main queue also applies freshness and discovery cutoffs."""
+    misses, missing = [], []
+    title = (r["title"] or "").strip()
     posted = parse_date(r["posted"])
     appeared = posted or (None if r["baseline"] and not catchup else parse_date(r["first_seen"]))
-    if appeared is None:
-        return {"code": "undated", "detail": None, "match": None, "misses": [("undated", None)],
-                "pending": False, "hard": True}
-    older = now - appeared > max_age or (window_start and appeared < window_start)
-    if older and not catchup:
-        return {"code": "old", "detail": appeared, "match": None, "misses": [("old", appeared)],
-                "pending": False, "hard": True}
+    older = bool(appeared and (now - appeared > max_age or (window_start and appeared < window_start)))
+    evidence = {"date_source": "posted" if posted else "first_seen" if appeared else "unknown"}
+
+    def result(code=None, detail=None, *, hard=False, match=None):
+        if code and (code, detail) not in misses:
+            misses.append((code, detail))
+        if not code and misses:
+            code, detail = misses[0]
+        outcome = "excluded" if hard else "pending" if missing else "review" if code else "eligible"
+        return {"code": code, "detail": detail, "match": match, "misses": misses, "pending": outcome == "pending",
+                "hard": hard, "older": older, "missing": missing, "outcome": outcome, "policy_version": POLICY_VERSION,
+                "confidence": "unknown" if missing else "partial" if misses and not hard else "high",
+                "evidence": evidence, "action": {"pending": "Check missing details", "excluded": "Review exclusion",
+                                                "review": "Compare preferences", "eligible": "Review job"}[outcome]}
+
+    if rules.skipped_title(title):
+        return result("title", title, hard=True)
+    if title.lower() in ("", "unverified job title", "untitled", "unknown"):
+        missing.append("title")
+        misses.append(("unknown_title", None))
+    elif not rules.title_word(title):
+        misses.append(("title", title))
+    if not review:
+        # Main fast path: these rows cannot be added, but remain in Review inventory.
+        if misses:
+            return result()
+        if appeared is None:
+            missing.append("date")
+            return result("undated")
+        if older and not catchup:
+            return result("old", appeared)
+    elif not appeared:
+        missing.append("date")
+        misses.append(("undated", None))
     locations = json.loads(r["locations"] or "[]")
-    kept = [l for l in split_locations(locations) if l and not any_match(rules.loc_out, l)]
-    if locations and not kept:
-        return {"code": "region", "detail": locations, "match": None, "misses": [("region", locations)],
-                "pending": False, "hard": True}
-    region = rules.region_for(locations)
+    facts = posting_facts_of(r)
+    kept = [l for l in split_locations(locations) if not any_match(rules.loc_out, l)]
+    if split_locations(locations) and not kept and not facts.get("remote_regions"):
+        return result("region", locations, hard=True)
     text = text_of(r["key"]) if r["has_text"] else None
-    pending = text is None and (rules.require_stack or rules.min_skills > 0)
+    mode = facts.get("workplace")
+    if mode in (None, "unknown"):
+        mode = workplace(title, locations, text)
+    region = rules.region_for(locations, {**facts, "workplace": mode})
+    evidence.update(region=region, workplace=mode or "unknown")
     if not region:
-        remote = (not kept) or any(_REMOTE.search(l) for l in kept)
         misses.append(("region", locations))
-        if not remote:
-            return {"code": "region", "detail": locations, "match": None, "misses": misses,
-                    "pending": pending, "hard": True}
-    if pending:
-        return {"code": "no_text", "detail": None, "match": None, "misses": misses + [("no_text", None)],
-                "pending": True, "hard": False}
+        if not kept or any(_REMOTE.search(p) for p in kept):
+            missing.append("location")
+    if kept and all(re.fullmatch(r"(?:fully )?remote(?: ca)?", _plain_place(p), re.I) for p in kept) and not facts.get("remote_regions"):
+        missing.append("remote jurisdiction")
+        misses.append(("jurisdiction", None))
+    if rules.reject_on_site and mode == "on-site" and not any(_REMOTE.search(p) for p in kept):
+        return result("on_site", "The posting is on-site", hard=True)
+    if not text and (review or rules.require_stack or rules.min_skills > 0 or
+                     rules.reject_clearance or rules.reject_no_sponsorship or rules.reject_on_site):
+        missing.append("description")
+        return result("no_text")
+    if not review and misses:
+        return result()
+    blocked = _work_reject(rules, title, locations, text)
+    if blocked:
+        return result(*blocked, hard=True)
     stack = rules.stack_for(title, text)
     if rules.require_stack and not stack:
         misses.append(("stack", None))
     elif rules.require_stack and not generic_bar_ok(rules, title, text):
         misses.append(("generic", None))
-        stack = []
-    skills = mentioned(rules.resume, f"{title}\n{text}") if rules.min_skills > 0 else []
-    if rules.min_skills > 0 and len(skills) < rules.min_skills:
+    skills = mentioned(rules.resume, f"{title}\n{text or ''}") if rules.min_skills else []
+    if len(skills) < rules.min_skills:
         misses.append(("resume", skills))
     years = years_required(text)
-    if rules.skip_too_many_years and rules.years_hard(years):
-        return {"code": "years", "detail": years, "match": None, "misses": misses + [("years", years)],
-                "pending": False, "hard": True}
+    evidence.update(years=years, stack=stack, skills=skills)
     if rules.skip_too_many_years and rules.too_many_years(years):
         misses.append(("years", years))
-    blocked = _work_reject(rules, title, locations, text)
-    if blocked:
-        return {"code": blocked[0], "detail": blocked[1], "match": None, "misses": misses + [blocked],
-                "pending": False, "hard": True}
     if misses:
-        code, detail = misses[0]
-        return {"code": code, "detail": detail, "match": None, "misses": misses,
-                "pending": False, "hard": False}
+        return result()
     match = {"key": r["key"], "company": r["company"], "provider": r["provider"], "title": title,
-             "locations": locations, "region": region, "stack": stack, "url": r["url"],
-             "posted": posted}
+             "locations": locations, "region": region, "stack": stack, "url": r["url"], "posted": posted}
     if catchup and older:
         match["catchup"] = True
-    return {"code": None, "detail": None, "match": match, "misses": [], "pending": False, "hard": False}
+    return result(match=match)
 
 
 def check_posting(r, text_of, rules, now, max_age, window_start=None, catchup=False):
@@ -303,6 +384,10 @@ def check_posting(r, text_of, rules, now, max_age, window_start=None, catchup=Fa
 
 def why_not(code, detail, rules, max_age):
     """check_posting's answer as a sentence."""
+    if code == "unknown_title":
+        return "The job title is unverified"
+    if code == "jurisdiction":
+        return "Remote hiring countries are unverified"
     if code == "title":
         skipped = rules.skipped_title(detail)
         return f'Its title has "{skipped}", which you skip' if skipped else "Its title has none of your job titles"
@@ -468,12 +553,143 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
     return out[:cap]
 
 
+def _decision(key, company, report, tracked, disabled, skipped):
+    if key in tracked:
+        return "tracked"
+    if company in disabled or key in skipped:
+        return "excluded"
+    return report["outcome"]
+
+
+def review_inventory_item(row, text, tracked, rules, now, disabled=(), skipped=()):
+    """Recheck an individual candidate at the action boundary, regardless of cached list counts."""
+    key, company = row["key"], row["company"]
+    report = inspect_posting(row, lambda _: text, rules, now, rules.max_age, review=True)
+    outcome = _decision(key, company, report, tracked, disabled, skipped)
+    reasons = [{"code": code, "text": why_not(code, detail, rules, rules.max_age)}
+               for code, detail in report["misses"]]
+    if company in disabled or key in skipped:
+        reasons.append({"code": "user_choice", "text": "Company disabled or candidate skipped by you"})
+    if outcome == "eligible":
+        stack = report["evidence"].get("stack")
+        reasons.append({"code": "fit", "text": f"Title and location match ({report['evidence']['region']})"
+                        + (". Skills: " + ", ".join(stack[:5]) if stack else "")})
+    if outcome == "tracked":
+        reasons.append({"code": "tracked", "text": "Already on your tracker"})
+    if report["older"]:
+        reasons.append({"code": "older", "text": "Outside your usual freshness window"})
+    locations = json.loads(row["locations"] or "[]")
+    job = {"key": key, "company": company, "title": row["title"], "provider": row["provider"],
+           "url": row["url"], "locations": locations, "posted": row["posted"], "first_seen": row["first_seen"],
+           "outcome": outcome, "reasons": reasons, "described": bool(text), "policy_version": POLICY_VERSION,
+           "skipped": key in skipped and key not in tracked,
+           "confidence": report["confidence"], "missing": report["missing"], "older": report["older"],
+           "hard": outcome == "excluded", "action": "Review exclusion" if outcome == "excluded" else
+           "Open tracker" if outcome == "tracked" else report["action"], "evidence": report["evidence"],
+           "availability": row["availability"] if "availability" in row.keys() else "unverified"}
+    ranker = rules.ranker
+    rank = ranker.score({**job, "region": report["evidence"].get("region"), "level": level_for(row["title"])},
+                        {"years": report["evidence"].get("years"), "rank": ranker.read_text(text or "", row["title"])})
+    job["score"] = rank["score"] if rank else None
+    return job
+
+
+_decide_lock = threading.Lock()
+DECIDE_BUDGET = 1.5  # seconds one page request may spend on postings not decided yet
+
+
+def decide_postings(store, rules, now, budget=DECIDE_BUDGET, stop=None):
+    """Save the review outcome of open postings that have none for these rules, newest first.
+    Returns how many are left. A decision depends on the posting and your rules, never on its age
+    or on what you did with it, so it stays valid until save_board or a settings change."""
+    db, started = store.db, time.monotonic()
+    waiting = "FROM postings WHERE open=1 AND decision_key IS NOT ?"
+    if not _decide_lock.acquire(blocking=False):  # another request is already working through them
+        return db.execute("SELECT COUNT(*) " + waiting, (rules.policy_key,)).fetchone()[0]
+    try:
+        keys = [r[0] for r in db.execute(f"SELECT key {waiting} ORDER BY first_seen DESC, key", (rules.policy_key,))]
+        done = 0
+        while done < len(keys) and time.monotonic() - started < budget and not (stop and stop()):
+            batch = keys[done:done + 400]
+            try:
+                # Read and write in one transaction: a scan can't change a posting in between.
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    rows = db.execute("SELECT key, company, provider, title, url, locations, posted, first_seen, baseline,"
+                                      " facts, text IS NOT NULL AS has_text FROM postings WHERE open=1 AND key IN ("
+                                      + ",".join("?" * len(batch)) + ")", batch).fetchall()
+                    texts = store.texts_of([r["key"] for r in rows if r["has_text"]])
+                    db.executemany("UPDATE postings SET decision=?, decision_key=? WHERE key=?", [
+                        (inspect_posting(r, texts.get, rules, now, rules.max_age, review=True)["outcome"],
+                         rules.policy_key, r["key"]) for r in rows])
+            except sqlite3.OperationalError:
+                break  # a scan is writing: the rest are decided on a later request
+            done += len(batch)
+        return len(keys) - done
+    finally:
+        _decide_lock.release()
+
+
+# One outcome per posting. Your own actions come before what the rules say.
+_OUTCOME = ("CASE WHEN key IN (SELECT value FROM json_each(:tracked)) THEN 'tracked'"
+            " WHEN company IN (SELECT value FROM json_each(:disabled)) THEN 'disabled'"
+            " WHEN key IN (SELECT value FROM json_each(:skipped)) THEN 'skipped'"
+            " WHEN decision_key IS NOT :policy THEN 'unchecked' ELSE decision END")
+REVIEW_OUTCOMES = ("eligible", "review", "pending", "excluded", "tracked")
+
+
+def review_counts(store, tracked, rules, disabled=(), skipped=()):
+    args = {"tracked": json.dumps(list(tracked)), "disabled": json.dumps(list(disabled)),
+            "skipped": json.dumps(list(skipped)), "policy": rules.policy_key}
+    return Counter(dict(store.db.execute(
+        f"SELECT {_OUTCOME} AS o, COUNT(*) FROM postings WHERE open=1 GROUP BY o", args).fetchall())), args
+
+
+def review_inventory_page(store, tracked, rules, now, *, offset=0, limit=100, disabled=(), skipped=(), outcome=None,
+                          budget=DECIDE_BUDGET):
+    """Live pages ordered by first appearance and stable key. The reads of one request share a snapshot.
+    unchecked: postings not compared with your current rules yet. They are counted apart, never guessed."""
+    offset, limit = max(0, offset), max(1, min(200, limit))
+    db = store.db
+    if not db.in_transaction:
+        decide_postings(store, rules, now, budget)
+    own_snapshot = not db.in_transaction
+    if own_snapshot:
+        db.execute("BEGIN")
+    try:
+        found, args = review_counts(store, tracked, rules, disabled, skipped)
+        counts = {k: found[k] for k in REVIEW_OUTCOMES}
+        counts["excluded"] += found["disabled"] + found["skipped"]
+        total_open = sum(found.values())
+        total = counts[outcome] if outcome else total_open
+        groups = ("excluded", "disabled", "skipped") if outcome == "excluded" else (outcome,)
+        where = f" AND {_OUTCOME} IN ({','.join(repr(g) for g in groups)})" if outcome in REVIEW_OUTCOMES else ""
+        page = [r[0] for r in db.execute(
+            f"SELECT key FROM postings WHERE open=1{where} ORDER BY first_seen DESC, key LIMIT :limit OFFSET :offset",
+            {**args, "limit": limit, "offset": offset})]
+        rows = {r["key"]: r for r in db.execute(
+            "SELECT *, text IS NOT NULL AS has_text FROM postings WHERE key IN ("
+            + ",".join("?" * len(page)) + ")", page)} if page else {}
+        texts = store.texts_of([r["key"] for r in rows.values() if r["has_text"]])
+        disabled, skipped = frozenset(disabled), frozenset(skipped)
+        jobs = [review_inventory_item(rows[k], texts.get(k), tracked, rules, now, disabled, skipped) for k in page]
+        return {"jobs": jobs, "page_counts": dict(Counter(j["outcome"] for j in jobs)),
+                "total_open": total_open, "scanned": len(jobs), "total": total, "counts": counts,
+                "unchecked": found["unchecked"], "hidden_disabled": found["disabled"],
+                "hidden_skipped": found["skipped"], "live": True,
+                "policy_version": POLICY_VERSION, "offset": offset,
+                "next_offset": offset + len(page) if offset + len(page) < total else None}
+    finally:
+        if own_snapshot:
+            db.rollback()
+
+
 def unacted(job):
     """A tracked job the person has not acted on: New or Old, with no notes, outreach, or tailored resume."""
     status = job.get("status") or "New"
     if status not in ("New", "Old"):
         return False
-    if job.get("notes") or job.get("outreach") or job.get("tailored"):
+    if job.get("applied") or job.get("application_recorded") or job.get("notes") or job.get("outreach") or job.get("tailored"):
         return False
     if job.get("match_origin") == "close_match" or job.get("nominated"):
         return False

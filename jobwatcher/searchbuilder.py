@@ -5,7 +5,8 @@ from __future__ import annotations
 from .base import *  # noqa: F401,F403
 from .config import (MAX_QUERY_WORDS, SEARCH_SITES, built_searches, distinct_terms, google_search_url,
                      most_queries, query_fits, query_words)
-from .filters import Rules
+from .filters import Rules, expand_title
+from .skills import patterns
 
 # Words that, alone in a title, mostly find jobs outside software.
 BROAD_TITLES = {"engineer", "developer", "design", "designer", "integration", "manager", "analyst", "lead",
@@ -40,6 +41,10 @@ def build(want, cfg):
                 "queries_per_run": 0, "queries_per_month": 0, "limit": s["monthly_query_limit"]}
     extra = []
     if mention:
+        # Keep queries the user wrote, identify synonymous duplicates.
+        normalized = patterns(mention, unique=True)
+        if len(normalized) < len(mention):
+            tip("Some spellings refer to the same local skill. Keep them if you want both in web results.")
         extra.append(_term(mention[0]) if len(mention) == 1 else "(" + " OR ".join(_term(m) for m in mention) + ")")
     extra += [f"-intitle:{_term(t)}" for t in skip_titles]
     queries = built_searches([SEARCH_SITES[x] for x in sites], titles, places, [_term(w).strip('"') for w in skip_words],
@@ -56,6 +61,8 @@ def build(want, cfg):
             "Use fewer places, words to mention or words to leave out.", "bad")
     if not titles:
         tip("With no titles, most results will be jobs you don't want. Add two or three.", "bad")
+    if any(expand_title(t) != t and t.upper() in ("SWE", "SDE") for t in titles):
+        tip("SWE and SDE count as Software Engineer locally. Include full titles for web searches too.")
     broad = [t for t in titles if t.lower() in BROAD_TITLES]
     if broad:
         tip(f"{', '.join(broad)}: too broad alone, and finds jobs outside software. Use the whole title, like Software Engineer.")
@@ -67,7 +74,7 @@ def build(want, cfg):
     rules = Rules(cfg)
     outside = [p for p in places if p.lower() not in ("remote", "anywhere", "worldwide") and not rules.region_for([p])]
     if outside:
-        tip(f"{', '.join(outside)}: not in your regions, so jobs there would be found and then left out. "
+        tip(f"{', '.join(outside)}: not in your regions, so jobs there may need review. "
             "Add them in Search setup to see those jobs.")
     if skip_words:
         tip(f"Leaving out {', '.join(skip_words)} hides any page that mentions {'it' if len(skip_words) == 1 else 'them'} at all, "

@@ -1,11 +1,17 @@
 """The local store of every posting from every board (postings.db)."""
 from __future__ import annotations
 
+import hashlib
+import uuid
+
 from .base import *  # noqa: F401,F403
 from .spreadsheet import csv_text
 
 
 POSTINGS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS inventory_revision (id INTEGER PRIMARY KEY, token TEXT);
+    CREATE TABLE IF NOT EXISTS posting_alias (
+        board TEXT, native_key TEXT, posting_key TEXT UNIQUE, PRIMARY KEY(board, native_key));
     CREATE TABLE IF NOT EXISTS postings (
         key TEXT PRIMARY KEY, board TEXT, company TEXT, provider TEXT, title TEXT,
         locations TEXT, url TEXT, posted TEXT, first_seen TEXT, last_seen TEXT,
@@ -18,33 +24,126 @@ POSTINGS_SCHEMA = """
 
 
 # ----------------------------------------------------------------- local postings store
+# The parts of a posting's facts that decide its review outcome. Others, such as a relative
+# posting date, change on every read and must not make the saved decision stale.
+DECISION_FACTS = ("locations", "remote_regions", "workplace")
+
+
+def _merged_facts(before, fresh, described):
+    """Newer facts win, except that a guess from text never replaces what the provider stated."""
+    facts = dict(before)
+    for field, value in fresh.items():
+        if field == "authorization" and described:
+            facts[field] = value  # a newly read description can withdraw a requirement
+        elif not value or value == "unknown" or field == "workplace_source":
+            continue
+        elif (field == "workplace" and before.get("workplace_source") == "provider"
+              and fresh.get("workplace_source") != "provider"):
+            continue
+        elif (field == "compensation" and (before.get(field) or {}).get("source") == "provider"
+              and value.get("source") != "provider"):
+            continue
+        else:
+            facts[field] = value
+            if field == "workplace":
+                facts["workplace_source"] = fresh.get("workplace_source")
+    return facts
+
+
 class PostingStore:
     """Every posting from every board, kept locally in SQLite. Filtering reads from here,
     so changing your rules or re-running the filters never touches the job boards."""
 
-    def __init__(self, path, keep_days=5):
-        self.keep_days = keep_days  # descriptions are kept for postings first seen within this many days
+    def __init__(self, path, keep_days=5, open_text_budget_bytes=None):
+        self.keep_days = keep_days
+        # None retains the explicit legacy age policy for low-level callers.
+        self.open_text_budget_bytes = open_text_budget_bytes
         self.db = sqlite3.connect(path, timeout=30)  # the app may be saving an edit
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA synchronous=NORMAL")  # safe with the write-ahead log, and far fewer waits on the disk
         self.db.executescript(POSTINGS_SCHEMA)
         columns = {r["name"] for r in self.db.execute("PRAGMA table_info(postings)")}
-        if "detail_checked" not in columns:
-            try:
-                self.db.execute("ALTER TABLE postings ADD COLUMN detail_checked TEXT")
-                self.db.commit()
-            except sqlite3.OperationalError as exc:
-                if "duplicate column" not in str(exc).lower():
-                    raise
+        for name, kind in (("detail_checked", "TEXT"), ("facts", "TEXT"), ("evicted_at", "TEXT"),
+                           ("availability", "TEXT DEFAULT 'unverified'"), ("relevance", "INTEGER DEFAULT 0"),
+                           ("decision", "TEXT"), ("decision_key", "TEXT")):
+            if name not in columns:
+                try:
+                    self.db.execute(f"ALTER TABLE postings ADD COLUMN {name} {kind}")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column" not in str(exc).lower():
+                        raise
+        # Covers the review counts and page order, so neither reads the compressed descriptions.
+        self.db.execute("CREATE INDEX IF NOT EXISTS postings_review ON postings"
+                        "(open, first_seen DESC, key, company, decision_key, decision)")
+        if not self.db.execute("SELECT 1 FROM inventory_revision WHERE id=1").fetchone():
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO inventory_revision VALUES(1,?)", (uuid.uuid4().hex,))
+        self.last_save = {}
+
+    def revision(self):
+        return self.db.execute("SELECT token FROM inventory_revision WHERE id=1").fetchone()[0]
+
+    def _touch(self):
+        self.db.execute("UPDATE inventory_revision SET token=? WHERE id=1", (uuid.uuid4().hex,))
+
+    def _resolve_keys(self, board, postings, company):
+        """Pin legacy keys on first observation. Split only actual cross-board collisions.
+
+        Never re-key jobs, opens or notes. The alias survives pruning so a later
+        reappearance cannot inherit a different tenant's application. A posting whose own
+        company now reads it from another board has moved: it keeps its key and history.
+        """
+        unique = {}
+        collisions = 0
+        for p in postings:
+            native = p.get("key")
+            if isinstance(native, str) and native.strip():
+                unique[native] = p
+        mapped = {}
+        keys = list(unique)
+        for i in range(0, len(keys), 400):
+            batch = keys[i:i+400]
+            args = ",".join("?" * len(batch))
+            rows = self.db.execute(f"SELECT key, board, company FROM postings WHERE key IN ({args})", batch).fetchall()
+            owners = {r["key"]: r["board"] for r in rows}
+            moved = {r["key"] for r in rows if (r["company"] or "").casefold() == (company or "").casefold()}
+            owners.update(self.db.execute(f"SELECT posting_key,board FROM posting_alias WHERE posting_key IN ({args})", batch))
+            aliases = dict(self.db.execute(f"SELECT native_key,posting_key FROM posting_alias WHERE board=? AND native_key IN ({args})",
+                                           (board, *batch)))
+            for key in batch:
+                alias = aliases.get(key, key)
+                if owners.get(key, board) != board and key in moved and key not in aliases:
+                    self.db.execute("UPDATE posting_alias SET board=? WHERE posting_key=? AND native_key=?", (board, key, key))
+                elif owners.get(key, board) != board:
+                    collisions += 1
+                    alias = aliases.get(key) or "source:" + hashlib.sha256((board + "\0" + key).encode()).hexdigest()
+                    self.db.execute("INSERT OR IGNORE INTO posting_alias VALUES(?,?,?)", (owners[key], key, key))
+                    self.db.execute("INSERT OR IGNORE INTO posting_alias VALUES(?,?,?)", (board, key, alias))
+                mapped[alias] = dict(unique[key], key=alias)
+        return mapped, collisions
+
+    def refresh_projection(self, jobs):
+        """Only source-owned fields, never tracker decisions or application dates."""
+        keys = list(jobs)
+        for i in range(0, len(keys), 400):
+            batch = keys[i:i+400]
+            for r in self.db.execute("SELECT key,title,locations,url,posted,availability,last_seen FROM postings "
+                                     f"WHERE key IN ({','.join('?' * len(batch))})", batch):
+                job = jobs[r["key"]]
+                for field in ("title", "url", "posted", "availability", "last_seen"):
+                    if r[field]:
+                        job[field] = r[field]
+                if places := json.loads(r["locations"] or "[]"):
+                    job["locations"] = places
 
     def keys_with_text(self):
         return {r[0] for r in self.db.execute("SELECT key FROM postings WHERE text IS NOT NULL")}
 
     def detail_states(self):
         """Plain tuples for fetch workers: first seen, posted, last detail check, and whether text is saved."""
-        return {r["key"]: (r["first_seen"], r["posted"], r["detail_checked"], bool(r["has_text"]))
+        return {r["key"]: (r["first_seen"], r["posted"], r["detail_checked"], bool(r["has_text"]), r["evicted_at"])
                 for r in self.db.execute(
-                    "SELECT key, first_seen, posted, detail_checked, length(text) > 0 AS has_text FROM postings")}
+                    "SELECT key, first_seen, posted, detail_checked, evicted_at, length(text) > 0 AS has_text FROM postings")}
 
     def boards(self):
         return {r[0] for r in self.db.execute("SELECT DISTINCT board FROM postings")}
@@ -60,14 +159,15 @@ class PostingStore:
         closes(locations): whether a posting missing from a complete list is really gone (None = always)."""
         stamp = now.isoformat()
         # Look up by posting key, including a posting that has moved between board URLs.
-        unique = {}
-        for p in postings:
-            unique[p["key"]] = p  # one requisition has one row even if a page repeats it
+        unique, collisions = self._resolve_keys(board, postings, company)
+        complete = complete and len(unique) == len(postings)
+        reopened = 0
+        gone = []
         keys, existing = list(unique), {}
         for i in range(0, len(keys), 500):
             chunk = keys[i:i + 500]
             existing.update({r["key"]: r for r in self.db.execute(
-                f"SELECT key, locations, first_seen FROM postings WHERE key IN ({','.join('?' * len(chunk))})", chunk)})
+                f"SELECT key, title, locations, posted, first_seen, open, facts FROM postings WHERE key IN ({','.join('?' * len(chunk))})", chunk)})
         cutoff = now - dt.timedelta(days=self.keep_days) if self.keep_days and self.keep_days > 0 else None
         new = 0
         for p in unique.values():
@@ -76,16 +176,21 @@ class PostingStore:
             old = existing.get(p["key"])
             body = p.get("text")
             first_seen = parse_date(old["first_seen"]) if old and cutoff else None
-            retain = not (first_seen and first_seen < cutoff) or p["key"] in keep_keys
+            retain = self.open_text_budget_bytes is not None or not (first_seen and first_seen < cutoff) or p["key"] in keep_keys
             # An omitted or blank description isn't evidence that the old one was withdrawn.
             text = zlib.compress(body[:50000].encode("utf-8")) if retain and isinstance(body, str) and body.strip() else None
             checked = stamp if p.get("detail_attempted") else None
+            before = json.loads(old["facts"] or "{}") if old else {}
+            facts = _merged_facts(before, p.get("facts") or {}, described=bool(text))
+            changed = bool(text and old and self.db.execute(
+                "SELECT text IS NOT ? FROM postings WHERE key=?", (text, p["key"])).fetchone()[0])
             if old:
+                reopened += not old["open"]
                 if not p.get("locations"):
                     locations = old["locations"]  # keep locations learned from a detail page
                 self.db.execute(
-                    "UPDATE postings SET board=?, company=?, provider=?, title=?, locations=?, url=COALESCE(?, url),"
-                    " posted=COALESCE(posted, ?), last_seen=?, open=1, closed=NULL,"
+                    "UPDATE postings SET board=?, company=?, provider=?, title=COALESCE(NULLIF(?,''),title), locations=?, url=COALESCE(?, url),"
+                    " posted=COALESCE(?, posted), last_seen=?, open=1, closed=NULL,"
                     " text=COALESCE(?, text), detail_checked=COALESCE(?, detail_checked) WHERE key=?",
                     (board, company, provider, p["title"], locations, p["url"] or None, posted, stamp, text,
                      checked, p["key"]))
@@ -96,18 +201,61 @@ class PostingStore:
                     " posted, first_seen, last_seen, open, baseline, text, detail_checked) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
                     (p["key"], board, company, provider, p["title"], locations, p["url"], posted,
                      stamp, stamp, 1 if first_time else 0, text, checked))
+            if old and (changed or (p["title"] or old["title"]) != old["title"] or locations != old["locations"]
+                        or bool(posted) > bool(old["posted"]) or any(before.get(k) != facts.get(k) for k in DECISION_FACTS)):
+                self.db.execute("UPDATE postings SET decision_key=NULL WHERE key=?", (p["key"],))
+            self.db.execute("UPDATE postings SET facts=?, availability='open',relevance=?,"
+                            " evicted_at=CASE WHEN text IS NULL THEN evicted_at END WHERE key=?",
+                            (json.dumps(facts, default=str) if facts else None, p.get("relevance", 0), p["key"]))
         if complete:  # a full list proves anything missing from it was taken down
             gone = [r["key"] for r in self.db.execute(
                 "SELECT key, locations FROM postings WHERE board=? AND open=1 AND last_seen<?", (board, stamp))
                 if closes is None or closes(json.loads(r["locations"] or "[]"))]
-            self.db.executemany("UPDATE postings SET open=0, closed=? WHERE key=?", [(stamp, k) for k in gone])
+            self.db.executemany("UPDATE postings SET open=0, availability='closed', closed=? WHERE key=?", [(stamp, k) for k in gone])
+        if not complete or closes:
+            self.mark_unverified(board, stamp)
+        self.last_save = dict(new=new, updated=len(unique)-new, closed=len(gone), reopened=reopened,
+                              cross_source=collisions, normalized=len(unique))
+        self._touch()
         if commit:
             self.db.commit()
         return new
 
+    def unverified_postings(self, before, per_board=5, total=200, provider="website"):
+        """S02: careers-site postings a list stopped showing, not seen since `before`: {board: [(key, url)]}, oldest
+        first, at most per_board each and total overall, so the recheck stays bounded on a large store."""
+        out = {}
+        for r in self.db.execute(
+                "SELECT key, board, url FROM (SELECT key, board, url, last_seen, ROW_NUMBER() OVER"
+                " (PARTITION BY board ORDER BY last_seen, key) AS n FROM postings WHERE open=1 AND provider=?"
+                " AND availability='unverified' AND last_seen<? AND url LIKE 'http%') WHERE n<=? ORDER BY last_seen, key LIMIT ?",
+                (provider, before, per_board, total)):
+            out.setdefault(r["board"], []).append((r["key"], r["url"]))
+        return out
+
+    def resolve_unverified(self, board, states, stamp):
+        """Apply what postings' own pages said: "gone" closes (positive evidence), "present" makes it open again.
+        Anything else leaves it unverified. Only this board's open, unverified rows are touched."""
+        changed = 0
+        for key, state in states.items():
+            if state == "gone":
+                changed += self.db.execute("UPDATE postings SET open=0, availability='closed', closed=? WHERE key=?"
+                                           " AND board=? AND open=1 AND availability='unverified'", (stamp, key, board)).rowcount
+            elif state == "present":
+                changed += self.db.execute("UPDATE postings SET availability='open' WHERE key=? AND board=? AND open=1"
+                                           " AND availability='unverified'", (key, board)).rowcount
+        if changed:
+            self._touch()
+        return changed
+
+    def mark_unverified(self, board, stamp):
+        if self.db.execute("UPDATE postings SET availability='unverified' WHERE board=? AND open=1 "
+                           "AND last_seen<? AND availability='open'", (board, stamp)).rowcount:
+            self._touch()
+
     def open_postings(self, boards=None):
         """Open postings, from these boards only when given."""
-        q = ("SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+        q = ("SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline, facts, availability, last_seen,"
              " text IS NOT NULL AS has_text FROM postings WHERE open=1")
         if boards is None:
             return self.db.execute(q).fetchall()
@@ -123,7 +271,7 @@ class PostingStore:
         """
         stamp = since.isoformat() if hasattr(since, "isoformat") else str(since)
         return self.db.execute(
-            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline, facts, availability, last_seen,"
             " text IS NOT NULL AS has_text FROM postings WHERE open=1 AND ("
             " (posted IS NOT NULL AND posted != '' AND (posted >= ? OR posted NOT GLOB '[0-9][0-9][0-9][0-9]-*'))"
             " OR ((posted IS NULL OR posted = '') AND (first_seen >= ? OR first_seen IS NULL"
@@ -131,9 +279,16 @@ class PostingStore:
             (stamp, stamp),
         ).fetchall()
 
+    def open_inventory_page(self, offset=0, limit=100):
+        """Stable order for a live page of saved open rows."""
+        return self.db.execute(
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline, facts, availability, last_seen,"
+            " text IS NOT NULL AS has_text FROM postings WHERE open=1"
+            " ORDER BY first_seen DESC, key LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+
     def posting(self, key):
         return self.db.execute(
-            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline,"
+            "SELECT key, board, company, provider, title, locations, url, posted, first_seen, baseline, facts, availability, last_seen,"
             " text IS NOT NULL AS has_text FROM postings WHERE key=?",
             (key,),
         ).fetchone()
@@ -179,8 +334,24 @@ class PostingStore:
         self.db.executemany("INSERT OR IGNORE INTO keep (key) VALUES (?)", ((k,) for k in keep_keys))
         gone = self.db.execute("DELETE FROM postings WHERE open=0 AND closed IS NOT NULL AND closed < ?"
                                " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
-        dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
-                                  " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
+        if self.open_text_budget_bytes is None:
+            dropped = self.db.execute("UPDATE postings SET text=NULL WHERE text IS NOT NULL AND first_seen < ?"
+                                      " AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
+        else:
+            # The budget covers compressed open text, excluding tracked records.
+            dropped = self.db.execute("UPDATE postings SET text=NULL WHERE open=0 AND text IS NOT NULL"
+                                      " AND first_seen < ? AND key NOT IN (SELECT key FROM keep)", (since,)).rowcount
+            evict = [r["key"] for r in self.db.execute(
+                "SELECT key FROM (SELECT key, SUM(length(text)) OVER ("
+                " ORDER BY relevance DESC, julianday(last_seen) DESC, julianday(first_seen) DESC, key"
+                " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS used"
+                " FROM postings WHERE open=1 AND text IS NOT NULL AND key NOT IN (SELECT key FROM keep))"
+                " WHERE used > ?", (max(0, self.open_text_budget_bytes),))]
+            stamp = (now or dt.datetime.now(dt.timezone.utc)).isoformat()
+            self.db.executemany("UPDATE postings SET text=NULL, decision_key=NULL, evicted_at=? WHERE key=?", ((stamp, key) for key in evict))
+            dropped += len(evict)
+        if gone or dropped:
+            self._touch()
         self.db.commit()
         # Dropped descriptions can leave a large WAL after the last reader lets go. Truncate it
         # when the checkpoint can finish immediately; a busy app or reader keeps the WAL for later.

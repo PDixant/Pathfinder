@@ -22,7 +22,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
-import { passesShared, searchText, searchWords } from "../applications/filters";
+import { searchText, searchWords, sharedMiss } from "../applications/filters";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import { openWebUrl } from "../../weblinks";
@@ -267,28 +267,33 @@ export function Matches({ applied, view = "review", since }: {
     if (skippedView) return all.filter((j) => j.status === "Skipped" || decidedHere.has(j.key) || j.key === picked);
     return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
   }, [jobs.data, applied, interestedView, skippedView, picked, decidedHere]);
-  const shown = useMemo(() => {
+  const { shown, hidden } = useMemo(() => {
     // Phase 2 UX completion: search, closed, repeats and the found window use the rule the Board uses
     // (screens/applications/filters.ts); the rest are the List's own filters.
     const words = searchWords(filters.text);
     const ctx = { keep: picked, lastRun, recentApplies: !interestedView && !skippedView, withStage: applied };
-    return cohort.filter((j) => {
-      if (!passesShared(j, filters, ctx, [])) return false;
+    // Each job has one first hiding reason so the totals reconcile even when filters overlap.
+    const hidden = { closed: 0, repeats: 0, date: 0, status: 0, filters: 0 };
+    const hide = (reason: keyof typeof hidden) => { hidden[reason]++; return false; };
+    const shown = cohort.filter((j) => {
+      const shared = sharedMiss(j, filters, ctx, []);
+      if (shared) return hide(shared);
       if (filters.regions.length) {
         const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
-        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return false;
+        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return hide("filters");
       }
-      if (filters.level && (j.level || "Unlabelled") !== filters.level) return false;
-      if (filters.company && j.company !== filters.company) return false;
-      if (filters.score && matchQuality(j.rank?.score) !== filters.score) return false;
-      if (filters.opened && !j.opened) return false;
-      if (filters.status && j.status !== filters.status) return false;
-      if (filters.outreach && (j.outreach || "None") !== filters.outreach) return false;
-      if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return false;
-      if (filters.workplace && j.workplace !== filters.workplace) return false;
-      if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return false;
-      return !words.length || words.every((w) => searchText(j, ctx.withStage).includes(w));
+      if (filters.level && (j.level || "Unlabelled") !== filters.level) return hide("filters");
+      if (filters.company && j.company !== filters.company) return hide("filters");
+      if (filters.score && matchQuality(j.rank?.score) !== filters.score) return hide("filters");
+      if (filters.opened && !j.opened) return hide("filters");
+      if (filters.status && j.status !== filters.status) return hide("status");
+      if (filters.outreach && (j.outreach || "None") !== filters.outreach) return hide("filters");
+      if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return hide("filters");
+      if (filters.workplace && j.workplace !== filters.workplace) return hide("filters");
+      if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return hide("filters");
+      return !words.length || words.every((w) => searchText(j, ctx.withStage).includes(w)) || hide("filters");
     });
+    return { shown, hidden };
   }, [cohort, filters, picked, lastRun, interestedView, skippedView, applied]);
 
   const applicationTotal = useMemo(
@@ -487,14 +492,24 @@ export function Matches({ applied, view = "review", since }: {
             <span className="num jobs-count">Showing {n(shown.length)} of {n(applicationTotal)} {applicationTotal === 1 ? "application" : "applications"}</span>
             <span className="jobs-order-note">{ORDER_NOTES[order]}</span>
           </span>
-        ) : <span className="num jobs-count">{filters.found === "recent"
-          ? `Showing ${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)} (Last 5 days)`
-          : `${n(shown.length)} of ${n(filters.closed ? cohort.length : cohort.filter((j) => j.open).length)}`}</span>}
+        ) : <span className="num jobs-count">Showing {n(shown.length)} of {n(cohort.length)}{filters.found === "recent" && !interestedView && !skippedView ? " (Last 5 days)" : ""}</span>}
         {/* R2-10: the count and the pick hint share one line; with jobs ticked the pick bar wraps to its own row */}
         <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
           onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
           missingTex={Boolean(ai.data && !ai.data.resume_tex_found)} />
       </div>}
+      {shown.length < cohort.length && (
+        <div className="hidden-jobs" role="group" aria-label="Hidden jobs">
+          <span className="hint">Hidden · {Object.entries(hidden).filter(([, count]) => count)
+            .map(([key, count]) => n(count) + " " + ({ date: "by date", repeats: "folded repeats", filters: "by other filters",
+              closed: "closed", status: "by status" }[key])).join(" · ")}</span>
+          {hidden.date > 0 && <button type="button" className="text-button" onClick={() => set({ found: "" })}>Show any date</button>}
+          {hidden.repeats > 0 && <button type="button" className="text-button" onClick={() => set({ repeats: true })}>Expand repeats</button>}
+          <button type="button" className="text-button" onClick={() => setFilters({ ...NO_FILTERS, closed: true, repeats: true })}>
+            Show all in this view
+          </button>
+        </div>
+      )}
       {converting && convertProgressLabelText && (
         <div className="notice info convert-progress" role="status" aria-live="polite">
           <Icon name="info" size={20} />
@@ -533,7 +548,7 @@ export function Matches({ applied, view = "review", since }: {
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
             action={<button className="button primary" onClick={() => start("full")} disabled={busy}>Run now</button>}>
             {summary.data?.last_run
-              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, and none fit your settings. Check Close matches, All saved postings, or Search setup.`
+              ? `The last run saved ${n(summary.data.postings.open)} open ${summary.data.postings.open === 1 ? "posting" : "postings"}, with no jobs to review here. Check Close matches, Everything or Search setup.`
               : "Matches appear here after the first run."}
           </Empty>
         )
@@ -785,6 +800,10 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               {latest && <span className="jewel" aria-label="From your last run" />}
               <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); convert.onPeek(job.key); }}>{job.title}</button>
               {!job.open && <span className="row-state">Closed</span>}
+              {job.open && job.availability === "unknown" && (
+                // S02: no longer on its careers site's list, and nothing proves it closed
+                <span className="row-state" title="Pathfinder couldn't confirm this posting is still listed">Not confirmed</span>
+              )}
             </span>
             <span className="cell-sub job-sub" title={[job.company, place, pay ? `${pay.range}${pay.unit ? ` ${pay.unit}` : ""}` : "", flagText(job)].filter(Boolean).join(" · ")}>
               <span className="job-place">{[job.company, place].filter(Boolean).join(" · ")}</span>

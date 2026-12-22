@@ -31,7 +31,12 @@ FIELDS = {
         ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa"),
         ("reject_on_site", "bool", "Leave out jobs that are on-site"),
     ],
+    "advanced": [
+        ("open_text_budget_mib", "number", "Compressed descriptions for untracked open roles in MiB. Zero means unlimited. Tracked roles are exempt."),
+    ],
     "places": [
+        ("onsite_cities", "list", "Preferred cities for on-site and hybrid roles. Leave empty to use your regions."),
+        ("remote_regions", "list", "Where remote roles may hire you. This does not establish work authorization."),
         ("region", "regions", "A job must be in one of these regions. The first region that matches wins. "
                               "Start a place with = when it has to be all the job says: =Remote"),
         ("skip", "list", "A job listed only in these places is skipped"),
@@ -110,7 +115,7 @@ FIELDS = {
     "schedule": [
         ("enabled", "bool", "Run automatically at these times while Pathfinder is open"),
         ("times", "list", "When to run each day, as 24-hour times such as 08:00 or 17:30"),
-        ("keep_in_tray", "bool", "When you close the window, keep Pathfinder running by the clock (Windows tray) so "
+        ("keep_in_tray", "bool", "When you close the window, keep Pathfinder running in the Windows tray or the macOS menu bar so "
                                  "automatic runs still happen. Off: closing the window quits it. Takes effect the next "
                                  "time you open Pathfinder"),
     ],
@@ -136,7 +141,7 @@ FIELDS = {
         ("ntfy_server", "text", "The ntfy server (leave as https://ntfy.sh unless you run your own)"),
     ],
 }
-SECTION_TITLES = {"resume": "Your resume", "jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
+SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
                   "explore": "Open company lists", "ranking": "Best matches first",
                   "career_sites": "Careers websites", "tracker": "Runs and alerts", "outreach": "Recruiter emails",
                   "schedule": "Automatic runs", "ai": "AI help", "alerts": "Phone alerts"}

@@ -7,6 +7,9 @@ ring, two ink L-brackets (Kanso's mark for the thing you chose) and one jewel of
 (#1C4286) between them: the job you were looking for, found. Small sizes are snapped to whole
 pixels so they stay crisp in the taskbar.
 
+A maintainer tool, not part of the app: it needs Pillow (pip install Pillow) only when the logo changes. The app
+itself loads the files below directly and does not install or import Pillow.
+
 Writes jobwatcher/assets/icon.png (512), icon.ico (16 to 256; the small sizes as plain bitmaps,
 which Windows' .NET Icon class needs) and logo.svg (for the window's favicon, the app and the README).
 """

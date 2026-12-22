@@ -11,6 +11,7 @@ import { go, useRoute } from "../router";
 import { FindingCompanies, siteFor } from "./FindingCompanies";
 import { safeWebUrl } from "../weblinks";
 import { RecoverLink } from "./CompanyRecovery";
+import { ScanLedger, SourceDetails, openCount, verified } from "./ScanHealth";
 import { scrollToElement, scrollToId } from "../motion";
 
 function Result({ result }: { result: string }) {
@@ -58,7 +59,7 @@ const columns: AppColumnDef<Company, any>[] = [ // eslint-disable-line @typescri
   { id: "board", header: "Board", accessorFn: (c) => boardOf(c), meta: { panelHide: "narrow" },
     cell: (c) => <span className="quiet">{c.row.original.found_on ? boardOf(c.row.original) : ""}</span> },
   { id: "open", header: "Open postings", accessorFn: (c) => c.open ?? -1, size: 128, meta: { num: true, panelHide: true },
-    cell: (c) => <span className="num">{c.row.original.open ?? ""}</span> },
+    cell: (c) => <span className="num">{openCount(c.row.original)}</span> },
   { id: "matches", header: "Matches", accessorKey: "matches", size: 96, meta: { num: true },
     cell: (c) => <span className="num">{c.row.original.matches || ""}</span> },
   { id: "checked", header: "Checked", accessorFn: (c) => c.checked ?? "", size: 112, meta: { panelHide: true },
@@ -130,11 +131,12 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
           </button>
           {!adding && <button className="button primary" onClick={() => setAdding(true)}>Add companies</button>}
         </div>
-        <p className="lede">Every company is checked on every run. This is what happened to each one last time.</p>
+        <p className="lede">Open a company to see which sources were checked or to retry a read.</p>
       </header>
       {!embedded && <hr className="character" style={{ marginBottom: 32 }} />}
       {adding && <AddCompanies disabled={locked} onClose={() => setAdding(false)} />}
       {companies.data && !neverRun && <HealthStrip companies={companies.data} problems={problems} />}
+      <ScanLedger />
       <div className="toolbar" role="search">
         <SearchInput value={text} onChange={setText} label="Search companies" placeholder="Name, region, notes or board" />
         <div className="segmented" role="group" aria-label="Last run result">
@@ -184,6 +186,7 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
 
 function lastRunText(c: Company) {
   const shown = shownResult(c);
+  if (shown === "OK" && !verified(c)) return "The board was read, but its full inventory is unverified.";
   if (shown === "OK") return c.matches ? `Read fully. ${c.matches} of its jobs fit your settings.` : "Read fully. Nothing there fits your settings right now.";
   if (shown === "PARTIAL") return "Read in part, so some of its jobs could have been missed this run.";
   if (shown === "ERROR") return "Couldn't be checked this run.";
@@ -203,10 +206,7 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
         <Result result={shown} />
         <p>{lastRunText(c)}</p>
         {c.why && <p className="secondary">{c.why}</p>}
-        <p className="quiet">
-          {c.checked ? `Last tried ${when(c.checked)}.` : "Not tried yet."}{" "}
-          {c.last_ok && c.last_ok !== c.checked ? `Last read well ${when(c.last_ok)}.` : ""}
-        </p>
+
         {lookYourself && <p><External href={c.careers_url}>Open its careers page</External> to see everything yourself.</p>}
         {["NO JOBS READ", "NOT FOUND"].includes(shown) && (
           <p>{c.home_page ? <External href={c.home_page}>Open its home page</External> : <External href={siteFor(c)}>Search the web for it</External>}
@@ -222,6 +222,7 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
           {c.home_page && <External href={c.home_page}>Open its home page</External>}
         </p>
       </div>
+      <SourceDetails company={c} />
       <section className="sheet-section" aria-label="Careers">
         <h3>Careers</h3>
         <dl className="facts">
@@ -232,7 +233,7 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
             : <><span className="quiet">Not known. </span><External href={siteFor(c)}>Search the web</External></>}</dd></div>
           {c.careers_url && <div><dt>Careers page</dt><dd>{blocked ? c.careers_url : <External href={c.careers_url}>{c.careers_url}</External>}</dd></div>}
           {c.system && <div><dt>Job system</dt><dd>{c.system}</dd></div>}
-          <div><dt>Open postings</dt><dd className="num">{c.open ?? "Not read"}</dd></div>
+          <div><dt>Open postings</dt><dd className="num">{openCount(c)}</dd></div>
           {c.domain && <div><dt>Email domain</dt><dd>{c.domain}</dd></div>}
           {c.notes && <div><dt>Notes</dt><dd>{c.notes}</dd></div>}
           <div><dt>Watching</dt><dd>{c.enabled ? "Yes" : "No"}</dd></div>
@@ -288,12 +289,16 @@ function CompanySignal({ c }: { c: Company }) {
 /** 08 §8: health first. How many were read, how many could not be, how many are paused; the problems are one click. */
 function HealthStrip({ companies, problems }: { companies: Company[]; problems: boolean }) {
   const failed = companies.filter((c) => c.enabled && ["NO JOBS READ", "NOT FOUND", "ERROR"].includes(shownResult(c))).length;
-  const read = companies.filter((c) => c.enabled && ["OK", "SAME BOARD", "PARTIAL"].includes(shownResult(c))).length;
+  const read = companies.filter((c) => c.enabled && shownResult(c) === "OK" && verified(c)).length;
+  const incomplete = companies.filter((c) => c.enabled && ["PARTIAL", "SCOPED"].includes(shownResult(c))).length;
+  const snoozed = companies.filter((c) => shownResult(c) === "SNOOZED").length;
   const paused = companies.filter((c) => !c.enabled).length;
   return (
     <section className={`health-strip ${failed ? "has-issues" : ""}`} aria-label="Company health">
       <p>
-        <strong className="num">{n(read)}</strong> read well
+        <strong className="num">{n(read)}</strong> read fully
+        {incomplete > 0 && <> · {n(incomplete)} partial or scoped</>}
+        {snoozed > 0 && <> · {n(snoozed)} snoozed</>}
         {failed ? <> · <strong className="num">{n(failed)}</strong> could not be read</> : null}
         {paused ? <> · <span className="num">{n(paused)}</span> paused</> : null}
       </p>

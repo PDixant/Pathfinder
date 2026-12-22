@@ -29,6 +29,7 @@ export function railItems(tab: TabId, querying: boolean): { id: string; label: s
     { id: "sec-tracker", label: "Runs and alerts" },
     { id: "sec-background", label: "Background" },
     { id: "sec-alerts", label: "Phone alerts" },
+    { id: "sec-advanced", label: "Posting storage" },
   ];
   if (tab === "connections") return [
     { id: "sec-status", label: "Status" },

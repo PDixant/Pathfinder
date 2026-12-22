@@ -679,6 +679,29 @@ def _apply_download(reviewed, step, before_install):
     return {"from": (old or "")[:7] or None, "to": sha[:7], "files": len(changes), "packages": packages}
 
 
+def remove_retired_packages(env=None):
+    """pystray and Pillow from earlier versions, removed only from a positively identified Pathfinder environment
+    (jobwatcher/retired.py decides). Skipped while this process has either loaded, so a running copy never loses
+    files it uses. Best effort: never fails the update."""
+    if "pystray" in sys.modules:
+        log.info("Left pystray and Pillow in place: this process still uses them.")
+        return False
+    if "PIL" in sys.modules and sys.platform == "win32":
+        # openpyxl loads Pillow when it is installed, and Windows keeps a running program's files locked.
+        log.info("Pathfinder no longer uses pystray or Pillow. Windows keeps Pillow's files in use while Pathfinder "
+                 "runs, so they stay for now: double-click Install Pathfinder once to remove them.")
+        return False
+    try:  # run by path, not as part of the jobwatcher package, so the cleanup itself never loads Pillow
+        done = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("retired.py"))], capture_output=True,
+                              text=True, env=env, creationflags=NO_WINDOW, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    for line in (done.stdout or "").splitlines():
+        if line.strip():
+            log.info("%s", line.strip())
+    return True
+
+
 def install_packages_if_needed():
     """After an update that changed Pathfinder's packages: install them, as the app starts again
     (before, Windows would refuse to replace files the running app had open)."""
@@ -711,9 +734,10 @@ def install_packages_if_needed():
         log.warning("Couldn't install the new packages: %s Double-click Install Pathfinder to finish the update.",
                     (done.stderr or done.stdout or "").strip()[-400:])
         return False
+    remove_retired_packages(env)
     for flag in flags:
         flag.unlink(missing_ok=True)
     return True
 
 
-__all__ = ["check", "apply", "install_packages_if_needed", "kind", "UpdateProblem", "ChangedCode", "REPO", "BRANCH", "OFFICIAL_REPO"]
+__all__ = ["check", "apply", "install_packages_if_needed", "remove_retired_packages", "kind", "UpdateProblem", "ChangedCode", "REPO", "BRANCH", "OFFICIAL_REPO"]

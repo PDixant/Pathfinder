@@ -2,6 +2,7 @@ import type { PlainSummary } from "../../api";
 
 export const LABELS: Record<string, string> = {
   titles: "Job titles", skip_titles: "Skip titles with", must_mention: "Stack keywords", max_age_hours: "Posted within (hours)",
+  onsite_cities: "On-site and hybrid cities", remote_regions: "Remote hiring regions", open_text_budget_mib: "Open descriptions budget (MiB)",
   region: "Regions", skip: "Skip places", enabled: "On", provider: "Search service", runs_per_day: "Searches per day",
   look_back: "Look back", sites: "Job sites", places: "Places", skip_words: "Leave out words", pages_per_query: "Pages per search", all_results: "All results",
   monthly_query_limit: "Monthly search limit", new_companies: "New companies",
@@ -35,7 +36,7 @@ export const TABS: { id: TabId; label: string; hint: string; sections: string[] 
   { id: "jobs", label: "Search setup", hint: "Which jobs, where, and your resume", sections: ["resume", "jobs", "places", "ranking"] },
   { id: "connections", label: "Connections", hint: "AI, web search, people lookup and keys", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
   { id: "search", label: "Finding companies", hint: "Web searches and company lists", sections: ["search", "explore", "career_sites"] },
-  { id: "runs", label: "Runs and alerts", hint: "When checks run and how you hear", sections: ["schedule", "tracker", "alerts"] },
+  { id: "runs", label: "Runs and alerts", hint: "When checks run and how you hear", sections: ["schedule", "tracker", "alerts", "advanced"] },
   { id: "appearance", label: "Appearance", hint: "Theme and density", sections: [] },
   { id: "privacy", label: "Privacy and usage", hint: "What stays on this computer", sections: [] },
   { id: "updates", label: "Updates", hint: "Version and release notes", sections: [] },

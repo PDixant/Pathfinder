@@ -40,7 +40,7 @@ from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups, skill_idf_table
 from .counts import match_counts, your_matches_count
-from .filters import find_close_matches, prune_unacted, level_for, inspect_posting, why_not
+from .filters import find_close_matches, prune_unacted, level_for, inspect_posting, posting_facts_of, why_not
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
@@ -360,7 +360,7 @@ class CompaniesFile:
                 held.release()
 
 
-EDITABLE_COMPANY = {"board", "slug", "careers_url", "domain", "ats", "enabled", "region", "priority", "notes", "hubs"}
+EDITABLE_COMPANY = {"allow_public", "board", "slug", "careers_url", "domain", "ats", "enabled", "region", "priority", "notes", "hubs"}
 BOARD_CHOICES = ["auto", "greenhouse", "ashby", "lever", "workday", "smartrecruiters", "workable", "gem", "bamboohr",
                  "breezy", "rippling", "website", "other"]
 
@@ -706,14 +706,17 @@ class Signals:
         sign = f"{self._version}|{ranker.signature if ranker else ''}"
         sign = zlib.crc32(sign.encode())
         keys = list(jobs)
+        extra = facts_column(db)
         for i in range(0, len(keys), 500):
             chunk = keys[i:i + 500]
             marks = ",".join("?" * len(chunk))
             saved = {r["key"]: (r["stamp"], r["value"])
                      for r in db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)}
-            for r in db.execute(f"SELECT key, text FROM postings WHERE key IN ({marks})", chunk):
+            for r in db.execute(f"SELECT key, text{extra} FROM postings WHERE key IN ({marks})", chunk):
                 key, blob, job = r["key"], r["text"], jobs[r["key"]]
-                about = json.dumps([job.get("title"), job.get("region"), job.get("locations")])
+                facts = posting_facts_of(r)
+                about = json.dumps([job.get("title"), job.get("region"), job.get("locations"),
+                                    *([facts.get("compensation"), facts.get("workplace")] if facts else [])])
                 stamp = f"{sign}.{zlib.crc32(about.encode())}.{zlib.crc32(blob) if blob is not None else ''}"
                 with self._lock:
                     hit = self._cache.get(key)
@@ -728,7 +731,7 @@ class Signals:
                         value = None  # read it again
                 if value is None:
                     text = zlib.decompress(blob).decode("utf-8", "replace") if blob is not None else ""
-                    value = signals.read(job, text)
+                    value = signals.stated(signals.read(job, text), facts)
                     if ranker:
                         value["rank"] = ranker.read_text(text, job.get("title") or "")
                     fresh.append((key, stamp, json.dumps(value)))
@@ -787,6 +790,11 @@ def waiting_follow_ups(cfg, jobs, now=None):
     return sorted(waiting, key=lambda d: d["days"])
 
 
+def facts_column(db):
+    """", facts" once the store has added that column; a database from an older version may not have it yet."""
+    return ", facts" if any(r[1] == "facts" for r in db.execute("PRAGMA table_info(postings)")) else ""
+
+
 def _posting_text(db, key):
     row = db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
     return zlib.decompress(row["text"]).decode("utf-8") if row and row["text"] is not None else None
@@ -822,7 +830,7 @@ def posting_report(cfg, row, text_of, tracked=False):
         when = appeared.astimezone()
         checks.append(_check_line(True, f"Posted {when:%b} {when.day}, inside your {rules.max_age.total_seconds() / 3600:g} hour limit"))
     locations = json.loads(row["locations"] or "[]")
-    region = rules.region_for(locations)
+    region = seen["evidence"].get("region") or rules.region_for(locations, posting_facts_of(row))
     if region:
         checks.append(_check_line(True, f"In {region}"))
     elif any(code == "region" for code, _ in seen["misses"]):

@@ -318,3 +318,11 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 .search-funnel li + li::before { content: "→"; margin-right: var(--s5); color: var(--text-tertiary); }
 .search-funnel .num { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
 
+
+/* Review controls remain usable in narrow panels and at larger text sizes. */
+.hidden-jobs, .close-matches .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-block: var(--s3); }
+.close-list { grid-template-columns: minmax(0, 1fr); }
+.close-list li { flex-wrap: wrap; overflow-wrap: anywhere; }
+.close-list li > div { min-width: 0; flex: 1 1 22rem; }
+.close-list .job-title { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.close-list .is-selected { border-inline-start: 3px solid var(--accent); padding-inline-start: var(--s3); }

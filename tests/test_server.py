@@ -1,6 +1,7 @@
 """The desktop app's local server: its guard, what it reads, and runs started, watched and
 cancelled through it. Runs against a real server on localhost with fake job boards."""
 import csv
+import datetime as dt
 import gc
 import re
 import os
@@ -696,7 +697,6 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
 
 def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
     """A skipped ServiceNow-style role stays out of the queue, and does not pull a sent company back to To write."""
-    import datetime as dt
 
     from jobwatcher import outreach_app
     jobs = {
@@ -1096,7 +1096,6 @@ def test_new_files_on_disk_ask_for_a_restart(client, monkeypatch):
 def test_new_companies_a_day_fill_in_from_the_log():
     """The Finding companies chart: one row a day for 30 days, from the search history, and from the
     log for runs made before history was kept."""
-    import datetime as dt
     from jobwatcher.server import search_days
     log = ("2026-11-24 17:06  Web search (serper, past day): 6 queries, 23 used in 2026-11 of 1000 allowed. "
            "6 job boards in the results, 4 new companies added, 0 listed companies given a board.\n"

@@ -158,7 +158,7 @@ Open **Pathfinder** from `~/Applications` on macOS or the app menu on Linux. You
 > [!TIP]
 > Too many matches or too few? Adjust **Search setup**, then choose **Re-filter saved postings** in the run menu to try the new rules without another scan.
 
-Scheduled scans run while Pathfinder is running. Closing the window quits by default. With the Windows tray option enabled and available, scans continue until you choose **Quit** from the tray.
+Scheduled scans run while Pathfinder is running. Closing the window quits by default. With **Keep running after closing** on, Pathfinder stays in the Windows tray or the macOS menu bar and scans continue until you choose **Quit** from that icon.
 
 ## Local data and privacy
 

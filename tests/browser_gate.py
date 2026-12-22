@@ -637,7 +637,8 @@ def test_settings_load_keeps_skills_quiet_and_unsaved_work(apps, pages):
     expect(typescript).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("region", name="Unsaved changes")).to_have_count(0)
 
-    folder = app.api("meta").json()["folder"]
+    # The page shortens your home folder to ~, which is where Windows keeps its temporary folders.
+    folder = re.sub(r"^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\Users\\[^\\]+)", "~", app.api("meta").json()["folder"])
     opener = page.get_by_role("button", name="Open folder")
     expect(opener).to_have_attribute("title", folder)
     expect(page.get_by_text(folder, exact=False)).to_have_count(0)
@@ -1487,6 +1488,7 @@ def test_search_setup_puts_needed_choices_first(apps, pages):
     app.open(page)
     _nav(page, "Search setup").click()
     forms = page.locator(".settings-forms")
+    expect(forms.locator("#sec-resume")).to_be_visible()
     headings = forms.locator(":scope > section > h2").all_inner_texts()
     assert [h.split("\n")[0].replace("Needed", "").replace("Optional", "").strip() for h in headings[:3]] == [
         "What you are looking for", "Where you can work", "Your resume and skills"], headings
@@ -1719,6 +1721,13 @@ def test_settings_deep_links_open_their_section(apps, pages):
     page.evaluate("h => { location.hash = h }", "#/settings?section=sec-alerts")  # a section alone finds its category
     expect(nav.get_by_role("link", name=re.compile("^Runs and alerts"))).to_have_attribute("aria-current", "page")
     expect(page.locator("#sec-alerts")).to_be_focused()
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=runs&section=sec-advanced")
+    expect(page.locator("#sec-advanced")).to_be_focused()
+    expect(nav.get_by_role("button", name="Posting storage")).to_be_visible()
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=advanced")  # the settings file keeps its own category
+    expect(page.locator("#sec-settings-file")).to_be_visible()
+    page.evaluate("h => { location.hash = h }", "#/settings?section=sec-alerts")
+    expect(page.locator("#sec-alerts")).to_be_focused()
     page.evaluate("h => { location.hash = h }", "#/setup?section=order-extras")  # a closed group opens
     expect(page.locator("#order-extras")).to_have_attribute("open", "")
     expect(page.locator("#order-extras > summary")).to_be_focused()
@@ -1796,6 +1805,7 @@ def test_applications_next_date_order_and_board_batches(apps, pages):
     _nav(page, "Applications").click()
     _apps_tab(page, "List").click()
     page.get_by_role("button", name="Next date").click()
+    expect(page.locator("table.data tbody tr[tabindex] button.job-title").first).to_have_text("Fixture application 07")
     titles = page.locator("table.data tbody tr[tabindex] button.job-title").all_inner_texts()
     assert titles[:4] == ["Fixture application 07", "Fixture application 03", "Fixture application 05", "Fixture application 09"], titles[:6]
     groups = page.locator("table.data tbody tr.group-row, table.data tbody tr[class*='group']").all_inner_texts()
@@ -1986,6 +1996,26 @@ _TARGETS_JS = r"""() => {
 }"""
 
 
+def _settled(page, timeout=15000):
+    """The screen at the address has rendered and stopped moving: its heading is there, nothing is loading, no
+    animation or transition is running, and the layout held still for two frames. A fixed sleep measured a screen
+    that a busy computer had not finished drawing."""
+    page.wait_for_function("""() => {
+      const main = document.querySelector('#main-content .page');
+      if (!main || !main.querySelector('h1')) return false;
+      if (document.querySelector('.loading, .skeleton, [aria-busy="true"]')) return false;
+      return document.getAnimations().every(a => a.playState !== 'running');
+    }""", timeout=timeout)
+    page.evaluate("""() => new Promise(done => {
+      const shot = () => [...document.querySelectorAll('button, a[href], input, select, summary')]
+        .map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }).join('|');
+      let last = shot(), same = 0;
+      const tick = () => { const now = shot(); same = now === last ? same + 1 : 0; last = now;
+        if (same >= 2) done(); else requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    })""")
+
+
 def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pages):
     """B4: WCAG 2.5.8 audit of every visible pointer target on the busiest screens, wide and narrow. A target under
     24 by 24 px passes only when it is inline in text or a 24 px circle on it touches no other target."""
@@ -1997,7 +2027,7 @@ def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pa
         for h in ("#/jobs", "#/setup", "#/settings?tab=connections", "#/settings?tab=runs",
                   "#/applications?view=list", "#/applications?view=board", "#/companies"):
             page.evaluate("h => { location.hash = h }", h)
-            page.wait_for_timeout(700)
+            _settled(page)  # measure the finished screen, not one still loading or mid-transition
             res = page.evaluate(_TARGETS_JS)
             assert res["total"] > 5, (size, h)
             assert not res["fail"], (size, h, res["fail"][:5])
@@ -2270,12 +2300,80 @@ def test_close_matches_load_with_the_table_skeleton(apps, pages):
     app = apps()
     page = pages(app, (1340, 880))
     held = []
-    page.route("**/api/close-matches", lambda r: held.append(r), times=1)
+    page.route("**/api/review-inventory?*", lambda r: held.append(r), times=1)
     app.open(page)
     _tab(page, "Close matches").click()
     expect(page.locator(".loading").get_by_role("status")).to_contain_text("Loading close matches")
     held[0].continue_()
     expect(page.locator(".loading")).to_have_count(0)
+
+
+def test_close_matches_groups_keep_undo_and_say_what_is_unsorted(apps, pages):
+    """Each group shows only its own jobs, a job you dismissed can be brought back, and one your settings rule out can't be added."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    base = {"company": "Fixture Co", "url": "https://example.test/j", "locations": ["Toronto"], "provider": "greenhouse",
+            "posted": None, "first_seen": "2026-12-20T12:00:00Z", "older": False, "missing": [], "confidence": "", "action": "", "score": None}
+    jobs = {"review": [dict(base, key="near", title="Near miss", outcome="review", hard=False, skipped=False, reasons=[{"code": "skills", "text": "Lists 1 of your skills"}])],
+            "excluded": [dict(base, key="gone", title="Dismissed job", outcome="excluded", hard=True, skipped=True, reasons=[]),
+                         dict(base, key="hard", title="Ruled out job", outcome="excluded", hard=True, skipped=False, reasons=[{"code": "title", "text": "Title is excluded"}])]}
+    left, sent = {"n": 1200}, []
+
+    def inventory(route):
+        group = re.search(r"outcome=(\w+)", route.request.url)[1]
+        rows = jobs.get(group, [])
+        route.fulfill(json={"jobs": rows, "total": len(rows), "total_open": 1203, "unchecked": left["n"], "hidden_disabled": 0, "hidden_skipped": 1,
+                            "counts": {"review": 1, "excluded": 2, "pending": 0, "eligible": 0, "tracked": 0}, "offset": 0, "next_offset": None})
+
+    def skip(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True})
+    page.route("**/api/review-inventory?*", inventory)
+    page.route("**/api/close-matches/skip", skip)
+    page.route("**/api/description?*", lambda r: r.fulfill(json={"text": "Fictional."}))
+    app.open(page)
+    _tab(page, "Close matches").click()
+    expect(page.get_by_text("1,200 saved postings are still being sorted")).to_be_visible()
+    left["n"] = 0  # it asks again by itself until everything is sorted
+    expect(page.get_by_text("still being sorted")).to_have_count(0, timeout=8000)
+    expect(page.get_by_role("button", name="Near miss")).to_be_visible()
+    page.get_by_role("button", name="Excluded (2)").click()
+    expect(page.get_by_role("button", name="Near miss")).to_have_count(0)
+    page.get_by_role("button", name="Ruled out job").click()
+    expect(page.get_by_text("Title is excluded").last).to_be_visible()
+    expect(page.get_by_role("button", name="Add to To review")).to_have_count(0)
+    expect(page.get_by_role("button", name="Bring it back")).to_have_count(0)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Dismissed job").click()
+    page.get_by_role("button", name="Bring it back").click()
+    expect(page.get_by_text("Brought back.")).to_be_visible()
+    assert sent == [{"key": "gone", "undo": True}]
+
+
+def test_possible_careers_sites_are_only_read_after_you_add_one(apps, pages):
+    app = apps()
+    page = pages(app, (1340, 880))
+    waiting, sent = [{"url": f"https://{h}.example.test/", "host": f"{h}.example.test", "seen": "2026-12-20T12:00:00Z"} for h in ("one", "two")], []
+
+    def act(route):
+        sent.append((route.request.url.rsplit("/api/", 1)[1], route.request.post_data_json))
+        waiting.pop(0)
+        route.fulfill(json={"ok": True, "message": "Added One."} if "companies" in route.request.url else {"ok": True})
+    page.route("**/api/site-candidates", lambda r: r.fulfill(json={"total": len(waiting), "sites": waiting}))
+    page.route("**/api/site-candidates/dismiss", act)
+    page.route("**/api/companies/add", act)
+    app.open(page)
+    _nav(page, "Companies").click()
+    _companies_tab(page, "Find more").click()
+    group = page.locator("details.possible-sites")
+    expect(group.locator("summary")).to_contain_text("2")
+    group.locator("summary").click()
+    group.get_by_role("button", name="Add one.example.test").click()
+    expect(group.locator("summary")).to_contain_text("1")
+    group.get_by_role("button", name="Dismiss two.example.test").click()
+    expect(group).to_have_count(0)
+    assert sent == [("companies/add", {"link": "https://one.example.test/"}),
+                    ("site-candidates/dismiss", {"url": "https://two.example.test/"})]
 
 
 def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages):
@@ -2292,6 +2390,29 @@ def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages
     note.get_by_role("button", name="Try again").click()
     expect(note).to_have_count(0)
     expect(page.locator("table.data tbody tr").first).to_be_visible()
+
+
+def test_a_posting_that_left_its_list_says_not_confirmed(apps, pages):
+    """S02: open, but its careers site's list no longer shows it and nothing proves it closed: the row and the details
+    say "Not confirmed" instead of "Still open"."""
+    app = apps()
+    page = pages(app, (1340, 880))
+
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        for j in rows:
+            if j.get("title") == TITLE:
+                j["availability"] = "unknown"
+        route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+    app.open(page)
+    row = page.locator("table.data tbody tr", has_text=TITLE).first
+    expect(row.locator(".row-state")).to_have_text("Not confirmed")
+    row.click()
+    page.locator("#job-details").get_by_text("More details").click()
+    expect(page.locator("#job-details")).to_contain_text("Not confirmed: the last read couldn't show it is still listed")
 
 
 # ------------------------------------------------------------------ colour roles, rendered, in every theme
