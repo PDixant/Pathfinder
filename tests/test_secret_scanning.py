@@ -1,4 +1,4 @@
-"""Secret scanning stays strict: .gitleaksignore dismisses only two exact historical findings, and Gitleaks still
+"""Secret scanning stays strict: the reviewed fingerprint list dismisses only two exact historical findings, and Gitleaks still
 catches realistic credentials added anywhere else, including in the same file, rule and line numbers.
 
 The credentials below are generated when the test runs and live only in a throwaway Git repository, so nothing
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-IGNORE = ROOT / ".gitleaksignore"
+IGNORE = ROOT / ".github" / "gitleaks-fingerprints.txt"
 DISMISSED = {
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:97",
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:99",
@@ -61,10 +61,10 @@ def fake(alphabet, n):
     return "".join(secrets.choice(alphabet) for _ in range(n))
 
 
-def scan(binary, repo, tmp_path):
+def scan(binary, repo, tmp_path, *, ignore=None):
     report = tmp_path / "report.json"
-    # The ignore file is read from the scanned repository only (Gitleaks' default is the working folder).
-    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(repo), "--redact",
+    # Use the reviewed file explicitly, or the scanned repository only for the no-dismissals control.
+    done = subprocess.run([binary, "detect", "--source", str(repo), "--gitleaks-ignore-path", str(ignore if ignore is not None else repo), "--redact",
                            "--no-banner", "--exit-code", "2", "--report-format", "json", "--report-path", str(report)],
                           capture_output=True, text=True, timeout=300, cwd=repo)
     return done.returncode, json.loads(report.read_text(encoding="utf-8") or "[]")
@@ -81,7 +81,8 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
     git(repo, "init", "-q")
     git(repo, "config", "user.email", "test@example.invalid")
     git(repo, "config", "user.name", "test")
-    shutil.copy2(IGNORE, repo / ".gitleaksignore")  # the repository's real dismissals apply
+    ignore = repo / "gitleaks-fingerprints.txt"
+    shutil.copy2(IGNORE, ignore)  # the same reviewed dismissals apply
     alnum = string.ascii_letters + string.digits
     # Same file, rule and line numbers as the dismissed findings, in a different commit: still reported.
     lines = [f"# line {i}" for i in range(1, 97)]
@@ -95,7 +96,7 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
         f'hunter_api_key = "{fake("0123456789abcdef", 40)}"\n', encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "planted test credentials")
-    code, findings = scan(binary, repo, tmp_path)
+    code, findings = scan(binary, repo, tmp_path, ignore=ignore)
     assert code == 2, "gitleaks must fail the scan"
     found = {(f["File"], f["RuleID"], f["StartLine"]) for f in findings}
     assert ("tests/test_phase5.py", "generic-api-key", 97) in found
@@ -110,7 +111,7 @@ def test_this_repository_history_is_clean_with_only_the_two_dismissals(tmp_path)
                              capture_output=True, text=True)
     if shallow.stdout.strip() != "false":
         pytest.skip("needs the full history (fetch-depth: 0)")
-    code, findings = scan(binary, ROOT, tmp_path)
+    code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE)
     assert code == 0 and findings == []
     # Without the dismissals (a shared clone with no .gitleaksignore) the same scan reports exactly those two
     # findings and nothing else.
