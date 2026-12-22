@@ -127,8 +127,11 @@ OLD_APP = r"""
 import json, os, sys, time
 root, data, candidate, kind_wanted, report = sys.argv[1:6]
 sys.path.insert(0, root)
-import pystray  # noqa: F401  what v1.10.0's tray loads
-import PIL.Image  # noqa: F401
+import PIL.Image  # noqa: F401  what v1.10.0's tray loads
+try:
+    import pystray  # noqa: F401  (needs a display on Linux)
+except Exception:
+    pass
 import jobwatcher
 from jobwatcher import updates, desktop
 from jobwatcher.store import PostingStore
@@ -249,7 +252,8 @@ def main():
         return finish(args.report, checks, facts)
     old_info = json.loads(old_report.read_text(encoding="utf-8"))
     facts["old_app"] = {k: old_info[k] for k in ("pil_loaded", "pystray_loaded", "result")}
-    check("the old process had Pillow and pystray loaded", old_info["pil_loaded"] and old_info["pystray_loaded"])
+    check("the old process had Pillow (and on Windows and macOS pystray) loaded",
+          old_info["pil_loaded"] and (old_info["pystray_loaded"] or sys.platform.startswith("linux")))
 
     state = wait_for(lambda: state_of(root), 1800, step=2)
     facts["maintenance"] = state
