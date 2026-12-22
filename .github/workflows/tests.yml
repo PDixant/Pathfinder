@@ -399,6 +399,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          # main's own copy, once it has one, so a pull request cannot soften the guard it is judged by.
           git show "$BASE:.github/scripts/keep_beta_out.py" > "$RUNNER_TEMP/keep_beta_out.py" || cp .github/scripts/keep_beta_out.py "$RUNNER_TEMP/"
           python3 "$RUNNER_TEMP/keep_beta_out.py" "$BASE" "$HEAD"
 
@@ -410,14 +411,26 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Every job passed, or was not needed for this change
+      - name: Every job that this change needs has passed
         env:
           NEEDS: ${{ toJSON(needs) }}
         shell: python
         run: |
           import json, os, sys
-          results = {name: job["result"] for name, job in json.loads(os.environ["NEEDS"]).items()}
-          always = {"changes", "secrets", "dependencies", "beta-stays-out"}
-          bad = {name: result for name, result in results.items() if result != "success" and (result != "skipped" or name in always)}
-          print("\n".join(f"{result:10} {name}" for name, result in results.items()))
-          sys.exit(f"Not passed: {', '.join(bad)}" if bad or not always <= results.keys() else 0)
+          needs = json.loads(os.environ["NEEDS"])
+          results = {name: job["result"] for name, job in needs.items()}
+          # When each job runs: always, or when `changes` says so. A skipped job is fine only if `changes` said it is not needed.
+          runs_when = {"changes": None, "secrets": None, "dependencies": None, "beta-stays-out": None,
+                       "test": "python", "tray-native": "python", "upgrade-from-published": "python",
+                       "frontend": "frontend", "browser": "browser", "source-install": "install"}
+          said = needs.get("changes", {}).get("outputs", {})
+          problems = [f"{name} is not known to this gate" for name in results.keys() - runs_when.keys()]
+          for name, key in runs_when.items():
+              result = results.get(name, "missing")
+              unneeded = key is not None and said.get(key) == "false"
+              print(f"{result:10} {name}{' (not needed)' if unneeded else ''}")
+              if not (result == "success" or (result == "skipped" and unneeded)):
+                  problems.append(f"{name}: {result}")
+          if not any(said.get(key) == "true" for key in ("python", "frontend", "browser", "install")):
+              problems.append("nothing was chosen to run")
+          sys.exit("Not passed. " + "; ".join(problems) if problems else 0)

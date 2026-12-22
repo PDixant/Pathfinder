@@ -33,9 +33,9 @@ class World:
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.hub)], check=True)
         subprocess.run(["git", "clone", "-q", str(self.hub), str(self.dev)], check=True, capture_output=True)
         self.identity(self.dev)
-        self.commit("main", {"app.py": "one\ntwo\nthree\n", "shared.py": "x\n"})
+        self.commit("main", {"app.py": "one\ntwo\nthree\n", "shared.py": "x\n", ".github/workflows/tests.yml": "name: tests\n"})
         git(self.dev, "push", "-q", "origin", "main:prod-beta")
-        self.pulls, self.issues, self.dispatched, self.calls, self.checks_start, self.during = [], [], [], [], True, None
+        self.pulls, self.issues, self.dispatched, self.calls, self.checks_start, self.during, self.started = [], [], [], [], True, None, []
         self.sync = load("sync_prod_beta")
         monkeypatch.setenv("GITHUB_REPOSITORY", "PDixant/Pathfinder")
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -52,6 +52,7 @@ class World:
         known = git(self.dev, "ls-remote", "--heads", "origin", branch)
         git(self.dev, "checkout", "-q", "-B", branch, *([start or f"origin/{branch}"] if known or start else []))
         for name, text in files.items():
+            (self.dev / name).parent.mkdir(parents=True, exist_ok=True)
             (self.dev / name).write_text(text)
         git(self.dev, "add", "-A"), git(self.dev, "commit", "-qm", message)
         git(self.dev, "push", "-q", "origin", branch)
@@ -102,6 +103,7 @@ class World:
             self.issues[int(path.split("/")[1]) - 1].update(body)
         if path.endswith("/dispatches"):
             self.dispatched.append((body["ref"], self.head(body["ref"])))
+            self.started.append(path.split("/")[2])
         if "/runs?" in path:
             sha = path.split("head_sha=")[1]
             return {"workflow_runs": [{"html_url": "https://example.invalid/run"}] if self.checks_start and any(s == sha for _, s in self.dispatched) else []}
@@ -210,6 +212,20 @@ def test_missing_checks_are_a_failure_not_a_pass(world):
         world.run()
 
 
+def test_every_set_of_checks_that_beta_has_is_started(world):
+    world.commit("prod-beta", {".github/workflows/extension.yml": "name: extension\n"})
+    world.commit("main", {"shared.py": "2\n"})
+    world.run()
+    assert world.started == ["tests.yml", "extension.yml"]
+
+
+def test_a_branch_without_checks_is_a_failure(world):
+    git(world.dev, "checkout", "-q", "main"), git(world.dev, "rm", "-q", ".github/workflows/tests.yml"), git(world.dev, "commit", "-qm", "gone")
+    git(world.dev, "push", "-q", "origin", "main")
+    with pytest.raises(world.sync.Stop, match="nothing would be checked"):
+        world.run()
+
+
 def test_a_missing_branch_is_explained(world):
     git(world.hub, "update-ref", "-d", "refs/heads/prod-beta")
     with pytest.raises(world.sync.Stop, match="prod-beta does not exist"):
@@ -236,6 +252,7 @@ def test_a_conflict_in_the_built_interface_says_to_rebuild_it(world):
 def guard(world, head, base="main"):
     git(world.dev, "fetch", "-q", "origin")
     world.monkeypatch.chdir(world.dev)
+    git(world.dev, "fetch", "-q", "--prune", "origin")
     return load("keep_beta_out").check(git(world.hub, "rev-parse", base), git(world.hub, "rev-parse", head))
 
 
@@ -265,7 +282,89 @@ def test_a_branch_made_from_beta_is_refused(world):
 def test_a_copied_beta_file_is_refused_even_without_its_commit(world):
     world.commit("prod-beta", {"beta_only.py": "beta\n"})
     world.commit("fix/copy", {"beta_only.py": "beta, copied by hand\n"}, start="origin/main")
-    assert guard(world, "fix/copy") == ["file(s) that exist only on prod-beta: beta_only.py"]
+    assert guard(world, "fix/copy") == ["file(s) that exist only on the beta branches: beta_only.py"]
+
+
+CODE = "".join(f"value_number_{n} = compute_the_total_for(customer={n})\n" for n in range(4))
+
+
+def test_beta_code_copied_into_a_file_both_have_is_refused(world):
+    world.commit("prod-beta", {"app.py": "one\ntwo\nthree\n" + CODE})
+    world.commit("fix/copied", {"app.py": "one\ntwo\nthree\n# mine\n" + CODE}, start="origin/main")
+    assert ["Shared-with-beta" in p for p in guard(world, "fix/copied")] == [True]
+    world.commit("fix/both", {"app.py": "one\ntwo\nthree\n" + CODE}, "Fix the totals\n\nShared-with-beta: the normal app has the same bug", start="origin/main")
+    assert guard(world, "fix/both") == [], "said on purpose, in the commit"
+
+
+def test_a_cherry_pick_is_refused_too(world):
+    picked = world.commit("prod-beta", {"app.py": "one\ntwo\nthree\n" + CODE})
+    git(world.dev, "checkout", "-q", "-B", "fix/picked", "origin/main"), git(world.dev, "cherry-pick", picked), git(world.dev, "push", "-q", "origin", "fix/picked")
+    assert guard(world, "fix/picked")
+
+
+def test_commercial_branches_that_are_not_merged_yet_count_as_well(world):
+    world.commit("commercial/open", {"unmerged.py": "beta\n"}, start="origin/prod-beta")
+    world.commit("fix/from-open", {"x.py": "x\n"}, start="origin/commercial/open")
+    world.commit("fix/copy-open", {"unmerged.py": "copied\n"}, start="origin/main")
+    assert len(guard(world, "fix/from-open")) == 2 and guard(world, "fix/copy-open")
+
+
+def test_a_few_equal_lines_are_a_coincidence(world):
+    world.commit("prod-beta", {"app.py": "one\ntwo\nthree\n" + CODE})
+    world.commit("fix/chance", {"app.py": "one\ntwo\nthree\n" + "".join(CODE.splitlines(True)[:2])}, start="origin/main")
+    assert guard(world, "fix/chance") == []
+
+
+def test_a_file_removed_from_main_is_not_beta_work(world):
+    world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    git(world.dev, "checkout", "-q", "main"), git(world.dev, "rm", "-q", "shared.py"), git(world.dev, "commit", "-qm", "gone"), git(world.dev, "push", "-q", "origin", "main")
+    world.commit("fix/back", {"shared.py": "back\n"}, start="origin/main")
+    assert guard(world, "fix/back") == []
+
+
+# ---------------------------------------------------------------- the judge that a pull request cannot change
+def judged(run=None, check=None, gate=(), beta=(), pull="a"):
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        gate_script = load("trusted_gate")
+    finally:
+        sys.path.remove(str(SCRIPTS))
+    run = {"head_sha": "a", "path": ".github/workflows/tests.yml", "conclusion": "success", "check_suite_id": 7, **(run or {})}
+    good = {"name": "all-checks", "conclusion": "success", "app": {"slug": "github-actions"}, "check_suite": {"id": 7}}
+    checks = [good] if check is None else [{**good, **c} for c in check]
+    out = gate_script.verdict(run, {"head": {"sha": pull}}, checks, list(gate), list(beta))
+    return out and out[0]
+
+
+def test_the_judge():
+    assert judged() == "success"
+    assert judged(pull="b") is None, "an older commit is not judged"
+    assert judged(run={"conclusion": "cancelled"}) == judged(run={"conclusion": "failure"}) == judged(run={"conclusion": None}) == "failure"
+    assert judged(run={"path": ".github/workflows/fake.yml"}) == "failure", "another workflow with the same name"
+    assert judged(check=[]) == "failure", "all-checks never ran"
+    assert judged(check=[{"conclusion": "skipped"}]) == "failure"
+    assert judged(check=[{"check_suite": {"id": 8}}]) == "failure", "a check from another run"
+    assert judged(check=[{"app": {"slug": "someone-else"}}]) == "failure"
+    assert judged(gate=[".github/workflows/tests.yml"]) == judged(beta=["x"]) == "failure"
+
+
+def test_a_change_to_the_checks_is_noticed_and_a_sync_is_not(world, monkeypatch):
+    sys.path.insert(0, str(SCRIPTS))
+    gate_script = load("trusted_gate")
+    sys.path.remove(str(SCRIPTS))
+    monkeypatch.chdir(world.dev)
+    world.commit("prod-beta", {".github/workflows/tests.yml": "name: tests\n# beta\n"})
+    world.commit("fix/plain", {"x.py": "x\n"}, start="origin/main")
+    world.commit("fix/sneaky", {".github/workflows/tests.yml": "name: tests\n# always green\n"}, start="origin/main")
+    world.commit("fix/gone", {"y.py": "y\n"}, start="origin/main")
+    git(world.dev, "rm", "-q", ".github/workflows/tests.yml"), git(world.dev, "commit", "-qm", "no tests"), git(world.dev, "push", "-q", "origin", "fix/gone")
+    look = lambda head, base="main": gate_script.changed_gate(f"origin/{head}", f"origin/{base}", "origin/main")  # noqa: E731
+    assert look("fix/plain") == [] and look("fix/sneaky") == look("fix/gone") == [".github/workflows/tests.yml"]
+    world.commit("main", {".github/workflows/tests.yml": "name: tests\n# better\n"})
+    git(world.dev, "fetch", "-q", "origin"), git(world.dev, "checkout", "-q", "-B", "sync/x", "origin/prod-beta")
+    subprocess.run(["git", "-C", str(world.dev), "merge", "-q", "-X", "theirs", "-m", "sync", "origin/main"], check=True, capture_output=True)
+    git(world.dev, "checkout", "-q", "origin/main", "--", ".github/workflows/tests.yml"), git(world.dev, "commit", "-q", "--amend", "--no-edit"), git(world.dev, "push", "-q", "origin", "sync/x")
+    assert look("sync/x", "prod-beta") == [], "main's reviewed version arriving on beta"
 
 
 def test_ordinary_work_passes_after_many_syncs(world):
@@ -296,6 +395,12 @@ def test_no_installer_is_built_from_prod_beta():
     assert "pull_request:\n    branches: [main]" in text and "if: github.ref_name != 'prod-beta'" in text
 
 
+def test_the_judge_runs_from_main_with_few_rights():
+    text = workflow("trusted-gate.yml")
+    assert "workflow_run:" in text and "\npermissions: {}\n" in text and "ref: main" in text and "contents: read" in text
+    assert "head_sha" not in text and "head_ref" not in text and "secrets." not in text
+
+
 def test_the_sync_can_only_go_one_way():
     sync, script = workflow("sync-prod-beta.yml"), (SCRIPTS / "sync_prod_beta.py").read_text(encoding="utf-8")
     assert "github.ref == 'refs/heads/main'" in sync and "cancel-in-progress: false" in sync and "\npermissions: {}\n" in sync
@@ -306,7 +411,7 @@ def test_the_sync_can_only_go_one_way():
 
 def test_actions_are_pinned():
     for path in WORKFLOWS.glob("*.yml"):
-        for use in re.findall(r"uses: (\S+)", path.read_text(encoding="utf-8")):
+        for use in re.findall(r"\buses: (\S+)", path.read_text(encoding="utf-8")):
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", use), (path.name, use)
 
 

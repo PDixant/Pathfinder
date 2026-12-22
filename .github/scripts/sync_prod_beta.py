@@ -17,7 +17,7 @@ import time
 SOURCE, TARGET = "main", "prod-beta"
 BRANCH = "sync/main-to-prod-beta-auto"
 ISSUE_TITLE = "main does not merge cleanly into prod-beta"
-CHECKS = "tests.yml"
+CHECKS = ("tests.yml", "extension.yml")  # whichever of these prod-beta has
 BUILT = "jobwatcher/ui_dist/"  # made from ui/, so a conflict there is rebuilt, not edited
 TRIES = 3
 
@@ -116,14 +116,22 @@ def close_conflict():
 
 def start_checks(sha, wait=90):
     """Pull requests made with the built-in token do not start checks by themselves. Ask for them, then make sure they are there."""
-    gh("POST", f"actions/workflows/{CHECKS}/dispatches", {"ref": BRANCH, "inputs": {"full": "true"}})
-    end = time.monotonic() + wait
-    while time.monotonic() < end:
-        runs = gh("GET", f"actions/workflows/{CHECKS}/runs?event=workflow_dispatch&head_sha={sha}")["workflow_runs"]
-        if runs:
-            return runs[0]["html_url"]
-        time.sleep(3)
-    raise Stop("The checks did not start. The pull request must not be merged on missing checks.")
+    there = [c for c in CHECKS if git("cat-file", "-e", f"{sha}:.github/workflows/{c}", check=False).returncode == 0]
+    if CHECKS[0] not in there:
+        raise Stop(f"The merged branch has no {CHECKS[0]}, so nothing would be checked.")
+    urls = []
+    for name in there:
+        gh("POST", f"actions/workflows/{name}/dispatches", {"ref": BRANCH, **({"inputs": {"full": "true"}} if name == CHECKS[0] else {})})
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            runs = gh("GET", f"actions/workflows/{name}/runs?event=workflow_dispatch&head_sha={sha}")["workflow_runs"]
+            if runs:
+                urls.append(runs[0]["html_url"])
+                break
+            time.sleep(3)
+        else:
+            raise Stop(f"The checks in {name} did not start. The pull request must not be merged on missing checks.")
+    return " ".join(urls)
 
 
 def note(text):
