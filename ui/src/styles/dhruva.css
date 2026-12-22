@@ -1,0 +1,63 @@
+/* ================================================================ Dhruva
+   Dixant Patel's third design language (docs/design/dhruva). Dhruva (ध्रुव) is Sanskrit for fixed, steady, and
+   the pole star: the one point that stays put while everything else turns. The language follows from that:
+   geometry, type and motion are identical by day and by night, and only the light changes.
+   Light is Prabhāta (daybreak): camphor-clear stone, green-black ink and one emerald light.
+   Dark is Niśā (night): deep mineral green, moonstone text, the same emerald, brighter.
+   Emerald is the light (primary action, selection, the active line). Bronze is for attention only: the
+   keyboard focus ring. Status colours are their own hues and never borrow either.
+   Every pair below is checked by tests/browser_gate.py; the source of truth is
+   docs/design/dhruva/tokens/dhruva.tokens.json. Pathfinder is the first implementation, not the definition. */
+
+:root[data-paint-choice="dhruva"] {
+  --font-display: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", ui-monospace, monospace;
+  --display-weight: 600; --display-tracking: -0.015em;
+  /* fixed geometry: the same in both themes */
+  --r-xs: 2px; --r-s: 6px; --r-m: 10px; --r-l: 16px;
+  /* fixed motion: settles like a needle finding north, never bounces */
+  --launch: cubic-bezier(0.3, 0.7, 0.2, 1); --glide: cubic-bezier(0.3, 0.7, 0.2, 1); --brake: cubic-bezier(0.5, 0, 0.9, 0.6);
+  --instant: 90ms; --quick: 160ms; --base: 260ms; --considered: 380ms; --grand: 520ms;
+}
+
+/* Prabhāta, light */
+:root[data-paint-choice="dhruva"]:not([data-theme="dark"]) {
+  --canvas: #F3F5F2; --surface: #FCFDFB; --surface-raised: #FFFFFF; --surface-sunken: #E8ECE8; --surface-highlight: #DCEBE3;
+  --text: #13201A; --text-secondary: #3A4842; --text-tertiary: #53615A; --text-disabled: #A2ACA7;
+  --line-hair: #D3DBD6; --line-strong: #77857E; --line-character: #13201A; --steel: #B4BFB9;
+  --paint: #0B6E4F; --on-paint: #FFFFFF; --paint-text: #0B6E4F; --paint-soft: #E3EFE8; --light: #0B6E4F; --brand-jewel: #0B6E4F;
+  --positive: #3F6B12; --negative: #B3261E; --caution: #C99A16; --caution-text: #6E5A00; --info: #2C5C85;
+  --scrim: rgba(19, 32, 26, 0.44); --edge: none;
+  --e2: 0 1px 0 rgba(19, 32, 26, 0.04), 0 10px 28px -18px rgba(19, 32, 26, 0.28);
+  --e3: 0 28px 64px -28px rgba(19, 32, 26, 0.36);
+  --bronze: #8F4F2E;
+}
+
+/* Niśā, dark */
+:root[data-paint-choice="dhruva"][data-theme="dark"] {
+  --canvas: #0B110F; --surface: #111A17; --surface-raised: #17221E; --surface-sunken: #070C0A; --surface-highlight: #1C2D26;
+  --text: #E3ECE7; --text-secondary: #A7B6AF; --text-tertiary: #8C9B94; --text-disabled: #4C5852;
+  --line-hair: #22302A; --line-strong: #6B7E75; --line-character: #E3ECE7; --steel: #4E5D56;
+  --paint: #5CCB9F; --on-paint: #06120D; --paint-text: #5CCB9F; --paint-soft: #12271F; --light: #5CCB9F; --brand-jewel: #5CCB9F;
+  --positive: #A3D67A; --negative: #F08A80; --caution: #E8C84E; --caution-text: #E8C84E; --info: #8FB8DF;
+  --scrim: rgba(0, 0, 0, 0.62); --edge: inset 0 1px 0 rgba(227, 236, 231, 0.06);
+  --e2: inset 0 1px 0 rgba(227, 236, 231, 0.06), 0 0 0 1px #22302A, 0 12px 32px -16px rgba(0, 0, 0, 0.6);
+  --e3: inset 0 1px 0 rgba(227, 236, 231, 0.08), 0 0 0 1px #2B3B34, 0 32px 72px -24px rgba(0, 0, 0, 0.7);
+  --bronze: #C18E62;
+}
+
+/* roles: Dhruva's own decisions on the shared contract (docs/design-system/token-contract.md) */
+:root[data-paint-choice="dhruva"] {
+  --action: var(--paint); --on-action: var(--on-paint);   /* the light is the primary action */
+  --selected-line: var(--light);                          /* a selection points north: an emerald line */
+  --control-on: var(--paint); --on-control-on: var(--on-paint);
+  --focus: var(--bronze);                                 /* attention is metal, not light */
+  --hover-bg: color-mix(in srgb, var(--light) 7%, transparent);
+  --pressed-bg: color-mix(in srgb, var(--light) 12%, transparent);
+}
+:root[data-paint-choice="dhruva"]:not([data-theme="dark"]) { --negative-fill: #B3261E; --on-negative-fill: #FFFFFF; }
+:root[data-paint-choice="dhruva"][data-theme="dark"] { --negative-fill: #E5675C; --on-negative-fill: #06120D; }
+
+.theme-preview.is-dhruva { --pv-canvas: #F3F5F2; --pv-surface: #FCFDFB; --pv-light: #0B6E4F; }
+:where([data-theme="dark"]) .theme-preview.is-dhruva { --pv-canvas: #0B110F; --pv-surface: #17221E; --pv-light: #5CCB9F; }

@@ -201,7 +201,7 @@
   --warning-foreground: var(--caution-text);
   --info-foreground: var(--info);
   --input: var(--line-strong);
-  --ring: var(--light);
+  --ring: var(--focus);
   --radius: var(--r-m);
   --font-heading: var(--font-display);
   --sidebar: var(--canvas);

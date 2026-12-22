@@ -37,7 +37,7 @@
 
 /* Companies (08 §8): health first, and the recovery panel. */
 .health-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4);
-  margin: 0 0 var(--s6); padding: var(--s4) var(--s5); border-radius: var(--r-m, 8px); background: var(--fill-chip, var(--surface));
+  margin: 0 0 var(--s6); padding: var(--s4) var(--s5); border-radius: var(--r-m, 8px); background: var(--surface);
   font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
 .health-strip strong { font-weight: 500; color: var(--text); }
 .health-strip.has-issues { box-shadow: inset 3px 0 0 var(--negative); }
@@ -49,7 +49,7 @@
 .recover-result ul { margin: var(--s3) 0 0; padding-left: var(--s6); }
 
 /* Search setup (08 Task 8): the draft preview, from postings already read. */
-.draft-preview { margin: 0 0 var(--s6); padding: var(--s5); border-radius: var(--r-m, 8px); background: var(--fill-chip, var(--surface));
+.draft-preview { margin: 0 0 var(--s6); padding: var(--s5); border-radius: var(--r-m, 8px); background: var(--surface);
   font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
 .draft-preview h2 { font: 500 14px/20px var(--font-sans); color: var(--text); margin-bottom: var(--s3); }
 .draft-preview h3 { font: 500 13px/18px var(--font-sans); color: var(--text); margin: var(--s4) 0 var(--s2); }
