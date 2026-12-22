@@ -7,12 +7,12 @@
 <table>
   <tr>
     <td align="center" width="50%"><a href="Kanso-Design-Language.pdf"><img src="cover.png" alt="The cover of Kanso, a design language for calm, crafted software, by Dixant Patel" width="340"></a></td>
-    <td align="center" width="50%"><a href="Sandhya-Design-Language.pdf"><img src="sandhya-cover.png" alt="The cover of Sandhyā, a design language drawn from 288 photographs, by Dixant Patel" width="340"></a></td>
+    <td align="center" width="50%"><a href="Sandhya-Design-Language.pdf"><img src="sandhya-cover.png" alt="The cover of Sandhyā, a design language for quiet, readable software, by Dixant Patel" width="340"></a></td>
     <td align="center" width="33%"><a href="Dhruva-Design-Language.pdf"><img src="dhruva-cover.png" alt="The cover of Dhruva, a design language for steady, exact software, by Dixant Patel" width="340"></a></td>
   </tr>
   <tr>
-    <td align="center"><b><a href="Kanso-Design-Language.pdf">Kanso (PDF, 27 pages)</a></b></td>
-    <td align="center"><b><a href="Sandhya-Design-Language.pdf">Sandhyā (PDF, 20 pages)</a></b></td>
+    <td align="center"><b><a href="Kanso-Design-Language.pdf">Kanso (PDF, 24 pages)</a></b></td>
+    <td align="center"><b><a href="Sandhya-Design-Language.pdf">Sandhyā (PDF, 18 pages)</a></b></td>
     <td align="center"><b><a href="Dhruva-Design-Language.pdf">Dhruva (PDF, 16 pages)</a></b></td>
   </tr>
 </table>
@@ -23,7 +23,7 @@
 
 ## Kanso
 
-Warm paper, black ink and one colour of light. Kanso sets out the feelings, ten principles and fixed values (colour, type, space, shape, motion and components) that every screen is built from, so the whole app looks like one family. Dixant made Kanso for Pathfinder and shares it here under the same MIT license as the code: you're welcome to build with it, and to credit him when you do.
+Warm paper, black ink and one colour of light. Kanso sets out ten principles and fixed values (colour, type, space, shape, motion and components) that every screen is built from, so the whole app looks like one family. Dixant made Kanso for Pathfinder and shares it here under the same MIT license as the code: you're welcome to build with it, and to credit him when you do.
 
 ### How Pathfinder uses it
 
@@ -39,7 +39,7 @@ Warm paper, black ink and one colour of light. Kanso sets out the feelings, ten 
 
 ## Sandhyā
 
-*Sandhyā* (संध्या) is twilight, the joining of day and night. Dixant drew it from 288 of his own photographs: fog, mountains, night skies and small living things. It has four principles (one light in a large quiet; ease before effect; space is the material; the signature is earned) and two themes that are not one look flipped, but two moods.
+*Sandhyā* (संध्या) is twilight, the joining of day and night. It has four principles (one light in a large quiet; ease before effect; space is the material; the signature is earned) and two themes that are not one look flipped, but two moods.
 
 | | Ekānta (एकान्त), light | Sūkṣma (सूक्ष्म), dark |
 |---|---|---|
@@ -127,7 +127,7 @@ Kanso asks that any choice it doesn't cover is listed. These are Pathfinder's:
 And for Sandhyā:
 
 - **Company results** keep Kanso's checked status colours, so the bar stays readable for colour-blind people.
-- **Page spacing** stays Kanso's. Sandhyā's 192 px gaps are made for a photography site, and tables need the room.
+- **Page spacing** stays Kanso's. Sandhyā's 192 px gaps are made for reading pages, and tables need the room.
 - **Sūkṣma's buttons** are square, as its components page draws them. Filter pills stay round.
 - **Captions on tinted grounds** use the secondary text colour, because the tertiary one falls just under 4.5:1 there.
 - **Error text in Sūkṣma** is always the lighter red the PDF gives for text.
@@ -149,4 +149,4 @@ And for Dhruva:
 
 Every value is a CSS custom property at the top of [`ui/src/styles.css`](../../ui/src/styles.css), named after the PDF's tokens (`--canvas`, `--surface`, `--paint`, `--light` and so on). Dark values sit under `:where([data-theme="dark"])`, so they apply when the theme (set from Settings, Appearance, or your computer) is dark, without changing which rule wins. Sandhyā and Utthāna are each one block under "whole themes", on `:root[data-paint-choice="sandhya"]` and `"utthana"`. The shared pieces (icons, the Mesh texture, the jewel dots, tabs with the sliding line) are in [`ui/src/components/bits.tsx`](../../ui/src/components/bits.tsx).
 
-<sub>Kanso design language © 2026 Dixant Patel, under the [MIT license](../../LICENSE). Kanso draws on Wealthsimple, Sanzo Wada's *A Dictionary of Color Combinations* and three cars, as credited on its last page. Those names are trademarks of their owners, referenced only as inspiration; neither Kanso nor Pathfinder is affiliated with or endorsed by any of them. Sandhyā design language © 2026 Dixant Patel, under the same license; none of the photographs it draws on are included here. Utthāna design language © Mridul Sharma, used with permission and not covered by the MIT license. Dhruva design language © 2026 Dixant Patel, under the same license. Instrument Serif, Jost, Geist Mono, Mona Sans, Monaspace Neon, Plus Jakarta Sans and IBM Plex are under the SIL Open Font License.</sub>
+<sub>Kanso design language © 2026 Dixant Patel, under the [MIT license](../../LICENSE). Sandhyā design language © 2026 Dixant Patel, under the same license. Utthāna design language © Mridul Sharma, used with permission and not covered by the MIT license. Dhruva design language © 2026 Dixant Patel, under the same license. Instrument Serif, Jost, Geist Mono, Mona Sans, Monaspace Neon, Plus Jakarta Sans and IBM Plex are under the SIL Open Font License.</sub>
