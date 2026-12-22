@@ -18,6 +18,13 @@ export function useUpdate() {
     staleTime: THREE_HOURS });
 }
 
+/** Ask GitHub now, whatever the three-hour cache says. Updates in Settings shows Checking, then the answer or the failure. */
+export function useCheckForUpdates() {
+  const client = useQueryClient();
+  return () => client.fetchQuery({ queryKey: ["update"], queryFn: () => api<ReviewedInfo>(`${UPDATE}&force=true`), staleTime: 0 })
+    .catch(() => { /* the query keeps the error, and Updates shows it */ });
+}
+
 /** Install the update; the app closes and opens again on the new version (and, with thenRun,
  *  starts that run as soon as it's open). */
 export function useApplyUpdate() {

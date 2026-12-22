@@ -1,19 +1,21 @@
 import type { Summary } from "./api";
 import type { Screen } from "./router";
 
-/** Sidebar and crumb labels. The four places of the Dec 2026 redesign, then the footer. */
+/** Sidebar and crumb labels. The places, then the footer. */
 export const NAV = {
   jobs: "Jobs",
   applications: "Applications",
+  analytics: "Analytics",
   companies: "Companies",
   setup: "Search setup",
   settings: "Settings",
   help: "Help",
+  suggest: "Suggest a feature",
+  support: "Support Pathfinder",
   how: "How Pathfinder works",
   yourMatches: "To review",
   closeMatches: "Close matches",
   allPostings: "Everything",
-  stats: "Search and application stats", // Phase 2 UX (H-02): what the charts are about, kept in Applications
   outreach: "Outreach",
   watching: "Watching",
   findMore: "Find more",
@@ -64,7 +66,6 @@ export function crumbFor(screen: Screen, params: URLSearchParams): string {
   if (screen === "jobs") return `${NAV.jobs} / ${view === "close" ? NAV.closeMatches : view === "all" ? NAV.allPostings : view === "skipped" ? "Skipped" : NAV.yourMatches}`;
   if (screen === "applications") {
     if (view === "board") return `${NAV.applications} / Board`;
-    if (view === "stats") return `${NAV.applications} / ${NAV.stats}`;
     if (view === "outreach") return `${NAV.applications} / ${NAV.outreach}`;
     return `${NAV.applications} / List`;
   }
@@ -72,6 +73,7 @@ export function crumbFor(screen: Screen, params: URLSearchParams): string {
     const name = tab === "find" ? NAV.findMore : tab === "searches" ? NAV.searches : tab === "activity" ? NAV.activity : NAV.watching;
     return `${NAV.companies} / ${name}`;
   }
+  if (screen === "analytics") return NAV.analytics;
   if (screen === "setup") return NAV.setup;
   if (screen === "how") return `${NAV.help} / ${NAV.how}`;
   if (screen === "settings") return NAV.settings;
