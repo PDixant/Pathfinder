@@ -72,8 +72,24 @@ git fetch origin && git merge-base --is-ancestor origin/main origin/prod-beta &&
 ## What keeps beta work away from people
 
 - Updates and releases follow `main` only. A release needs passing tests for a push to `main`.
-- The `beta-stays-out` check fails a pull request into `main` that carries a commit or file that exists only on `prod-beta`.
-- `all-checks` fails if any needed check failed, was cancelled, or never ran.
+- `beta-stays-out` fails a pull request into `main` that carries a commit, a file, or several lines first written on `prod-beta` or on any `commercial/*` branch, merged or not. If `main` needs the same fix, add `Shared-with-beta: why` to the commit message.
+- `all-checks` knows which jobs a change needs. It fails if one of them failed, was cancelled, was skipped, or is missing.
+- `trusted-gate` judges each pull request from `main`, where the pull request can't change the rules. It sets a status on the exact commit that was tested, so a new commit starts without one. It works from the first pull request after it reaches `main`.
 - `prod-beta` gets no tag, release or installer. That needs its own decision, and a separate app name, data folder and update channel.
+
+**A pull request that changes the checks** gets a red `trusted-gate`, even when everything passed. Read those files, then merge on purpose. A sync that brings `main`'s own checks to `prod-beta` stays green.
+
+These catch accidents. They can't recognize beta code that someone rewrote, and anyone who can push to the repository can change a workflow or set a status by hand. Reading the change is still what decides.
+
+### Branch protection
+
+Settings for both branches: changes only through pull requests, no force push, no deletion, and these required checks.
+
+| Branch | Required checks |
+|---|---|
+| `main` | `all-checks`, and `trusted-gate` once it has run |
+| `prod-beta` | `all-checks`, and the extension's check once it exists there |
+
+Turn on "Require branches to be up to date before merging" for `main`. The tests run on the pull request merged with its target as it was then. Without this setting, two changes that pass alone can break each other.
 
 A maintainer can still get past a check on purpose. Bringing `prod-beta` to everyone is that kind of decision, made in its own reviewed pull request.

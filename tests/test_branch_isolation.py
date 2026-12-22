@@ -315,6 +315,13 @@ def test_a_few_equal_lines_are_a_coincidence(world):
     assert guard(world, "fix/chance") == []
 
 
+def test_lines_that_main_already_has_are_not_beta_work(world):
+    world.commit("main", {"old.py": CODE})
+    world.commit("prod-beta", {"app.py": "one\ntwo\nthree\n" + CODE})
+    world.commit("fix/again", {"shared.py": "x\n" + CODE}, start="origin/main")
+    assert guard(world, "fix/again") == []
+
+
 def test_a_file_removed_from_main_is_not_beta_work(world):
     world.commit("prod-beta", {"beta_only.py": "beta\n"})
     git(world.dev, "checkout", "-q", "main"), git(world.dev, "rm", "-q", "shared.py"), git(world.dev, "commit", "-qm", "gone"), git(world.dev, "push", "-q", "origin", "main")

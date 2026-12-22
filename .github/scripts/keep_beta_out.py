@@ -37,6 +37,11 @@ def added_lines(start, end):
     return {line[1:].strip() for line in text.split("\n") if line.startswith("+") and not line.startswith("+++") and len(line.strip()) > LONG}
 
 
+def known_in(ref, line):
+    """Whether the line is already somewhere in that version, so that using it once more says nothing."""
+    return subprocess.run(["git", "grep", "-q", "-F", "-e", line, ref, "--"], capture_output=True).returncode == 0
+
+
 def beta_refs():
     return split(git("for-each-ref", "--format=%(refname)", *REFS))
 
@@ -60,7 +65,7 @@ def check(base, head, betas=None):
     touched = set(split(git("diff", "-z", "--name-only", "--no-renames", "--diff-filter=AM", fork, head), "\0")) & files
     if touched:
         problems.append("file(s) that exist only on the beta branches: " + ", ".join(sorted(touched)[:10]))
-    copied = added_lines(fork, head) & lines
+    copied = {line for line in added_lines(fork, head) & lines if not known_in(base, line)}
     if len(copied) >= COPIED and not carried and not touched and not TRAILER.search(git("log", "--format=%B", f"{base}..{head}")):
         problems.append(f"{len(copied)} lines first written on the beta branches. If main needs them too, add a line to a commit message: "
                         "Shared-with-beta: why")
