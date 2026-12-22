@@ -306,6 +306,10 @@ def test_events_stream_a_refilter(client):
 
 
 def test_one_run_at_a_time(client):
+    # run_finished is emitted before run_once releases its lock in finally.
+    # Join the previous worker before simulating an independent scheduled run.
+    client.app.state.runs.wait(30)
+    assert not client.app.state.runs.active(), "previous run worker did not exit"
     held = jw.RunLock()
     assert held.acquire()  # as if the scheduled task were running
     try:

@@ -1,0 +1,84 @@
+/* The entry row is independent of the wrapping tag collection. */
+.list-field-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3, 12px);
+  min-width: 0;
+  width: 100%;
+}
+.list-field-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--s2, 8px);
+  min-width: 0;
+}
+.list-field-entry > [data-slot="input-control"] {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  height: var(--control-h, 36px);
+  box-sizing: border-box;
+  align-items: center;
+}
+.list-field-entry > [data-slot="input-control"] > [data-slot="input"] {
+  height: 100%;
+  min-width: 0;
+}
+.list-field-entry > .list-field-add {
+  flex: 0 0 auto;
+  height: var(--control-h, 36px);
+}
+.list-field-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.list-field-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--control-h-sm, 30px);
+  box-sizing: border-box;
+  padding: 2px 3px 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md, 6px);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 12px/16px var(--font-sans);
+}
+.list-field-tag-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list-field-tag-remove {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md, 6px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.list-field-tag-remove svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.list-field-tag-remove:hover {
+  color: var(--negative);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.list-field-tag-remove:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: -2px;
+}

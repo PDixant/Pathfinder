@@ -121,7 +121,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
-        "Search setup": page.get_by_role("combobox", name="Job titles", exact=True),
+        "Search setup": page.get_by_role("textbox", name="Job titles", exact=True),
     }
 
     def check_width(label):
@@ -364,7 +364,7 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     expect(board).to_be_visible()
     expect(board.get_by_role("heading", name="New", exact=True)).to_have_count(0)
     search.fill("no-such-company-xyz")
-    expect(page.get_by_text("No applications fit this search")).to_be_visible()
+    expect(page.get_by_text("Nothing on the board fits these filters")).to_be_visible()
     expect(board).to_have_count(0)
     search.fill("")
     expect(board).to_be_visible()
@@ -438,7 +438,7 @@ def test_settings_import_preview_save_and_reload(apps, pages):
     assert imported.value.ok
     expect(page.get_by_text(re.compile(r"resume\.tex, saved"))).to_be_visible()
     expect(page.get_by_role("button", name="Replace .tex")).to_be_visible()
-    titles = page.get_by_role("combobox", name="Job titles", exact=True)
+    titles = page.get_by_role("textbox", name="Job titles", exact=True)
     with page.expect_response(_response("settings/preview", "POST")) as preview:
         titles.fill("Fixture developer")
         titles.press("Enter")
@@ -803,25 +803,24 @@ def test_active_filters_stay_visible(apps, pages):
 def test_jobs_text_contrast_and_density(apps, pages):
     """Rendered ink stays readable in light, dark, and Sandhyā, and density tokens still apply."""
     app = apps()
-    page = pages(app)
-    app.open(page)
-    _nav(page, "Jobs").click()
-    expect(page.get_by_role("table", name="To review")).to_be_visible()
-    # Theme swaps animate color. Sample the settled ink, not a frame in the middle.
-    page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
     samples = (
         ("light", "screen", 7, 4.5),
         ("dark", "screen", 7, 4.5),
         ("dark", "sandhya", 7, 4.5),
     )
     for theme, paint, primary, secondary in samples:
-        page.evaluate("""([theme, paint]) => {
-          const root = document.documentElement;
-          root.setAttribute("data-theme", theme);
-          root.setAttribute("data-theme-choice", theme);
-          root.setAttribute("data-paint-choice", paint);
-        }""", [theme, paint])
+        # Seed the persisted appearance before opening the page. App's startup
+        # query reapplies those preferences, so direct DOM overrides can race it.
+        app.api("appearance", "PUT", json={"theme": theme, "paint": paint})
+        page = pages(app)
+        app.open(page)
+        expect(page.get_by_role("table", name="To review")).to_be_visible()
+        # Sample settled ink, not a frame in a theme transition.
+        page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
         expect(page.locator("html")).to_have_attribute("data-theme", theme)
+        expect(page.locator("html")).to_have_attribute("data-theme-choice", theme)
+        expect(page.locator("html")).to_have_attribute("data-paint-choice", paint)
+        page.evaluate("() => document.fonts.ready.then(() => true)")
         reading = page.evaluate(CONTRAST_SAMPLE)
         _require_contrast(reading["heading"], primary, f"{paint} {theme} heading")
         _require_contrast(reading["header"], secondary, f"{paint} {theme} column header")
@@ -1056,17 +1055,25 @@ def test_sidebar_and_section_navigation(apps, pages, theme):
         page.locator(".nav-rail-toggle").click()
 
     _nav(page, "Settings").click()
-    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies")).click()
-    items = page.locator(".settings-rail-item")
-    expect(items).to_have_count(5)
+    category = page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Finding companies"))
+    category.click()
+    # Connections also has five items. Wait for the new route, not the old list.
+    expect(category).to_have_attribute("aria-current", "page")
+    items = page.locator('.settings-nav-sections[aria-label="Sections in Finding companies"] .settings-rail-item')
+    expect(items).to_have_text(["Web search", "Search builder", "Your searches", "Open company lists", "Careers websites"])
+    for target in ("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites"):
+        expect(page.locator("#" + target)).to_be_visible()
+    page.evaluate("() => document.fonts.ready.then(() => true)")
     bottom = page.locator(".topbar").evaluate("e => e.getBoundingClientRect().bottom")
     for fraction in (0, 0.5, 1):
         page.locator(".content").evaluate("(e, f) => e.scrollTop = f * (e.scrollHeight - e.clientHeight)", fraction)
-        assert items.first.bounding_box()["y"] >= bottom
+        expect(items.first).to_be_visible()
+        box = items.first.evaluate("e => {const r = e.getBoundingClientRect(); return {y: r.y, height: r.height};}")
+        assert box["height"] > 0 and box["y"] >= bottom, (fraction, box, bottom)
         expect(items.last).to_be_in_viewport(ratio=1)
     for index, target in enumerate(("sec-search", "search-builder", "search-list", "sec-explore", "sec-career_sites")):
         items.nth(index).click()
-        y = page.locator("#" + target).bounding_box()["y"]
+        y = page.locator("#" + target).evaluate("e => e.getBoundingClientRect().y")
         assert bottom <= y < 800, (target, y)
     page.set_viewport_size({"width": 1340, "height": 220})
     items.first.focus()
@@ -1347,14 +1354,31 @@ def test_reduced_motion_jumps_without_animation(apps, pages):
     page = pages(app, (1340, 640))
     app.open(page)
     trace = """async () => { const c = document.querySelector('.content'); const before = c.scrollTop; const seen = [];
-      document.querySelector('.settings-rail-item:last-of-type, .settings-rail button:last-child').click();
+      document.querySelector('.settings-rail[aria-label="Sections in Search setup"] .settings-rail-item:last-child').click();
       for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); seen.push(Math.round(c.scrollTop)); }
       const end = seen[seen.length - 1]; return { moved: end !== before, between: new Set(seen.filter(v => v !== before && v !== end)).size }; }"""
     for reduce, expect_between in (("reduce", False), ("no-preference", True)):
         page.emulate_media(reduced_motion=reduce)  # changed while the app is open: read at the moment of the jump
         _nav(page, "Search setup").click()
-        page.locator(".settings-rail-item").first.wait_for()
-        page.evaluate("document.querySelector('.content').scrollTo(0, 0)")
+        expect(page.get_by_role("textbox", name="Job titles", exact=True)).to_be_visible()
+        expect(page.locator("#order-extras")).to_be_visible()
+        expect(page.get_by_role("button", name="More matching options", exact=True)).to_be_visible()
+        # The rail renders before the settings data. Stabilize the loaded layout and
+        # reset instantly so late content/scroll anchoring isn't mistaken for animation.
+        page.evaluate("""async () => {
+            await document.fonts.ready;
+            const c = document.querySelector('.content');
+            c.scrollTo({top: 0, behavior: 'instant'});
+            let previous = '', stable = 0;
+            for (let i = 0; i < 120 && stable < 5; i++) {
+                await new Promise(r => requestAnimationFrame(r));
+                const target = document.querySelector('#order-extras').getBoundingClientRect();
+                const now = [c.scrollHeight, c.scrollTop, target.top, target.height].join(',');
+                stable = now === previous ? stable + 1 : 0;
+                previous = now;
+            }
+            if (stable < 5 || c.scrollTop !== 0) throw new Error('Settings layout did not settle at the top');
+        }""")
         result = page.evaluate(trace)
         assert result["moved"], result
         assert (result["between"] > 0) == expect_between, (reduce, result)
@@ -1395,7 +1419,7 @@ def test_toasts_and_save_bar_centre_on_the_page_with_the_rail(apps, pages):
         with page.expect_response(_response("jobs", "PATCH")):
             toast.get_by_role("button", name="Undo").click()
         _nav(page, "Search setup").click()
-        combo = page.get_by_role("combobox", name="Job titles", exact=True)
+        combo = page.get_by_role("textbox", name="Job titles", exact=True)
         combo.fill("Fixture developer")
         combo.press("Enter")
         expect(page.locator(".save-bar")).to_be_visible()
@@ -1558,6 +1582,101 @@ def test_empty_views_say_what_belongs_there(apps, pages):
     expect(page.get_by_text("Nothing marked Interested", exact=True)).to_be_visible()
     page.get_by_role("button", name="Open To review").click()
     expect(page.get_by_role("heading", level=1, name="Jobs")).to_be_visible()
+
+
+@pytest.mark.parametrize("size", ["phone", "desktop"])
+def test_list_field_entry_width_and_tag_alignment(apps, pages, size):
+    """A growing list never takes width from the entry row; add/remove keep existing list semantics."""
+    app = apps()
+    page = pages(app, SIZES[size])
+    app.open(page)
+    _nav(page, "Search setup").click()
+    field = page.locator(".list-field").filter(has=page.get_by_role("button", name="Copy Job titles", exact=True))
+    titles = field.get_by_role("textbox", name="Job titles", exact=True)
+    add = field.get_by_role("button", name="Add to Job titles", exact=True)
+    tags = field.locator(".list-field-tag")
+
+    field.get_by_role("button", name="Edit as text", exact=True).click()
+    # Base UI's enclosing FieldLabel can supply the accessible name of the
+    # replacement textarea. Scope to the actual textarea in this list field.
+    editor = field.locator('textarea[data-slot="textarea"]')
+    expect(editor).to_be_visible()
+    expect(editor).not_to_have_value("")
+    editor.fill("")
+    field.get_by_role("button", name="Done", exact=True).click()
+    expect(titles).to_be_visible()
+    expect(tags).to_have_count(0)
+    expect(add).to_be_disabled()
+
+    def geometry():
+        return titles.evaluate("""el => {
+            const input = el.getBoundingClientRect();
+            const editor = el.closest('.list-field-editor').getBoundingClientRect();
+            return {width: input.width, x: input.left - editor.left, y: input.top - editor.top};
+        }""")
+
+    baseline = geometry()
+    assert baseline["width"] > 80, baseline
+    for previous, count in ((0, 1), (1, 10), (10, 30), (30, 100)):
+        titles.fill(", ".join(f"Fixture title {i}" for i in range(previous, count)))
+        if count == 1:
+            titles.press("Enter")
+        else:
+            add.click()
+        expect(tags).to_have_count(count)
+        expect(titles).to_have_value("")
+        expect(titles).to_be_focused()
+        for dimension, expected in baseline.items():
+            assert abs(geometry()[dimension] - expected) <= 1, (size, count, dimension, geometry(), baseline)
+
+    titles.fill("fixture title 0")
+    add.click()
+    expect(tags).to_have_count(100)  # case-insensitive duplicate
+    titles.evaluate("""el => {
+        const data = new DataTransfer();
+        data.setData('text/plain', '"Toronto, Ontario", Fixture pasted');
+        el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+    }""")
+    expect(tags).to_have_count(102)
+    expect(field.get_by_role("button", name="Remove Toronto, Ontario", exact=True)).to_be_visible()
+
+    long_title = "Long" * 80
+    titles.fill(long_title)
+    add.click()
+    expect(tags).to_have_count(103)
+    layout = field.locator(".list-field-tags").evaluate("""list => {
+        const bounds = list.getBoundingClientRect();
+        const center = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+        return [...list.querySelectorAll('.list-field-tag')].every(tag => {
+            const r = tag.getBoundingClientRect();
+            const label = tag.querySelector('.list-field-tag-label');
+            const remove = tag.querySelector('.list-field-tag-remove');
+            const icon = remove.querySelector('svg');
+            return r.right <= bounds.right + 1 && r.left >= bounds.left - 1
+                && Math.abs(center(label) - center(remove)) <= 1
+                && Math.abs(center(icon) - center(remove)) <= 1;
+        });
+    }""")
+    assert layout, (size, "tag overflow or misaligned remove icon")
+
+    for name in ("Fixture title 0", "Fixture title 50", long_title):
+        field.get_by_role("button", name=f"Remove {name}", exact=True).click()
+        expect(field.get_by_role("button", name=f"Remove {name}", exact=True)).to_have_count(0)
+    expect(tags).to_have_count(100)
+    expect(field.get_by_role("button", name="Remove Fixture title 51", exact=True)).to_be_visible()
+
+    # Clicking Add must not race the input's existing commit-on-blur behavior.
+    titles.fill("Fixture last")
+    add.click()
+    expect(tags).to_have_count(101)
+    expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(1)
+    titles.fill("Fixture blur")
+    field.get_by_role("button", name="Copy Job titles", exact=True).focus()
+    expect(field.get_by_role("button", name="Remove Fixture blur", exact=True)).to_have_count(1)
+
+    expect(page.get_by_role("region", name="Unsaved changes")).to_be_visible()
+    page.get_by_role("button", name="Discard", exact=True).click()
+    expect(field.get_by_role("button", name="Remove Fixture last", exact=True)).to_have_count(0)
 
 
 def test_settings_deep_links_open_their_section(apps, pages):
@@ -1765,11 +1884,17 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     page.keyboard.type("s")
     expect(search).to_have_value("s")
     search.fill("")
-    page.get_by_role("button", name="Columns").click()
+    columns = page.get_by_role("button", name="Columns")
+    columns.click()
     expect(page.get_by_role("menu")).to_be_visible()
     page.keyboard.press("s")
     page.keyboard.press("Escape")
+    # The menu is still mounted during its exit transition. The shortcut guard
+    # intentionally blocks keys while a layer exists, even after it is hidden.
+    expect(page.locator('[role="menu"]')).to_have_count(0)
+    expect(columns).to_be_focused()
     row.focus()
+    expect(row).to_be_focused()
     page.keyboard.press("Control+s")
     page.keyboard.press("?")
     dialog = page.get_by_role("dialog", name="Keyboard shortcuts")
@@ -1777,9 +1902,11 @@ def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages)
     page.keyboard.press("s")
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
+    expect(page.locator('[aria-modal="true"]')).to_have_count(0)
     page.wait_for_timeout(200)
     assert edits == [], edits
     row.focus()
+    expect(row).to_be_focused()
     with page.expect_response(_response("jobs", "PATCH")):
         page.keyboard.press("s")
     expect(page.locator(".toast").filter(has_text="Skipped")).to_be_visible()
@@ -1946,3 +2073,202 @@ def test_updater_dialogs_share_the_modal_pattern_and_never_install_here(apps, pa
     assert applies[-1]["save_changes"] is True and applies[-1]["review_id"] == "fixture-review"
     page.keyboard.press("Escape")  # an install in progress or done holds the window
     expect(done).to_be_visible()
+
+
+def _application_mix(page):
+    """Fictional mix for List and Board parity: open, closed and repeat applications, Interested, Skipped, and a
+    Skipped job that was applied to (an application on both sides, P-09). Built from the fixture's own application."""
+    def jobs(route):
+        resp = route.fetch()
+        body = resp.json()
+        rows = body if isinstance(body, list) else body.get("jobs", [])
+        base = next(j for j in rows if j.get("title") == CLOSED)
+        def make(key, title, **kw):
+            rows.append(dict(base, key=key, title=title, company="Mixco", same_as=None, **kw))
+        for i in range(12):
+            make(f"mix-app-{i:02d}", f"Mix applied {i:02d}", status="Applied", open=True, applied=f"2026-11-{i + 1:02d}T12:00:00Z")
+        for i in range(3):
+            make(f"mix-closed-{i:02d}", f"Mix closed {i:02d}", status="Applied", open=False, applied=f"2026-10-{i + 1:02d}T12:00:00Z")
+        for i in range(2):
+            make(f"mix-repeat-{i:02d}", f"Mix repeat {i:02d}", status="Applied", open=True, applied="2026-11-20T12:00:00Z")
+            rows[-1]["same_as"] = "mix-app-00"
+        for i in range(2):
+            make(f"mix-int-{i:02d}", f"Mix interested {i:02d}", status="Interested", open=True, applied=None, application_recorded=False)
+        make("mix-skip-00", "Mix skipped 00", status="Skipped", open=True, applied=None, application_recorded=False)
+        make("mix-withdrawn-00", "Mix withdrawn 00", status="Skipped", open=True, applied="2026-11-02T12:00:00Z")
+        return route.fulfill(response=resp, json=body)
+    page.route("**/api/jobs", jobs)
+
+
+def test_applications_list_and_board_share_filters_counts_and_order(apps, pages):
+    """Phase 2 UX completion: search, closed, repeat and found filters are one saved state for List and Board, kept
+    across view switches and reloads; both views say "Showing N of M" with a named unit and state their order;
+    Board lanes restart at 8 cards when a filter changes."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _application_mix(page)
+    app.open(page)
+    _nav(page, "Applications").click()
+    _apps_tab(page, "List").click()
+    list_count = page.locator(".jobs-meta .jobs-count")
+    expect(list_count).to_have_text("Showing 19 of 19 applications")  # P-09: repeats and the applied-then-skipped job count
+    expect(page.locator(".jobs-order-note")).to_have_text("Newest found first")
+    expect(_apps_tab(page, "List")).to_contain_text("19")
+    page.get_by_role("button", name="Next date").click()
+    expect(page.locator(".jobs-order-note")).to_contain_text("Follow-ups due first")
+    page.get_by_role("button", name="Newest", exact=True).click()
+
+    _apps_tab(page, "Board").click()
+    board_count = page.locator(".board-meta .jobs-count")
+    expect(board_count).to_have_text("Showing 22 of 22 jobs on the board, 19 of them applications")
+    expect(page.locator(".board-meta")).to_contain_text("follow-ups due first")
+    applied = page.locator(".board-col").filter(has=page.get_by_role("heading", name="Applied", exact=True))
+    expect(applied.locator(".pcard")).to_have_count(8)
+    applied.get_by_role("button", name=re.compile(r"^Show 8 more")).click()
+    expect(applied.locator(".pcard")).to_have_count(16)
+
+    # search on the Board: the lane restarts at its first batch, says "of", and the List has the same search
+    search = page.get_by_label("Search applications")
+    search.fill("Mix closed")
+    expect(board_count).to_have_text("Showing 3 of 22 jobs on the board, 3 of them applications")
+    expect(applied.locator(".col-head .num")).to_have_text("3 of 18")
+    expect(applied.locator(".pcard")).to_have_count(3)
+    _apps_tab(page, "List").click()
+    expect(page.get_by_label("Search applications")).to_have_value("Mix closed")
+    expect(list_count).to_have_text("Showing 3 of 19 applications")
+    page.reload()
+    expect(page.get_by_label("Search applications")).to_have_value("Mix closed")
+    expect(list_count).to_have_text("Showing 3 of 19 applications")
+    page.get_by_label("Search applications").fill("")
+
+    # closed postings hidden on the List: the Board hides them too (3 closed copies and the fixture's own closed one)
+    page.get_by_role("button", name=re.compile(r"^More filters")).click()
+    page.get_by_role("checkbox", name="Show closed postings").uncheck()
+    page.keyboard.press("Escape")
+    expect(list_count).to_have_text("Showing 15 of 19 applications")
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_role("button", name="More filters, 1 set")).to_be_visible()  # the List's choice, counted here too
+    page.get_by_role("button", name=re.compile(r"^More filters")).click()
+    expect(page.get_by_role("checkbox", name="Show closed postings")).not_to_be_checked()
+    expect(board_count).to_have_text("Showing 18 of 22 jobs on the board, 15 of them applications")
+    expect(applied.locator(".pcard")).to_have_count(8)  # a filter change starts the lane again
+
+    # repeat postings folded on the Board: the List follows
+    page.get_by_role("checkbox", name="Show every posting of the same job").uncheck()
+    page.keyboard.press("Escape")
+    expect(board_count).to_have_text("Showing 16 of 22 jobs on the board, 13 of them applications")
+    _apps_tab(page, "List").click()
+    expect(list_count).to_have_text("Showing 13 of 19 applications")
+
+    # nothing fits: the Board says so and Clear filters brings everything back, on both views
+    _apps_tab(page, "Board").click()
+    page.get_by_label("Search applications").fill("zz no such job")
+    empty = page.locator(".empty").filter(has_text="Nothing on the board fits these filters")
+    expect(empty).to_be_visible()
+    empty.get_by_role("button", name="Clear filters").click()
+    expect(board_count).to_have_text("Showing 22 of 22 jobs on the board, 19 of them applications")
+    _apps_tab(page, "List").click()
+    expect(list_count).to_have_text("Showing 19 of 19 applications")
+
+    # the found window is the same saved choice in both views, and both counts follow it
+    page.get_by_label("Found").select_option("day")
+    listed = list_count.inner_text()
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_label("Found")).to_have_value("day")
+    shown = int(re.match(r"Showing (\d+) of", board_count.inner_text()).group(1))
+    assert int(re.search(r"(\d+) of them", board_count.inner_text()).group(1)) == int(re.match(r"Showing (\d+)", listed).group(1))
+    assert shown <= 22
+    page.get_by_label("Found").select_option("")
+
+
+def test_board_names_list_filters_it_does_not_apply(apps, pages):
+    """A List-only filter (here Level) has no meaning on the Board, so the Board says so instead of ignoring it silently."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    page.evaluate("""() => localStorage.setItem('jw.appliedFilters', JSON.stringify({ level: 'Senior', text: '' }))""")
+    page.evaluate("h => { location.hash = h }", "#/applications?view=board")
+    expect(page.locator(".board-meta")).to_contain_text("List filters for Level don't apply on the Board.")
+
+
+def _fail(page, pattern, times=2, status=500, detail="Fixture: read failed"):
+    """Answer a local read with an error `times` times (the app retries a failed read once), then let it through."""
+    page.route(pattern, lambda r: r.fulfill(status=status, json={"detail": detail}), times=times)
+
+
+def test_stats_say_no_runs_yet_and_recover_from_a_failed_read(apps, pages):
+    """Phase 2 UX completion: with no runs, Stats says so and offers Run now instead of dropping the run charts; a
+    failed read shows Try again, not an error above an endless skeleton."""
+    app = apps()
+    page = pages(app, (1340, 880))
+
+    def no_runs(route):
+        resp = route.fetch()
+        body = resp.json()
+        body["runs"] = []
+        route.fulfill(response=resp, json=body)
+    page.route(re.compile(r".*/api/analytics\?.*"), no_runs)
+    _fail(page, re.compile(r".*/api/analytics\?.*"))  # registered last, so it answers first, twice
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/applications?view=stats")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Working out your charts")).to_have_count(0)
+    note.get_by_role("button", name="Try again").click()
+    runs = page.locator(".an-card").filter(has=page.get_by_role("heading", name="Runs", exact=True))
+    expect(runs.get_by_text("No runs yet")).to_be_visible()
+    expect(runs.get_by_role("button", name="Run now")).to_be_enabled()  # offered, not pressed: no run starts here
+    assert app.api("runs/current").json() is None
+
+
+def test_connections_tell_reading_from_failure_and_never_guess(apps, pages):
+    """Connections: while this computer's settings are read the rows say so; if the read fails they say they
+    couldn't read and offer Try again (a local read, never a provider call); after it works the real states show."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    held = []
+    page.route("**/api/keys", lambda r: held.append(r), times=1)
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/settings?tab=connections")
+    rows = page.locator(".conn-row")
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text("Checking this computer")
+    _fail(page, "**/api/keys")
+    held[0].fulfill(status=500, json={"detail": "Fixture: read failed"})
+    alert = page.locator(".conn-failed")
+    expect(alert).to_be_visible(timeout=15000)
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text("Couldn't read")
+    expect(page.get_by_text("Unknown", exact=True)).to_have_count(0)
+    calls = []
+    page.on("request", lambda r: calls.append(urlsplit(r.url).path) if "/api/" in r.url else None)
+    alert.get_by_role("button", name="Try again").click()
+    expect(alert).to_have_count(0)
+    expect(rows.filter(has_text="People lookup").locator(".conn-state")).to_have_text(re.compile("^(Not set up|Key saved, not checked here)$"))
+    assert all(path.startswith("/api/") for path in calls) and "/api/keys" in calls  # only this app's own endpoints
+
+
+def test_close_matches_load_with_the_table_skeleton(apps, pages):
+    app = apps()
+    page = pages(app, (1340, 880))
+    held = []
+    page.route("**/api/review-inventory?*", lambda r: held.append(r), times=1)
+    app.open(page)
+    _tab(page, "Close matches").click()
+    expect(page.locator(".loading").get_by_role("status")).to_contain_text("Loading close matches")
+    held[0].continue_()
+    expect(page.locator(".loading")).to_have_count(0)
+
+
+def test_failed_lists_offer_try_again_instead_of_an_endless_skeleton(apps, pages):
+    """Sweep: Companies and saved postings showed their error above a skeleton that never ended. Now the error stands
+    alone with Try again, and the list comes back when the read works."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    _fail(page, "**/api/companies")
+    app.open(page)
+    page.evaluate("h => { location.hash = h }", "#/companies")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Loading your companies")).to_have_count(0)
+    note.get_by_role("button", name="Try again").click()
+    expect(note).to_have_count(0)
+    expect(page.locator("table.data tbody tr").first).to_be_visible()

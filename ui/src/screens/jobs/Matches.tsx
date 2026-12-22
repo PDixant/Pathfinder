@@ -11,7 +11,7 @@ import { FitBadge, flagText, Flags, MatchCell, WORKPLACES } from "../../componen
 import { toast, useLatestRun } from "../../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
-import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when, withinDay } from "../../format";
+import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when } from "../../format";
 import { justInterested, loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
 import { columnsFor, useJobsGeometry } from "./layout";
 import { go, useRoute } from "../../router";
@@ -22,11 +22,20 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
+import { searchText, searchWords, sharedMiss } from "../applications/filters";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import { openWebUrl } from "../../weblinks";
 
 // ------------------------------------------------------------------ your matches
+
+/** How the List is ordered, in words, under its count (Phase 2 UX completion). */
+const ORDER_NOTES: Record<"match" | "found" | "fit" | "next", string> = {
+  found: "Newest found first",
+  match: "Highest match score first",
+  fit: "Highest AI fit score first",
+  next: "Follow-ups due first (most overdue first), then coming up (soonest first), then no date",
+};
 
 export type Filters = {
   text: string; regions: string[]; level: string; status: string; outreach: string; fit: string; workplace: string;
@@ -259,14 +268,16 @@ export function Matches({ applied, view = "review", since }: {
     return all.filter((j) => j.status === "New" || j.status === "Old" || !j.status || decidedHere.has(j.key) || j.key === picked);
   }, [jobs.data, applied, interestedView, skippedView, picked, decidedHere]);
   const { shown, hidden } = useMemo(() => {
-    const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
-    const cutoff = Date.now() - 5 * 86_400_000;
+    // Phase 2 UX completion: search, closed, repeats and the found window use the rule the Board uses
+    // (screens/applications/filters.ts); the rest are the List's own filters.
+    const words = searchWords(filters.text);
+    const ctx = { keep: picked, lastRun, recentApplies: !interestedView && !skippedView, withStage: applied };
     // Each job has one first hiding reason so the totals reconcile even when filters overlap.
     const hidden = { closed: 0, repeats: 0, date: 0, status: 0, filters: 0 };
     const hide = (reason: keyof typeof hidden) => { hidden[reason]++; return false; };
     const shown = cohort.filter((j) => {
-      if (!filters.closed && !j.open && j.key !== picked) return hide("closed");
-      if (!filters.repeats && j.same_as && j.key !== picked) return hide("repeats");
+      const shared = sharedMiss(j, filters, ctx, []);
+      if (shared) return hide(shared);
       if (filters.regions.length) {
         const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
         if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return hide("filters");
@@ -280,16 +291,13 @@ export function Matches({ applied, view = "review", since }: {
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return hide("filters");
       if (filters.workplace && j.workplace !== filters.workplace) return hide("filters");
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return hide("filters");
-      if (!interestedView && !skippedView && filters.found === "recent" && j.key !== picked && !(j.notes || j.outreach || j.tailored)
-        && j.found && Date.parse(j.found) < cutoff) return hide("date");
-      if (filters.found === "run" && !fromRun(j.found, lastRun)) return hide("date");
-      if (filters.found === "day" && !withinDay(j.found)) return hide("date");
-      if (!words.length) return true;
-      const hay = `${j.title} ${j.company} ${j.locations.join(" ")} ${j.stack.join(" ")}`.toLowerCase();
-      return words.every((w) => hay.includes(w)) || hide("filters");
+      return !words.length || words.every((w) => searchText(j, ctx.withStage).includes(w)) || hide("filters");
     });
     return { shown, hidden };
-  }, [cohort, filters, picked, lastRun, interestedView, skippedView]);
+  }, [cohort, filters, picked, lastRun, interestedView, skippedView, applied]);
+
+  const applicationTotal = useMemo(
+    () => cohort.filter((j) => isApplication(j.status || "New", j.applied, j.application_recorded)).length, [cohort]);
 
   // A posting you just opened shows as opened without waiting for the next refresh.
   const client = useQueryClient();
@@ -477,7 +485,14 @@ export function Matches({ applied, view = "review", since }: {
       ) : null}
       {jobs.data && <LookingUp jobs={jobs.data} />}
       {jobs.data && <div className="jobs-meta">
-        <span className="num jobs-count">Showing {n(shown.length)} of {n(cohort.length)}{filters.found === "recent" && !interestedView && !skippedView ? " (Last 5 days)" : ""}</span>
+        {applied ? (
+          // Phase 2 UX completion: the same definition as the Board. M is every application record (P-09: repeats
+          // count), N is what the filters leave; the order is named, so a sort is never silent.
+          <span className="jobs-count-stack">
+            <span className="num jobs-count">Showing {n(shown.length)} of {n(applicationTotal)} {applicationTotal === 1 ? "application" : "applications"}</span>
+            <span className="jobs-order-note">{ORDER_NOTES[order]}</span>
+          </span>
+        ) : <span className="num jobs-count">Showing {n(shown.length)} of {n(cohort.length)}{filters.found === "recent" && !interestedView && !skippedView ? " (Last 5 days)" : ""}</span>}
         {/* R2-10: the count and the pick hint share one line; with jobs ticked the pick bar wraps to its own row */}
         <PickBar shown={shown} picked={pickedJobs} setPicked={setPicks}
           onConvertPicked={convertPicked} converting={Boolean(converting)} convertBlocked={convertBlocked}
@@ -508,7 +523,7 @@ export function Matches({ applied, view = "review", since }: {
           </div>
         </div>
       )}
-      <ErrorNote error={jobs.error} />
+      <ErrorNote error={jobs.error} onRetry={() => void jobs.refetch()} />
       {!jobs.data ? !jobs.error && <TableSkeleton label="Loading your matches" slow="The first time after an update takes longer, because every saved job description is read again." /> : shown.length === 0 ? (
         cohort.length ? (
           <Empty title="Nothing fits these filters"

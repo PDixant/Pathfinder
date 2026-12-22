@@ -5,6 +5,7 @@ import { Confirm, Empty, ErrorNote, External, Icon, QuickView } from "../../comp
 import { toast } from "../../live";
 import { day, n } from "../../format";
 import { loadPrefs, savePrefs } from "../../queries";
+import { TableSkeleton } from "../../components/Table";
 import { tidy } from "./text";
 import { turnOffCompany } from "./JobDetails";
 
@@ -44,8 +45,11 @@ export function CloseMatches() {
     queryKey: ["review-inventory", outcome, offset],
     queryFn: ({ signal }) => api<Inventory>(`review-inventory?outcome=${outcome}&limit=${pageSize}&offset=${offset}`, { signal }),
     staleTime: 10_000,
+    placeholderData: (previous) => previous,
   });
-  const data = inventory.data;
+  // The last answer keeps the group counts steady while another page loads; its jobs are never shown as this page's.
+  const counts = inventory.data?.counts;
+  const data = inventory.isPlaceholderData ? undefined : inventory.data;
   const jobs = data?.jobs ?? [];
   const job = jobs.find(item => item.key === selected);
   // A live result can shrink after skipping, adding or refiltering the last candidate.
@@ -72,7 +76,7 @@ export function CloseMatches() {
       } else {
         await send(`close-matches/${decision}`, "POST", decision === "add"
           ? { key: item.key, why: reason(item), confirm: true } : { key: item.key });
-        toast(decision === "add" ? "Added to To review." : "Moved to Excluded.", "good");
+        toast(decision === "add" ? "Added. It's in To review now." : "Moved to Excluded.", "good");
       }
       setSelected(null);
       await Promise.all(["review-inventory", "jobs", "summary", "postings", "posting-details"].map(
@@ -87,18 +91,17 @@ export function CloseMatches() {
   return (
     <div className={`jobs-workspace ${job ? "has-inspector" : ""}`}>
       <section className="jobs-main close-matches" aria-label="Saved candidates">
-        <p className="hint">Open postings of any age, including roles outside your preferences. Pending means evidence is missing. Verify availability on the employer’s site.</p>
+        <p className="hint">These missed To review, or are waiting for details. Open postings of any age are here, with the reason each one missed. Pending means evidence is missing. Verify availability on the employer’s site.</p>
         <div className="toolbar" role="group" aria-label="Review outcome">
           {(Object.keys(outcomes) as Outcome[]).map(value => (
             <button type="button" className={`button small ${value === outcome ? "primary" : ""}`} key={value}
               aria-pressed={value === outcome} onClick={() => changePage(0, value)}>
-              {outcomes[value]}{data && ` (${n(data.counts?.[value] ?? 0)})`}
+              {outcomes[value]}{counts && ` (${n(counts[value] ?? 0)})`}
             </button>
           ))}
         </div>
-        <ErrorNote error={inventory.error} />
-        {inventory.isError && <button className="text-button" onClick={() => void inventory.refetch()}>Try again</button>}
-        {inventory.isPending && <p role="status">Checking saved postings…</p>}
+        <ErrorNote error={inventory.error} onRetry={() => void inventory.refetch()} />
+        {!data && !inventory.error && <TableSkeleton label="Loading close matches" />}
         {data && <>
           <div className="toolbar">
             <span role="status" className="num">{outcomes[outcome]} · {jobs.length ? `${n(offset + 1)}–${n(offset + jobs.length)}` : "0"} of {n(data.total ?? 0)}</span>

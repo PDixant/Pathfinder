@@ -30,8 +30,8 @@ export function Activity() {
   return (
     <>
       <p className="lede">Every run, whether it came from the app, the schedule or a terminal. Open one to see what it found.</p>
-      <ErrorNote error={runs.error} />
-      {!runs.data && <div style={{ display: "grid", gap: 24, padding: "16px 0 48px" }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={40} />)}</div>}
+      <ErrorNote error={runs.error} onRetry={() => void runs.refetch()} />
+      {!runs.data && !runs.error && <div style={{ display: "grid", gap: 24, padding: "16px 0 48px" }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={40} />)}</div>}
       {runs.data && !runs.data.length && (
         <Empty title="No runs yet" action={<button className="button primary" disabled={busy} onClick={() => start("full")}>Run now</button>}>
           Runs show up here once one finishes. Press Run now to start the first.

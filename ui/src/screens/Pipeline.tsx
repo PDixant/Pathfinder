@@ -1,7 +1,11 @@
-import { useLayoutEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
-import { Empty, ErrorNote, External, Icon, QuickView, SearchInput, Skeleton, StatTile, useTip } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, PillSelect, QuickView, SearchInput, Skeleton, StatTile, useTip } from "../components/bits";
+import { useLatestRun } from "../live";
+import { useSummary } from "../queries";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { FOUND_WINDOWS, SHARED_DEFAULTS, isApplication, listOnlyActive, passesShared, searchWords, sharedActive, useSharedFilters } from "./applications/filters";
 import { FitBadge } from "../components/Fit";
 import { MessageDialog } from "../components/Recruiter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -54,7 +58,13 @@ export function Pipeline() {
     return "list"; // A4: Applications opens on List
   };
   const [view, setView] = useState<"board" | "followups" | "list" | "interested">(viewFromRoute);
-  const [text, setText] = useState("");
+  // Phase 2 UX completion: search, closed, repeats and found are the List's saved filters too (screens/applications/filters.ts)
+  const shared = useSharedFilters(view);
+  const text = shared.filters.text;
+  const setText = (next: string) => shared.set({ text: next });
+  const active = sharedActive(shared.filters);
+  const summary = useSummary();
+  const lastRun = useLatestRun(summary.data?.last_run ?? null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [shownIn, setShownIn] = useState<Record<string, number>>({});
@@ -76,11 +86,24 @@ export function Pipeline() {
 
   const p = stats.data;
   const due = useMemo(() => new Map((p?.follow_ups ?? []).map((f) => [f.key, f])), [p]);
+  // Every card the board holds before any filter, per lane: the "of M" in the counts.
+  const totals = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const j of jobs.data ?? []) {
+      const s = j.status || "New";
+      if (s === "New" && !j.open) continue;
+      out[s] = (out[s] ?? 0) + 1;
+    }
+    return out;
+  }, [jobs.data]);
   const columns = useMemo(() => {
     const out: Record<string, Job[]> = Object.fromEntries(lanes.map((s) => [s, []]));
     out.New = [];
+    const words = searchWords(shared.filters.text);
+    const ctx = { keep: picked, lastRun, recentApplies: true, withStage: true };
     for (const j of jobs.data ?? []) {
-      if (!matchesQuery(j, text)) continue;
+      // the same rule as the List, applied before a card goes to its lane
+      if (!passesShared(j, shared.filters, ctx, words)) continue;
       const s = j.status || "New";
       if (s === "New" && !j.open) continue; // closed before you acted on it
       (out[s] ??= []).push(j);
@@ -91,12 +114,20 @@ export function Pipeline() {
         || (b.applied ?? b.found ?? "").localeCompare(a.applied ?? a.found ?? "") || a.key.localeCompare(b.key));
     }
     return out;
-  }, [jobs.data, lanes, text, due]);
+  }, [jobs.data, lanes, shared.filters, due, picked, lastRun]);
+  // A filter change starts every lane at its first batch again, so a lane never shows a stale "Show more" split.
+  useEffect(() => setShownIn({}), [shared.filters]);
 
   const boardCount = useMemo(
     () => lanes.reduce((sum, status) => sum + (columns[status]?.length ?? 0), 0),
     [columns, lanes],
   );
+  const boardTotal = lanes.reduce((sum, status) => sum + (totals[status] ?? 0), 0);
+  const boardApplications = useMemo(
+    () => lanes.reduce((sum, status) => sum + (columns[status] ?? []).filter((j) => isApplication(j.status || "New", j.applied, j.application_recorded)).length, 0),
+    [columns, lanes],
+  );
+  const listOnly = useMemo(() => (view === "board" ? listOnlyActive() : []), [view, shared.filters]);
 
   const move = (key: string, status: string) => {
     const job = jobs.data?.find((j) => j.key === key);
@@ -122,28 +153,50 @@ export function Pipeline() {
       <header className="page-head with-tabs">
         <h1>Applications</h1>
         <p className="lede">{view === "board"
-          ? "Where each application stands. Drag a card to another column, or use Move to. Cards open the job."
+          ? "Every job you acted on, by stage, Interested and Skipped included; the List shows applications only. Drag a card or use Move to."
           : view === "interested" ? "Jobs you chose to prepare. Mark one Applied when you send it, and set the date if you applied somewhere else."
           : view === "followups" ? "Applications waiting on you: follow-ups that are due."
-          : "Every application, newest first. Open one to change its stage or the date you applied."}</p>
+          : "Every application. Open one to change its stage or the date you applied."}</p>
         <ApplicationsTabs view={view} pick={pickView} counts={{
           followups: p ? n(dueCount) : "",
-          list: jobs.data ? n(jobs.data.filter((j) => ["Applied", "Interviewing", "Offer", "Rejected"].includes(j.status || "")).length) : "",
+          // every application record, the List's own population (P-09), not a status subset
+          list: jobs.data ? n(jobs.data.filter((j) => isApplication(j.status || "New", j.applied, j.application_recorded)).length) : "",
         }} />
       </header>
       <hr className="character" />
-      {view !== "list" && (
-        <div className="toolbar" role="search">
+      {(view === "board" || view === "followups") && (
+        <div className="toolbar board-toolbar" role="search">
           <SearchInput value={text} onChange={setText} label="Search applications"
-            placeholder="Title, company, place or status" />
-          {jobs.data && text.trim() && (
+            placeholder="Title, company, place or stack" />
+          {view === "board" && <>
+            {/* Phase 2 UX completion: the List's closed, repeat and found filters, same words, same saved values */}
+            <PillSelect label="Found" value={shared.filters.found} onChange={(found) => shared.set({ found })}
+              options={Object.keys(FOUND_WINDOWS)} labels={FOUND_WINDOWS} any="Any time" />
+            <BoardMoreFilters closed={shared.filters.closed} repeats={shared.filters.repeats}
+              onChange={(patch) => shared.set(patch)} />
+            {active && <button type="button" className="text-button" onClick={shared.reset}>Clear filters</button>}
+          </>}
+          {view === "followups" && p && text.trim() && (
             <span className="toolbar-end">
-              <span className="num">{n(view === "board" ? boardCount : (p?.follow_ups.filter((f) => matchesQuery(f, text)).length ?? 0))} matching</span>
+              <span className="num">Showing {n(p.follow_ups.filter((f) => matchesQuery(f, text)).length)} of {n(p.follow_ups.length)} follow-ups</span>
             </span>
           )}
         </div>
       )}
-      <ErrorNote error={jobs.error ?? stats.error} />
+      {view === "board" && jobs.data && (
+        <div className="board-meta">
+          {/* the same "Showing N of M" as the List; M is every card the board holds, and the applications among the
+              shown cards are named, because the board also holds Interested and Skipped jobs */}
+          <span className="num jobs-count">
+            Showing {n(boardCount)} of {n(boardTotal)} {boardTotal === 1 ? "job" : "jobs"} on the board, {n(boardApplications)} of them {boardApplications === 1 ? "an application" : "applications"}
+          </span>
+          <span className="jobs-order-note">Columns are stages. In each, follow-ups due first (most overdue first), then the latest applied or found date.</span>
+          {listOnly.length > 0 && (
+            <span className="jobs-order-note">List filters for {listOnly.join(", ")} don't apply on the Board.</span>
+          )}
+        </div>
+      )}
+      <ErrorNote error={jobs.error ?? stats.error} onRetry={() => { if (jobs.error) void jobs.refetch(); if (stats.error) void stats.refetch(); }} />
       {view === "interested" ? (
         <>
           <Matches applied={false} view="interested" />
@@ -163,7 +216,7 @@ export function Pipeline() {
         </QuickView>
         <div className="jobs-main">
           {p ? <Stats p={p} /> : stats.isPending ? <Skeleton height={96} style={{ marginBottom: 48 }} /> : null}
-          {fresh > 0 && !text.trim() && (
+          {fresh > 0 && !active && (
             <p className="board-new">
               <button type="button" className="text-button" onClick={() => go("jobs")}>
                 {plural(fresh, "open match", "open matches")} still New
@@ -171,12 +224,15 @@ export function Pipeline() {
               <span>Review them in Jobs. They stay off this board.</span>
             </p>
           )}
-          {jobs.data && text.trim() && boardCount === 0 ? (
-            <Empty small title="No applications fit this search">Try part of a title or company, or clear the search.</Empty>
-          ) : jobs.data && boardCount === 0 && !text.trim() ? (
+          {jobs.data && active && boardCount === 0 && boardTotal > 0 ? (
+            <Empty small title="Nothing on the board fits these filters"
+              action={<button type="button" className="button" onClick={shared.reset}>Clear filters</button>}>
+              {boardTotal === 1 ? "The one job on the board is" : `All ${n(boardTotal)} jobs on the board are`} hidden by the search or filters above.
+            </Empty>
+          ) : jobs.data && boardTotal === 0 ? (
             <Empty title="No applications on the board yet"
               action={<button className="button primary" onClick={() => go("jobs")}>See matches</button>}>
-              Mark a match Applied and it lands here. Follow-ups appear after an application or email has waited with no reply.
+              Mark a match Interested or Applied and it lands here. Follow-ups appear after an application or email has waited with no reply.
             </Empty>
           ) : (
             <div className="board" role="list" aria-label="Applications by status">
@@ -193,7 +249,9 @@ export function Pipeline() {
                     onDrop={drop(status)}>
                     <header className="col-head">
                       <h2 id={`col-${status}`}>{status}</h2>
-                      <span className="num">{n(list.length)}</span>
+                      {active && list.length !== (totals[status] ?? 0) ? (
+                        <span className="num" aria-label={`${n(list.length)} of ${n(totals[status] ?? 0)} shown`}>{n(list.length)} <span className="quiet">of {n(totals[status] ?? 0)}</span></span>
+                      ) : <span className="num">{n(list.length)}</span>}
                     </header>
                     <p className="col-help">{HELP[status] ?? " "}</p>
                     <ul className="cards" id={`cards-${status}`}>
@@ -247,7 +305,7 @@ export function Pipeline() {
               })}
             </div>
           )}
-          {p && dueCount > 0 && !text.trim() && (
+          {p && dueCount > 0 && !active && (
             <FollowUps p={p} mode="preview" onShowAll={() => pickView("followups")} />
           )}
         </div>
@@ -263,6 +321,32 @@ function cardAge(j: Job) {
   if (j.application_recorded && !j.applied) return "applied, date unknown";
   const d = since(j.applied);
   return d == null ? "" : d === 0 ? "applied today" : `applied ${plural(d, "day")} ago`;
+}
+
+/** The List's "More filters" for the two choices that mean the same on the Board, in the List's words. */
+function BoardMoreFilters({ closed, repeats, onChange }: {
+  closed: boolean; repeats: boolean; onChange: (patch: { closed?: boolean; repeats?: boolean }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const set = Number(closed !== SHARED_DEFAULTS.closed) + Number(repeats !== SHARED_DEFAULTS.repeats);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className={`button small jobs-filter ${set ? "is-set" : ""}`}
+        aria-label={set ? `More filters, ${set} set` : "More filters"}>{set ? `More filters (${set})` : "More filters"}</PopoverTrigger>
+      <PopoverPopup align="start">
+        <div className="more-filters" role="group" aria-label="More filters">
+          <label className="switch">
+            <input type="checkbox" checked={closed} onChange={(e) => onChange({ closed: e.target.checked })} />
+            Show closed postings
+          </label>
+          <label className="switch">
+            <input type="checkbox" checked={repeats} onChange={(e) => onChange({ repeats: e.target.checked })} />
+            Show every posting of the same job
+          </label>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
 }
 
 /** Same destinations as a drag, plus New, without taking the Jobs status control. */

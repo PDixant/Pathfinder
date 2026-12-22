@@ -160,10 +160,10 @@ export function Companies({ embedded = false }: { embedded?: boolean }) {
         </span>
       </div>
       {result !== null && <p className="hint" style={{ marginBottom: 16 }}>{resultInfo(result).explain}</p>}
-      <ErrorNote error={companies.error} />
+      <ErrorNote error={companies.error} onRetry={() => void companies.refetch()} />
       <div className={`jobs-workspace ${company ? "has-inspector" : ""}`}>
         <div className="jobs-main">
-          {!companies.data ? <TableSkeleton label="Loading your companies" /> : !shown.length ? (
+          {!companies.data ? !companies.error && <TableSkeleton label="Loading your companies" /> : !shown.length ? (
             <Empty small title="No companies fit this search">Try part of the name, or clear the result filter.</Empty>
           ) : (
             <>
