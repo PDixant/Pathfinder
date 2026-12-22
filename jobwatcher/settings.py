@@ -110,7 +110,7 @@ FIELDS = {
     "schedule": [
         ("enabled", "bool", "Run automatically at these times while Pathfinder is open"),
         ("times", "list", "When to run each day, as 24-hour times such as 08:00 or 17:30"),
-        ("keep_in_tray", "bool", "When you close the window, keep Pathfinder running by the clock (Windows tray) so "
+        ("keep_in_tray", "bool", "When you close the window, keep Pathfinder running in the Windows tray or the macOS menu bar so "
                                  "automatic runs still happen. Off: closing the window quits it. Takes effect the next "
                                  "time you open Pathfinder"),
     ],

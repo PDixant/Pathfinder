@@ -368,8 +368,8 @@ enabled = true
 times = ["08:00", "12:00", "16:00", "20:00"]
 
 # false: closing the window quits Pathfinder completely.
-# true: closing the window keeps it running by the clock (Windows tray), so the
-# times above still run, and it can start quietly when you sign in.
+# true: closing the window keeps it running in the Windows tray or the macOS menu
+# bar, so the times above still run, and it can start quietly when you sign in.
 keep_in_tray = false
 
 

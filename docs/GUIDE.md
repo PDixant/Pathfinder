@@ -146,7 +146,7 @@ By default, Pathfinder runs only while its window is open, and closing the windo
 
 After the first full scan, Pathfinder can catch up on the most recent missed time if it was within the last 12 hours. The times follow your local clock: a time skipped by the spring clock change is skipped, and a time repeated in the fall is scheduled only at its first occurrence. A re-filter, a single-company check, or a stopped scan does not satisfy a scheduled check. If a scheduled scan stops or fails, Pathfinder waits at least five minutes before retrying that same slot.
 
-Want it checking after you close the window? Turn on **Keep running after closing**, then reopen Pathfinder to enable its Windows tray icon. **Start when you sign in** is a separate choice, off by default. On Windows and Linux it opens Pathfinder at sign-in; it stays hidden only when the Windows tray is enabled and available. On macOS, sign-in startup is not offered.
+Want it checking after you close the window? Turn on **Keep running after closing**, then reopen Pathfinder: its icon appears in the Windows tray (by the clock) or the macOS menu bar. **Start when you sign in** is a separate choice, off by default. On Windows and Linux it opens Pathfinder at sign-in; it stays hidden only when the Windows tray is enabled and available. On macOS, sign-in startup is not offered.
 
 ## Updates
 

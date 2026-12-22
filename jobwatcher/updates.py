@@ -711,6 +711,11 @@ def install_packages_if_needed():
         log.warning("Couldn't install the new packages: %s Double-click Install Pathfinder to finish the update.",
                     (done.stderr or done.stdout or "").strip()[-400:])
         return False
+    try:  # pystray and Pillow from earlier versions: removed when nothing else needs them (best effort)
+        subprocess.run([sys.executable, "-m", "jobwatcher.retired"], capture_output=True, text=True, env=env,
+                       creationflags=NO_WINDOW, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
     for flag in flags:
         flag.unlink(missing_ok=True)
     return True
