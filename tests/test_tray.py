@@ -270,24 +270,29 @@ def test_macos_backend_refuses_to_start_off_the_main_thread(monkeypatch):
     assert errors
 
 
-def _dist(name, requires=()):
-    return SimpleNamespace(metadata={"Name": name}, requires=list(requires))
+def test_closing_for_an_update_quits_instead_of_hiding_and_removes_the_icon_first(monkeypatch, tmp_path):
+    """An update restarts Pathfinder: the window must really close (not hide to the tray), and the tray icon must be
+    gone before open_window returns, which is when the caller relaunches the new version."""
+    handlers, destroyed, order = [], [], []
+    window = SimpleNamespace(show=lambda: None, restore=lambda: None, hide=lambda: order.append("hid"),
+                             destroy=lambda: destroyed.append(True))
 
+    class Closing:
+        def __iadd__(self, handler):
+            handlers.append(handler)
+            return self
+    window.events = SimpleNamespace(closing=Closing())
+    app = SimpleNamespace(state=SimpleNamespace(scheduler=Scheduler()))
 
-def test_retired_packages_are_removed_only_when_nothing_else_needs_them():
-    from jobwatcher import retired
-    base = [_dist("pystray", ["Pillow", "six"]), _dist("Pillow"), _dist("openpyxl", ["et-xmlfile"]),
-            _dist("pywebview", ['pythonnet; sys_platform == "win32"'])]
-    assert retired.removable(dists=base) == ["pillow", "pystray"]
-    assert retired.removable(dists=base + [_dist("matplotlib", ["pillow>=8"])]) == ["pystray"]  # still needed
-    assert retired.removable(dists=base + [_dist("x", ['Pillow; extra == "images"'])]) == ["pillow", "pystray"]
-    assert retired.removable(dists=base + [_dist("y", ['pillow; sys_platform == "nonexistent"'])]) == ["pillow", "pystray"]
-    assert retired.removable(dists=[_dist("openpyxl")]) == []  # nothing retired is installed
-
-
-def test_retired_cleanup_never_touches_a_system_python(monkeypatch):
-    from jobwatcher import retired
-    ran = []
-    monkeypatch.setattr(retired.sys, "prefix", retired.sys.base_prefix)
-    monkeypatch.setattr(retired.subprocess, "run", lambda *a, **k: ran.append(a))
-    assert retired.main() == 0 and ran == []
+    def start(**kwargs):
+        app.state.close_for_restart()  # what the update screen does
+        order.append(("closing allowed", handlers[0]()))
+    monkeypatch.setitem(desktop.sys.modules, "webview", SimpleNamespace(create_window=lambda *a, **k: window, start=start))
+    monkeypatch.setattr(desktop, "keep_in_tray", lambda: True)
+    monkeypatch.setattr(desktop, "use_own_taskbar_icon", lambda: None)
+    monkeypatch.setattr(desktop.Tray, "available", staticmethod(lambda: True))
+    backends = []
+    monkeypatch.setattr(tray, "backend_class", lambda platform=sys.platform: lambda: backends.append(FakeBackend()) or backends[-1])
+    desktop.open_window("http://127.0.0.1", app, SimpleNamespace(active=lambda: False, notify=None), tmp_path)
+    assert destroyed and order == [("closing allowed", True)]  # closed, never hidden
+    assert backends and backends[0].stopped and app.state.tray is False

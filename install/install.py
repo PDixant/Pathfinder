@@ -253,8 +253,6 @@ def install(minimal=False):
     step("Installing Pathfinder and its packages (a few minutes the first time)")
     extras = "app" if minimal else "app,extras"
     pip_install(["-e", f"{ROOT}[{extras}]"])
-    # pystray and Pillow from earlier versions: removed when nothing else needs them (best effort)
-    subprocess.run([str(PYTHON), "-m", "jobwatcher.retired"], check=False)
     run([PYTHON, "-c", "import jobwatcher.server, jobwatcher.desktop; import webview, tomlkit, keyring"])
 
     app_exe = SCRIPTS / ("jobwatcher-app.exe" if WINDOWS else "jobwatcher-app")
@@ -345,6 +343,10 @@ def install(minimal=False):
     made["command"] = made["commands"][-1]  # older copies of this file read only this one
 
     MANIFEST.write_text(json.dumps(made, indent=2), encoding="utf-8")
+    # pystray and Pillow from earlier versions: removed only from this, now positively identified, Pathfinder
+    # environment and only when nothing else needs them (best effort; see jobwatcher/retired.py).
+    # Run by path, so the cleanup does not import the jobwatcher package (and with it Pillow, through openpyxl).
+    subprocess.run([str(PYTHON), "-I", str(ROOT / "jobwatcher" / "retired.py")], check=False)
     step("Done")
     print(f"Open {NAME} from the {'Start menu or Desktop' if WINDOWS else 'Applications folder' if MAC else 'app menu'}, "
           "or type  pathfinder  in a terminal.\n"
