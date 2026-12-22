@@ -16,9 +16,10 @@ import ssl
 import tempfile
 from pathlib import Path
 
+from . import channel
 from .base import *  # noqa: F401,F403
 
-SERVICE = "Job Watcher"  # the app's first name: kept, so keys saved before the rename are still found
+SERVICE = channel.KEY_SERVICE  # stable keeps the app's first name, so keys saved before the rename are still found
 KEYS = {
     "SERPER_API_KEY": "Serper (web search)",
     "BRAVE_API_KEY": "Brave Search",

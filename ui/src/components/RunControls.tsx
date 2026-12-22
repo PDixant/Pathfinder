@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api, type Run, type RunMode } from "../api";
+import { APP_NAME } from "../brand";
 import { setRun, toast, useLive } from "../live";
 import { n, plural, when } from "../format";
 import { Icon, Jewels } from "./bits";
@@ -200,7 +201,7 @@ export function RunControls({ lastRun, busyElsewhere }: { lastRun: string | null
   useTopbarSweep(box, topActive, topShare);
 
   useEffect(() => {
-    const base = "Pathfinder";
+    const base = APP_NAME;
     if (running && run) {
       const pct = runShare == null ? null : Math.round(Math.min(1, runShare) * 100);
       document.title = `${pct != null ? `${pct}% ` : ""}${phaseText(run)} | ${base}`;

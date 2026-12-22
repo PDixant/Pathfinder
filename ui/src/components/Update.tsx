@@ -251,6 +251,13 @@ function UpdateStatus() {
       <div className="card-foot">{checkButton}</div>
     </section>
   );
+  if (u.kind === "beta") return (
+    <section className="card settings-section" aria-labelledby="sec-updates">
+      <h2 id="sec-updates">Updates</h2>
+      <p>{APP_NAME} {u.current}</p>
+      <p className="hint" style={{ marginTop: 8 }}>{u.problem} It keeps its own settings, jobs and keys, separate from Pathfinder.</p>
+    </section>
+  );
   const version = u.current || "unavailable";
   const checkedAt = u.checked ? new Date(u.checked) : null;
   const checkedLabel = checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt.toLocaleString() : "not yet";

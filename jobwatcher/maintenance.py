@@ -35,6 +35,14 @@ import tempfile
 import time
 from pathlib import Path
 
+try:
+    from . import channel  # which Pathfinder this is; standard library only, like this file
+except ImportError:  # run by path, outside the package
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("pathfinder_channel", Path(__file__).with_name("channel.py"))
+    channel = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(channel)
+
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGES_FLAG = ".jobwatcher-update-packages"  # written by every updater since before v1.10.0
 PENDING = ".jobwatcher-update-pending"  # written by updaters from this version on, for every applied update
@@ -66,16 +74,12 @@ def now():
 
 def data_dir(env=None, root=ROOT):
     """The folder with settings and postings.db, decided as jobwatcher.base.find_home does."""
-    env = os.environ.get("JOBWATCHER_HOME") if env is None else env
+    env = channel.chosen_home() if env is None else env
     if env:
         return Path(env)
-    if (root / "job_watcher.py").exists():
+    if channel.DATA_IN_SOURCE and (root / "job_watcher.py").exists():
         return root
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "JobWatcher"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Job Watcher"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jobwatcher"
+    return channel.user_data_dir()
 
 
 def _regular(path):
@@ -573,7 +577,7 @@ def progress_window(path):
         window = tk.Tk()
     except Exception:
         return 0
-    window.title("Pathfinder")
+    window.title(channel.APP_NAME)
     window.resizable(False, False)
     window.attributes("-topmost", True)
     label = tk.Label(window, text="Finishing the update…", padx=28, pady=20, font=("Segoe UI", 11))
@@ -759,11 +763,11 @@ def show_problem(text):
     try:
         if sys.platform == "win32":
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, text, "Pathfinder", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, text, channel.APP_NAME, 0x10)
             return
         if sys.platform == "darwin":
             subprocess.run(["osascript", "-e", "on run argv", "-e",
-                            'display dialog (item 1 of argv) with title "Pathfinder" buttons {"OK"} '
+                            f'display dialog (item 1 of argv) with title "{channel.APP_NAME}" buttons {{"OK"}} '
                             'default button "OK" with icon caution', "-e", "end run", text],
                            timeout=600, stdin=subprocess.DEVNULL, capture_output=True)
             return

@@ -50,11 +50,10 @@ except ImportError:  # pragma: no cover
 # The app's name, who made it, and where it lives. It was called Job Watcher at first: the package,
 # the jobwatcher command, the data folders and the name your keys are saved under keep that name, so
 # nothing you've set up has to move.
-APP_NAME = "Pathfinder"
+from . import channel  # noqa: E402  which Pathfinder this is: its name, data folder and app ID
+from .channel import APP_ID, APP_NAME, OLD_APP_NAMES, user_data_dir  # noqa: E402,F401
 APP_AUTHOR = "Dixant Patel"
 APP_REPO_URL = "https://github.com/PDixant/Pathfinder"
-APP_ID = "PDixant.Pathfinder"  # Windows groups the taskbar button by this, with Pathfinder's own icon
-OLD_APP_NAMES = ("Job Watcher",)
 
 # The folder that holds your settings (my_settings.toml), company list (my_companies.csv) and data:
 #   JOBWATCHER_HOME if set; otherwise the source folder when running from it (as always);
@@ -67,20 +66,12 @@ DEFAULT_FILES = ("about_me.example.md", ".env.example", "resume_rules.example.md
 MY_SETTINGS, MY_COMPANIES = "my_settings.toml", "my_companies.csv"
 
 
-def user_data_dir():
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "JobWatcher"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Job Watcher"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jobwatcher"
-
-
 def find_home(env=None, source=SOURCE_DIR, frozen=None):
-    env = os.environ.get("JOBWATCHER_HOME") if env is None else env
+    env = channel.chosen_home() if env is None else env
     frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     if env:
         return Path(env)
-    if not frozen and (source / "job_watcher.py").exists():
+    if channel.DATA_IN_SOURCE and not frozen and (source / "job_watcher.py").exists():
         return source
     return user_data_dir()
 
@@ -103,7 +94,7 @@ def set_up_home(home):
 
 
 BASE = find_home()
-if BASE != SOURCE_DIR and not os.environ.get("JOBWATCHER_HOME"):
+if BASE != SOURCE_DIR and not channel.chosen_home():
     set_up_home(BASE)  # the installed app: first launch gets the example files
 CONFIG_PATH = BASE / MY_SETTINGS  # yours
 SHARED_CONFIG_PATH = BASE / "config.toml"  # the shipped starting point
