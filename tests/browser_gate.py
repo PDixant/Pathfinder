@@ -1133,9 +1133,10 @@ def test_jobs_actions_stay_inside_their_column(apps, pages):
             return [...td.querySelectorAll('.do-cell > *')].map(e => e.getBoundingClientRect().right - edge);
           }))""")
         assert over <= 0.5, f"{width}px: {over:.1f}px past the column"
-        label = page.locator("td.col-do .recruiter-label").first
-        if width > 1100 and label.is_visible():
-            assert label.evaluate("e => e.scrollWidth <= e.clientWidth"), f"{width}px: Find recruiter is cut short"
+        # Read once: the list can redraw between two reads, and a label that has gone would never be found.
+        cut = page.evaluate("""() => [...document.querySelectorAll('td.col-do .recruiter-label')]
+          .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth).length""")
+        assert not cut, f"{width}px: Find recruiter is cut short"
 
 @pytest.mark.parametrize("motion", ["no-preference", "reduce"])
 def test_jobs_panel_frames(apps, pages, motion):
