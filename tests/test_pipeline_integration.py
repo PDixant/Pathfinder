@@ -6,7 +6,6 @@ import json
 import socket
 import threading
 import time
-import tomllib
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from jobwatcher.evidence import posting_facts
 from jobwatcher.filters import Rules, decide_postings, review_inventory_page
 from jobwatcher.store import PostingStore
 from jobwatcher.tracked import apply_company_edit, load_jobs
+from jobwatcher.base import tomllib  # tomllib on 3.11+, tomli on 3.10
 
 NOW = dt.datetime(2026, 12, 21, 12, tzinfo=dt.timezone.utc)
 ROOT = Path(__file__).resolve().parent.parent
