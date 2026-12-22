@@ -3,7 +3,8 @@ import { RESULT_ORDER, resultInfo, type Company, type Run } from "../api";
 import { n, plural } from "../format";
 import { useLive, type BoardOutcome } from "../live";
 import { loadPrefs, savePrefs } from "../queries";
-import { Icon, LineProgress, useTip } from "./bits";
+import { Icon, LineProgress } from "./bits";
+import "./charts/charts.css";
 import { FINISHING, phaseText, RunSteps, runSteps, timeLeft } from "./RunControls";
 
 type Props = {
@@ -58,19 +59,14 @@ export function CompanyStatus({ companies, lastRun, onPickResult, onPickCompany 
 
 /** The last run, as one bar: each part is a result, as wide as the companies it covers. */
 function StackBar({ counts, total, onPick }: { counts: Map<string, number>; total: number; onPick: (r: string) => void }) {
-  const tip = useTip();
   const parts = RESULT_ORDER.filter((r) => counts.get(r));
-  const body = (r: string) => {
-    const info = resultInfo(r);
-    const c = counts.get(r) ?? 0;
-    return <><strong>{info.label}: {plural(c, "company", "companies")} ({Math.round((c / Math.max(1, total)) * 100)}%)</strong>{info.explain}</>;
-  };
   return (
     <>
-      <div className="stack-bar" aria-hidden="true" onMouseLeave={tip.hide}>
+      <p className="hint">Result distribution across all {n(total)} companies, including those not watched.</p>
+      <div className="stack-bar" role="group" aria-label="Company results; keyboard controls below">
         {parts.map((r) => (
           <button key={r} tabIndex={-1} style={{ flexGrow: counts.get(r) ?? 0, flexBasis: 0 }}
-            onMouseMove={(e) => tip.show(e, body(r))} onClick={() => onPick(r)}>
+            type="button" aria-label={`${resultInfo(r).label}: ${n(counts.get(r) ?? 0)}`} title={resultInfo(r).explain} onClick={() => onPick(r)}>
             <span className={`tone-${resultInfo(r).tone}`} />
           </button>
         ))}
@@ -80,12 +76,11 @@ function StackBar({ counts, total, onPick }: { counts: Map<string, number>; tota
           <li key={r}>
             <button onClick={() => onPick(r)} title={resultInfo(r).explain}>
               <span className={`swatch tone-${resultInfo(r).tone}`} aria-hidden="true" />
-              {resultInfo(r).label} <span className="num">{n(counts.get(r) ?? 0)}</span>
+              {resultInfo(r).label} <span className="num">{n(counts.get(r) ?? 0)} ({Math.round((counts.get(r) ?? 0) / Math.max(1, total) * 100)}%)</span>
             </button>
           </li>
         ))}
       </ul>
-      {tip.node}
     </>
   );
 }
@@ -151,13 +146,16 @@ function CompanyMap({ companies, live, reading, onPick }: {
   companies: Company[]; live: Record<string, BoardOutcome>; reading: boolean; onPick: (c: string) => void;
 }) {
   const [hover, setHover] = useState<Company | null>(null);
+  const [selected, setSelected] = useState("");
+  const selectedCompany = companies.find(c => c.company === selected);
+  const sortedCompanies = useMemo(() => [...companies].sort((a, b) => a.company.localeCompare(b.company)), [companies]);
 
   const groups = useMemo(() => {
-    const byName = [...companies].sort((a, b) => a.company.localeCompare(b.company));
+    const byName = sortedCompanies;
     if (reading) return [{ result: null as string | null, items: byName }];
     return RESULT_ORDER.map((r) => ({ result: r as string | null, items: byName.filter((c) => c.result === r) }))
       .filter((g) => g.items.length);
-  }, [companies, reading]);
+  }, [sortedCompanies, reading]);
 
   function tone(c: Company) {
     if (!reading || SKIPPED.includes(c.result)) return resultInfo(c.result).tone;
@@ -168,8 +166,8 @@ function CompanyMap({ companies, live, reading, onPick }: {
   function note(c: Company | null) {
     if (!c) {
       const readNow = Object.keys(live).length;
-      return reading ? `${plural(readNow, "board")} checked so far this run. Point at a square to see the company.`
-        : "Point at a square to see the company. Click it to open it in Companies.";
+      return reading ? `${plural(readNow, "board")} checked so far this run. Point at a square or choose a company above to inspect it.`
+        : "Point at a square or choose a company above to inspect it. Open it in Companies for details.";
     }
     if (reading && c.company in live) {
       const said = { read: "read this run", missing: "no job board found yet", paused: "paused by a rate limit, read again next run",
@@ -184,6 +182,13 @@ function CompanyMap({ companies, live, reading, onPick }: {
 
   return (
     <div className="grid-wrap" onMouseLeave={() => setHover(null)}>
+      <div className="chart-readout">
+        <label>Inspect company <select value={selectedCompany?.company ?? ""} onChange={e => setSelected(e.target.value)}>
+          <option value="">Choose a company</option>
+          {sortedCompanies.map(c => <option key={c.company} value={c.company}>{c.company} · {resultInfo(c.result).label}</option>)}
+        </select></label>
+        <button type="button" className="text-button" disabled={!selectedCompany} onClick={() => selectedCompany && onPick(selectedCompany.company)}>Open selected company</button>
+      </div>
       {groups.map((g) => (
         <div key={g.result ?? "all"} className="grid-group">
           {g.result != null ? (
@@ -210,7 +215,7 @@ function CompanyMap({ companies, live, reading, onPick }: {
           </div>
         </div>
       ))}
-      <p className="grid-note" aria-live="off">{note(hover)}</p>
+      <p className="grid-note" aria-live="off">{note(hover ?? selectedCompany ?? null)}</p>
     </div>
   );
 }

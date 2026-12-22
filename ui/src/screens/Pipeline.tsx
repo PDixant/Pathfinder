@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type Pipeline as PipelineData } from "../api";
-import { Empty, ErrorNote, External, Icon, PillSelect, QuickView, SearchInput, Skeleton, StatTile, useTip } from "../components/bits";
+import { Empty, ErrorNote, External, Icon, PillSelect, QuickView, SearchInput, Skeleton, StatTile } from "../components/bits";
+import { TimeSeriesChart } from "../components/charts/TimeSeriesChart";
 import { useLatestRun } from "../live";
 import { useSummary } from "../queries";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
@@ -372,8 +373,6 @@ function MoveTo({ title, status, choices, onChange }: {
 
 /** Low and wide: four numbers in the serif, then applications per week. Past weeks are steel; this week is paint. */
 function Stats({ p }: { p: PipelineData }) {
-  const tip = useTip();
-  const max = Math.max(1, ...p.applied_weeks.map((w) => w.applied));
   const week = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const interviewing = p.by_status.Interviewing ?? 0;
   const shortlisted = p.fit.APPLY ?? 0;
@@ -386,29 +385,13 @@ function Stats({ p }: { p: PipelineData }) {
       <Stat label="Heard back" value={p.response_rate == null ? "None" : `${p.response_rate}%`} quiet={!p.response_rate}
         note={`${plural(p.heard_back, "reply", "replies")} so far`} />
       <Stat label="Interviewing" value={n(interviewing)} note="right now" quiet={interviewing === 0} />
-      <figure className="weeks">
-        <figcaption className="eyebrow">Dated applications per week</figcaption>
-        <div className="week-bars" onMouseLeave={tip.hide}>
-          {p.applied_weeks.map((w, index) => {
-            const current = index === p.applied_weeks.length - 1;
-            return (
-              <div key={w.week} className={current ? "week is-current" : "week"}
-                onMouseMove={(e) => tip.show(e, <><strong>{plural(w.applied, "application")}</strong>Week of {week(w.week)}</>)}>
-                {w.applied > 0 && <div className="week-bar" style={{ height: `${(w.applied / max) * 100}%` }} />}
-              </div>
-            );
-          })}
-        </div>
-        <div className="week-axis" aria-hidden="true">
-          <span>{week(p.applied_weeks[0].week)}</span>
-          <span>This week, {n(p.applied_weeks[p.applied_weeks.length - 1].applied)}</span>
-        </div>
-        <table className="sr-only">
-          <caption>Dated applications per week</caption>
-          <tbody>{p.applied_weeks.map((w) => <tr key={w.week}><th>{week(w.week)}</th><td>{w.applied}</td></tr>)}</tbody>
-        </table>
-        {tip.node}
-      </figure>
+      <TimeSeriesChart compact label="Dated applications per week" unit="applications"
+        items={p.applied_weeks.map((w, index) => ({
+          key: w.week, tick: week(w.week), name: `Week of ${w.week}`, value: w.applied,
+          current: index === p.applied_weeks.length - 1,
+          tip: <>{plural(w.applied, "application")}</>,
+        }))}
+        note="Current week is incomplete. Applications without a date are excluded." />
     </section>
   );
 }
