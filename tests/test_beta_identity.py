@@ -74,7 +74,7 @@ def test_a_folder_of_the_stable_app_is_left_alone(person, tmp_path):
 
 def test_the_test_switch_does_nothing_with_a_real_folder(person):
     code = "from jobwatcher import channel\nprint(json.dumps(channel.CHANNEL))"
-    folder = str(ROOT / "not-temporary")
+    folder = str(Path(ROOT.anchor) / "not-temporary")
     off = {"PATHFINDER_TEST_AS_STABLE": "1", "GITHUB_ACTIONS": ""}
     assert ask(code, person, **off) == "beta"
     assert ask(code, person, **off, JOBWATCHER_HOME=folder) == "beta"
