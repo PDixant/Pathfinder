@@ -92,7 +92,7 @@ export function PrivacyUsage() {
 
   return (
     <section className="card settings-section" aria-labelledby="sec-privacy">
-      <h2 id="sec-privacy">Privacy &amp; Usage</h2>
+      <h2 id="sec-privacy">Privacy and usage</h2>
       <p className="hint">
         Pathfinder can keep a short, allowlisted log of product events on this computer so Analytics can grow.
         Résumé text, about-me notes, job descriptions, company names, URLs and keys are never stored in it.

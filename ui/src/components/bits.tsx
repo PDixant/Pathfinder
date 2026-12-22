@@ -1,7 +1,8 @@
 import { logOpen } from "../api";
 import { safeWebUrl } from "../weblinks";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { scrollToElement } from "../motion";
+import { inertOutside, trapTab } from "./focus";
 
 // ------------------------------------------------------------------ icons
 // Kanso icons: 24 px grid, 1.5 px stroke, butt caps, mitred joins. They support labels, never replace them
@@ -101,7 +102,7 @@ export function Mesh() {
 
 /** Text tabs with the active line beneath, as wide as the chosen tab; it slides to the tab you pick. */
 export function Tabs<T extends string>({ items, active, onPick, label }: {
-  items: { id: T; label: string; count?: number | string }[]; active: T; onPick: (id: T) => void; label: string;
+  items: { id: T; label: string; short?: string; count?: number | string }[]; active: T; onPick: (id: T) => void; label: string;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [line, setLine] = useState<{ x: number; w: number } | null>(null);
@@ -121,7 +122,8 @@ export function Tabs<T extends string>({ items, active, onPick, label }: {
       {items.map((t) => (
         <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} className={t.id === active ? "tab is-active" : "tab"}
           aria-current={t.id === active ? "page" : undefined} onClick={() => onPick(t.id)}>
-          {t.label}{t.count != null && t.count !== "" && <span className="num">{t.count}</span>}
+          {t.short ? <><span className="tab-long">{t.label}</span><span className="tab-short">{t.short}</span></> : t.label}
+          {t.count != null && t.count !== "" && <span className="num">{t.count}</span>}
         </button>
       ))}
       {line && <span className="tab-light" style={{ width: line.w, transform: `translateX(${line.x}px)` }} aria-hidden="true" />}
@@ -249,7 +251,9 @@ export function Meter({ used, limit, label, note }: { used: number; limit: numbe
  * Does not take focus, so the list keeps its scroll position and a note keeps its caret.
  * Escape closes it unless a menu inside is open (that menu takes the first Escape).
  */
-export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", sheet, takeFocus, children }: {
+export function QuickView({ open, onClose, title, sub, foot, actions, size = "standard", sheet, takeFocus, id, children }: {
+  /** A stable id, so the row that opens the panel can name it in aria-controls. */
+  id?: string;
   open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; foot?: ReactNode;
   /** Buttons in the header, before Close. */
   actions?: ReactNode;
@@ -281,6 +285,36 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
       }
     };
   }, [open, takeFocus]);
+  // B1: below the sheet breakpoint the Jobs panel covers the list, so it is a modal dialog: the page behind is inert,
+  // Tab stays inside, Escape closes, and focus goes back to the row that opened it (or the list if that row left).
+  // Docked, it stays a non-modal region and nothing here runs. Resizing across the breakpoint keeps focus where it is.
+  const modal = Boolean(open && sheet);
+  const titleId = useId();
+  const openRef = useRef(open);
+  openRef.current = open;
+  useLayoutEffect(() => {
+    if (!modal) return;
+    const el = panel.current;
+    if (!el) return;
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement && active !== document.body && !el.contains(active) ? active : null;
+    const rowKey = document.querySelector<HTMLElement>(".jobs-workspace table.data tbody tr.is-selected")?.dataset.key ?? null;
+    const restore = inertOutside(el);
+    const onTab = trapTab(el);
+    window.addEventListener("keydown", onTab, true);
+    if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    return () => {
+      window.removeEventListener("keydown", onTab, true);
+      restore();
+      if (openRef.current) return; // still open, now docked: leave focus alone
+      const row = rowKey ? document.querySelector<HTMLElement>(`.jobs-workspace table.data tbody tr[data-key="${CSS.escape(rowKey)}"]`) : null;
+      const back = (opener?.isConnected ? opener : null) ?? row
+        ?? document.querySelector<HTMLElement>(".jobs-workspace table.data tbody tr[tabindex], main");
+      if (document.activeElement === document.body || !document.activeElement || el.contains(document.activeElement)) {
+        back?.focus({ preventScroll: true });
+      }
+    };
+  }, [modal]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -315,10 +349,12 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
   }, [open, title, sheet]);
   if (!open) return null;
   return (
-    <aside className={`quick-view${size === "standard" ? "" : ` is-${size}`}`} aria-label="Details" ref={panel} tabIndex={takeFocus ? -1 : undefined}>
+    <aside id={id} className={`quick-view${size === "standard" ? "" : ` is-${size}`}${modal ? " is-modal-sheet" : ""}`} ref={panel}
+      {...(modal ? { role: "dialog", "aria-modal": true, "aria-labelledby": titleId } : { "aria-label": "Details" })}
+      tabIndex={takeFocus || modal ? -1 : undefined}>
       <header className="sheet-head">
         <div>
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           {sub && <p className="sheet-sub">{sub}</p>}
         </div>
         <span className="quick-view-actions">

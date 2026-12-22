@@ -1,21 +1,21 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
-import { Tabs, TabsList, TabsTab } from "../../components/ui/tabs";
 import { send } from "../../api";
 import { toast } from "../../live";
 import { n } from "../../format";
-import { go } from "../../router";
 import { useMeta } from "../../queries";
+import { scrollToId } from "../../motion";
 import { TABS, type TabId } from "./catalog";
 
 export function railItems(tab: TabId, querying: boolean): { id: string; label: string }[] {
   if (querying) return [];
+  // Phase 2 UX (Figma R7b): what you are looking for comes first; the resume and the finer matching rules follow.
   if (tab === "jobs") return [
-    { id: "sec-resume", label: "Titles and skills" },
     { id: "sec-jobs", label: "Job titles" },
-    { id: "sec-places", label: "Places" },
     { id: "f-max_age_hours", label: "Posted within" },
-    { id: "order-extras", label: "Order and extras" },
+    { id: "sec-places", label: "Places" },
+    { id: "sec-resume", label: "Resume and skills" },
+    { id: "order-extras", label: "More matching options" },
   ];
   if (tab === "search") return [
     { id: "sec-search", label: "Web search" },
@@ -31,6 +31,8 @@ export function railItems(tab: TabId, querying: boolean): { id: string; label: s
     { id: "sec-alerts", label: "Phone alerts" },
   ];
   if (tab === "connections") return [
+    { id: "sec-status", label: "Status" },
+    { id: "sec-usage", label: "Usage this month" },
     { id: "sec-claude", label: "AI help" },
     { id: "sec-ai", label: "Models" },
     { id: "sec-outreach", label: "Recruiter emails" },
@@ -40,45 +42,117 @@ export function railItems(tab: TabId, querying: boolean): { id: string; label: s
   if (tab === "appearance") return [{ id: "sec-appearance", label: "Appearance" }];
   if (tab === "privacy") return [{ id: "sec-privacy", label: "Privacy" }];
   if (tab === "updates") return [{ id: "sec-updates", label: "Updates" }];
+  if (tab === "advanced") return [{ id: "sec-settings-file", label: "Settings file" }];
   return [];
 }
 
-export function SettingsTabs({ tabs, tab, querying, hitsByTab, changedIn }: {
+/** Phase 2 UX, Option B (Figma E10): one grouped list for Settings instead of a tab row plus a per-tab rail.
+ *  Categories are links to their `?tab=` address; the open category lists its sections, and the marker follows the
+ *  scroll. Below 1180 px the list wraps into one row of categories above the form and the section list is left out. */
+export function SettingsNav({ tabs, tab, querying, hitsByTab, changedIn, sections, current, onPick }: {
   tabs: typeof TABS; tab: TabId; querying: boolean; hitsByTab: Record<TabId, number>;
   changedIn: (t: (typeof TABS)[number]) => number;
+  sections: { id: string; label: string }[]; current: string | undefined; onPick: (id: string) => void;
 }) {
-  // R2-05: below 1180 px the tab row scrolls sideways; keep the current tab in view
-  const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = scroller.current;
-    const active = box?.querySelector<HTMLElement>('[data-slot="tabs-tab"][aria-selected="true"]');
-    if (!box || !active || box.scrollWidth <= box.clientWidth) return;
-    const b = box.getBoundingClientRect();
-    const r = active.getBoundingClientRect();
-    if (r.left < b.left || r.right > b.right) box.scrollTo({ left: Math.max(0, box.scrollLeft + r.left - b.left - 16) });
-  }, [tab]);
   return (
-    <div className="settings-tabs">
-      <nav aria-label="Settings">
-        <Tabs value={tab} onValueChange={(next) => go("settings", { tab: String(next) })}>
-          <div className="settings-tab-scroll" ref={scroller}>
-          <TabsList variant="underline" className="settings-tab-list tabs">
-            {tabs.map((t) => {
-              const count = querying
-                ? (hitsByTab[t.id] ? n(hitsByTab[t.id]) : undefined)
-                : (changedIn(t) ? `${changedIn(t)} changed` : undefined);
-              return (
-                <TabsTab key={t.id} value={t.id} className="tab">
-                  {t.label}{count != null && count !== "" && <span className="num">{count}</span>}
-                </TabsTab>
-              );
-            })}
-          </TabsList>
-          </div>
-        </Tabs>
-      </nav>
-    </div>
+    <nav className="settings-rail settings-nav" aria-label="Settings">
+      <ul className="settings-nav-list">
+        {tabs.map((t) => {
+          const count = querying
+            ? (hitsByTab[t.id] ? `${n(hitsByTab[t.id])} matching` : "")
+            : (changedIn(t) ? `${n(changedIn(t))} changed` : "");
+          const open = t.id === tab;
+          return (
+            <li key={t.id} className={open ? "is-open" : undefined}>
+              <a className="settings-nav-cat" href={`#/settings?tab=${t.id}`} aria-current={open ? "page" : undefined} title={t.hint}>
+                <span>{t.label}</span>{count && <span className="num">{count}</span>}
+              </a>
+              {open && sections.length > 1 && (
+                <ul className="settings-nav-sections" aria-label={`Sections in ${t.label}`}>
+                  {sections.map((item) => (
+                    <li key={item.id}>
+                      <Button type="button" variant="ghost" size="sm" className="settings-rail-item"
+                        aria-current={current === item.id ? "true" : undefined} onClick={() => onPick(item.id)}>
+                        {item.label}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
+}
+
+/** A2: where a Settings or Search setup address points. Precedence: a valid `tab` names the category; otherwise a
+ *  `section` that is itself a category (the legacy alias) does; otherwise the category that owns the section; otherwise
+ *  the first category. A section counts only if the chosen category lists it, given as its id ("sec-keys") or short
+ *  name ("keys"). Anything unknown falls back to the category with no section, never to a blank page. */
+export function settingsTarget(params: URLSearchParams, categories: TabId[]): { tab: TabId; section: string | null } {
+  const tabParam = params.get("tab");
+  const sectionParam = params.get("section");
+  const owns = (t: TabId, sid: string | null) => {
+    if (!sid) return null;
+    const items = railItems(t, false).map((r) => r.id);
+    const id = items.find((x) => x === sid || x === `sec-${sid}` || x === `f-${sid}`);
+    return id ?? null;
+  };
+  let tab: TabId | undefined = categories.find((t) => t === tabParam);
+  if (!tab && sectionParam && categories.includes(sectionParam as TabId)) return { tab: sectionParam as TabId, section: null };
+  if (!tab && sectionParam) tab = categories.find((t) => owns(t, sectionParam));
+  tab = tab ?? categories[0];
+  return { tab, section: owns(tab, sectionParam) };
+}
+
+/** Jump to a section and put keyboard focus on its heading, so Tab continues from there (also below 1180 px, where the
+ *  section list scrolls out of view). Motion follows the reduced-motion helper. */
+export function jumpToSection(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  if (target instanceof HTMLDetailsElement) target.open = true; // a deep link to a closed group opens it
+  scrollToId(id);
+  const focusable = target.matches("details") ? target.querySelector<HTMLElement>("summary") : target;
+  if (!focusable) return;
+  if (!focusable.matches("summary, a[href], button, input, select, textarea") && !focusable.hasAttribute("tabindex")) {
+    focusable.setAttribute("tabindex", "-1");
+  }
+  focusable.focus({ preventScroll: true });
+}
+
+/** Phase 2 UX (P1-2): the section marker follows the scroll, not only clicks, checked at most once per frame. The
+ *  current section is the last one whose top has passed the band under the top bar. At the very end of the page the
+ *  last section counts, so a short final section can still be marked. */
+export function useScrollSpy(ids: string[], enabled: boolean) {
+  const [current, setCurrent] = useState<string | undefined>(ids[0]);
+  const key = ids.join(" ");
+  useEffect(() => {
+    setCurrent(ids[0]);
+    if (!enabled || !ids.length) return;
+    const root = document.querySelector<HTMLElement>(".content");
+    if (!root) return;
+    const pick = () => {
+      const band = root.getBoundingClientRect().top + 96;
+      const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
+      let found = ids[0];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= band) found = id;
+      }
+      if (atEnd && root.scrollTop > 0) found = ids[ids.length - 1];
+      setCurrent(found);
+    };
+    let frame = 0;
+    const onScroll = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(pick); }; // at most once a frame
+    root.addEventListener("scroll", onScroll, { passive: true });
+    const settle = window.setTimeout(pick, 300); // sections render after the settings arrive
+    pick();
+    return () => { root.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); window.clearTimeout(settle); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled]);
+  return [current, setCurrent] as const;
 }
 
 /** The settings file, by name. The folder path stays on the tooltip of Open folder. */

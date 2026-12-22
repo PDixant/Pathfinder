@@ -5,7 +5,10 @@
 .an-section { margin: var(--s7) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
 .an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
 .an-card { display: grid; gap: var(--s2); align-content: start; min-width: 0; padding: var(--s5); container-type: inline-size;
-  --an-strong: var(--positive); --an-tier: var(--info); --an-fair: var(--caution); --an-weak: var(--steel);
+  --an-strong: var(--positive);
+  /* Phase 2 UX (H-03): Match buckets are one ramp, strongest darkest; caution amber is kept for real warnings. */
+  --an-tier: color-mix(in srgb, var(--positive) 55%, var(--surface)); --an-fair: color-mix(in srgb, var(--steel) 80%, var(--surface));
+  --an-weak: color-mix(in srgb, var(--steel) 45%, var(--surface));
   --an-count: var(--info); --an-total: color-mix(in srgb, var(--steel) 70%, var(--surface)); }
 .an-card.wide { grid-column: 1 / -1; }
 .an-card h3 { margin: 0; font: 500 15px/20px var(--font-sans); color: var(--text); }
@@ -57,3 +60,14 @@
 .an-head .lede { margin: 0; }
 .an-range { display: inline-flex; align-items: center; gap: var(--s4); }
 .an-range-label { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+/* B5: the numbers behind a column chart, on request */
+.an-numbers-toggle { margin-top: var(--s3); font: 500 13px/20px var(--font-sans); min-height: 24px; }
+.an-numbers { margin-top: var(--s3); border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--text); }
+.an-numbers th { text-align: left; font-weight: 400; color: var(--text-secondary); padding: 2px var(--s5) 2px 0; }
+.an-numbers td { text-align: right; padding: 2px 0; }
+.an-numbers tr + tr { border-top: 1px solid var(--line-hair); }
+/* B5 (1.4.11): the lighter ramp fills sit under 3:1 against the card, so each carries an edge that clears 3:1 in
+   both schemes and every paint. The values stay printed beside each bar and in the numbers table. */
+.an-card { --an-edge: color-mix(in srgb, var(--text) 62%, var(--surface)); }
+.hbar-fill.is-total, .hbar-fill.is-tier, .hbar-fill.is-fair, .hbar-fill.is-weak, .hbar-fill.is-other,
+.an-columns .week-bar.is-yield, .an-swatch.is-total { box-shadow: inset 0 0 0 1px var(--an-edge); }

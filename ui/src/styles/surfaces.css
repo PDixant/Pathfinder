@@ -113,3 +113,14 @@ tr:focus-within .status-triage.is-new:not(.is-revealed) .status-badge,
 .mesh { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--paint); opacity: 0.06; }
 /* dark */ :where([data-theme="dark"]) .mesh { color: var(--light); opacity: 0.14; }
 
+
+/* Phase 2 UX: keyboard shortcuts, from Help or "?" */
+.modal.shortcuts { width: min(620px, 100%); }
+.shortcuts-group { margin-top: var(--s6); }
+.shortcuts-group h3 { font: 500 16px/22px var(--font-sans); margin-bottom: var(--s2); }
+.shortcuts-group dl { margin: var(--s3) 0 0; display: grid; gap: var(--s2); }
+.shortcut-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s4); align-items: baseline; }
+.shortcut-row dt { white-space: nowrap; }
+.shortcut-row dd { margin: 0; font: 400 14px/20px var(--font-sans); color: var(--text); }
+/* Phase 2 UX (H-05): explanatory text keeps a readable measure on wide windows */
+:where(.card, .settings-section, .an-card, .sheet-section, .empty) > :where(p.hint, p.lede, p.quiet) { max-width: 80ch; }

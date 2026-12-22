@@ -42,7 +42,7 @@ function flagParts(job: Job) {
   if (job.workplace) plain.push(WORKPLACE[job.workplace]);
   if (job.connections) good.push(`${job.connections} ${job.connections === 1 ? "person" : "people"} you know`);
   if (job.years) {
-    if (job.years_over) warn.push({ text: `Asks ${job.years}+ yrs`, title: "More years of experience than you set in Settings" });
+    if (job.years_over) warn.push({ text: `Asks ${job.years}+ yrs`, title: "More years of experience than you set in Search setup" });
     else plain.push(`${job.years}+ yrs`);
   }
   for (const a of job.work_auth ?? []) warn.push({ text: a.label });

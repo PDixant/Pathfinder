@@ -29,22 +29,26 @@ export const LABELS: Record<string, string> = {
 };
 export const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
 
-export type TabId = "jobs" | "search" | "runs" | "connections" | "appearance" | "privacy" | "updates";
-export const TABS: { id: TabId; label: string; sections: string[] }[] = [
-  { id: "jobs", label: "Search setup", sections: ["resume", "jobs", "places", "ranking"] },
-  { id: "search", label: "Finding companies", sections: ["search", "explore", "career_sites"] },
-  { id: "runs", label: "Runs and alerts", sections: ["schedule", "tracker", "alerts", "advanced"] },
-  { id: "connections", label: "Connections", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
-  { id: "appearance", label: "Appearance", sections: [] },
-  { id: "privacy", label: "Privacy & Usage", sections: [] },
-  { id: "updates", label: "Updates", sections: [] },
+export type TabId = "jobs" | "search" | "runs" | "connections" | "appearance" | "privacy" | "updates" | "advanced";
+/** Phase 2 UX (Option B, Figma E10 "Settings, connections first"): Settings is one grouped list of categories, Connections
+ *  first, so it opens on what unlocks features. Each category keeps its `?tab=` address. Search setup is its own place. */
+export const TABS: { id: TabId; label: string; hint: string; sections: string[] }[] = [
+  { id: "jobs", label: "Search setup", hint: "Which jobs, where, and your resume", sections: ["resume", "jobs", "places", "ranking"] },
+  { id: "connections", label: "Connections", hint: "AI, web search, people lookup and keys", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
+  { id: "search", label: "Finding companies", hint: "Web searches and company lists", sections: ["search", "explore", "career_sites"] },
+  { id: "runs", label: "Runs and alerts", hint: "When checks run and how you hear", sections: ["schedule", "tracker", "alerts", "advanced"] },
+  { id: "appearance", label: "Appearance", hint: "Theme and density", sections: [] },
+  { id: "privacy", label: "Privacy and usage", hint: "What stays on this computer", sections: [] },
+  { id: "updates", label: "Updates", hint: "Version and release notes", sections: [] },
+  // A6 (E10): low-frequency tools for the settings file itself. Usage this month sits at the top of Connections.
+  { id: "advanced", label: "Advanced", hint: "The settings file and where it lives", sections: [] },
 ];
 
 /** Extra Settings cards that are not rows in the config field catalog. */
 export type PanelId =
   | "claude_help" | "connections" | "phone_alerts" | "background"
   | "keys" | "appearance" | "privacy" | "updates"
-  | "search_list" | "resume_upload" | "query_help";
+  | "search_list" | "resume_upload" | "query_help" | "status" | "usage" | "settings_file";
 
 /** Search setup is its own place; Settings holds the rest (Dec 2026 redesign). */
 export const placeTabs = (place: "setup" | "settings") => TABS.filter((t) => (place === "setup") === (t.id === "jobs"));
@@ -60,6 +64,12 @@ export const PANELS: { id: PanelId; tab: TabId; section?: string; hay: string }[
     hay: "alerts on your phone ntfy topic private test alert" },
   { id: "background", tab: "runs",
     hay: "running in the background start when you sign in pause automatic runs tray keep running" },
+  { id: "status", tab: "connections",
+    hay: "connections status web search people lookup hunter ai latex gmail set up not set up key saved" },
+  { id: "usage", tab: "connections",
+    hay: "usage this month quota limit searches credits ai requests" },
+  { id: "settings_file", tab: "advanced",
+    hay: "advanced settings file my_settings.toml toml copy open folder" },
   { id: "claude_help", tab: "connections",
     hay: "what claude can see and use anthropic scoring resume latex tailored drafts automatic scoring" },
   { id: "connections", tab: "connections",

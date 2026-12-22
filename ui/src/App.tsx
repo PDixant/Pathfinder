@@ -31,6 +31,17 @@ const PAINT: Partial<Record<Place, string>> = { applications: "nori", settings: 
 /** A place in the sidebar (08 §7 nav item): a number, a dot, or a warning count, each with an accessible name. */
 type NavItem = { screen: Place; label: string; icon: string; count?: number; dot?: boolean; warn?: number; badgeLabel?: string };
 
+function skipToContent(e: React.MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault(); // the address is the router's, so the link never changes it
+  const page = document.querySelector<HTMLElement>("#main-content .page");
+  const target = page?.querySelector<HTMLElement>("table.data tbody tr.is-selected, table.data tbody tr[tabindex]")
+    ?? page?.querySelector<HTMLElement>("h1");
+  if (!target) return;
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "nearest" });
+}
+
 export function App() {
   const route = useRoute();
   const paint = useSyncExternalStore(onPaintChange, currentPaint);
@@ -147,6 +158,9 @@ export function App() {
     // R2-17: a paint picked in Appearance colours the whole shell. The per-screen paint (the "screen" choice) now tints
     // only the page body, so the sidebar, the top bar and every primary button keep one paint, as Figma draws them.
     <div className={rail ? "shell is-rail" : "shell"} data-paint={paint === "screen" ? undefined : paint}>
+      {/* B3: the first Tab stop. It moves focus (not just the scroll) to the list on Jobs and Applications, or to the
+          page heading elsewhere; hidden until focused, so it adds no everyday stop. */}
+      <a className="skip-link" href="#main-content" onClick={skipToContent}>Skip to content</a>
       <aside className="sidenav" aria-label="Sidebar">
         <div className="brand">
           <Logo size={32} lit={running || busyElsewhere || converting} />
@@ -160,7 +174,7 @@ export function App() {
         <p className="sidenav-foot nav-text">Runs on this computer only</p>
       </aside>
 
-      <main className="content is-wide" ref={content}>
+      <main className="content is-wide" ref={content} id="main-content">
         <header className="topbar">
           <span className="topbar-crumb">{crumbFor(route.screen, route.params)}</span>
           <div className="topbar-end">
@@ -266,19 +280,29 @@ function CompaniesPlace({ tab }: { tab: CompaniesTab }) {
 
 /** Four places, then Settings and Help at the foot. In the rail each item is an icon with a tooltip;
  *  its accessible name always carries the label and the badge. */
+/** The sidebar scrolls, so its tip is fixed to the window and placed beside the item it explains. */
+function placeTip(e: React.SyntheticEvent<HTMLElement>) {
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--tip-x", `${Math.round(r.right + 8)}px`);
+  e.currentTarget.style.setProperty("--tip-y", `${Math.round(r.top + r.height / 2)}px`);
+}
+
 function SideNav({ places, footer, screen, rail }: { places: NavItem[]; footer: NavItem[]; screen: Place; rail: boolean }) {
   const item = (it: NavItem) => {
     const on = it.screen === screen;
     const name = it.badgeLabel ? `${it.label}, ${it.badgeLabel}` : it.label;
     return (
       <button key={it.screen} type="button" className={on ? "nav-item is-active" : "nav-item"}
-        aria-current={on ? "page" : undefined} aria-label={name} title={rail ? name : it.badgeLabel}
+        aria-current={on ? "page" : undefined} aria-label={name}
+        onMouseEnter={placeTip} onFocus={placeTip}
         onClick={() => go(it.screen)}>
         <Icon name={it.icon} size={20} />
         <span className="nav-text">{it.label}</span>
         {it.count != null && <span className="num nav-badge" aria-hidden="true">{n(it.count)}</span>}
         {it.count == null && it.dot && <span className="nav-dot" aria-hidden="true" />}
         {it.warn != null && <span className="nav-warn" aria-hidden="true"><Icon name="alert" size={12} />{n(it.warn)}</span>}
+        {/* B5: what the count means, shown on keyboard focus as well as hover (a title only shows to a mouse) */}
+        {(rail || it.badgeLabel) && <span className="nav-tip" role="presentation" aria-hidden="true">{rail ? name : it.badgeLabel}</span>}
       </button>
     );
   };

@@ -199,3 +199,9 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--light); outline-
 
 /* Segmented items: the same focus ring as every other control, stated here so it does not rest on a coss utility */
 [data-slot="segmented-control-item"]:focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px; }
+/* Phase 2 UX: a tab with a long name shows its short name where the row is narrow, so no tab is cut off */
+.tab .tab-short { display: none; }
+@media (max-width: 1180px) {
+  .tab:has(.tab-short) .tab-long { display: none; }
+  .tab .tab-short { display: inline; }
+}

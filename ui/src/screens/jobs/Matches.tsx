@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { shortcutBlocked } from "../../components/focus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, logOpen, send, type Job, type JobDetailsData, type JobEdit, type Meta, type Tailored } from "../../api";
 import { ActiveFilterStrip, type FilterChip } from "../../components/ActiveFilterStrip";
@@ -21,6 +22,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
+import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import { openWebUrl } from "../../weblinks";
 
@@ -97,10 +99,8 @@ function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
   latest.current = { label, jobs, selected, onPeek, onEdit };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-      if (typingTarget(e.target)) return;
+      if (shortcutBlocked(e) || typingTarget(e.target)) return; // B2: typing, IME, modifiers, menus, popovers, dialogs
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest(".popover, .application-status-popover, [role='dialog'], [role='alertdialog']")) return;
       const now = latest.current;
       const table = document.querySelector(`table[aria-label="${CSS.escape(now.label)}"]`);
       const rows = table ? [...table.querySelectorAll<HTMLElement>("tbody tr[tabindex]")] : [];
@@ -239,11 +239,14 @@ export function Matches({ applied, view = "review", since }: {
   }, [preferences, filters, route.params]);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   // Newest first unless you pick Best match, which is remembered.
-  const [order, setOrder] = useState<"match" | "found" | "fit">(() => {
-    const by = loadPrefs("jobOrder", { by: "found" }).by;
-    return by === "match" || by === "fit" ? by : "found";
+  // A3: Applications remember their own order, and can sort by the next follow-up date.
+  const orderKey = applied ? "applicationsOrder" : "jobOrder";
+  const [order, setOrder] = useState<"match" | "found" | "fit" | "next">(() => {
+    const by = loadPrefs(orderKey, { by: "found" }).by;
+    return by === "match" || by === "fit" || (applied && by === "next") ? by : "found";
   });
-  const orderBy = (by: "match" | "found" | "fit") => { setOrder(by); savePrefs("jobOrder", { by }); };
+  const orderBy = (by: "match" | "found" | "fit" | "next") => { setOrder(by); savePrefs(orderKey, { by }); };
+  const next = useNextDates(applied);
   const { start, busy } = useRunActions();
 
   // Decided this visit: the row stays where it was, marked, so nothing jumps under the cursor (08 §6).
@@ -380,7 +383,7 @@ export function Matches({ applied, view = "review", since }: {
       const details = await api<JobDetailsData>(`jobs/details?key=${encodeURIComponent(job.key)}`);
       if (!details.tailored) {
         setSelected(job.key);
-        toast("No converted resume for this job yet.", "info");
+        toast("No tailored resume for this job yet.", "info");
         return;
       }
       // Resume column Open shows the tailored-resumes folder, not the .tex itself.
@@ -402,8 +405,8 @@ export function Matches({ applied, view = "review", since }: {
       ready: Boolean(ai.data?.key_set && ai.data?.resume_tex_found),
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
       missingAi: Boolean(ai.data && !ai.data.key_set),
-    }, order === "found"),
-    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order],
+    }, order === "found", applied ? next : undefined),
+    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
   );
   const pickedJobs = useMemo(() => {
     const selectedKeys = new Set(picks);
@@ -460,6 +463,7 @@ export function Matches({ applied, view = "review", since }: {
             <SegmentedControlItem aria-pressed={order === "found"} data-pressed={order === "found" ? "" : undefined} onClick={() => orderBy("found")}>Newest</SegmentedControlItem>
             <SegmentedControlItem aria-pressed={order === "match"} data-pressed={order === "match" ? "" : undefined} onClick={() => orderBy("match")}>Best match</SegmentedControlItem>
             {withFit && <SegmentedControlItem aria-pressed={order === "fit"} data-pressed={order === "fit" ? "" : undefined} onClick={() => orderBy("fit")}>Fit</SegmentedControlItem>}
+            {applied && <SegmentedControlItem aria-pressed={order === "next"} data-pressed={order === "next" ? "" : undefined} onClick={() => orderBy("next")}>Next date</SegmentedControlItem>}
           </SegmentedControl>
           <ColumnsMenu visible={visibleCols} withFit={withFit} onChange={setVisibleCols} />
         </span>
@@ -498,7 +502,7 @@ export function Matches({ applied, view = "review", since }: {
             <span>
               {convertProgressLabelText}…
               {convertShare != null ? ` ${Math.round(convertShare * 100)}%.` : ""}
-              {convertState.waiting ? ` ${convertState.waiting} more waiting.` : ""} About a minute each. Click Convert on another job to add it to the queue.
+              {convertState.waiting ? ` ${convertState.waiting} more waiting.` : ""} About a minute each. Choose Tailor resume on another job to add it to the queue.
             </span>
             <LineProgress share={convertShare} label={convertProgressLabelText} />
           </div>
@@ -511,9 +515,19 @@ export function Matches({ applied, view = "review", since }: {
             action={<button className="button" onClick={() => setFilters(defaults)}>Clear filters</button>}>
             Clear a filter, or turn on Show closed under More.
           </Empty>
+        ) : interestedView ? (
+          // Phase 2 UX: each view's empty state says what belongs here and how it gets here (no "Run now" for a decision list)
+          <Empty title="Nothing marked Interested" action={<button className="button" onClick={() => go("jobs")}>Open To review</button>}>
+            Press I on a job in To review, or choose Interested in its details. It waits here until you apply or skip it.
+          </Empty>
+        ) : skippedView ? (
+          <Empty title="Nothing skipped" action={<button className="button" onClick={() => go("jobs")}>Open To review</button>}>
+            Jobs you skip wait here, so you can move one back to review. Press S on a job, or choose Skip in its details.
+          </Empty>
         ) : applied ? (
-          <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>See matches</button>}>
-            Mark a match as applied and it appears here too; it stays in To review so nothing disappears.
+          <Empty title="No applications yet" action={<button className="button" onClick={() => go("jobs")}>Open To review</button>}>
+            Press A on a job in To review, or choose Applied in its details. It moves here with the date you applied, and
+            you can change that date.
           </Empty>
         ) : (
           <Empty title={summary.data?.last_run ? "No matches from the last run" : "No matches yet"}
@@ -524,10 +538,17 @@ export function Matches({ applied, view = "review", since }: {
           </Empty>
         )
       ) : (
-        <Table key={order} label={label} data={shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
-          onOpen={(j) => setSelected(j.key)} initialSort={[{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
+        <Table key={order} label={label} data={order === "next" ? byNextDate(shown, next) : shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
+          controls={job ? "job-details" : undefined} onOpen={(j) => setSelected(j.key)} initialSort={order === "next" ? [] : [{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
-          groupOf={order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
+          groupOf={order === "next" ? (j) => {
+            // A3: Follow-up due, then coming up, then no date; the header says how many and the row order says which first.
+            const d = next.get(j.key);
+            const id = d?.group ?? "none";
+            const count = shown.filter((row) => (next.get(row.key)?.group ?? "none") === id).length;
+            const label = id === "due" ? "Follow-up due" : id === "soon" ? "Coming up" : "No date yet";
+            return { id, label, jewel: id === "due", detail: `${n(count)} ${count === 1 ? "application" : "applications"}` };
+          } : order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
             // R4: New since your last check, then Earlier, still to review.
             const fresh = Boolean(j.found && Date.parse(j.found) > Date.parse(since));
             const id = fresh ? "since" : "earlier";
@@ -542,7 +563,7 @@ export function Matches({ applied, view = "review", since }: {
           } : undefined} />
       )}
       </div>
-      <QuickView size="wide" sheet={geometry.sheet} open={Boolean(job)} onClose={close} title={job?.title ?? ""}
+      <QuickView id="job-details" size="wide" sheet={geometry.sheet} open={Boolean(job)} onClose={close} title={job?.title ?? ""}
         sub={job ? [job.company, job.region, job.posted ? `posted ${ago(job.posted)}` : `found ${ago(job.found)}`].join(" · ") : null}
         foot={job && <JobFoot job={job} meta={meta.data} onEdit={(changes) => editStatus(job.key, changes)}
           onConvert={() => void convertResume(job)} convertBlocked={convertBlocked}
@@ -724,7 +745,7 @@ type ConvertResume = {
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
   onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void,
-  convert: ConvertResume, byDay = false): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+  convert: ConvertResume, byDay = false, next?: Map<string, NextDate>): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
@@ -770,6 +791,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               {pay && !payColumn && <span className="pay-inline"><span className="pay-range">{pay.range}</span>{pay.unit ? <> <span className="pay-unit">{pay.unit}</span></> : null}</span>}
               <Flags job={job} part="info" />
             </span>
+            {/* A8: on Applications, each row says its next date, the same words the Next date groups use */}
+            {next?.get(job.key) && <span className={`next-date is-${next.get(job.key)!.group}`}>{nextLabel(next.get(job.key))}</span>}
             <Flags job={job} part="warn" />
           </span>
         );
@@ -849,7 +872,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
         const busy = convert.convertingKey === job.key;
         const queued = convert.queuedKeys.includes(job.key);
         const blocked = convert.missingTex || convert.missingAi;
-        const convertLabel = busy ? "Converting" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Convert";
+        const convertLabel = busy ? "Tailoring" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Tailor resume";
         return (
           <span className="do-cell">
             {job.tailored && !busy && !blocked ? (
@@ -862,10 +885,10 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               <BlockedAction
                 blocked={blocked && !busy && !queued}
                 className={`button small convert-resume ${blocked ? "needs-tex" : ""}`}
-                label={convert.missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+                label={convert.missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
                 reason={convert.missingTex
                   ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-                  : "Convert needs an active AI. Set one under Settings, Connections."}
+                  : "Tailor resume needs an active AI. Set one under Settings, Connections."}
                 actionLabel={convert.missingTex ? "Add resume" : "Add key"}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
                 onClick={() => convert.onConvert(job)}
@@ -900,25 +923,28 @@ export function AppliedDate({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) =>
 export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
   job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
 }) {
+  // Phase 2 UX (A3): while a job waits for a decision the footer is the decision only; outreach and the tailored resume
+  // belong to preparing an application, so they appear once the job is Interested or later (both stay in the panel body).
+  const deciding = job.status === "New" || job.status === "Old";
   return (
     <>
       <External href={job.url} className="button primary" log={{ key: job.key, place: "job details" }}>Open the posting <Icon name="external" /></External>
       <StatusSelect reveal job={job} meta={meta} onEdit={onEdit} />
       {isApplication(job.status, job.applied, job.application_recorded) && job.applied && <AppliedDate job={job} onEdit={onEdit} />}
-      <OutreachSelect job={job} meta={meta} onEdit={onEdit} />
-      <BlockedAction
+      {!deciding && <OutreachSelect job={job} meta={meta} onEdit={onEdit} />}
+      {!deciding && <BlockedAction
         blocked={convertBlocked}
         className="button small"
-        label={missingTex ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+        label={missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
         reason={missingTex
           ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-          : "Convert needs an active AI. Set one under Settings, Connections."}
+          : "Tailor resume needs an active AI. Set one under Settings, Connections."}
         actionLabel={missingTex ? "Add resume" : "Add key"}
         onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
         onClick={onConvert}
       >
-        Convert
-      </BlockedAction>
+        Tailor resume
+      </BlockedAction>}
     </>
   );
 }

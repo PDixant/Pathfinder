@@ -192,10 +192,7 @@ places = ["Toronto", "Vancouver", "Ottawa", "Canada"]
 
 # Leave out postings that contain any of these words. Best left empty: it looks at the whole
 # posting, so "India" also hides a Toronto job at a company with an office in India. Jobs
-# in places you don't want are already skipped by [places]
-# Optional independent office and remote preferences. Empty lists use your existing regions.
-onsite_cities = []
-remote_regions = [] above.
+# in places you don't want are already skipped by [places] above.
 skip_words = []
 
 # Job sites one search can ask at once. They share the search's result pages,

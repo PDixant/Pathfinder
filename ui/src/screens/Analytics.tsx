@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { ErrorNote, StatTile, useTip } from "../components/bits";
@@ -37,7 +37,7 @@ type Usage = {
   actions: Bar[];
   session_durations: Bar[];
 };
-type Column = { key: string; value: number; good?: number; tip: ReactNode };
+type Column = { key: string; value: number; good?: number; tip: ReactNode; /** row name in the numbers table */ name?: string };
 
 const SPANS = [14, 30, 90] as const;
 
@@ -99,7 +99,7 @@ export function Analytics() {
             {p && <Tile label="Follow-ups due" value={p.follow_ups.length} ratio={p.follow_ups.length ? null : "None today"} />}
           </div>
 
-          <h2 className="an-section">Your matches</h2>
+          <h2 className="an-section">Matches found</h2>
           <div className="an-grid">
             <Card title={`New matches a day, last ${span} days`} wide>
               <Columns items={d.matches_by_day.map((x) => ({ key: x.day, value: x.value, good: x.good,
@@ -176,8 +176,8 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
   const first = data.days[0] ? day(data.days[0]) : "";
   const last = data.days.length ? day(data.days[data.days.length - 1]) : "";
   const note = data.local_logging
-    ? `Last ${shown} days. Counts stay on this computer. Preview or export a weekly summary under Settings → Privacy & Usage.`
-    : "Local usage logging is off. Turn it on under Settings → Privacy & Usage to fill these charts. Nothing leaves this computer either way.";
+    ? `Last ${shown} days. Counts stay on this computer. Preview or export a weekly summary under Settings › Privacy and usage.`
+    : "Local usage logging is off. Turn it on under Settings › Privacy and usage to fill these charts. Nothing leaves this computer either way.";
 
   return (
     <>
@@ -190,7 +190,7 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
             : null}
           {" "}
           <button type="button" className="text-button" onClick={() => go("settings", { tab: "privacy" })}>
-            Privacy &amp; Usage
+            Privacy and usage
           </button>
         </p>
       ) : (
@@ -325,6 +325,10 @@ function Columns({ items, first, last, label }: { items: Column[]; first: string
   const tip = useTip();
   const max = Math.max(1, ...items.map((x) => x.value));
   const yieldDays = items.some((x) => x.good !== undefined);
+  // B5: the per-column numbers were only in a hover note (and a hidden table). One table, shown on request,
+  // so keyboard and touch users can read them too; screen readers always have it.
+  const [numbers, setNumbers] = useState(false);
+  const tableId = useId();
   return (
     <figure className="weeks an-columns">
       <figcaption className="sr-only">{label}</figcaption>
@@ -347,8 +351,10 @@ function Columns({ items, first, last, label }: { items: Column[]; first: string
         ))}
       </div>
       <div className="week-axis" aria-hidden="true"><span>{first}</span><span>{last}</span></div>
-      <table className="sr-only"><caption>{label}</caption>
-        <tbody>{items.map((x) => <tr key={x.key}><th>{x.key}</th><td>{x.value}{x.good !== undefined ? `, ${x.good} Good or Strong` : ""}</td></tr>)}</tbody></table>
+      <button type="button" className="text-button an-numbers-toggle" aria-expanded={numbers} aria-controls={tableId}
+        onClick={() => setNumbers((v) => !v)}>{numbers ? "Hide the numbers" : "Show the numbers"}</button>
+      <table id={tableId} className={numbers ? "an-numbers" : "sr-only"}><caption className={numbers ? "sr-only" : undefined}>{label}</caption>
+        <tbody>{items.map((x) => <tr key={x.key}><th scope="row">{x.name ?? x.key}</th><td className="num">{n(x.value)}{x.good !== undefined ? `, ${n(x.good)} Good or Strong` : ""}</td></tr>)}</tbody></table>
       {tip.node}
     </figure>
   );
@@ -361,7 +367,7 @@ function RunCharts({ runs }: { runs: Run[] }) {
   const detail = (r: Run) => `${when(r.at)}: ${n(r.boards_read)} boards, ${n(r.requests)} requests, ${r.minutes} min`;
   const chart = (title: string, note: string | undefined, pick: (r: Run) => number, unit: string) => (
     <Card title={title} note={note}>
-      <Columns items={runs.map((r) => ({ key: r.at, value: pick(r), tip: <><strong>{n(pick(r))} {unit}</strong>{detail(r)}</> }))}
+      <Columns items={runs.map((r) => ({ key: r.at, name: when(r.at), value: pick(r), tip: <><strong>{n(pick(r))} {unit}</strong>{detail(r)}</> }))}
         first={first} last={last} label={title} />
     </Card>
   );

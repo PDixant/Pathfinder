@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { shortcutBlocked } from "../components/focus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, send, type Changes, type SettingField, type SettingsData,
@@ -24,10 +25,11 @@ import {
   skillNames, tidy, type PanelId, type SearchPreview, type SettingsPreview, type TabId,
 } from "./settings/catalog";
 import { LeaveDialog } from "./settings/LeaveDialog";
-import { SettingsTabs, SettingsTools, railItems } from "./settings/chrome";
+import { SettingsNav, SettingsTools, jumpToSection, railItems, settingsTarget, useScrollSpy } from "./settings/chrome";
 import { PlainWords } from "./settings/plain";
 import { Field, copyText, saveShortcut } from "./settings/fields";
 import { QueryHelp, SearchList, editYourSearch } from "./settings/search";
+import { ConnectionRows, UsageThisMonth } from "./settings/connections";
 import { Appearance, PrivacyUsage } from "./settings/appearance";
 import { Background, Keys } from "./settings/keys";
 import { scrollToId } from "../motion";
@@ -39,9 +41,10 @@ export { KeyRow } from "./settings/keys";
 export function Settings({ place = "settings" }: { place?: "setup" | "settings" }) {
   const client = useQueryClient();
   const route = useRoute();
-  const tabParam = route.params.get("tab") ?? route.params.get("section");
   const tabs = placeTabs(place);
-  const tab: TabId = place === "setup" ? "jobs" : tabs.some((t) => t.id === tabParam) ? (tabParam as TabId) : tabs[0].id;
+  const target = settingsTarget(route.params, tabs.map((t) => t.id));
+  const tab: TabId = place === "setup" ? "jobs" : target.tab;
+  const linkedSection = target.section;
   const focusBuilder = route.params.get("focus") === "builder";
   const settingsRequest = useRef(0);
   const settings = useQuery({
@@ -253,7 +256,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
 
   const hitsByTab = useMemo(() => {
     const counts: Record<TabId, number> = {
-      jobs: 0, search: 0, runs: 0, connections: 0, appearance: 0, privacy: 0, updates: 0,
+      jobs: 0, search: 0, runs: 0, connections: 0, appearance: 0, privacy: 0, updates: 0, advanced: 0,
     };
     if (!querying) return counts;
     for (const t of tabs) {
@@ -292,9 +295,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key !== "/" || shortcutBlocked(e)) return;
       e.preventDefault();
       searchBox.current?.focus();
     };
@@ -345,13 +346,27 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
     && value("search", settings.data.sections.find((s) => s.id === "search")!.fields.find((f) => f.key === "enabled")!));
   const searchKeyMissing = Boolean(summary.data && !summary.data.usage.search.key_set);
   const rail = railItems(tab, querying);
-  // R2-03: the section picked in the rail reads as current (the first one until you pick). Following the scroll is a
-  // separate product idea (Round 2 suggestion 6), not done here.
-  const [railPick, setRailPick] = useState<string | null>(null);
+  // Phase 2 UX (P1-2): the marker follows the scroll; a pick marks at once and moves focus to the section heading.
+  const [currentSection, setCurrentSection] = useScrollSpy(rail.map((r) => r.id), !querying && Boolean(settings.data));
+  const pickSection = (sectionId: string) => { setCurrentSection(sectionId); jumpToSection(sectionId); };
+  // A2: a deep link opens its section once per address (back and forward included); scrolling never changes the route.
+  const linkedKey = `${place}|${tab}|${linkedSection ?? ""}`;
+  const jumpedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkedSection || !settings.data || querying || jumpedFor.current === linkedKey) return;
+    jumpedFor.current = linkedKey;
+    const t = window.setTimeout(() => pickSection(linkedSection), 60); // after the sections render
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedKey, settings.data, querying]);
+  useEffect(() => { if (!linkedSection) jumpedFor.current = null; }, [linkedSection]);
+  const order = (sid: string) => (tab === "jobs" ? ["jobs", "places", "resume", "ranking"].indexOf(sid) : 0);
+  const extrasChanged = ["resume", "jobs", "ranking"].reduce((sum, sid) => sum + Object.keys(changes[sid] ?? {})
+    .filter((k) => sid === "ranking" || (sid === "resume" && k !== "skills") || (sid === "jobs" && !JOB_DAILY.has(k))).length, 0);
 
   return (
     <>
-      <header className="page-head with-tabs">
+      <header className={place === "setup" ? "page-head" : "page-head settings-head"}>
         <div className="settings-title">
           <h1>{place === "setup" ? "Search setup" : "Settings"}</h1>
           <div className="settings-head-tools">
@@ -367,16 +382,20 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
               />
               <Kbd>/</Kbd>
             </label>
-            <SettingsTools onCopy={copyToml} copying={copying} />
+            {place === "setup" && <SettingsTools onCopy={copyToml} copying={copying} />}
           </div>
         </div>
-        <p className="lede">Saved in my_settings.toml, which is yours alone: updates to Pathfinder never change it. Runs use your changes from their next start.</p>
+        {place === "setup" ? (
+          <p className="lede">Decide which jobs Pathfinder brings you. Job titles and places are needed; your resume and skills
+            are optional and help rank what you see. Edits apply when you save; until then the preview shows what would change.</p>
+        ) : (
+          <p className="lede">Connections, runs, appearance and the settings file. Everything is saved in my_settings.toml on this
+            computer, and runs use your changes from their next start.</p>
+        )}
         {querying && (
           <p className="hint settings-match-count">{n(matchCount)} matching</p>
         )}
-        {place === "settings" && <SettingsTabs tabs={tabs} tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn} />}
       </header>
-      {/* the tab row's own hairline ends the header (R2 07), so no second rule here */}
       <div className="settings-head-gap" />
       <ErrorNote error={settings.error} />
       {justSaved && !dirty && (
@@ -393,13 +412,15 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
         </div>
       )}
       {leaving && <LeaveDialog onStay={() => setLeaving(null)} onLeave={discardAndLeave} onSave={() => void saveAndLeave()} />}
-      <div className={`settings-layout ${showPlain ? "" : "no-plain"}`}>
-        {!querying && rail.length > 0 && (
-          <nav className="settings-rail" aria-label="Sections on this tab">
+      <div className={`settings-layout ${showPlain ? "" : "no-plain"} ${place === "settings" ? "has-nav" : ""}`}>
+        {place === "settings" ? (
+          <SettingsNav tabs={tabs} tab={tab} querying={querying} hitsByTab={hitsByTab} changedIn={changedIn}
+            sections={rail} current={currentSection} onPick={pickSection} />
+        ) : !querying && rail.length > 0 && (
+          <nav className="settings-rail" aria-label="Sections in Search setup">
             {rail.map((item) => (
               <Button key={item.id} type="button" variant="ghost" size="sm" className="settings-rail-item"
-                aria-current={(railPick && rail.some((r) => r.id === railPick) ? railPick : rail[0]?.id) === item.id ? "true" : undefined}
-                onClick={() => { setRailPick(item.id); scrollToId(item.id); }}>
+                aria-current={currentSection === item.id ? "true" : undefined} onClick={() => pickSection(item.id)}>
                 {item.label}
               </Button>
             ))}
@@ -419,10 +440,25 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             </Empty>
           ) : (
             <>
+          {tab === "connections" && panelShown("status") && <ConnectionRows onSetUp={() => pickSection("sec-keys")} />}
+          {tab === "connections" && panelShown("usage") && <UsageThisMonth />}
+          {tab === "advanced" && panelShown("settings_file") && (
+            <section className="card settings-section" aria-labelledby="sec-settings-file">
+              <h2 id="sec-settings-file">Settings file</h2>
+              <p className="hint section-lead">Everything in Search setup and Settings is saved in my_settings.toml in your Pathfinder folder.
+                It is yours alone: updates never change it. Copy it to keep a backup or to move to another computer.</p>
+              <SettingsTools onCopy={copyToml} copying={copying} />
+            </section>
+          )}
           {tab === "connections" && panelShown("claude_help") && <ClaudeHelp />}
-          {visibleSections.filter((s) => querying || tab !== "jobs" || s.id !== "ranking").map((s) => (
+          {visibleSections.filter((s) => querying || tab !== "jobs" || s.id !== "ranking")
+            .sort((a, b) => order(a.id) - order(b.id)).map((s) => (
             <section key={s.id} className="card settings-section" aria-labelledby={`sec-${s.id}`}>
-              <h2 id={`sec-${s.id}`}>{s.title}</h2>
+              <h2 id={`sec-${s.id}`}>
+                {(tab === "jobs" && SETUP_TITLES[s.id]) || s.title}
+                {tab === "jobs" && SETUP_NEED[s.id] && <span className={`need-tag ${SETUP_NEED[s.id] === "Needed" ? "is-needed" : ""}`}>{SETUP_NEED[s.id]}</span>}
+              </h2>
+              {tab === "jobs" && SETUP_LEAD[s.id] && <p className="hint section-lead">{SETUP_LEAD[s.id]}</p>}
               {s.id === "resume" && panelShown("resume_upload", s) && <ResumeUpload />}
               {s.fields.filter((f) => fieldShown(s, f)).map((f) => (
                 <Fragment key={f.key}>
@@ -491,9 +527,13 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             </section>
           ))}
           {tab === "jobs" && !querying && settings.data && (
-            <details className="card settings-section" id="order-extras">
-              <summary>Order and extras</summary>
-              <p className="hint">Years, ranking, and other match extras. The daily filters stay above.</p>
+            <details className="card settings-section" id="order-extras" open={extrasChanged > 0 || undefined}>
+              <summary>
+                More matching options <span className="need-tag">Optional</span>
+                {extrasChanged > 0 && <span className="num changed-count">{n(extrasChanged)} changed</span>}
+              </summary>
+              <p className="hint">Years of experience, words that move a job up or down, and rules for clearance, sponsorship and
+                on-site jobs. Most people never need these; the choices above decide which jobs you see.</p>
               {settings.data.sections.filter((s) => ["resume", "jobs", "ranking"].includes(s.id)).map((s) => (
                 <Fragment key={`extra-${s.id}`}>
                   {s.id === "ranking" && <h2>{s.title}</h2>}
@@ -533,6 +573,15 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
     </>
   );
 }
+
+/** Phase 2 UX (Figma R7b): Search setup names each section by what you decide there, and says what is needed. */
+const SETUP_TITLES: Record<string, string> = { jobs: "What you are looking for", places: "Where you can work", resume: "Your resume and skills" };
+const SETUP_NEED: Record<string, string> = { jobs: "Needed", places: "Needed", resume: "Optional" };
+const SETUP_LEAD: Record<string, string> = {
+  jobs: "A job's title has to contain one of your titles and none of the words you leave out.",
+  places: "Jobs are kept when their location fits one of these places. Each place lists the words a location can use.",
+  resume: "Used to rank matches, and for AI fit, tailored resumes and emails.",
+};
 
 /** Saving these sections re-filters saved postings against the new settings (R2 07 "Save and re-filter"). */
 const REFILTER_SECTIONS = ["resume", "jobs", "places", "ranking"];

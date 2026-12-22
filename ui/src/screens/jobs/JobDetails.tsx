@@ -92,6 +92,41 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
     <div className="details details-split">
       <div className="details-col">
       <WhyMatched job={job} />
+      {/* Phase 2 UX: what you need to decide comes first (pay, where, experience, when); the posting's bookkeeping
+          is one click away under More details. */}
+      <section className="sheet-section" aria-labelledby="about-title">
+        <h3 id="about-title">About the job</h3>
+        <dl className="facts">
+          {job.pay && <div><dt>Pay</dt><dd><span className="pay-inline">{payText(job.pay)}</span> <span className="quiet">({job.pay.text})</span></dd></div>}
+          {job.workplace && <div><dt>Where you work</dt><dd>{WORKPLACES[job.workplace]}</dd></div>}
+          <div><dt>Location</dt><dd>{job.locations.join("; ") || "Not listed"}</dd></div>
+          {job.years != null && (
+            <div><dt>Experience</dt><dd>Asks for {job.years}+ years{job.years_over ? ", more than you set in Search setup" : ""}</dd></div>
+          )}
+          <div><dt>Posted</dt><dd>{job.posted ? `${when(job.posted)} (${ago(job.posted)})` : "No date on the posting"}</dd></div>
+          {!job.open && <div><dt>Closed</dt><dd>{day(job.closed) || "Closed"}</dd></div>}
+          {job.relocation != null && <div><dt>Relocation</dt><dd>{job.relocation ? "Help offered" : "Not offered"}</dd></div>}
+          <div><dt>Work permit</dt><dd>{(job.work_auth ?? []).length ? job.work_auth!.map((a) => a.label).join(", ") : "Not stated"}</dd></div>
+          {(job.reposted || job.long_open) && (
+            <div><dt>History</dt><dd>{[job.reposted && "Posted here before under the same title",
+              job.long_open && `Open for ${job.open_days} days`].filter(Boolean).join(". ")}</dd></div>
+          )}
+        </dl>
+        <details className="more-facts">
+          <summary>More details</summary>
+          <dl className="facts">
+            <div><dt>Level</dt><dd>{job.level}</dd></div>
+            {job.catchup && (
+              <div><dt>Why it's here</dt><dd>Shown because this company was recently added to the boards Pathfinder can read. You can also review older postings under Close matches.</dd></div>
+            )}
+            <div><dt>Found</dt><dd>{when(job.found)}</dd></div>
+            <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
+            {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
+            <div><dt>Board</dt><dd>{job.provider}</dd></div>
+            {job.open && <div><dt>Closed</dt><dd>Still open</dd></div>}
+          </dl>
+        </details>
+      </section>
       <FitPanel job={job} />
       <MatchReasons job={job} />
       <GapList gaps={description.data?.gaps} />
@@ -104,33 +139,6 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
           . Its jobs leave your listings. Turn it back on from Companies.
         </p>
       )}
-      <section className="sheet-section" aria-label="About the job">
-        <h3>About the job</h3>
-        <dl className="facts">
-          {job.pay && <div><dt>Pay</dt><dd><span className="pay-inline">{payText(job.pay)}</span> <span className="quiet">({job.pay.text})</span></dd></div>}
-          {job.workplace && <div><dt>Where you work</dt><dd>{WORKPLACES[job.workplace]}</dd></div>}
-          {job.years != null && (
-            <div><dt>Experience</dt><dd>Asks for {job.years}+ years{job.years_over ? ", more than you set in Settings" : ""}</dd></div>
-          )}
-          {job.relocation != null && <div><dt>Relocation</dt><dd>{job.relocation ? "Help offered" : "Not offered"}</dd></div>}
-          <div><dt>Work permit</dt><dd>{(job.work_auth ?? []).length ? job.work_auth!.map((a) => a.label).join(", ") : "Not stated"}</dd></div>
-          {(job.reposted || job.long_open) && (
-            <div><dt>History</dt><dd>{[job.reposted && "Posted here before under the same title",
-              job.long_open && `Open for ${job.open_days} days`].filter(Boolean).join(". ")}</dd></div>
-          )}
-          <div><dt>Location</dt><dd>{job.locations.join("; ") || "Not listed"}</dd></div>
-          <div><dt>Level</dt><dd>{job.level}</dd></div>
-          <div><dt>Posted</dt><dd>{job.posted ? `${when(job.posted)} (${ago(job.posted)})` : "No date on the posting"}</dd></div>
-          {job.catchup && (
-            <div><dt>Why it's here</dt><dd>Shown because this company was recently added to the boards Pathfinder can read. You can also review older postings under Close matches.</dd></div>
-          )}
-          <div><dt>Found</dt><dd>{when(job.found)}</dd></div>
-          <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
-          {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
-          <div><dt>Board</dt><dd>{job.provider}</dd></div>
-          <div><dt>Closed</dt><dd>{job.open ? "Still open" : (day(job.closed) || "Closed")}</dd></div>
-        </dl>
-      </section>
       </div>
       <div className="details-col">
       <ResumePanel job={job} />
@@ -232,8 +240,8 @@ function useClaude(job: Job, what: "fit" | "tailor") {
         const tip = saved.overleaf || saved.problem;
         toast(
           tip
-            ? `Converted resume saved for ${job.company} as ${name}. ${tip}`
-            : `Converted resume saved for ${job.company} as ${name}.`,
+            ? `Tailored resume saved for ${job.company} as ${name}. ${tip}`
+            : `Tailored resume saved for ${job.company} as ${name}.`,
           tip && !saved.pdf ? "bad" : "good",
           {
             label: saved.pdf ? "Open PDF" : "Open resume",
@@ -258,6 +266,18 @@ export function FitPanel({ job }: { job: Job }) {
   const ai = useAi();
   const { busy, run, dialog } = useClaude(job, "fit");
   const fit = details.data?.fit;
+  if (!job.fit && !fit && ai.data && !ai.data.key_set) {
+    // Phase 2 UX (08 Task 1): with no AI set up, one line where fit would help, instead of a disabled button and a paragraph.
+    return (
+      <section className="sheet-section fit-unset" aria-labelledby="fit-title">
+        <p className="eyebrow" id="fit-title">Fit for you</p>
+        <p className="t-body-s secondary">
+          Add an AI to score how well this job fits your resume.{" "}
+          <button type="button" className="text-button" onClick={() => go("settings", { tab: "connections" })}>Set up in Settings</button>
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="sheet-section" aria-labelledby="fit-title">
       {dialog}
@@ -290,9 +310,7 @@ export function FitPanel({ job }: { job: Job }) {
         </>
       ) : (
         <p className="hint">
-          {ai.data && !ai.data.key_set
-            ? "Set an active AI in Settings → Connections. Ollama (ollama.com) is free, or use a cloud key. Then Pathfinder scores how well each match fits your resume."
-            : "The active AI reads the posting and your resume and says Apply, Stretch or Skip, with what you have and what's missing."}
+          The active AI reads the posting and your resume and says Apply, Stretch or Skip, with what you have and what's missing.
         </p>
       )}
     </section>
@@ -360,15 +378,15 @@ export function ResumePanel({ job }: { job: Job }) {
         <BlockedAction
           blocked={Boolean(ai.data && !ready)}
           className="button small"
-          label={ai.data && !ai.data.resume_tex_found ? "Convert needs your .tex resume" : "Convert needs an active AI"}
+          label={ai.data && !ai.data.resume_tex_found ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
           reason={ai.data && !ai.data.resume_tex_found
             ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-            : "Convert needs an active AI. Set one under Settings, Connections."}
+            : "Tailor resume needs an active AI. Set one under Settings, Connections."}
           actionLabel={ai.data && !ai.data.resume_tex_found ? "Add resume" : "Add key"}
           onAction={() => go("settings", { tab: ai.data && !ai.data.resume_tex_found ? "jobs" : "keys" })}
           onClick={() => { if (!converting && !queued) void run(); }}
         >
-          {converting ? "Converting" : queued ? "Queued" : t ? "Convert again" : "Convert resume"}
+          {converting ? "Tailoring" : queued ? "Queued" : t ? "Tailor again" : "Tailor resume"}
         </BlockedAction>
         {converting && <LineProgress share={null} label="Writing your resume" />}
       </div>
