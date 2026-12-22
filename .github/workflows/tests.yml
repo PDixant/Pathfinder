@@ -203,6 +203,7 @@ jobs:
           python-version: "3.12"
       - name: Upgrade v1.10.0 to this commit with v1.10.0's own Update
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: python install/validation/upgrade_from_published.py --candidate "${{ env.CANDIDATE }}" --branch "${{ env.BRANCH }}" --variant ${{ matrix.variant }} --work "${{ runner.temp }}/upgrade" --report "${{ runner.temp }}/upgrade-report.json"

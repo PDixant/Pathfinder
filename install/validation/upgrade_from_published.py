@@ -127,6 +127,15 @@ OLD_APP = r"""
 import json, os, sys, time
 root, data, candidate, kind_wanted, report = sys.argv[1:6]
 sys.path.insert(0, root)
+token = os.environ.get("GITHUB_TOKEN")
+if token:  # CI only: the same GitHub API requests, authenticated so shared runners don't hit the anonymous rate limit
+    import requests
+    _get = requests.get
+    def get(url, *a, **k):
+        if str(url).startswith("https://api.github.com/"):
+            k["headers"] = {**(k.get("headers") or {}), "Authorization": f"Bearer {token}"}
+        return _get(url, *a, **k)
+    requests.get = get
 import PIL.Image  # noqa: F401  what v1.10.0's tray loads
 try:
     import pystray  # noqa: F401  (needs a display on Linux)

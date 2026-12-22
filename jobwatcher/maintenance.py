@@ -227,6 +227,70 @@ def _windows_wait(pid, seconds):
         kernel.CloseHandle(handle)
 
 
+def _windows_process(pid):
+    """(parent pid, image path) of a running Windows process, or (None, None)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                  ctypes.POINTER(wintypes.DWORD))
+    parent = None
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot and snapshot != wintypes.HANDLE(-1).value:
+        try:
+            entry = Entry()
+            entry.dwSize = ctypes.sizeof(Entry)
+            more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while more:
+                if entry.th32ProcessID == pid:
+                    parent = entry.th32ParentProcessID
+                    break
+                more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            kernel.CloseHandle(snapshot)
+    image = None
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if handle:
+        try:
+            size = wintypes.DWORD(32768)
+            buffer = ctypes.create_unicode_buffer(size.value)
+            if kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+                image = buffer.value
+        finally:
+            kernel.CloseHandle(handle)
+    return parent, image
+
+
+def previous_copy(parent, platform=sys.platform, describe=None, executable=sys.executable):
+    """The process to wait for. On Windows a virtual environment's python.exe is a small launcher that starts the real
+    interpreter as its child, so this process's parent can be its own launcher: then the copy that started it (the old
+    app) is the launcher's parent."""
+    if platform != "win32" or not parent:
+        return parent
+    describe = describe or _windows_process
+    try:
+        grandparent, image = describe(parent)
+    except Exception:
+        return parent
+    if image and grandparent and os.path.normcase(os.path.abspath(image)) == os.path.normcase(
+            os.path.abspath(executable)):
+        return grandparent
+    return parent
+
+
 def wait_for_parent(parent, seconds=PARENT_WAIT_SECONDS, platform=sys.platform, getppid=os.getppid):
     """Wait until the process that started this one (the copy that updated) has exited. Returns seconds waited.
     Raises Failed on timeout. On POSIX the parent link changes when the parent exits, so a reused pid can't fool it."""
@@ -651,7 +715,7 @@ def before_import():
     if os.environ.get(CHILD) in ("child", "off") or getattr(sys, "frozen", False) or "pytest" in sys.modules:
         return
     after_update = os.environ.pop("JOBWATCHER_AFTER_UPDATE", None) or os.environ.pop("PATHFINDER_WAIT_PARENT", None)
-    parent = os.getppid() if after_update else None
+    parent = previous_copy(os.getppid()) if after_update else None
     managed = sys.prefix != sys.base_prefix
     if not pending() or not managed or _command_line_tool():
         # Nothing to finish here (or not Pathfinder's own environment, or a terminal or scheduled run: the app finishes

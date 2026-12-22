@@ -145,6 +145,21 @@ def test_waiting_has_a_bound(tmp_path):
     assert report["outcome"] == "timeout"
 
 
+def test_on_windows_a_venv_launcher_parent_means_waiting_for_its_parent():
+    exe = r"C:\P\.venv\Scripts\python.exe"
+    launcher = {200: (100, exe)}  # our parent is the venv launcher; its parent is the old app
+    assert m.previous_copy(200, platform="win32", describe=lambda pid: launcher[pid], executable=exe) == 100
+    other = {200: (100, r"C:\Python312\python.exe")}  # the parent is the old app itself
+    assert m.previous_copy(200, platform="win32", describe=lambda pid: other[pid], executable=exe) == 200
+    assert m.previous_copy(200, platform="darwin", describe=lambda pid: launcher[pid], executable=exe) == 200
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process table")
+def test_windows_process_table_reads_this_process():
+    parent, image = m._windows_process(os.getpid())
+    assert parent == os.getppid() and image and Path(image).name.lower().startswith("python")
+
+
 def test_a_parent_that_is_already_gone_is_not_waited_for():
     assert m.wait_for_parent(None) == 0.0 and m.wait_for_parent(1) == 0.0
     assert m.wait_for_parent(4242, platform="linux", getppid=lambda: 1) == 0.0  # already re-parented
