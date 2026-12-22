@@ -379,3 +379,23 @@ jobs:
         run: |
           npm ci
           npm audit --omit=dev --audit-level=high
+
+  # One name that is always there, so branch protection can require it. The other jobs cannot be required one by one:
+  # a job that isn't needed for a change is skipped before its matrix names exist, and GitHub would wait for them forever.
+  # tests/test_ci_gate.py checks that every job is listed here.
+  all-checks:
+    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, secrets, dependencies]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed, or was not needed for this change
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os, sys
+          results = {name: job["result"] for name, job in json.loads(os.environ["NEEDS"]).items()}
+          always = {"changes", "secrets", "dependencies"}
+          bad = {name: result for name, result in results.items() if result != "success" and (result != "skipped" or name in always)}
+          print("\n".join(f"{result:10} {name}" for name, result in results.items()))
+          sys.exit(f"Not passed: {', '.join(bad)}" if bad or not always <= results.keys() else 0)
