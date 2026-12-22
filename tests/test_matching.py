@@ -304,3 +304,53 @@ def test_review_inventory_preserves_pending_multi_miss_and_older_jobs(tmp_path):
         assert sum(page["page_counts"].values()) + sum(page2["page_counts"].values()) == 4
     finally:
         store.close()
+
+
+class _FixedRanker:
+    """Scores by company, so which jobs the cap keeps is known."""
+    def __init__(self, scores):
+        self.scores = scores
+
+    def read_text(self, text, title):
+        return {}
+
+    def score(self, job, sig):
+        return {"score": self.scores[job["company"]], "reasons": []}
+
+
+def _close_store(path, texts):
+    store = PostingStore(path)
+    for company, text in texts.items():
+        store.save_board(company, company, "test", [
+            dict(key=company, title="Frontend Developer", url="https://example.test/job", locations=["Toronto"],
+                 posted=NOW, text=text)], NOW, True, False)
+    return store
+
+
+ONE_SKILL_SHORT = "Requirements:\nReact and TypeScript for the product UI.\n"
+CLOSE_CFG = dict(resume={"skills": ["React", "TypeScript", "JavaScript"], "min_skills": 3})
+
+
+def test_close_matches_leave_out_jobs_your_work_settings_refuse(tmp_path):
+    """Your matches already refuses these; Close matches must not offer them as nearly right."""
+    store = _close_store(tmp_path / "close.db", {
+        "Open": ONE_SKILL_SHORT, "NoVisa": ONE_SKILL_SHORT + "We will not sponsor a visa."})
+    ranker = _FixedRanker({"Open": 6, "NoVisa": 6})
+    try:
+        refused = find_close_matches(store, {}, Rules(_cfg(reject_no_sponsorship=True, **CLOSE_CFG)), NOW, ranker=ranker)
+        assert [j["company"] for j in refused] == ["Open"]
+        # The setting is a choice: without it the job still shows.
+        shown = find_close_matches(store, {}, Rules(_cfg(reject_no_sponsorship=False, **CLOSE_CFG)), NOW, ranker=ranker)
+        assert {j["company"] for j in shown} == {"Open", "NoVisa"}
+    finally:
+        store.close()
+
+
+def test_turned_off_companies_do_not_use_up_the_close_matches_limit(tmp_path):
+    store = _close_store(tmp_path / "close.db", {"Off": ONE_SKILL_SHORT, "On": ONE_SKILL_SHORT})
+    try:
+        found = find_close_matches(store, {}, Rules(_cfg(**CLOSE_CFG)), NOW, ranker=_FixedRanker({"Off": 9, "On": 6}),
+                                   cap=1, disabled={"Off"})
+        assert [j["company"] for j in found] == ["On"]
+    finally:
+        store.close()

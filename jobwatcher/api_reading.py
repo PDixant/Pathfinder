@@ -378,9 +378,8 @@ def register(app, ctx):
                 db.close()
             ranker = Ranker({**cfg, "skill_idf": _skill_idf(cfg)})
             rows = find_close_matches(store, files.jobs(cfg), Rules(cfg), dt.datetime.now(dt.timezone.utc),
-                                      skip=skipped, ranker=ranker)
-            off = turned_off_companies(cfg)
-            return {"jobs": [row for row in rows if row.get("company") not in off]}
+                                      skip=skipped, ranker=ranker, disabled=turned_off_companies(cfg))
+            return {"jobs": rows}
         finally:
             store.close()
 

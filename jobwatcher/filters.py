@@ -487,6 +487,8 @@ def close_miss(rules, title, locations, text):
         if len(misses) == 1 and misses[0][0] == "region" and location_unclear(locations, rules):
             return misses[0]
         return None
+    if _work_reject(rules, title, locations, text):
+        return None
     stack = rules.stack_for(title, text)
     skills = mentioned(rules.resume, f"{title}\n{text}") if rules.resume else []
     if rules.require_stack and not stack:
@@ -509,20 +511,21 @@ def close_miss(rules, title, locations, text):
     return misses[0] if len(misses) == 1 else None
 
 
-def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ranker=None, cap=CLOSE_CAP):
+def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ranker=None, cap=CLOSE_CAP, *,
+                       disabled=()):
     """Open, untracked jobs from the last `days` days that miss Your matches by one soft check
     and would score Good or Strong if that check passed. Newest or highest counterfactual first.
-    Capped. Nothing is downloaded."""
+    Capped, after companies you turned off are left out. Nothing is downloaded."""
     from .ranking import Ranker
     ranker = ranker or Ranker({"ranking": {"enabled": True}, "regions": [], "resume": {}})
-    skip = set(skip)
+    skip, disabled = set(skip), set(disabled)
     window = dt.timedelta(days=days)
     out = []
     rows = store.open_recent_postings(now - window) if hasattr(store, "open_recent_postings") else store.open_postings()
     candidates = []
     for r in rows:
         key = r["key"]
-        if key in tracked or key in skip or not rules.title_ok(r["title"]):
+        if key in tracked or key in skip or r["company"] in disabled or not rules.title_ok(r["title"]):
             continue
         posted = parse_date(r["posted"])
         appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
