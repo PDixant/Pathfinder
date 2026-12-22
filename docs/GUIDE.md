@@ -27,6 +27,9 @@ Everything in detail. New here? Start with the [README](../README.md).
 - **One run at a time.** A second run, from the app or a terminal, waits its turn.
 - **Polite to job sites.** Requests are spaced out. If a site says "too many requests", Pathfinder waits as asked and comes back on the next run.
 - **New since your last run.** **Today** lists what your latest run found apart from what came earlier in the day, and **Jobs → Found: Your last run** filters to the same jobs. Run it at night and again in the morning, and the morning list is just what was posted overnight.
+- **Posted, not just found.** **Jobs → Posted** filters by when the employer posted the job (last 24 hours, 3, 7, 14
+  or 30 days), separately from when Pathfinder found it. A run after a few weeks away can find postings that are
+  months old; Posted keeps only the recent ones. Postings with no date on them are left out while it is set.
 - **New becomes Old after two days.** A match still marked New is Old once it is more than two days old (the board's posted date, or when Pathfinder found it if the board gave no date). Opening the app to look at your last run keeps that run's New matches New for 24 hours, even when the run's dates are already older than two days. After that day they become Old too. Applied, Interviewing, Offer, Rejected and Skipped are never changed.
 - **"What did I miss?"** Under **Run now**, **Other ways to run → Run and list what's new** shows only postings that appeared since you last looked.
 - **Every step shows.** After the job boards are read, a run still saves the postings, finds your matches, writes `all_postings.csv` and saves your tracker. **Today** lists those steps as they happen, and **Cancel** gives way to "Finishing up" once there's nothing left to stop.

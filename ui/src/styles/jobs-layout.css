@@ -58,8 +58,10 @@
 }
 /* Role never gives up its width to the fixed columns. */
 .jobs-workspace[data-layout] th.col-title, .jobs-workspace[data-layout] td.col-title { min-width: 220px; }
-/* Decide holds the stage, Interested, Applied, Skip and Move on one line. */
-.jobs-workspace[data-layout] th.col-decide, .jobs-workspace[data-layout] td.col-decide { width: 320px !important; min-width: 320px; }
+/* Column widths come from the column sizes in code (screens/jobs/layout.ts fitColumns): Decide holds the stage,
+   Interested, Applied, Skip and Move on one line, or its compact stage menu when Role would otherwise drop under
+   240 px. Nothing here forces a width, so Role always keeps the space that is left. */
+.jobs-workspace[data-layout] td.col-decide .application-status:not(.status-triage) { display: inline-flex; max-width: 100%; }
 
 /* R5a/R5b: the end of a review. A heading, one line, and what still waits elsewhere. */
 .review-done { margin: var(--s5) 0 var(--s7); max-width: 720px; }
