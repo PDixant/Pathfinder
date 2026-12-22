@@ -1,0 +1,161 @@
+id,status,method,route_or_entry,handler,evidence,feature_id,data_touched,authorization,plan_or_permission_check
+EP-001,existing local,POST,/api/alerts/test,alerts_test,jobwatcher/alerts_api.py:32,FT-16,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-002,existing local,GET,/api/alerts/topic,alerts_topic,jobwatcher/alerts_api.py:41,FT-16,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-003,existing local,GET,/api/jobs/recruiter,job_recruiter,jobwatcher/api_outreach.py:107,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-004,existing local,GET,/api/jobs/recruiter/guess,recruiter_guess,jobwatcher/api_outreach.py:119,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-005,existing local,POST,/api/jobs/recruiter/person,recruiter_add,jobwatcher/api_outreach.py:132,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-006,existing local,POST,/api/jobs/recruiter/remove,recruiter_remove,jobwatcher/api_outreach.py:136,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-007,existing local,POST,/api/jobs/recruiter/check,recruiter_check,jobwatcher/api_outreach.py:140,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-008,existing local,POST,/api/jobs/recruiter/website,recruiter_website,jobwatcher/api_outreach.py:144,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-009,existing local,POST,/api/outreach/draft,outreach_draft,jobwatcher/api_outreach.py:149,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-010,existing local,PATCH,/api/outreach/drafts/{draft_id},outreach_edit,jobwatcher/api_outreach.py:155,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-011,existing local,DELETE,/api/outreach/drafts/{draft_id},outreach_delete,jobwatcher/api_outreach.py:159,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-012,existing local,POST,/api/outreach/drafts/{draft_id}/open,outreach_open,jobwatcher/api_outreach.py:164,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-013,existing local,POST,/api/outreach/drafts/{draft_id}/gmail,outreach_gmail,jobwatcher/api_outreach.py:169,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-014,existing local,POST,/api/outreach/drafts/{draft_id}/sent,outreach_sent,jobwatcher/api_outreach.py:173,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-015,existing local,POST,/api/outreach/replied,outreach_replied,jobwatcher/api_outreach.py:177,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-016,existing local,POST,/api/outreach/packet,outreach_packet,jobwatcher/api_outreach.py:182,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-017,existing local,POST,/api/outreach/import,outreach_import,jobwatcher/api_outreach.py:200,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-018,existing local,GET,/api/outreach,outreach_overview,jobwatcher/api_outreach.py:39,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-019,existing local,POST,/api/outreach/contacts,outreach_contacts,jobwatcher/api_outreach.py:53,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-020,existing local,GET,/api/outreach/credits,outreach_credits,jobwatcher/api_outreach.py:66,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-021,existing local,POST,/api/outreach/contacts/picked,outreach_contacts_picked,jobwatcher/api_outreach.py:70,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-022,existing local,POST,/api/outreach/drafts/picked,outreach_drafts_picked,jobwatcher/api_outreach.py:88,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-023,existing local,POST,/api/outreach/write,outreach_write,jobwatcher/api_outreach.py:95,FT-13,"third-party contact details, drafts","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-024,existing local,POST,/api/companies/add,add,jobwatcher/api_reading.py:1034,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-025,existing local,POST,/api/companies/import,import_preview,jobwatcher/api_reading.py:1053,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-026,existing local,GET,/api/discovery,discovery,jobwatcher/api_reading.py:106,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-027,existing local,POST,/api/companies/import/{upload_id},import_confirm,jobwatcher/api_reading.py:1077,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-028,existing local,GET,/api/found-on-google,google_jobs,jobwatcher/api_reading.py:149,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-029,existing local,POST,/api/search/bring-back,search_bring_back,jobwatcher/api_reading.py:166,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-030,existing local,POST,/api/restart,restart,jobwatcher/api_reading.py:183,FT-21,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-031,existing local,POST,/api/folder/open,open_home_folder,jobwatcher/api_reading.py:193,FT-01,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-032,existing local,POST,/api/jobs/seen,jobs_seen,jobwatcher/api_reading.py:200,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-033,existing local,GET,/api/summary,summary,jobwatcher/api_reading.py:211,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-034,existing local,GET,/api/analytics,analytics_page,jobwatcher/api_reading.py:267,FT-15,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-035,existing local,GET,/api/jobs/today,jobs_today,jobwatcher/api_reading.py:284,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-036,existing local,GET,/api/jobs,jobs,jobwatcher/api_reading.py:300,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-037,existing local,GET,/api/close-matches,close_matches,jobwatcher/api_reading.py:360,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-038,existing local,GET,/api/review-inventory,review_inventory,jobwatcher/api_reading.py:404,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-039,existing local,GET,/api/scan-ledger,scan_ledger,jobwatcher/api_reading.py:424,FT-04,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-040,existing local,GET,/api/site-candidates,careers_site_candidates,jobwatcher/api_reading.py:430,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-041,existing local,POST,/api/site-candidates/dismiss,careers_site_dismiss,jobwatcher/api_reading.py:437,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-042,existing local,POST,/api/close-matches/add,close_match_add,jobwatcher/api_reading.py:450,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-043,existing local,POST,/api/close-matches/skip,close_match_skip,jobwatcher/api_reading.py:485,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-044,existing local,GET,/api/jobs/prune,prune_status,jobwatcher/api_reading.py:508,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-045,existing local,POST,/api/jobs/undo-prune,undo_prune,jobwatcher/api_reading.py:521,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-046,existing local,POST,/api/opened,opened_posting,jobwatcher/api_reading.py:539,FT-15,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-047,existing local,GET,/api/opened,opened_report,jobwatcher/api_reading.py:553,FT-15,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-048,existing local,PATCH,/api/jobs,edit,jobwatcher/api_reading.py:557,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-049,existing local,GET,/api/jobs/details,job_details,jobwatcher/api_reading.py:596,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-050,existing local,POST,/api/jobs/fit,job_fit,jobwatcher/api_reading.py:605,FT-11,"resume, about-me, posting text","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-051,existing local,POST,/api/jobs/fit/unscored,fit_unscored,jobwatcher/api_reading.py:611,FT-11,"resume, about-me, posting text","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-052,existing local,POST,/api/jobs/followed-up,followed_up,jobwatcher/api_reading.py:631,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-053,existing local,POST,/api/jobs/tailor,job_tailor,jobwatcher/api_reading.py:645,FT-11,"resume, about-me, posting text","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-054,existing local,POST,/api/files/open,open_file,jobwatcher/api_reading.py:651,FT-01,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-055,existing local,GET,/api/ai,ai_status,jobwatcher/api_reading.py:663,FT-11,"AI settings, consent","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-056,existing local,POST,/api/ai/consent,ai_consent,jobwatcher/api_reading.py:682,FT-11,"AI settings, consent","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-057,existing local,PUT,/api/ai/automatic-consent,ai_automatic_consent,jobwatcher/api_reading.py:689,FT-11,"AI settings, consent","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-058,existing local,GET,/api/connections,connections,jobwatcher/api_reading.py:698,FT-14,LinkedIn connections CSV,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-059,existing local,POST,/api/connections/import,connections_import,jobwatcher/api_reading.py:705,FT-14,LinkedIn connections CSV,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-060,existing local,DELETE,/api/connections,connections_clear,jobwatcher/api_reading.py:718,FT-14,LinkedIn connections CSV,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-061,existing local,GET,/api/pipeline,pipeline,jobwatcher/api_reading.py:726,FT-08,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-062,existing local,GET,/api/description,description,jobwatcher/api_reading.py:736,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-063,existing local,GET,/api/ping,ping,jobwatcher/api_reading.py:75,FT-01,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-064,existing local,GET,/api/postings,postings,jobwatcher/api_reading.py:757,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-065,existing local,POST,/api/window/focus,focus,jobwatcher/api_reading.py:79,FT-01,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-066,existing local,GET,/api/postings/details,posting_details,jobwatcher/api_reading.py:804,FT-07,"tracked jobs, notes, dates","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-067,existing local,GET,/api/companies,companies,jobwatcher/api_reading.py:825,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-068,existing local,GET,/api/companies/missing,companies_missing,jobwatcher/api_reading.py:865,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-069,existing local,POST,/api/companies/missing/save,save_companies_missing,jobwatcher/api_reading.py:871,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-070,existing local,POST,/api/companies/missing/remove,remove_companies_missing,jobwatcher/api_reading.py:890,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-071,existing local,GET,/api/meta,meta,jobwatcher/api_reading.py:93,FT-01,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-072,existing local,POST,/api/companies/check,check_company,jobwatcher/api_reading.py:948,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-073,existing local,PATCH,/api/companies,edit_company,jobwatcher/api_reading.py:994,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-074,existing local,POST,/api/runs,start_run,jobwatcher/api_runs.py:30,FT-02,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-075,existing local,GET,/api/runs/current,current_run,jobwatcher/api_runs.py:34,FT-02,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-076,existing local,GET,/api/runs,past_runs,jobwatcher/api_runs.py:38,FT-02,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-077,existing local,DELETE,/api/runs/current,cancel_run,jobwatcher/api_runs.py:42,FT-02,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-078,existing local,GET,/api/events,events,jobwatcher/api_runs.py:46,FT-02,none or app state,"X-Token or separate events token in query, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-079,existing local,POST,/api/settings/preview,preview_settings,jobwatcher/api_settings.py:120,FT-03,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-080,existing local,POST,/api/search/build,build_searches,jobwatcher/api_settings.py:149,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-081,existing local,GET,/api/search/queries,search_list,jobwatcher/api_settings.py:154,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-082,existing local,GET,/api/search/checks,search_checks,jobwatcher/api_settings.py:177,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-083,existing local,POST,/api/search/open,open_search_checks,jobwatcher/api_settings.py:182,FT-04,"company list, search phrases","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-084,existing local,PUT,/api/settings,put_settings,jobwatcher/api_settings.py:212,FT-03,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-085,existing local,GET,/api/keys,get_keys,jobwatcher/api_settings.py:265,FT-12,third-party API keys,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-086,existing local,PUT,/api/ai/provider,put_ai_provider,jobwatcher/api_settings.py:272,FT-11,"AI settings, consent","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-087,existing local,GET,/api/ai/ollama/models,get_ollama_models,jobwatcher/api_settings.py:287,FT-11,"AI settings, consent","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-088,existing local,POST,/api/ai/ollama/test,test_ollama_endpoint,jobwatcher/api_settings.py:294,FT-11,"AI settings, consent","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-089,existing local,PUT,/api/keys/{name},put_key,jobwatcher/api_settings.py:308,FT-12,third-party API keys,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-090,existing local,DELETE,/api/keys/{name},delete_key,jobwatcher/api_settings.py:316,FT-12,third-party API keys,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-091,existing local,POST,/api/keys/{name}/test,test_key,jobwatcher/api_settings.py:324,FT-12,third-party API keys,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-092,existing local,GET,/api/log,log_tail,jobwatcher/api_settings.py:332,FT-01,redacted log text,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-093,existing local,GET,/api/settings/explain,explain,jobwatcher/api_settings.py:344,FT-03,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-094,existing local,GET,/api/settings,get_settings,jobwatcher/api_settings.py:60,FT-03,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-095,existing local,GET,/api/resume,resume_now,jobwatcher/api_settings.py:76,FT-10,"resume, about-me, posting text","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-096,existing local,POST,/api/resume,resume_upload,jobwatcher/api_settings.py:80,FT-10,"resume, about-me, posting text","X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-097,existing local,GET,/api/news/current,current_release,jobwatcher/api_system.py:101,FT-21,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-098,existing local,GET,/api/news,whats_new,jobwatcher/api_system.py:106,FT-21,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-099,existing local,POST,/api/news/seen,news_seen,jobwatcher/api_system.py:120,FT-21,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-100,existing local,POST,/api/update/apply,update_apply,jobwatcher/api_system.py:126,FT-21,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-101,existing local,GET,/api/feedback,feedback_details,jobwatcher/api_system.py:173,FT-01,redacted log text,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-102,existing local,GET,/api/schedule,schedule_status,jobwatcher/api_system.py:32,FT-06,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-103,existing local,POST,/api/schedule/pause,schedule_pause,jobwatcher/api_system.py:40,FT-06,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-104,existing local,POST,/api/startup,startup,jobwatcher/api_system.py:47,FT-06,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-105,existing local,GET,/api/system/old-tasks,old_tasks,jobwatcher/api_system.py:54,FT-06,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-106,existing local,POST,/api/system/old-tasks/disable,disable_old_task,jobwatcher/api_system.py:61,FT-06,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-107,existing local,GET,/api/setup,setup_status,jobwatcher/api_system.py:69,FT-03,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-108,existing local,POST,/api/setup/done,setup_done,jobwatcher/api_system.py:80,FT-03,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-109,existing local,GET,/api/update,update,jobwatcher/api_system.py:91,FT-21,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-110,existing local,GET,/api/telemetry,telemetry_status,jobwatcher/api_telemetry.py:30,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-111,existing local,PUT,/api/telemetry,telemetry_options,jobwatcher/api_telemetry.py:37,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-112,existing local,GET,/api/telemetry/preview,telemetry_preview,jobwatcher/api_telemetry.py:51,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-113,existing local,GET,/api/telemetry/usage,telemetry_usage,jobwatcher/api_telemetry.py:55,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-114,existing local,GET,/api/telemetry/export,telemetry_export,jobwatcher/api_telemetry.py:66,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-115,existing local,POST,/api/telemetry/clear,telemetry_clear,jobwatcher/api_telemetry.py:70,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-116,existing local,POST,/api/telemetry/reset-install-id,telemetry_reset_id,jobwatcher/api_telemetry.py:74,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-117,existing local,POST,/api/telemetry/screen,telemetry_screen,jobwatcher/api_telemetry.py:80,FT-19,allowlisted local events,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-118,existing local,GET,/api/appearance,appearance,jobwatcher/api_telemetry.py:93,FT-20,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-119,existing local,PUT,/api/appearance,set_appearance,jobwatcher/api_telemetry.py:98,FT-20,preferences,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-120,existing local,ANY,/api/{rest:path},unknown,jobwatcher/api_ui.py:29,FT-01,none or app state,"X-Token header, loopback Host and Origin check","local owner only; no plan check, ever"
+EP-121,existing local,GET,/{path:path},ui,jobwatcher/api_ui.py:34,FT-01,none or app state,loopback Host and Origin check (static files),"local owner only; no plan check, ever"
+EP-122,existing CLI,CLI,"pathfinder run (--loop, --search, --refilter, --add, --import and others)",main,jobwatcher/cli.py:16,FT-02,"postings, company list",OS account that owns the folder,"local owner only; no plan check, ever"
+EP-123,existing CLI,CLI,"pathfinder outreach (--follow-ups, --make-drafts, --export-drafts, --credits)",main,outreach.py:793,FT-13,"contacts, drafts",OS account that owns the folder,"local owner only; no plan check, ever"
+EP-124,existing CLI,CLI,pathfinder folder,main,jobwatcher/desktop.py:158,FT-01,none,OS account that owns the folder,local owner only
+EP-125,existing worker,THREAD,Scheduler.tick starts a scan,Scheduler.tick,jobwatcher/scheduler.py:94,FT-06,postings,in process,local owner only
+EP-126,existing worker,THREAD,Runs._work scan thread,Runs._work,jobwatcher/server.py:526,FT-02,postings,"in process, RunLock",local owner only
+EP-127,existing worker,THREAD,Runs.score automatic fit scores,Runs.score,jobwatcher/server.py:556,FT-11,"resume, posting text","in process, separate automatic consent",local; when the provider is Pathfinder the relay checks ai.fit
+EP-128,existing worker,THREAD,Runs.find_recruiters after a scan,Runs.find_recruiters,jobwatcher/server.py:572,FT-13,company names,"in process, setting plus key",local owner only (user key)
+EP-129,existing worker,PROCESS,maintenance.before_import finishes an update,before_import,jobwatcher/maintenance.py:713,FT-21,"program files, database backup",OS account,local owner only; never needs a plan
+EP-130,existing IPC,LOOPBACK,instance.json hands port and tokens to a second launch,running_instance,jobwatcher/desktop.py:129,FT-01,local tokens,file mode 0600 in the data folder,unchanged
+CE-01,proposed cloud,GET,/v1/me,to be written,pathfinder-cloud (proposed),FT-25,account profile,session,none
+CE-02,proposed cloud,PATCH,/v1/me,to be written,pathfinder-cloud (proposed),FT-25,"display name, email preferences","session, own account",none
+CE-03,proposed cloud,GET,/v1/me/entitlements,to be written,pathfinder-cloud (proposed),FT-25,"features, limits, period end","session, own account",none
+CE-04,proposed cloud,GET,/v1/me/usage,to be written,pathfinder-cloud (proposed),FT-25,used and left per meter,"session, own account",none
+CE-05,proposed cloud,GET,/v1/me/devices,to be written,pathfinder-cloud (proposed),FT-25,device sessions,"session, own account",none
+CE-06,proposed cloud,DELETE,/v1/me/devices/{id},to be written,pathfinder-cloud (proposed),FT-25,one device session,"session, own account, object owner check",none
+CE-07,proposed cloud,POST,/v1/me/export,to be written,pathfinder-cloud (proposed),FT-25,account export,"session, recent sign-in",none
+CE-08,proposed cloud,DELETE,/v1/me,to be written,pathfinder-cloud (proposed),FT-25,account deletion,"session, recent sign-in, confirmation",none
+CE-09,proposed cloud,POST,/v1/billing/checkout,to be written,pathfinder-cloud (proposed),FT-25,"plan key only, never a price","web session, CSRF token",none
+CE-10,proposed cloud,POST,/v1/billing/portal,to be written,pathfinder-cloud (proposed),FT-25,billing portal link,"web session, CSRF token",none
+CE-11,proposed cloud,POST,/v1/stripe/webhook,to be written,pathfinder-cloud (proposed),FT-25,event id and customer id,Stripe signature over the raw body,none
+CE-12,proposed cloud,GET,/v1/watches,to be written,pathfinder-cloud (proposed),FT-23,own watches,"session, own account",none
+CE-13,proposed cloud,GET,/v1/matches,to be written,pathfinder-cloud (proposed),FT-23,"own matches, last 30 days","session, own account",alerts.away
+CE-14,proposed cloud,PUT,/v1/watches/{id},to be written,pathfinder-cloud (proposed),FT-23,"titles, places and words the person chose to share","session, own account, object owner check",alerts.away
+CE-15,proposed cloud,DELETE,/v1/watches/{id},to be written,pathfinder-cloud (proposed),FT-23,same,"session, own account, object owner check",none (deleting is always allowed)
+CE-16,proposed cloud,POST,/v1/ai/fit,to be written,pathfinder-cloud (proposed),FT-24,"resume text and posting, in memory only","session, idempotency key",ai.fit with quota
+CE-17,proposed cloud,POST,/v1/ai/tailor,to be written,pathfinder-cloud (proposed),FT-24,"resume source and posting, in memory only","session, idempotency key",ai.tailor with quota
+CE-18,proposed cloud,POST,/v1/ai/draft,to be written,pathfinder-cloud (proposed),FT-24,"posting, about-me, contact first name and role, in memory only","session, idempotency key",ai.draft with quota
+CE-19,proposed cloud,GET,/v1/health,to be written,pathfinder-cloud (proposed),FT-25,none,"public, no detail",none
+CE-20,proposed cloud,GET,/admin/v1/accounts?query=,to be written,pathfinder-cloud (proposed),FT-27,redacted account summary,"staff session, MFA, admin host, role support or above",staff permission accounts.read
+CE-21,proposed cloud,GET,/admin/v1/accounts/{id},to be written,pathfinder-cloud (proposed),FT-27,"plan, usage, billing references","staff session, MFA, role support or above",staff permission accounts.read
+CE-22,proposed cloud,POST,/admin/v1/accounts/{id}/grants,to be written,pathfinder-cloud (proposed),FT-27,"feature, reason, expiry","staff session, MFA, role billing or owner",staff permission grants.write
+CE-23,proposed cloud,POST,/admin/v1/accounts/{id}/suspend,to be written,pathfinder-cloud (proposed),FT-27,reason,"staff session, fresh MFA, role owner",staff permission accounts.suspend
+CE-24,proposed cloud,GET,/admin/v1/webhooks,to be written,pathfinder-cloud (proposed),FT-27,event ids and states,"staff session, MFA, role support or above",staff permission ops.read
+CE-25,proposed cloud,POST,/admin/v1/webhooks/{id}/replay,to be written,pathfinder-cloud (proposed),FT-27,event id,"staff session, fresh MFA, role billing or owner",staff permission ops.write
+CE-26,proposed cloud,GET,/admin/v1/audit,to be written,pathfinder-cloud (proposed),FT-27,audit rows,"staff session, MFA, role auditor or owner",staff permission audit.read
+CE-27,proposed cloud,JOB,worker: boards.read,to be written,pathfinder-cloud (proposed),FT-25,public postings,worker role in the database,no account involved
+CE-28,proposed cloud,JOB,worker: alerts.match_and_send,to be written,pathfinder-cloud (proposed),FT-23,"watch, delivery address",worker role; rechecks access() before each send,alerts.away
+CE-29,proposed cloud,JOB,worker: stripe.reconcile,to be written,pathfinder-cloud (proposed),FT-25,customer ids and states,worker role,none
+CE-30,proposed cloud,JOB,worker: privacy.purge,to be written,pathfinder-cloud (proposed),FT-25,expired rows,worker role,none

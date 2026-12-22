@@ -1,0 +1,18 @@
+data_id,data,where_now,evidence,sensitivity,leaves_computer_today,proposed_location,minimum_sent_to_pathfinder_cloud,retention_in_cloud
+DC-01,"Resume PDF and LaTeX, about-me notes",data folder files,jobwatcher/ai.py:1040,high,"to the AI provider the user chose, after consent",local,"only during an Included AI request, in memory",none; not logged
+DC-02,"Tracked jobs, decisions, notes, applied dates",postings.db jobs table,jobwatcher/tracked.py:39,high,no,local,nothing,none
+DC-03,"Outreach drafts, recruiter contacts","postings.db drafts, my_contacts",jobwatcher/tracked.py:46,"high, about other people",to Hunter and Gmail when asked,local,"first name and role only, for an Included AI draft",none
+DC-04,LinkedIn connections,postings.db connections table,jobwatcher/referrals.py:14,"high, about other people",no,local,nothing,none
+DC-05,"API keys, Gmail app password",OS password store or .env,jobwatcher/keys.py:143,critical,only to the service each belongs to,local,"nothing, ever",none
+DC-06,"Search preferences: titles, places, rules",my_settings.toml,jobwatcher/filters.py:130,medium,phrases to the chosen search service,local,titles and places of a watch the user creates,"until the watch or account is deleted, or 90 days after Pro ends"
+DC-07,Public postings,postings.db postings table,jobwatcher/store.py:15,public,no,local copy; separate server copy for alerts,not applicable (server reads them itself),open plus 30 days; descriptions follow each source's terms
+DC-08,Company list,my_companies.csv,jobwatcher/companies.py,low,no,local,nothing,none
+DC-09,Local usage log,postings.db telemetry tables,jobwatcher/telemetry.py:114,low,no,local,nothing,none
+DC-10,App logs,job_watcher.log,jobwatcher/base.py:774,medium,only when the user files a report,local,nothing,none
+DC-11,Local session token,".app_window/instance.json, sessionStorage",jobwatcher/desktop.py:123; ui/src/api.ts,high,no,local,nothing,none
+DC-12,"Account identity: provider subject, email",does not exist,proposed,medium,no,identity provider and cloud,"email, subject id",account life plus 30 days
+DC-13,Device sessions,does not exist,proposed,high,no,token in OS password store; hash in cloud,"device label, platform, app version, last used day",90 days after last use
+DC-14,Billing references and state,does not exist,proposed,medium,no,Stripe and cloud projection,"customer id, status, period; never card data",7 years for records a tax authority may ask for (confirm with accountant)
+DC-15,Usage ledger,does not exist,proposed,low,no,cloud,"feature, time, request id; no content","13 months, then monthly totals"
+DC-16,Admin audit log,does not exist,proposed,medium,no,"cloud, append only","actor, action, target id, reason",2 years
+DC-17,Alert delivery address,NTFY_TOPIC key,jobwatcher/alerts.py:39,medium,to ntfy,local; cloud only for away alerts,ntfy topic or account email,until the watch is deleted
