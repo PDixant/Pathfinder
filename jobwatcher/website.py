@@ -126,6 +126,39 @@ def robots_allow(url):
     return robots_for(url).can_fetch(USER_AGENT, url)
 
 
+MAX_DATA_BYTES = 2_000_000  # inline page data read per page; a larger application state is left unread
+DATA_TITLE_KEYS = ("title", "jobTitle", "job_title", "name", "positionTitle")
+DATA_URL_KEYS = ("url", "href", "path", "link", "absolute_url", "applyUrl", "jobUrl", "canonicalUrl", "slug")
+
+
+def data_links(parsed, max_links=500):
+    """I02: (link, title) pairs from the page's inline JSON data, for careers pages that build their job list with
+    JavaScript but ship the list itself in the page (Next.js __NEXT_DATA__ and the like). Only objects that carry
+    both a title and a link are taken; the links then go through the same job-link, same-site, robots and per-run
+    caps as ordinary links. Nothing on the page is executed and nothing else is requested."""
+    out = []
+
+    def walk(node, depth=0):
+        if len(out) >= max_links or depth > 40:
+            return
+        if isinstance(node, dict):
+            title = next((node[k] for k in DATA_TITLE_KEYS if isinstance(node.get(k), str) and node[k].strip()), None)
+            link = next((node[k] for k in DATA_URL_KEYS if isinstance(node.get(k), str) and node[k].strip()), None)
+            if title and link and ("/" in link or link.startswith("http")):
+                out.append((link.strip(), " ".join(title.split())[:200]))
+            for value in node.values():
+                walk(value, depth + 1)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value, depth + 1)
+    for block in parsed.data:
+        try:
+            walk(json.loads(block))
+        except (ValueError, RecursionError):
+            continue
+    return out
+
+
 class PageParser(HTMLParser):
     """Collects what the careers reader needs from a page: links with their text,
     JSON-LD blocks, schema.org microdata for job postings, and the visible text."""
@@ -137,6 +170,8 @@ class PageParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.links, self.jsonld, self.text = [], [], []
+        self.data = []  # I02: the page's own inline JSON data (Next.js and similar), read as data, never run
+        self._data_size = 0
         self.micro = {}
         self.has_microdata_job = False
         self.base = None
@@ -160,7 +195,9 @@ class PageParser(HTMLParser):
         if tag == "a" and a.get("href"):
             self._a = [a["href"], []]
         if tag == "script":
-            self._script = [] if "ld+json" in (a.get("type") or "").lower() else None
+            kind = (a.get("type") or "").lower()
+            self._script = [] if "ld+json" in kind else None
+            self._data = [] if kind == "application/json" and not a.get("src") else None
             self._skip += 1
         elif tag in ("style", "noscript", "template"):
             self._skip += 1
@@ -183,7 +220,12 @@ class PageParser(HTMLParser):
         if tag == "script":
             if self._script is not None:
                 self.jsonld.append("".join(self._script))
-            self._script = None
+            if getattr(self, "_data", None) is not None:
+                block = "".join(self._data)
+                if self._data_size + len(block) <= MAX_DATA_BYTES:
+                    self.data.append(block)
+                    self._data_size += len(block)
+            self._script = self._data = None
             self._skip = max(0, self._skip - 1)
         elif tag in ("style", "noscript", "template"):
             self._skip = max(0, self._skip - 1)
@@ -197,6 +239,9 @@ class PageParser(HTMLParser):
     def handle_data(self, data):
         if self._script is not None:
             self._script.append(data)
+            return
+        if getattr(self, "_data", None) is not None:
+            self._data.append(data)
             return
         if self._skip:
             return
@@ -673,7 +718,8 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
 
     candidates = {}  # url -> (title, lastmod)
     base = parsed.base or final
-    for href, label in parsed.links:
+    from_data = data_links(parsed)
+    for href, label in parsed.links + from_data:
         link = clean_url(urljoin(base, href))
         if looks_like_job_link(link, final) and link not in candidates:
             candidates[link] = (label, None)

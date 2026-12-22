@@ -2598,3 +2598,43 @@ def test_i05_a_remote_job_filed_under_another_country_is_still_read(monkeypatch)
     countries, _ = scoping_countries({"regions": [{"name": "x", "match": ["Toronto"]}]})
     site, got = _workday(monkeypatch, counts, facet, countries)
     assert got["places_only"] and all(a[0] == ["Canada"] for a in site.asked[1:])
+
+
+def test_i02_a_script_built_careers_page_is_read_from_its_own_inline_data(monkeypatch):
+    """I02: the job list is drawn by JavaScript, but the page ships it as inline JSON (Next.js and similar). The links in
+    that data go through the ordinary job-link checks: same site only, job paths only, then each job page's own
+    structured data. Nothing on the page is run, and links to other sites in the data are never asked."""
+    import json as _json
+    home = "https://app.fixture.example/careers"
+    state = {"props": {"pageProps": {"jobs": [
+        {"title": "Frontend Developer", "url": "/careers/jobs/48121-frontend-developer", "id": 48121},
+        {"jobTitle": "Platform Developer", "href": "https://app.fixture.example/careers/jobs/48122-platform-developer"},
+        {"title": "Elsewhere", "url": "https://tracker.other.example/careers/jobs/1-elsewhere"},   # another site
+        {"title": "About us", "url": "/about"},                                                     # not a job path
+        {"name": "No link at all"}]}}}
+    shell = ('<html><body><div id="root">Loading…</div>'
+             f'<script id="__NEXT_DATA__" type="application/json">{_json.dumps(state)}</script>'
+             '<script>document.getElementById("root").innerText = "jobs";</script></body></html>')
+    posting = lambda title: (  # noqa: E731
+        f'<script type="application/ld+json">{_json.dumps({"@type": "JobPosting", "title": title, "description": "React"})}</script>')
+    pages = {home: shell,
+             "https://app.fixture.example/careers/jobs/48121-frontend-developer": posting("Frontend Developer"),
+             "https://app.fixture.example/careers/jobs/48122-platform-developer": posting("Platform Developer")}
+    website, asked = _site(monkeypatch, pages)
+    monkeypatch.setitem(jw.SETTINGS, "website_pages", {})
+    monkeypatch.setattr(website, "sitemap_job_links", lambda *a: {})
+    monkeypatch.setitem(jw.SETTINGS, "site_pages_per_run", 10)
+    got = website.fetch_website(home)
+    assert sorted(j["title"] for j in got["jobs"]) == ["Frontend Developer", "Platform Developer"]
+    assert not any("other.example" in u or u.endswith("/about") for u in asked)
+    assert not got["complete"]  # a careers site's list still never proves it is complete
+
+
+def test_i02_inline_data_is_bounded_and_never_from_external_scripts():
+    from jobwatcher import website
+    big = '{"jobs": [' + ",".join('{"title": "T", "url": "/jobs/%d-x-y"}' % i for i in range(5000)) + "]}"
+    parsed = website.parse_page(f'<script type="application/json">{big}</script>'
+                                '<script type="application/json" src="https://cdn.other.example/data.json"></script>')
+    assert len(website.data_links(parsed)) == 500  # at most 500 links a page
+    huge = website.parse_page('<script type="application/json">{"x": "' + "a" * (website.MAX_DATA_BYTES + 10) + '"}</script>')
+    assert huge.data == []  # past the size cap: left unread
