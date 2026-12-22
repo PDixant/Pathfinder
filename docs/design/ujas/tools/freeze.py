@@ -9,7 +9,10 @@ CANON = ["tools/build.py", "tokens/ujas.primitive.tokens.json", "tokens/ujas.sav
          "reference/ujas-components.css", "fonts/fonts.css", "spec/01-identity.md", "spec/02-colour.md", "spec/03-typography.md",
          "spec/04-form-and-motion.md", "spec/05-components.md", "spec/06-patterns.md", "spec/07-density-and-portability.md",
          "spec/08-accessibility.md", "spec/09-rationale.md", "ADOPT.md", "AGENT_PROMPT.md", "Ujas-Design-Language.pdf"]
-def digest(p): return hashlib.sha256((KIT / p).read_bytes()).hexdigest()
+def digest(p):
+    data = (KIT / p).read_bytes()
+    # Text is hashed with LF line endings, so a Windows checkout (CRLF) verifies the same; the PDF is hashed as is.
+    return hashlib.sha256(data if p.endswith(".pdf") else data.replace(b"\r\n", b"\n")).hexdigest()
 if "--verify" in sys.argv:
     m = json.loads((KIT / "MANIFEST.json").read_text())
     bad = [c["path"] for c in m["canonical"] if digest(c["path"]) != c["sha256"]]

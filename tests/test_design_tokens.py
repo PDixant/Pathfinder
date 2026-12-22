@@ -184,7 +184,10 @@ def test_ujas_adapter_matches_the_frozen_language():
     kit = UI.parent.parent / "docs" / "design" / "ujas"
     manifest = json.loads((kit / "MANIFEST.json").read_text(encoding="utf-8"))
     for entry in manifest["canonical"]:
-        assert hashlib.sha256((kit / entry["path"]).read_bytes()).hexdigest() == entry["sha256"], f"frozen Ujās file changed: {entry['path']}"
+        data = (kit / entry["path"]).read_bytes()
+        if not entry["path"].endswith(".pdf"):  # text is checksummed with LF endings, so Windows (CRLF) checkouts match
+            data = data.replace(b"\r\n", b"\n")
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"], f"frozen Ujās file changed: {entry['path']}"
     resolved = json.loads((kit / "tokens" / "ujas.resolved.json").read_text(encoding="utf-8"))["themes"]
     css = (UI / "styles" / "ujas.css").read_text(encoding="utf-8")
     for theme, selector in (("savar", ':root[data-paint-choice="ujas"]:not([data-theme="dark"])'),
