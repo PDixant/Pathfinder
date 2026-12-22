@@ -26,11 +26,13 @@ media?.addEventListener?.("change", () => {
 });
 
 // The theme. "screen" is Kanso itself: one paper-and-ink body, and each screen wears its own paint
-// (Structural by default, Nori on Pipeline and Outreach, Sumi in Settings). Any other choice is a whole
-// theme: the page, cards, text and accent all take that paint's colours, in light and dark (styles.css,
-// "whole themes"). Sandhyā and Utthāna are design languages of their own: type, corners and motion as well. The page arrives marked with it (data-paint-choice on <html>).
-export type PaintChoice = "screen" | "structural" | "tiger-eye" | "infrared" | "nori" | "sumi" | "sandhya" | "utthana" | "dhruva";
-const PAINTS: PaintChoice[] = ["screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva"];
+// (Structural blue by default, Nori green on Applications, Sumi ink in Settings); light and dark come from
+// the Light/Dark choice, not from separate themes. Sandhyā and Dhruva are Dixant's other design languages;
+// Utthāna is a community theme by Mridul Sharma. Each brings its own type, corners and motion. The page
+// arrives marked with it (data-paint-choice on <html>). Structural, Tiger Eye, Infrared, Nori and Sumi were
+// whole themes until Dec 2026; a saved one now opens as Kanso.
+export type PaintChoice = "screen" | "sandhya" | "dhruva" | "utthana";
+const PAINTS: PaintChoice[] = ["screen", "sandhya", "dhruva", "utthana"];
 const listeners = new Set<() => void>();
 
 export function currentPaint(): PaintChoice {

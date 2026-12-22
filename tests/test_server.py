@@ -850,8 +850,15 @@ def test_light_or_dark_and_paint(client):
     assert "prefers-color-scheme" in boot.text
     assert client.put("/api/appearance", json={"theme": "purple"}).status_code == 400
     # the paint is saved on its own, and the page arrives already wearing it
-    assert client.put("/api/appearance", json={"paint": "tiger-eye"}).json() == {"theme": "dark", "paint": "tiger-eye"}
-    assert 'data-paint-choice="tiger-eye"' in client.get("/").text
+    assert client.put("/api/appearance", json={"paint": "dhruva"}).json() == {"theme": "dark", "paint": "dhruva"}
+    assert 'data-paint-choice="dhruva"' in client.get("/").text
+    # The Kanso-paint whole themes were retired in Dec 2026: none can be chosen, and one saved before opens as Kanso.
+    from jobwatcher import server
+    for retired in ("structural", "tiger-eye", "infrared", "nori", "sumi"):
+        assert client.put("/api/appearance", json={"paint": retired}).status_code == 400
+        server.set_meta_value(server.load_config(), "paint", retired)  # as a copy from before the change saved it
+        assert client.get("/api/appearance").json()["paint"] == "screen"
+        assert 'data-paint-choice="screen"' in client.get("/").text
     for language in ("sandhya", "utthana", "dhruva"):
         assert client.put("/api/appearance", json={"paint": language}).json()["paint"] == language
     assert client.put("/api/appearance", json={"paint": "chartreuse"}).status_code == 400

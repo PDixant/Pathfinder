@@ -2418,7 +2418,7 @@ def test_a_posting_that_left_its_list_says_not_confirmed(apps, pages):
 
 
 # ------------------------------------------------------------------ colour roles, rendered, in every theme
-THEMES = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva")
+THEMES = ("screen", "sandhya", "dhruva", "utthana")
 ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indicators 3)
     ("text", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight", "selected-bg"), 4.5),
     ("text-secondary", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight"), 4.5),
@@ -2434,7 +2434,7 @@ ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indic
 # Recorded in docs/design-system/existing-theme-audit.md. Kanso's book sets line-strong #64696A (3.35:1 on its
 # canvas); on the raised tone it is 2.82:1, and Utthāna's colours are Mridul Sharma's to change, not ours.
 ROLE_EXCEPTIONS = {
-    ("screen", "dark", "line-strong", "surface-raised"), ("sumi", "dark", "line-strong", "surface-raised"),
+    ("screen", "dark", "line-strong", "surface-raised"),
     ("utthana", "dark", "line-strong", "surface-raised"), ("utthana", "light", "text-secondary", "surface-sunken"),
     ("utthana", "light", "text-secondary", "surface-highlight"),
 }
@@ -2489,10 +2489,41 @@ def test_switching_theme_leaves_no_value_behind(apps, pages):
     page.reload()
     page.locator(".page").first.wait_for()
     fresh = _roles(page)
-    for paint in ("sandhya", "utthana", "nori", "screen"):
+    for paint in ("sandhya", "utthana", "dhruva", "screen"):
         page.evaluate("(p) => document.documentElement.setAttribute('data-paint-choice', p)", paint)
     page.wait_for_timeout(100)
     assert _roles(page) == fresh
+
+
+def test_appearance_groups_and_choice_text_width(apps, pages):
+    """Kanso, Sandhya and Dhruva are one group, Utthana sits under Community themes, and the two groups are one choice.
+    Every choice's text gets the row's width, on a desktop and on a phone, with or without a swatch."""
+    app = apps()
+    page = pages(app, size=(1340, 900))
+    app.open(page)
+    _nav(page, "Settings").click()
+    page.get_by_role("navigation", name="Settings").get_by_role("link", name=re.compile(r"^Appearance")).click()
+    themes = page.get_by_role("radiogroup", name="Theme", exact=True)
+    community = page.get_by_role("radiogroup", name="Community themes", exact=True)
+    expect(themes.get_by_role("radio")).to_have_count(3)
+    expect(community.get_by_role("radio")).to_have_count(1)
+    for retired in ("Structural", "Tiger Eye", "Infrared", "Nori", "Sumi"):
+        expect(page.get_by_role("radio", name=retired, exact=True)).to_have_count(0)
+    with page.expect_response(_response("appearance", "PUT")):
+        community.get_by_role("radio").first.click()
+    expect(page.locator("html")).to_have_attribute("data-paint-choice", "utthana")
+    expect(themes.locator('[role="radio"][aria-checked="true"]')).to_have_count(0)
+    with page.expect_response(_response("appearance", "PUT")):
+        themes.get_by_role("radio").first.click()
+    expect(page.locator("html")).to_have_attribute("data-paint-choice", "screen")
+    expect(community.locator('[role="radio"][aria-checked="true"]')).to_have_count(0)
+    for width in (1340, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(100)
+        squeezed = page.evaluate("""() => [...document.querySelectorAll('.theme-choice')].filter(row => {
+          const text = row.querySelector('.theme-text'); return text && text.getBoundingClientRect().width < row.clientWidth * 0.5;
+        }).map(row => row.textContent.slice(0, 30))""")
+        assert not squeezed, f"choice text squeezed at {width}px: {squeezed}"
 
 
 def test_shared_visualization_daily_values_and_keyboard(apps, pages):
