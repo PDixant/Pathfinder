@@ -29,7 +29,7 @@ export function HowPathfinderWorks() {
         ))}
       </ol>
       <p className="hint">
-        Help stays in the top bar: Report a problem, Suggest a feature, and Support Pathfinder.
+        Report a problem and Check for updates are under Help in the sidebar. Suggest a feature and Support Pathfinder sit just below it.
         {" "}
         <button type="button" className="text-button" onClick={() => go("jobs")}>Open Jobs</button>
       </p>

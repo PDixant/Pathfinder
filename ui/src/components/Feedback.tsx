@@ -8,10 +8,10 @@ import { toast } from "../live";
 import { External, Icon } from "./bits";
 import { safeWebUrl } from "../weblinks";
 import { Kbd } from "./ui/kbd";
-import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { go } from "../router";
 import { NAV } from "../nav";
-import { useUpdate } from "./Update";
+import { useCheckForUpdates, useUpdate } from "./Update";
 import { useShortcutsDialog } from "./Shortcuts";
 
 // Report a problem or suggest a feature. Pathfinder holds no GitHub key and posts nothing itself: it
@@ -93,19 +93,19 @@ async function copy(text: string) {
   }
 }
 
-/** The report or idea form. The side menu and the ? menu each open their own. */
+/** The report or idea form. Help opens the report; Suggest a feature opens the idea. */
 function useFeedbackForm() {
   const [open, setOpen] = useState<Kind | null>(null);
   const dialog = open ? createPortal(<FeedbackDialog kind={open} onClose={() => setOpen(null)} />, document.body) : null;
   return { setOpen, dialog };
 }
 
-/** Help in the top bar. Report, Suggest, and Support stay on the same forms and Sponsors link. */
-/** Help: in the sidebar foot (Dec 2026 redesign) as a nav item that opens the menu. */
+/** Help: in the sidebar foot as a nav item that opens the menu. Suggest and Support are items of their own below it. */
 export function HelpButton({ inNav = false, active = false, rail = false }: { inNav?: boolean; active?: boolean; rail?: boolean }) {
   const { setOpen, dialog } = useFeedbackForm();
   const shortcuts = useShortcutsDialog();
   const update = useUpdate();
+  const checkForUpdates = useCheckForUpdates();
   const newer = Boolean(update.data?.newer);
   const version = update.data?.version || update.data?.latest?.replace(/^v/, "") || "";
   return (
@@ -131,29 +131,42 @@ export function HelpButton({ inNav = false, active = false, rail = false }: { in
             <span>Report a problem</span>
             <small>A form; copy it or continue on GitHub</small>
           </MenuItem>
-          <MenuItem className="shell-menu-item" onClick={() => setOpen("idea")}>
-            <span>Suggest a feature</span>
-            <small>A form; copy it or continue on GitHub</small>
-          </MenuItem>
-          {safeWebUrl(SUPPORT_URL) && (
-            <>
-              <MenuSeparator />
-              <MenuLinkItem className="shell-menu-item" href={safeWebUrl(SUPPORT_URL)} target="_blank" rel="noopener noreferrer">
-                <span>Support Pathfinder ↗</span>
-                <small>GitHub Sponsors</small>
-              </MenuLinkItem>
-            </>
-          )}
-          <MenuSeparator />
-          <MenuItem className="shell-menu-item" onClick={() => go("settings", { tab: "updates" })}>
-            <span>{version ? `What's new in ${version}` : "What's new"}</span>
-            <small>{newer ? "Update ready" : "Release notes"}</small>
+          <MenuItem className="shell-menu-item" onClick={() => { go("settings", { tab: "updates" }); void checkForUpdates(); }}>
+            <span>Check for updates</span>
+            <small>{newer ? (version ? `${version} is ready` : "Update ready") : "And what's new in your version"}</small>
           </MenuItem>
         </MenuPopup>
       </Menu>
       {dialog}
       {shortcuts.dialog}
     </div>
+  );
+}
+
+/** Suggest a feature: in the sidebar foot, so an idea is one press away. */
+export function SuggestButton({ rail = false }: { rail?: boolean }) {
+  const { setOpen, dialog } = useFeedbackForm();
+  return (
+    <>
+      <button type="button" className="nav-item" aria-haspopup="dialog" aria-label={NAV.suggest} title={rail ? NAV.suggest : undefined}
+        onClick={() => setOpen("idea")}>
+        <Icon name="suggest" size={20} /><span className="nav-text">{NAV.suggest}</span>
+      </button>
+      {dialog}
+    </>
+  );
+}
+
+/** Support Pathfinder: the Sponsors page, in your browser. Not shown when brand.ts has no address. */
+export function SupportLink({ rail = false }: { rail?: boolean }) {
+  const href = safeWebUrl(SUPPORT_URL);
+  if (!href) return null;
+  return (
+    <a className="nav-item" href={href} target="_blank" rel="noopener noreferrer"
+      aria-label={`${NAV.support} (opens GitHub Sponsors in your browser)`} title={rail ? NAV.support : undefined}>
+      <Icon name="support" size={20} /><span className="nav-text">{NAV.support}</span>
+      <span className="nav-text nav-external" aria-hidden="true">↗</span>
+    </a>
   );
 }
 

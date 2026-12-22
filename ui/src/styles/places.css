@@ -1,7 +1,7 @@
 /* ================================================================ places (Dec 2026 redesign)
-   Four places, then Settings and Help at the foot. The rail is 56 px: icons with tooltips, names kept for
+   The places, then Settings, Help, Suggest a feature and Support Pathfinder at the foot. The rail is 56 px: icons with tooltips, names kept for
    assistive tech. It is chosen in the sidebar, or forced while the Jobs panel is open below 1600 px (08 §5.1). */
-.sidenav .nav-item { justify-content: flex-start; }
+.sidenav .nav-item { justify-content: flex-start; color: var(--text); } /* one ink for buttons, the Help menu and the Support link */
 .sidenav .nav-item > .icon { flex: none; color: var(--text-tertiary); }
 .sidenav .nav-item.is-active > .icon, .sidenav .nav-item:hover > .icon { color: var(--text); }
 .sidenav .nav-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -12,6 +12,7 @@
   font: 400 12px/16px var(--font-mono); color: var(--negative);
 }
 .nav-footer { flex: none; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line-hair); }
+.sidenav .nav-external { flex: none; color: var(--text-tertiary); }
 .nav-rail-toggle { color: var(--text-tertiary); font-size: 14px; }
 /* Help is wrapped by its menu; the other footer buttons stretch directly in the flex column. */
 .sidenav .help-menu.in-nav { align-self: stretch; min-width: 0; }

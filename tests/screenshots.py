@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from browser_fixture import FixtureApp  # noqa: E402
 
 SIZES = ((1000, 640), (1280, 800), (1340, 880), (1440, 900))
-# Dec 2026 redesign: the four places and their views, reached by address so the list stays stable.
+# Dec 2026 redesign: the places and their views, reached by address so the list stays stable.
 SCREENS = (
     ("jobs", "#/jobs"),
     ("close-matches", "#/jobs?view=close"),
@@ -28,7 +28,7 @@ SCREENS = (
     ("applications", "#/applications?view=list"),
     ("applications-board", "#/applications?view=board"),
     ("outreach", "#/applications?view=outreach"),
-    ("analytics", "#/applications?view=stats"),
+    ("analytics", "#/analytics"),
     ("companies", "#/companies"),
     ("found-on-google", "#/companies?tab=searches"),
     ("activity", "#/companies?tab=activity"),
