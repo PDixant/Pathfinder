@@ -1,0 +1,32 @@
+input_id,item,value,currency,source_id,status,note
+CI-01,Exchange rate used,1.45,CAD per USD,S-11,"vendor page, search excerpt only; check before buying",Bank of Canada 1.4426 on 2026-12-18
+CI-02,"Card fee, domestic",2.9% + 0.30,CAD,S-01,"vendor page, search excerpt only; check before buying",Stripe Canada
+CI-03,International card surcharge,0.8%,,S-01,"vendor page, search excerpt only; check before buying",
+CI-04,Currency conversion,2%,,S-01,"vendor page, search excerpt only; check before buying",
+CI-05,Dispute fee,15.00,CAD,S-01,"vendor page, search excerpt only; check before buying",
+CI-06,Stripe Billing,0.7% of volume,,S-02,read on the US page,confirm in a Canadian account
+CI-07,Stripe Managed Payments,3.5% on top of card fees,,S-03,"vendor page, search excerpt only; check before buying",confirm CAD terms at sign-up
+CI-08,Stripe Tax pay as you go,0.5% per transaction,,S-02,read on the US page,only if Managed Payments is not used
+CI-09,"Render web or worker, Starter",7,USD a month,S-14,"vendor page, search excerpt only; check before buying","512 MB, 0.5 CPU"
+CI-10,Render Standard,25,USD a month,S-15,secondary sources agree,"2 GB, 1 CPU"
+CI-11,Render Pro instance,85,USD a month,S-15,secondary source,"2 CPU, 4 GB"
+CI-12,Render Postgres 256 MB,6,USD a month,S-15,secondary sources agree,plus 0.30 per GB
+CI-13,Render Postgres 1 GB,19,USD a month,S-15,secondary sources agree,plus storage
+CI-14,Render Postgres 4 GB class,55,USD a month,S-15,secondary source,plus storage
+CI-15,Cloudflare Workers paid,5 minimum,USD a month,S-13,"vendor page, search excerpt only; check before buying",not in the launch stack
+CI-16,Object storage egress,0,,S-13,"vendor page, search excerpt only; check before buying",R2 has no egress fee
+CI-17,Identity (WorkOS AuthKit),"0 up to 1,000,000 monthly users",USD,S-16,secondary sources agree,"custom domain 99 a month, not needed at launch"
+CI-18,Claude Haiku 5.5,"0.10 in, 0.50 out per million tokens",USD,S-17,secondary sources agree,prompts up to 100K tokens
+CI-19,Claude Sonnet 5.5,"2.00 in, 10.00 out per million tokens",USD,S-17,secondary sources agree,
+CI-20,Apple Developer Program,99,USD a year,S-18,"vendor page, search excerpt only; check before buying",
+CI-21,Azure Artifact Signing Basic,about 10,USD a month,S-19,"vendor page, search excerpt only; check before buying","5,000 signatures"
+CI-22,"Tokens per fit, draft, tailor","9,000/1,000; 8,000/1,500; 10,000/2,000",tokens,repo,assumption,"posting capped at 12,000 characters in ai.py:1055"
+CI-23,Typical use per customer,"120 fit, 8 tailor, 10 drafts",a month,none,assumption,measure in beta
+CI-24,International share,60%,,none,assumption,
+CI-25,Average sales tax on a charge,10%,,none,assumption,raises percentage fees
+CI-26,Refund rate; dispute rate,3%; 0.3%,,none,assumption,
+CI-27,"Bookkeeping, insurance, domain",see cost_model.py,CAD a year,none,assumption,get quotes
+CI-28,Error tracking and uptime checks,"0, then 26 from 100 customers",USD a month,none,"assumption, unverified",pick vendors at M5
+CI-30,Email,45 messages a customer a month at 0.001,USD,none,"assumption, unverified",
+CI-31,Business bank account,180,CAD a year,none,assumption,
+CI-29,Support time,1 minute per customer a month,,none,assumption,"hours shown, not priced"

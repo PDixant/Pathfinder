@@ -1,0 +1,27 @@
+id,priority,milestone,title,depends_on,size,definition_of_done
+BL-01,P0,M0,Protect main and release tags: require PR and passing checks,,S,A direct push to main is refused
+BL-02,P0,M0,"Written ownership check: employer, school and client agreements",,S,Founder records the outcome privately
+BL-03,P0,M0,Written commercial permission for the Utthana theme,,S,"Permission on file, or a plan to retire the theme with notice"
+BL-04,P0,M0,Name clearance for Pathfinder in Canada and the US,,S,Search result and decision recorded
+BL-05,P0,M0,"Read Greenhouse, Ashby and Lever terms for a hosted, paid reader",,M,"One line per source: allowed, limits, attribution"
+BL-06,P0,M0,Demand test: honest Pro page with a waitlist and price,BL-04,S,Gate in 13-implementation-roadmap.md met or work stops
+BL-07,P1,M0,Drop market columns from companies.csv and confirm the open list license,,S,No finance columns shipped; license recorded
+BL-08,P0,M0,"Make updates follow published releases, not the tip of main",BL-01,M,On the new version a merge without a release offers nothing; main stays release-only for v1.10.0 copies
+BL-10,P0,M1,"Private repo, API skeleton, OpenAPI contract, CI",M0,M,Contract test green
+BL-11,P0,M1,Identity spike then desktop sign-in with PKCE,BL-10,M,Sign in on three systems; token only in the password store
+BL-12,P0,M1,One protected synthetic endpoint,BL-10,S,Free account and patched client both get 403
+BL-13,P0,M2,"Policy evaluator, grants, ledger, devices",BL-12,L,A01 to A15 pass against the real service
+BL-14,P0,M3,"Checkout, webhook inbox, reconciliation, portal (test mode)",BL-13,L,Lifecycle table passes with test clocks
+BL-15,P0,M3,"Confirm Managed Payments with subscriptions, passes, portal and CAD",,S,Sandbox proof or fall back to Stripe Tax
+BL-16,P0,M4,"Import-safe reader core for three providers, measured",BL-05,L,Importing it touches no disk; adapter tests unchanged
+BL-17,P0,M4,Server board reader and matcher,BL-16;BL-14,L,First read sends nothing; matcher agrees with local rules on shared examples
+BL-18,P0,M4,Watches and alerts,BL-17,M,Alert arrives with the computer off
+BL-19,P0,M5,"Production, backups, restore drill",BL-14,M,Timed restore recorded
+BL-20,P0,M5,"Admin: lookup, grant, suspend, replay, audit",BL-13,M,Every write has a reason and an audit row
+BL-21,P0,M6,Signed Windows installer and in-place update,BL-08,L,Issue #123 acceptance
+BL-22,P1,M6,"Notarized macOS app, Apple silicon first",BL-08,L,Clean Mac opens it without a warning
+BL-23,P0,M7,"Terms, privacy policy, refund and cancel text reviewed",BL-14,M,Lawyer and accountant sign-off
+BL-24,P0,M7,"Private beta, then the first real payment",BL-17;BL-19;BL-20;BL-23,M,Go/no-go list all verified
+BL-25,P1,M8,Included AI relay,BL-13;BL-24,M,No resume text in any log or table
+BL-26,P1,M9,Extension: save a job through native messaging,BL-21,L,Save works offline; no host permission by default
+BL-27,P2,M10,Sync or cloud inbox,evidence,L,20% of Pro users ask for it
