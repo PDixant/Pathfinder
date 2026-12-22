@@ -1,0 +1,58 @@
+/* Local chart aliases inherit the active page paint and mode. No static palette. */
+.chart-series, .hbars, .chart-key {
+  --chart-series-primary: var(--info);
+  --chart-series-muted: var(--steel);
+  --chart-highlight: var(--positive);
+  --chart-axis-text: var(--text-secondary);
+  --chart-grid: var(--line-hair);
+  --chart-baseline: var(--line-strong);
+  --chart-mark-edge: var(--text-secondary);
+  --chart-focus: var(--focus);
+}
+.chart-series { min-width: 0; margin: var(--s3) 0 0; container-type: inline-size; }
+.chart-series .chart-scope { margin: 0 0 var(--s2); font: 400 12px/18px var(--font-sans); color: var(--text-secondary); overflow-wrap: anywhere; }
+.chart-key { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: var(--s2) 0; font: 400 12px/18px var(--font-sans); color: var(--text-secondary); }
+.chart-swatch { display: inline-block; width: 10px; height: 10px; margin-right: var(--s1); vertical-align: baseline; }
+.chart-plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: clamp(160px, 32cqi, 280px) auto; column-gap: var(--s2); margin: var(--s4) 0 var(--s3); min-width: 0; }
+.chart-compact .chart-plot { grid-template-rows: clamp(120px, 30cqi, 180px) auto; }
+.chart-yaxis { grid-column: 1; grid-row: 1; position: relative; min-width: 3ch; font: 400 12px/16px var(--font-sans); color: var(--chart-axis-text); font-variant-numeric: tabular-nums; }
+.chart-yaxis span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
+.chart-yaxis .chart-axis-reserve { position: static; display: block; visibility: hidden; transform: none; }
+.chart-area { grid-column: 2; grid-row: 1; position: relative; min-width: 0; }
+.chart-gridline { position: absolute; inset-inline: 0; border-top: 1px solid var(--chart-grid); pointer-events: none; }
+.chart-gridline.chart-baseline { border-color: var(--chart-baseline); }
+.chart-marks { position: absolute; inset: 0; display: grid; }
+.chart-mark { display: flex; align-items: end; justify-content: center; position: relative; min-width: 0; }
+.chart-bar { width: min(72%, 32px); position: relative; background: var(--chart-series-primary); border-radius: 2px 2px 0 0; }
+.chart-other { background: var(--chart-series-muted); box-shadow: inset 0 0 0 1px var(--chart-mark-edge); }
+.chart-good { background: var(--chart-highlight); }
+.chart-bar .chart-good { position: absolute; bottom: 0; inset-inline: 0; }
+.chart-current { box-shadow: inset 0 0 0 2px var(--chart-mark-edge); }
+.chart-active { background: var(--hover-bg); }
+.chart-zero { width: min(70%, 20px); border-top: 2px solid var(--chart-baseline); }
+.chart-unknown { width: min(70%, 20px); border-top: 2px dotted var(--chart-baseline); }
+.chart-xaxis { display: grid; grid-column: 2; grid-row: 2; margin-top: var(--s2); min-width: 0; font: 400 12px/16px var(--font-sans); color: var(--chart-axis-text); }
+.chart-xaxis span { white-space: nowrap; justify-self: center; }
+.chart-xaxis .chart-first { justify-self: start; }
+.chart-xaxis .chart-last { justify-self: end; }
+.chart-readout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); color: var(--text-secondary); font: 400 13px/18px var(--font-sans); min-width: 0; }
+.chart-readout select { width: 100%; min-width: 0; max-width: 100%; min-height: 32px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px; padding: var(--s1) var(--s2); }
+.chart-readout select:focus-visible, .chart-series button:focus-visible { outline: 2px solid var(--chart-focus); outline-offset: 2px; }
+.chart-detail { min-height: 40px; display: flex; flex-direction: column; justify-content: start; gap: var(--s1); overflow-wrap: anywhere; }
+.chart-detail strong, .chart-table strong { display: block; }
+.chart-table-wrap { max-width: 100%; overflow-x: auto; }
+.chart-table { width: 100%; table-layout: fixed; }
+.chart-table th, .chart-table td { vertical-align: top; overflow-wrap: anywhere; }
+.chart-table td:last-child { text-align: left; }
+.chart-table thead th { border-bottom: 1px solid var(--line-strong); font-weight: 500; }
+.chart-independent { display: grid; gap: var(--s3); margin: var(--s2) 0; }
+.chart-independent-group { display: grid; gap: var(--s1); }
+.chart-independent-group h4 { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--text-secondary); }
+.chart-independent-group ul { list-style: none; margin: 0; padding: 0; }
+.chart-independent-group li { display: flex; justify-content: space-between; gap: var(--s3); align-items: center; padding: var(--s1) 0; border-bottom: 1px solid var(--line-hair); }
+.chart-independent-group button { text-align: left; min-height: 24px; overflow-wrap: anywhere; }
+@container (max-width: 300px) {
+  .chart-plot { grid-template-rows: 160px auto; }
+  .chart-xaxis span:not(.chart-first):not(.chart-last) { display: none; }
+  .chart-xaxis span { font-size: 11px; }
+}

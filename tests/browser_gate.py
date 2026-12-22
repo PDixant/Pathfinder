@@ -2491,3 +2491,29 @@ def test_switching_theme_leaves_no_value_behind(apps, pages):
         page.evaluate("(p) => document.documentElement.setAttribute('data-paint-choice', p)", paint)
     page.wait_for_timeout(100)
     assert _roles(page) == fresh
+
+
+def test_shared_visualization_daily_values_and_keyboard(apps, pages):
+    """The chart is readable without hover; resizing never drops a daily observation."""
+    app = apps()
+    page = pages(app, (1340, 880))
+    app.open(page)
+    _open(page, "Stats")
+    page.get_by_role("button", name="90 days", exact=True).click()
+    chart = page.locator(".chart-series").first
+    expect(chart.locator(".chart-mark")).to_have_count(90)
+    selector = chart.locator("select")
+    expect(selector.locator("option")).to_have_count(90)
+    selector.focus()
+    page.keyboard.press("Home")
+    assert selector.evaluate("s => s.selectedIndex") == 0
+    toggle = chart.get_by_role("button", name="Show the numbers")
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(chart.locator("tbody tr")).to_have_count(90)
+    expect(chart.get_by_role("button", name="Hide the numbers")).to_have_attribute("aria-expanded", "true")
+    for width in (390, 768, 1340, 1920):
+        page.set_viewport_size({"width": width, "height": 880})
+        assert chart.locator(".chart-area").evaluate("e => e.clientWidth > 0")
+        expect(chart.locator(".chart-mark")).to_have_count(90)
+    expect(page.get_by_role("heading", name="Tracker activity and current stages")).to_be_visible()
