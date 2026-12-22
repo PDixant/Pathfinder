@@ -88,7 +88,8 @@ checks what CI can't see. Use the spare v1.10.0 copy from section 3.
 5. **Windows only:** set the `.jobwatcher-update-pending` marker again
    (`echo {} > .jobwatcher-update-pending` in the copy's folder). Start Pathfinder by typing `pathfinder` in a new
    PowerShell window. It should hand over and open normally, and the log should show a second "Update finished.".
-6. **A failure is explained, not hidden:** turn off Wi-Fi, set the marker again, and add a blank line to
-   `pyproject.toml` (so packages are reinstalled). Then open Pathfinder.
+6. **A failure is explained, not hidden:** turn off Wi-Fi. In the copy's folder create both
+   `.jobwatcher-update-pending` and `.jobwatcher-update-packages` (each containing `{}`), so packages are installed
+   again. Then open Pathfinder.
    - It either opens (the update is retried next time) or shows a message saying why.
-   - Turn Wi-Fi back on, undo the `pyproject.toml` change and open it again: the log says "Update finished.".
+   - Turn Wi-Fi back on and open it again: the log says "Update finished.".
