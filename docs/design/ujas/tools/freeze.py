@@ -8,7 +8,7 @@ CANON = ["tools/build.py", "tokens/ujas.primitive.tokens.json", "tokens/ujas.sav
          "tokens/ujas.component.tokens.json", "tokens/ujas.resolved.json", "tokens/ujas.css", "tokens/contrast.md",
          "reference/ujas-components.css", "fonts/fonts.css", "spec/01-identity.md", "spec/02-colour.md", "spec/03-typography.md",
          "spec/04-form-and-motion.md", "spec/05-components.md", "spec/06-patterns.md", "spec/07-density-and-portability.md",
-         "spec/08-accessibility.md", "spec/09-rationale.md", "ADOPT.md", "AGENT_PROMPT.md", "Ujas-Design-Language.pdf"]
+         "spec/08-accessibility.md", "ADOPT.md", "AGENT_PROMPT.md", "Ujas-Design-Language.pdf"]
 def digest(p):
     data = (KIT / p).read_bytes()
     # Text is hashed with LF line endings, so a Windows checkout (CRLF) verifies the same; the PDF is hashed as is.

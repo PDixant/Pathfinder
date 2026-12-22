@@ -21,7 +21,7 @@ Geometry, spacing, type sizes and motion are shared, so a component is designed 
 
 | Path | What it is |
 |---|---|
-| `spec/` | The specification: identity, colour, type, form and motion, components, patterns, density, accessibility, rationale |
+| `spec/` | The specification: identity, colour, type, form and motion, components, patterns, density, accessibility |
 | `tokens/` | Generated tokens: DTCG JSON in three layers (primitive, semantic per theme, component), resolved JSON, CSS custom properties, contrast matrix, coverage, schema |
 | `reference/ujas-components.css` | A framework-neutral implementation of every component, using tokens only |
 | `specimens/` | Four runnable specimens (reading, dense workspace, mobile flow, every component and state) plus an index. Open `specimens/index.html` in a browser; no build step |

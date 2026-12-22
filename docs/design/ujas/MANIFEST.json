@@ -47,7 +47,7 @@
     },
     {
       "path": "spec/01-identity.md",
-      "sha256": "28198428656b0f8e9375ad3878f1850457782120ad96871ce6820e14dd692b8f"
+      "sha256": "369e01560005c7a9e35bfd9dcae752457fbe789163f553fe8c9695a4f708f263"
     },
     {
       "path": "spec/02-colour.md",
@@ -78,10 +78,6 @@
       "sha256": "f844e36514b81c68a0540f17d4d765b434c10c7b8a0d05e98d8b426f7627ce04"
     },
     {
-      "path": "spec/09-rationale.md",
-      "sha256": "4c3e5fc5b1667f781748024a7f9c8f8145c1e21025c7d4c5195db0689f6f45b9"
-    },
-    {
       "path": "ADOPT.md",
       "sha256": "48069b67a3211073cfd1fa2310ce326b301b13eab93bfe81c66874a60fe845ef"
     },
@@ -91,7 +87,7 @@
     },
     {
       "path": "Ujas-Design-Language.pdf",
-      "sha256": "6c8c4e7f81711995dc5881f217fff359cef81a3b0c4cf7c24c12121d07fd06d6"
+      "sha256": "4f210acd8f2d939169668788cda74934a13e5848ca46a1f96598e71a980345eb"
     }
   ],
   "files": [
@@ -129,7 +125,6 @@
     "spec/06-patterns.md",
     "spec/07-density-and-portability.md",
     "spec/08-accessibility.md",
-    "spec/09-rationale.md",
     "specimens/components.html",
     "specimens/index.html",
     "specimens/mobile.html",

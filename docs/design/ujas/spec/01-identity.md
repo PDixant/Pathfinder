@@ -32,7 +32,7 @@ When two principles disagree, the earlier one wins.
 | one clear light | many accents competing |
 | roomy for reading, compact for data | uniformly dense or uniformly airy |
 | precise numbers, plain words | jargon, hype, exclamation marks |
-| culturally rooted in its name and script | symbolic decoration, astrology, religious motifs |
+| culturally rooted in its name and script | symbolic decoration |
 
 ## Signatures
 
@@ -62,7 +62,7 @@ The things that make an Ujās interface recognisable, each functional first:
 - Geometric and instrument-like: circles, straight strokes, few curves. No fills except tiny dots.
 - Icons always sit next to a word, or carry an `aria-label` if they stand alone.
 - Status icons pair with status colours: a circled tick for positive, a triangle for caution, a circled i for information and a circled cross for negative. Colour is never the only cue.
-- Use no zodiac, celestial or religious symbols as decoration.
+- Never use symbols as decoration.
 
 ## Imagery
 

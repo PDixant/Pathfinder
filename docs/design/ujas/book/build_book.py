@@ -18,7 +18,7 @@ B = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(B)
 R = B.RESOLVED
 P = B.PRIMS
-N = 22
+N = 21
 
 
 def e(s):
@@ -130,25 +130,15 @@ def pages():
 
     out.append(page(2, "Read me first", f"""
       <span class="n">01</span><h2>Read me first</h2>
-      <p class="lead"><i>Ujās</i> (ઉજાસ, <i>oo-JAAS</i>) means light, brightness, radiance. It is a complete design language: a feeling, six principles, a fixed set of values, and components built from them, for any product.</p>
+      <p class="lead"><i>Ujās</i> (ઉજાસ, <i>oo-JAAS</i>) means light, brightness, radiance. It is a complete design language: six principles, a fixed set of values, and components built from them, for any product.</p>
       <div class="c2"><div><h5>The one idea</h5><p>An interface is a scene to be metered. Decide what matters, measure the light, and place each element on the right step of a tonal scale. Nothing clipped, nothing muddy; detail that isn't needed yet waits until you come closer.</p>
         <h5>Two exposures</h5><p>Savār (morning) and Rāt (night) are two readings of the same scene, each metered for its surround, not a picture and its negative.</p></div>
-        <div><h5>How to read this book</h5><p>Pages 3 to 5: the feeling and principles. 6 to 11: colour. 12 to 13: type. 14 to 15: form and motion. 16 to 18: components and patterns. 19 to 20: specimens. 21: adoption and tokens.</p>
+        <div><h5>How to read this book</h5><p>Pages 3 to 4: principles and themes. 5 to 10: colour. 11 to 12: type. 13 to 14: form and motion. 15 to 17: components and patterns. 18 to 19: specimens. 20: adoption and tokens.</p>
         <h5>Where the values live</h5><p><code>tools/build.py</code> is the only source. <code>tokens/</code> holds DTCG JSON and CSS generated from it, and every number in this book is printed from it too.</p></div></div>
       <table class="t sp"><thead><tr><th>Word</th><th>Script</th><th>Say</th><th>Meaning</th><th>Used for</th></tr></thead><tbody>
         <tr><td>Ujās</td><td lang="gu">ઉજાસ</td><td>oo-JAAS</td><td>light, brightness, radiance</td><td>the language</td></tr>
         <tr><td>Savār</td><td lang="gu">સવાર</td><td>suh-VAAR</td><td>morning</td><td>the light theme</td></tr>
         <tr><td>Rāt</td><td lang="gu">રાત</td><td>raat</td><td>night</td><td>the dark theme</td></tr></tbody></table>"""))
-
-    out.append(page(3, "The feeling", """
-      <span class="n">02</span><h2>The feeling</h2>
-      <p class="quote">Calm certainty under any light. A well-exposed photograph shows everything that matters, clips nothing, and rewards a closer look.</p>
-      <div class="c3"><div class="k"><h5>Quiet</h5><p>Tone carries the structure. Colour waits for meaning.</p></div><div class="k"><h5>Exact</h5><p>Every edge and number measured, tabular, aligned.</p></div><div class="k"><h5>Clear</h5><p>True greys that show colour as it is.</p></div>
-        <div class="k"><h5>Oriented</h5><p>One light says where you are or what to do.</p></div><div class="k"><h5>Patient</h5><p>Motion with mass, settling, never bouncing.</p></div><div class="k"><h5>Rewarding</h5><p>Detail arrives as you come closer.</p></div></div>
-      <table class="t sp"><thead><tr><th>Intended</th><th>Not intended</th></tr></thead><tbody>
-        <tr><td>quiet, exact, trustworthy</td><td>sterile, cold, clinical</td></tr><tr><td>tonal, photographic, measured</td><td>decorative, glossy, neon</td></tr>
-        <tr><td>one clear light</td><td>many accents competing</td></tr><tr><td>plain words, precise numbers</td><td>jargon, hype, exclamation marks</td></tr>
-        <tr><td>rooted in its name and script</td><td>symbolic decoration, astrology, religious motifs</td></tr></tbody></table>"""))
 
     pr = [("Expose for what matters.", "Each view has one subject. Give it the light; let tone do the rest. If two elements compete for the accent, one of them is wrong."),
           ("Nothing clipped.", "Every text, edge and indicator is measured against the ground it sits on, tints included. No claim the eye can't verify."),
@@ -156,11 +146,11 @@ def pages():
           ("Revealed on approach.", "Calm at a distance, detailed up close. Hover, focus or selection bring secondary detail. Touch always shows it."),
           ("Mark the zero.", "Always show where the person is and where they began: the current place, the start, the zero on a scale."),
           ("Weight without force.", "Motion starts promptly and settles. No bounce, no overshoot. The interface remembers what you set.")]
-    out.append(page(4, "Principles", '<span class="n">03</span><h2>Six principles</h2><p class="lead">In priority order. When two disagree, the earlier one wins.</p>'
+    out.append(page(3, "Principles", '<span class="n">02</span><h2>Six principles</h2><p class="lead">In priority order. When two disagree, the earlier one wins.</p>'
                     + "".join(f'<div class="pr"><span class="uj-numeral">{i + 1}</span><div><h3>{t}</h3><p>{d}</p></div></div>' for i, (t, d) in enumerate(pr))))
 
-    out.append(page(5, "Two exposures", f"""
-      <span class="n">04</span><h2>Two exposures, one scene</h2>
+    out.append(page(4, "Two exposures", f"""
+      <span class="n">03</span><h2>Two exposures, one scene</h2>
       <p class="lead">Savār and Rāt share every size, radius, spacing and duration. What changes is how the scene is metered.</p>
       <div class="two"><div class="tc uj" data-theme="light"><span class="uj-readout">Savār · morning</span><h3>Close steps</h3><p>Canvas, surface and raised differ by 2 to 3 L*. A soft, low shadow gives depth. Body text 400.</p>
         <div class="steps">{''.join(f'<i style="background:{R["savar"][k]}"><span>{k.split(".")[1]}</span></i>' for k in ['bg.sunken','bg.canvas','bg.surface','bg.raised'])}</div></div>
@@ -175,7 +165,7 @@ def pages():
         <tr><td>Status tints</td><td>over surface</td><td>over canvas</td><td>keeps status text at 4.5:1 on its own tint</td></tr></tbody></table>"""))
 
     zones = "".join(f'<div class="z"><i style="background:{v}"></i><b>zone-{k}</b><code>{v}</code></div>' for k, v in P["zone"].items())
-    out.append(page(6, "Zones", f"""<span class="n">05</span><h2>The zone scale</h2>
+    out.append(page(5, "Zones", f"""<span class="n">04</span><h2>The zone scale</h2>
       <p class="lead">Neutrals are true greys, named by their lightness (CIE L*). zone-50 is the 18% grey card a light meter aims for. Surfaces, text and edges are chosen by stepping along this scale, never by eye.</p>
       <div class="zones">{zones}</div>
       <p class="note">True grey because a tinted neutral quietly colours every photograph and chart placed on it. Text never sits on zone-00 or zone-100: nothing clipped.</p>"""))
@@ -184,14 +174,14 @@ def pages():
         f'<i style="background:{P[f][str(s)]}" title="{s}"><span>{s}</span></i>' for s in B.STEPS) + "</div></div>" for f in B.HUES)
     spec_ = "".join(f'<div class="fam"><b>{t}</b><div class="ramp" style="grid-template-columns:repeat(8,1fr)">' + "".join(
         f'<i style="background:{v}"><span>{k}</span></i>' for k, v in P[f"spectrum-{t}"].items()) + "</div></div>" for t in ("savar", "rat"))
-    out.append(page(7, "Hues", f"""<span class="n">06</span><h2>The one light, and four meanings</h2>
+    out.append(page(6, "Hues", f"""<span class="n">05</span><h2>The one light, and four meanings</h2>
       <p class="lead">Each hue family is built in OKLCH at a fixed hue and named by lightness ×100. Leaf is the only colour in the chrome; the others mean something.</p>
       {fams}<h4>Dispersion: the data palette</h4><p class="small">A spectrum at one lightness, in wavelength order, like white light through a prism. Every mark is 3:1 on surface and raised; pair with markers or labels.</p>{spec_}"""))
 
-    out.append(page(8, "Colour · Savār", '<span class="n">07</span><h2>Colour: Savār</h2>' + theme_palette("savar")))
-    out.append(page(9, "Colour · Rāt", '<span class="n">08</span><h2>Colour: Rāt</h2>' + theme_palette("rat"), theme="dark"))
+    out.append(page(7, "Colour · Savār", '<span class="n">06</span><h2>Colour: Savār</h2>' + theme_palette("savar")))
+    out.append(page(8, "Colour · Rāt", '<span class="n">07</span><h2>Colour: Rāt</h2>' + theme_palette("rat"), theme="dark"))
 
-    out.append(page(10, "States and rules", """<span class="n">09</span><h2>States, and when each colour may appear</h2>
+    out.append(page(9, "States and rules", """<span class="n">08</span><h2>States, and when each colour may appear</h2>
       <table class="t"><thead><tr><th>State</th><th>Token</th><th>How</th></tr></thead><tbody>
       <tr><td>Hover</td><td><code>state.hover</code></td><td>5 to 6% wash of ink over what is underneath</td></tr>
       <tr><td>Pressed</td><td><code>state.pressed</code></td><td>9 to 10% wash; nothing moves</td></tr>
@@ -207,21 +197,21 @@ def pages():
       <tr><td>Info</td><td>neutral notices</td><td>act as a second accent</td></tr>
       <tr><td>Data series</td><td>chart marks and keys</td><td>chrome or status</td></tr></tbody></table>"""))
 
-    out.append(page(11, "Contrast", '<span class="n">10</span><h2>Contrast, measured</h2><p class="lead">Every pair a component may rely on, in both themes, after compositing tints and washes over their real ground. Text 4.5:1; edges, indicators and chart marks 3:1. The build refuses to write tokens if any pair fails. The full matrix is <code>tokens/contrast.md</code>.</p>'
+    out.append(page(10, "Contrast", '<span class="n">09</span><h2>Contrast, measured</h2><p class="lead">Every pair a component may rely on, in both themes, after compositing tints and washes over their real ground. Text 4.5:1; edges, indicators and chart marks 3:1. The build refuses to write tokens if any pair fails. The full matrix is <code>tokens/contrast.md</code>.</p>'
                     + contrast_summary() + '<p class="note">Exempt by design: text.disabled (disabled controls), border.subtle (decorative dividers), state.skeleton and data.grid (decorative).</p>'))
 
-    out.append(page(12, "Type", f"""<span class="n">11</span><h2>Type</h2>
+    out.append(page(11, "Type", f"""<span class="n">10</span><h2>Type</h2>
       <p class="lead"><b>Anek Gujarati</b> carries Latin and Gujarati in one variable family, width 75 to 125: one voice in two scripts, and condensed display and readouts without a second family. <b>Martian Mono</b>, narrow and instrument-like, sets code and technical values. Both are SIL OFL and bundled.</p>
       {type_rows()}"""))
 
-    out.append(page(13, "Type rules", """<span class="n">12</span><h2>Type in use</h2>
+    out.append(page(12, "Type rules", """<span class="n">11</span><h2>Type in use</h2>
       <div class="c2"><div><h5>Rules</h5><ul><li>Tabular numerals in tables, counters, prices and times; numbers right-aligned in columns.</li><li>Hierarchy by size and weight before colour; never emphasise text with the accent.</li><li>Capitals only in <code>readout</code>.</li><li>Nothing a person must read below 12 px.</li><li>Reading: 18/30 at 60 to 72 characters.</li><li>No italic in Anek: emphasise with weight; set <code>font-synthesis: none</code>.</li><li>Rāt sets body weight 380 and opens small tracking by itself.</li></ul></div>
       <div><h5>Gujarati and other scripts</h5><p class="gu" lang="gu">સવારનો પ્રકાશ નરમ હોય છે.</p><p class="small">"Morning light is soft." Gujarati gets line height 1.6 in interfaces and 1.7 in reading, no tracking, never capitals or readout style.</p>
       <ul><li>Anek's sibling families (Devanagari, Bangla and others) share metrics: swap the family, keep the tokens.</li><li>Format numbers and dates with the locale; keep tabular figures.</li><li>Allow 30% text growth; wrap before truncating.</li><li>Use logical properties; the zero pointer and selection line flip for right-to-left.</li></ul></div></div>"""))
 
     sp = "".join(f'<div class="spc"><i style="width:{v}px"></i><code>{v}</code></div>' for v in B.SPACE if v)
     rd = "".join(f'<div class="rad"><i style="border-radius:{min(v, 40)}px"></i><code>{k} {v if v < 999 else ""}</code></div>' for k, v in B.RADIUS.items() if k != "none")
-    out.append(page(14, "Form", f"""<span class="n">13</span><h2>Space, shape and depth</h2>
+    out.append(page(13, "Form", f"""<span class="n">12</span><h2>Space, shape and depth</h2>
       <div class="c2"><div><h5>Space in whole and half stops</h5>{sp}<p class="note">Whole stops double (2, 4, 8 … 128); half stops sit between (3, 6, 12 … 96). Controls 32 / 40 / 48; rows 36 / 44 / 56.</p></div>
       <div><h5>Corners</h5><div class="rads">{rd}</div><p class="note">Modest, so tone does the work: 3 badges and images, 5 controls, 8 cards and menus, 13 dialogs.</p>
       <h5 class="sp">Depth</h5>{both('<div class="elev"><div style="box-shadow:var(--uj-elevation-e1)">e1</div><div style="box-shadow:var(--uj-elevation-e2)">e2</div><div style="box-shadow:var(--uj-elevation-e3)">e3</div></div>')}
@@ -229,17 +219,17 @@ def pages():
 
     mv = "".join(f'<tr><td><code>{k}</code></td><td>{v} ms</td><td>{s}</td><td>{u}</td></tr>' for (k, v), s, u in zip(
         B.DURATION.items(), ["1/15 s", "1/8 s", "1/4 s", "1/2 s", "1 s"], ["hover, colour", "toggles, menus, reveal", "dialogs, drawers, theme change", "large layout changes", "ambient loops"]))
-    out.append(page(15, "Motion", f"""<span class="n">14</span><h2>Motion: shutter timing</h2>
+    out.append(page(14, "Motion", f"""<span class="n">13</span><h2>Motion: shutter timing</h2>
       <p class="lead">Durations are shutter speeds. Easing has mass: a prompt start and a long, gentle stop. Nothing bounces.</p>
       <div class="c2"><div><table class="t"><thead><tr><th>Token</th><th>Duration</th><th>Shutter</th><th>Use</th></tr></thead><tbody>{mv}</tbody></table></div>
       <div><table class="t"><tbody><tr><td><code>settle</code></td><td>cubic-bezier(0.32, 0, 0.15, 1)</td><td>entering</td></tr><tr><td><code>exit</code></td><td>cubic-bezier(0.4, 0, 1, 1)</td><td>leaving, one step shorter</td></tr><tr><td><code>move</code></td><td>cubic-bezier(0.5, 0, 0.15, 1)</td><td>position, sweeps</td></tr></tbody></table>
       <svg viewBox="0 0 200 110" class="curve"><path d="M10 100 L190 100 M10 100 L10 8" stroke="var(--uj-border-strong)"/><path d="M10 100 C 67 100, 37 8, 190 8" fill="none" stroke="var(--uj-accent-fill)" stroke-width="2.5"/></svg></div></div>
       <ul class="sp"><li>Things move 4 to 8 px and fade; no flying, no scale on press, no parallax.</li><li>Switching theme cross-fades colour over <code>base</code>: the one time the whole screen changes.</li><li>Under prefers-reduced-motion every duration is 0 ms and loops stop. Meaning never depends on motion.</li></ul>"""))
 
-    out.append(page(16, "Components I", '<span class="n">15</span><h2>Components: controls and status</h2><p class="lead">Live components from reference/ujas-components.css, the same markup in both themes.</p>' + both(COMP_A)))
-    out.append(page(17, "Components II", '<span class="n">16</span><h2>Components: places, lists, overlays</h2><p class="lead">The zero pointer marks the current place. Selection is a tint plus a leading line. Destructive dialogs name the loss.</p>' + both(COMP_B)))
+    out.append(page(15, "Components I", '<span class="n">14</span><h2>Components: controls and status</h2><p class="lead">Live components from reference/ujas-components.css, the same markup in both themes.</p>' + both(COMP_A)))
+    out.append(page(16, "Components II", '<span class="n">15</span><h2>Components: places, lists, overlays</h2><p class="lead">The zero pointer marks the current place. Selection is a tint plus a leading line. Destructive dialogs name the loss.</p>' + both(COMP_B)))
 
-    out.append(page(18, "Patterns", """<span class="n">17</span><h2>Patterns</h2>
+    out.append(page(17, "Patterns", """<span class="n">16</span><h2>Patterns</h2>
       <div class="c2"><div><h5>State without colour</h5><table class="t"><tbody>
         <tr><td>current place</td><td>zero pointer, weight 600</td></tr><tr><td>current tab</td><td>underline</td></tr><tr><td>selected row</td><td>leading line, aria-selected</td></tr>
         <tr><td>filter on</td><td>dot before label, aria-pressed</td></tr><tr><td>switch on</td><td>thumb position, On/Off text</td></tr><tr><td>status</td><td>word and icon</td></tr>
@@ -248,14 +238,14 @@ def pages():
         <tr><td>Enter / Space</td><td>activate; Space toggles</td></tr><tr><td>Escape</td><td>close; focus returns to the opener</td></tr></tbody></table>
         <h5 class="sp">Flows</h5><ul><li>Search leads; filters are chips; the count is always in words.</li><li>Reversible actions act and offer Undo; irreversible ones confirm with the count.</li><li>Validate on submit, then live while fixing; focus the first problem.</li><li>One primary action per step; end on a done state with a reference.</li></ul></div></div>"""))
 
-    out.append(page(19, "Specimen · workspace", '<span class="n">18</span><h2>Specimen: a dense workspace</h2><p class="lead">Synthetic seed-library data. Search, filter chips, two rows selected with the bulk bar, a row revealing its action on approach, charts with markers.</p>'
+    out.append(page(18, "Specimen · workspace", '<span class="n">17</span><h2>Specimen: a dense workspace</h2><p class="lead">Synthetic seed-library data. Search, filter chips, two rows selected with the bulk bar, a row revealing its action on approach, charts with markers.</p>'
                     '<img class="shot ws" src="img/workspace-light.png"><img class="shot ws" src="img/workspace-dark.png">'))
-    out.append(page(20, "Specimen · reading and mobile", '<span class="n">19</span><h2>Specimens: reading and mobile</h2>'
+    out.append(page(19, "Specimen · reading and mobile", '<span class="n">18</span><h2>Specimens: reading and mobile</h2>'
                     '<div class="c2"><img class="shot" src="img/reading-light.png"><img class="shot" src="img/reading-dark.png"></div>'
                     '<div class="phones"><img src="img/mobile1-light.png"><img src="img/mobile2-light.png"><img src="img/mobile1-dark.png"><img src="img/mobile2-dark.png"></div>'
                     '<p class="note">Mobile: step 1, and step 2 after pressing Continue with empty fields: errors in words, with icons, linked to their fields.</p>'))
 
-    out.append(page(21, "Adopting", """<span class="n">20</span><h2>Adopting Ujās, in any product</h2>
+    out.append(page(20, "Adopting", """<span class="n">19</span><h2>Adopting Ujās, in any product</h2>
       <ol class="olist"><li><b>Bring in the tokens.</b> <code>fonts/fonts.css</code> and <code>tokens/ujas.css</code> on the web; the DTCG JSON for Style Dictionary, Tokens Studio, Figma variables or native platforms.</li>
       <li><b>Bundle the type.</b> Anek Gujarati and Martian Mono from the product, never a runtime CDN.</li>
       <li><b>Wire light and dark.</b> Follow the system; set data-theme on &lt;html&gt; before first paint when the person chooses; store the choice.</li>
@@ -266,9 +256,8 @@ def pages():
       <tr><td><code>--uj-*</code></td><td>semantic, per theme</td><td>layouts, text, states</td></tr><tr><td><code>--ujc-*</code></td><td>component, theme-free</td><td>components</td></tr></tbody></table>
       <p class="note">Full guide: ADOPT.md. For coding agents: AGENT_PROMPT.md. Keep the values, the one light, true greys, the AF frame and shutter timing; change layout, density, content and copy freely.</p>"""))
 
-    out.append(page(22, "Colophon", """<span class="n">21</span><h2>Colophon</h2>
-      <div class="c2"><div><h5>Provenance</h5><p>Ujās was created for Dixant Patel from two sources only: personal symbolism he shared privately, and what he has said and shown about himself and his work, including his photography and his research on how surrounding light changes perceived brightness. No earlier design system, mood board or product was used. The private material is not reproduced anywhere, and none of it is needed to use the language.</p>
-      <h5>Validation</h5><p>Automated checks in headless Chromium: rendered contrast of every text node in five specimens and both themes, visible focus, 320 px reflow, reduced motion and the main interactions all pass. That is evidence, not conformance; screen readers, forced colours and real devices still need people.</p></div>
+    out.append(page(21, "Colophon", """<span class="n">20</span><h2>Colophon</h2>
+      <div class="c2"><div><h5>Validation</h5><p>Automated checks in headless Chromium: rendered contrast of every text node in five specimens and both themes, visible focus, 320 px reflow, reduced motion and the main interactions all pass. That is evidence, not conformance; screen readers, forced colours and real devices still need people.</p></div>
       <div><h5>Licences</h5><p>Tokens, specification, reference CSS and specimens: MIT. Anek Gujarati (Ek Type) and Martian Mono (Evil Martians): SIL Open Font License 1.1.</p>
       <h5>Version</h5><p>1.0.0, frozen 22 December 2026. Checksums in MANIFEST.json. Changes only through a versioned release.</p>
       <div class="endmark"><span class="mk"></span><span class="uj-readout">Expose for what matters</span></div></div></div>""", theme="dark"))
