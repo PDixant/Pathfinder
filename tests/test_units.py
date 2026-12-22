@@ -85,13 +85,15 @@ def test_merge():
              ("greenhouse", "newco", "Job Application for SWE at NewCo", "u"), ("lever", "stripe", "Stripe - SWE", "u"),
              ("ashby", "newco", "Dev @ NewCo", "u")]
     added, updated = jw.merge_found_boards(state, rows, found, "2026-11-21")
-    assert [r["company"] for r in updated] == ["Clio"] and rows[1]["board"] == "lever" and rows[1]["status"] == ""
+    assert [r["company"] for r in updated] == ["Clio", "Stripe", "NewCo"] and rows[1]["board"] == "lever" and rows[1]["status"] == ""
     assert "Clio" not in state["companies"]
     names = [r["company"] for r in added]
     assert names == ["NewCo"], names  # same company on a second board is not added twice
     assert all(r["region"] == "Found by search" and r["enabled"] == "yes" for r in added)
-    # stripe already has a working greenhouse board: untouched
-    assert rows[3]["board"] == "greenhouse"
+    # stripe already has a working greenhouse board: it stays the main one, and the lever board is read as well
+    assert (rows[3]["board"], rows[3]["slug"], rows[3]["status"]) == ("greenhouse", "stripe", "ok")
+    extra = {c: [(s["provider"], s["slug"]) for s in v.values()] for c, v in state["additional_sources"].items()}
+    assert extra == {"Stripe": [("lever", "stripe")], "NewCo": [("ashby", "newco")]}
     # second time: nothing new
     a2, u2 = jw.merge_found_boards(state, rows, found, "2026-11-21")
     assert not a2 and not u2

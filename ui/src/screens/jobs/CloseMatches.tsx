@@ -15,13 +15,14 @@ const outcomes = {
 type Outcome = keyof typeof outcomes;
 type Candidate = {
   key: string; company: string; title: string; url: string; locations: string[]; provider: string;
-  posted: string | null; first_seen: string | null; outcome: Outcome; older: boolean; hard: boolean;
+  posted: string | null; first_seen: string | null; outcome: Outcome; older: boolean; hard: boolean; skipped?: boolean;
   reasons: { code: string; text: string }[]; missing: string[]; confidence: string; action: string; score: number | null;
 };
 type Inventory = {
   jobs: Candidate[]; total_open: number; total: number; counts: Partial<Record<Outcome, number>>;
-  hidden_disabled: number; hidden_skipped: number; next_offset: number | null;
+  hidden_disabled: number; hidden_skipped: number; unchecked?: number; next_offset: number | null;
 };
+type Decision = "add" | "skip" | "undo" | "off";
 const pageSize = 25;
 
 function reason(job: Candidate) {
@@ -46,6 +47,8 @@ export function CloseMatches() {
     queryFn: ({ signal }) => api<Inventory>(`review-inventory?outcome=${outcome}&limit=${pageSize}&offset=${offset}`, { signal }),
     staleTime: 10_000,
     placeholderData: (previous) => previous,
+    // Each request sorts more of the backlog left by a settings change or an update.
+    refetchInterval: (query) => (query.state.data?.unchecked ? 3_000 : false),
   });
   // The last answer keeps the group counts steady while another page loads; its jobs are never shown as this page's.
   const counts = inventory.data?.counts;
@@ -67,16 +70,16 @@ export function CloseMatches() {
     savePrefs("inventory", { outcome: group });
   }
 
-  async function decide(item: Candidate, decision: "add" | "skip" | "off") {
-    if (busy || item.hard || !["eligible", "review", "pending"].includes(item.outcome)) return;
+  async function decide(item: Candidate, decision: Decision) {
+    if (busy || (decision === "undo" ? !item.skipped : item.hard || !["eligible", "review", "pending"].includes(item.outcome))) return;
     setBusy(true);
     try {
       if (decision === "off") {
         if (!await turnOffCompany(item.company, client)) return;
       } else {
-        await send(`close-matches/${decision}`, "POST", decision === "add"
-          ? { key: item.key, why: reason(item), confirm: true } : { key: item.key });
-        toast(decision === "add" ? "Added. It's in To review now." : "Moved to Excluded.", "good");
+        await send(`close-matches/${decision === "add" ? "add" : "skip"}`, "POST", decision === "add"
+          ? { key: item.key, why: reason(item), confirm: true } : { key: item.key, undo: decision === "undo" });
+        toast({ add: "Added. It's in To review now.", skip: "Moved to Excluded.", undo: "Brought back." }[decision], "good");
       }
       setSelected(null);
       await Promise.all(["review-inventory", "jobs", "summary", "postings", "posting-details"].map(
@@ -111,6 +114,7 @@ export function CloseMatches() {
               onClick={() => changePage(data.next_offset ?? offset)}>Next</button>
           </div>
           <p className="hint">Live inventory · {n(data.total_open)} saved open postings across all groups. Counts and pages can change during a scan.</p>
+          {!!data.unchecked && <p className="hint">{n(data.unchecked)} saved postings are still being sorted with your current settings. They aren't in these counts yet.</p>}
           {(!!data.hidden_disabled || !!data.hidden_skipped) && <p className="hint">
             Hidden from suggestions · {n(data.hidden_disabled)} from disabled companies · {n(data.hidden_skipped)} dismissed.
           </p>}
@@ -142,7 +146,7 @@ export function CloseMatches() {
 }
 
 function CandidateDetails({ job, busy, decide }: {
-  job: Candidate; busy: boolean; decide: (item: Candidate, decision: "add" | "skip" | "off") => Promise<void>;
+  job: Candidate; busy: boolean; decide: (item: Candidate, decision: Decision) => Promise<void>;
 }) {
   const [confirm, setConfirm] = useState(false);
   const description = useQuery({
@@ -156,6 +160,7 @@ function CandidateDetails({ job, busy, decide }: {
         <p>{reason(job)}</p>
         {job.missing?.length > 0 && <p>Missing · {job.missing.join(", ")}</p>}
         {job.action && <p>{job.action}</p>}
+        {job.skipped && <button className="button" disabled={busy} onClick={() => void decide(job, "undo")}>Bring it back</button>}
         {!job.hard && (job.outcome === "review" || job.outcome === "eligible" || job.outcome === "pending") && <>
           {confirm ? <div role="group" aria-label="Confirm addition">
             <p>{job.outcome === "pending" ? "Details are missing. Add this job manually without confirming its eligibility?" : "Keep this job even if it misses your preferences?"} Your search rules stay the same.</p>

@@ -32,6 +32,10 @@ def _detail_body(value):
     return value or None
 
 
+UNKNOWN_TITLES = ("", "unverified job title", "untitled", "unknown")
+REVIEW_SECONDS = 60  # what a run may spend sorting saved postings for Close matches
+
+
 def fetch_board(row, state, rules, detail_state, now, max_age, window_start, known_boards, detail_cap,
                 tracked=(), keep_days=5, catchup_shown=None):
     """Runs in a worker thread. Downloads one board's full list (normally a single request)
@@ -109,7 +113,9 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
                 not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
                      or location_unclear(job["locations"], rules)) or
                 (too_old and job["key"] not in tracked and not (still_kept and close_window))):
-            if not has_text:
+            # A title that plainly isn't yours needs no request: the listing alone explains it in review.
+            if not has_text and (rules.title_ok(job["title"]) or
+                                 (job.get("title") or "").strip().lower() in UNKNOWN_TITLES):
                 investigate.append(job)
             continue
         if not has_text:
@@ -153,6 +159,9 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
             job["detail_attempted"] = True
         if not isinstance(extra, dict):
             extra = {}
+        for field in ("workplace", "remote_regions", "compensation", "structured_locations"):
+            if extra.get(field):
+                job[field] = extra[field]
         if extra.get("locations"):
             job["locations"] = list(dict.fromkeys(extra["locations"] + list(job.get("locations") or [])))
         body = _detail_body(extra.get("text"))
@@ -171,6 +180,7 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         postings.append(saved)
     meta = {k: v for k, v in res.items() if k != "jobs"}
     meta["pending_details"] = sum(not j.get("text") for j in pending)
+    meta["pending_matches"] = sum(not j.get("text") for j in missing + learn_dates)
     meta["next_detail"] = (int(row.get("_pipeline_offset", 0)) + extra_slots) % max(1, len(investigate))
     return {"row": row, "provider": provider, "res": meta, "postings": postings, "details": details}
 
@@ -213,6 +223,7 @@ def check_window(cfg, state, now, since_check, hours):
 # Companies added by a run rather than by you: when one reads the same board as a company of
 # yours, it's the copy.
 ADDED_BY_RUN = ("Found by search", "From open company lists")
+CATCHUP_READS = 5  # a board that can never be read in full stops counting as new after this many
 AWAY_RUNS = 3  # complete reads with no job in your places before temporarily snoozing
 AWAY_SNOOZE = dt.timedelta(hours=24)
 
@@ -372,10 +383,9 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         prev = previous(state, row)
         metrics = out.get("metrics") or {"outcome": "cancelled"}
         outcome = metrics["outcome"]
-        if not out.get("attempted") and outcome == "cancelled":
-            if not out.get("provider"):
-                stats["cancelled"] += 1
-                return
+        unread = outcome == "cancelled" and not out.get("attempted") and not out.get("provider")
+        if unread:
+            stats["cancelled"] += 1  # never asked: its last attempt, cursor and coverage date stay as they were
         board_id = board_of(out)
         owner = owners.get(board_id)
         if owner and owner != company:
@@ -394,16 +404,18 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
                          company, owner, out["provider"].title(), owner)
             stats["same_board"] += 1
             return
-        record = {"attempted": now.isoformat(), "metrics": metrics, "entry": entry_for(row),
+        record = {"attempted": prev.get("attempted") if unread else now.isoformat(), "metrics": metrics, "entry": entry_for(row),
                   "progress": prev.get("progress", {}) if outcome == "cancelled" else out.get("progress", {}),
-                  "detail_offset": prev.get("detail_offset", 0), "checked": now.isoformat(), "priority": priority_of(row),
+                  "detail_offset": prev.get("detail_offset", 0),
+                  "checked": prev.get("checked") if unread else now.isoformat(),
+                  "priority": priority_of(row),
                   "region": row.get("region", ""), "careers_url": row.get("careers_url", ""),
                   "last_ok": prev.get("last_ok"), "last_complete": prev.get("last_complete")}  # last complete unscoped read
         if outcome in ("retryable", "rate_limited", "blocked"):
             attempts = min(6, prev.get("failures", 0) + 1)
             jitter = zlib.crc32(company.encode()) % 300
             record.update(failures=attempts, retry_at=(now + dt.timedelta(minutes=5 * 2**attempts, seconds=jitter)).isoformat())
-        if not out.get("provider") and prev.get("provider") and prev.get("slug"):
+        if not unread and not out.get("provider") and prev.get("provider") and prev.get("slug"):
             store.mark_unverified(f"{prev['provider']}:{prev['slug']}", now.isoformat())
             record.update(provider=prev["provider"], slug=prev["slug"])
         if out.get("deferred"):
@@ -447,8 +459,13 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         pending = res.get("pending_details", 0)
         record.update(detail_offset=res.get("next_detail", 0))
         stats["pending_details"] += pending
-        if complete and not pending:
-            complete_boards.add(board)
+        if catchup_pending(state, board):
+            # Older jobs still waiting for a description must keep their first-look exemption.
+            reads = state.setdefault("catchup_reads", {})
+            reads[board] = reads.get(board, 0) + 1
+            if (complete and not res.get("pending_matches", 0)) or reads[board] >= CATCHUP_READS:
+                complete_boards.add(board)
+                del reads[board]
         store.save_board(board, company, provider, out["postings"], now, complete,
                          board not in known_boards, commit=False, keep_keys=tracked)
         stats.update(store.last_save)
@@ -853,6 +870,10 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     names = {r["company"] for r in rows}
     for stale in [e for e in state["companies"] if e not in names]:
         del state["companies"][stale]
+    listed = {r["company"] for r in all_rows}
+    for health, keep in ((state.get("source_health", {}), names), (state.get("additional_sources", {}), listed)):
+        for stale in [e for e in health if e not in keep]:
+            del health[stale]
     if only == "missing":  # just the companies with no board found or nothing readable
         rows = [r for r in rows if state["companies"].get(r["company"], {}).get("result")
                 in (None, "NOT FOUND", "NO JOBS READ", "PENDING", "RETRY") or r.get("status") in ("", "not_found")]
@@ -860,9 +881,10 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         rows = [r for r in rows if r["company"] in set(only)]
 
     keep_days = float(cfg.get("keep_postings_days", 5))
-    # 64 MiB compressed untracked open text; tracked descriptions are protected.
+    # Compressed text of untracked open postings; tracked descriptions are protected. 0 = no cap.
+    text_budget = int(cfg.get("open_text_budget_mib", 64)) * 1024 * 1024 or sys.maxsize
     store = PostingStore(BASE / cfg.get("postings_db", "postings.db"), keep_days,
-                         open_text_budget_bytes=64 * 1024 * 1024)
+                         open_text_budget_bytes=text_budget)
     prepare_catchup(state, store, now)
     share = megabytes = 0
     try:
@@ -885,8 +907,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                     "allowed_age_h": age_h}
                 new_jobs.append(f"{m['company']}: {m['title']} ({m['region']})")
                 summary.setdefault("new_keys", []).append(m["key"])
-            if boards is not None:
-                mark_catchup_shown(state, boards)
             if fresh and boards is not None:
                 add_found(cfg, fresh)
             for line in new_jobs[len(new_jobs) - len(fresh):]:
@@ -904,7 +924,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         emit("phase", name="filter")
         if offline:
             from .filters import prune_unacted
-            from .tracked import set_meta, connect
             removed = prune_unacted(store, state["jobs"], rules, now, max_age)
             if removed:
                 db = connect(cfg)
@@ -915,8 +934,12 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                 log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))
                 summary["pruned"] = len(removed)
         track_new()
-        if not offline:
-            mark_catchup_shown(state, store.boards())
+        # Corrected titles, places, links and dates reach your tracker; what you decided or wrote stays.
+        moved = {k: j.get("locations") for k, j in state["jobs"].items()}
+        store.refresh_projection(state["jobs"])
+        for key, j in state["jobs"].items():
+            if j.get("locations") != moved[key]:
+                j["region"] = rules.region_for(j["locations"]) or j.get("region", "")
         status = store.status_of(state["jobs"].keys())  # keep open/closed in step with the boards
         for key, j in state["jobs"].items():
             if key in status:
@@ -938,6 +961,21 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         if gone or dropped:
             log.info("Saved postings cleanup: %d taken-down postings deleted, %d descriptions evicted "
                      "under the retention policy (open posting records remain).", gone, dropped)
+        if not offline:
+            from .filters import decide_postings, review_counts
+            decide_postings(store, rules, now, budget=REVIEW_SECONDS, stop=stopping)
+            try:
+                with closing(connect(cfg)) as db:
+                    skipped = json.loads(get_meta(db, "close_matches_skipped", "[]") or "[]")
+            except (ValueError, sqlite3.Error):
+                skipped = []
+            found, _ = review_counts(store, state["jobs"], rules,
+                                     {r["company"] for r in all_rows if not is_enabled(r)},
+                                     skipped if isinstance(skipped, list) else [])
+            excluded = found.pop("excluded", 0) + found.pop("disabled", 0) + found.pop("skipped", 0)
+            state.setdefault("scan_ledger", {}).update(
+                finished=now.isoformat(), evicted=dropped, tracked=len(new_jobs),
+                outcomes={k: v for k, v in {**found, "excluded": excluded}.items() if v})
         share, megabytes = store.free_share()
         saved_total, saved_open = store.counts()
     finally:

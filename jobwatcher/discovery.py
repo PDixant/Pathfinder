@@ -333,9 +333,12 @@ def run_search(cfg, state, rows, now, look_back=None):
                 else:
                     hit["outcome"] = "hidden" if is_google_redirect(link) else "not_board"
                     # A custom search hit needs human verification before any site visit.
-                    if hit["outcome"] == "not_board" and link.startswith("https://"):
+                    if (hit["outcome"] == "not_board" and link.startswith("https://")
+                            and not any(site in (urlparse(link).hostname or "") for site in NOT_CAREER_SITES)):
                         candidates = state.setdefault("site_candidates", {})
-                        if len(candidates) < 500 and len(link) <= 2048:
+                        if clean_url(link) in candidates:
+                            pass  # already waiting, or dismissed by you
+                        elif len(candidates) < 500 and len(link) <= 2048:
                             candidates[clean_url(link)] = now.isoformat()
                         else:
                             state["site_candidates_limited"] = state.get("site_candidates_limited", 0) + 1
@@ -838,9 +841,27 @@ def add_company(cfg, link, name=None):
                          "careers_url": clean_url(link), "enabled": "yes", "notes": f"Added by you {today}"})
             message = (f"Added {label}: careers page {clean_url(link)}. "
                        "The next run checks whether it uses a job board and reads it.")
+    state.get("site_candidates", {}).pop(clean_url(link), None)
     require_company_rows_saved(cfg, rows)
     save_json(STATE_PATH, state)
     return message
+
+
+def site_candidates(state):
+    """Web search results that aren't a job board Pathfinder knows. Nothing is requested from them
+    until you add one. An empty date marks one you dismissed."""
+    waiting = [(seen, url) for url, seen in (state.get("site_candidates") or {}).items() if seen]
+    return [{"url": url, "host": urlparse(url).hostname or "", "seen": seen}
+            for seen, url in sorted(waiting, reverse=True)]
+
+
+def dismiss_site_candidate(url):
+    state = load_json(STATE_PATH, {})
+    if not (state.get("site_candidates") or {}).get(url):
+        return False
+    state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
+    save_json(STATE_PATH, state)
+    return True
 
 
 # ----------------------------------------------------------------- importing company lists

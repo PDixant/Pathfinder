@@ -473,8 +473,10 @@ def apply_company_edit(row, fields):
             row[k] = str(v if v is not None else "").strip()
     if (row.get("board"), row.get("slug"), row.get("careers_url")) != before:
         row.update(status="", verified="")
-        # Consent belongs to one specific site and must never follow a changed URL.
-        row.pop("allow_public", None)
+        # Consent belongs to one specific site and must never follow a changed URL. It stays only
+        # when you gave it for the new address in the same save.
+        if not (row.get("careers_url") != before[2] and "careers_url" in fields and "allow_public" in fields):
+            row.pop("allow_public", None)
 
 
 def save_company_rows_with_edits(cfg, rows, *, dirty=False):

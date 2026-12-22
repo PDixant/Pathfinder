@@ -8,6 +8,18 @@ from .countries import country_of, PLACES
 from .signals import pay_range, work_auth, workplace
 
 
+def _mode(value):
+    """One spelling for each provider's workplace type: OnSite, on_site and "On-site" are the same."""
+    text = re.sub(r"[^a-z]", "", value.lower()) if isinstance(value, str) else ""
+    return {"remote": "remote", "fullyremote": "remote", "telecommute": "remote", "hybrid": "hybrid",
+            "onsite": "on-site", "inoffice": "on-site", "office": "on-site"}.get(text)
+
+
+def _period(value):
+    text = value.lower() if isinstance(value, str) else ""
+    return next((p for p in ("hour", "day", "week", "month", "year") if p in text), None)
+
+
 def _alternatives(values):
     if isinstance(values, str):
         values = [values]
@@ -43,7 +55,7 @@ def _location(place):
             if len(possible) == 1:
                 country = next(iter(possible)).title()
         parts = [city, subdivision]
-    mode = place.get("workplace") if structured else workplace("", [raw], "")
+    mode = _mode(place.get("workplace")) if structured else workplace("", [raw], "")
     return {"raw": raw, "city": parts[0], "subdivision": parts[1], "country": country,
             "workplace": mode or "unknown", "source": "provider" if structured else "listing",
             "confidence": "explicit" if structured else "parsed"}
@@ -68,7 +80,8 @@ def posting_facts(posting):
     pay = posting.get("compensation")
     if isinstance(pay, dict) and any(pay.get(k) is not None for k in ("min", "max")):
         pay = {**{k: pay.get(k) for k in ("min", "max", "currency", "period")
-                  if isinstance(pay.get(k), (int, float, str))}, "source": "provider", "confidence": "explicit"}
+                  if isinstance(pay.get(k), (int, float, str))}, "period": _period(pay.get("period")),
+               "source": "provider", "confidence": "explicit"}
     else:
         pay = pay_range(body)
         if pay:
@@ -76,10 +89,11 @@ def posting_facts(posting):
             if pay["confidence"] == "estimated":
                 for name in pay["inferred"]:
                     pay[name] = None
-    mode = posting.get("workplace") or workplace(title, locations, body)
+    stated = _mode(posting.get("workplace"))
+    mode = stated or workplace(title, locations, body)
     remote = list(_alternatives(posting.get("remote_regions")))
     auth = [flag["id"] for flag in work_auth(body)]
     return {"locations": alternatives, "remote_regions": remote,
-            "workplace": mode or "unknown", "workplace_source": "provider" if posting.get("workplace") else "parsed",
+            "workplace": mode or "unknown", "workplace_source": "provider" if stated else "parsed",
             "authorization": auth, "compensation": pay, "posted": _date(posting.get("posted")),
             "updated": _date(posting.get("updated"))}

@@ -1,6 +1,7 @@
 """The desktop app's local server: its guard, what it reads, and runs started, watched and
 cancelled through it. Runs against a real server on localhost with fake job boards."""
 import csv
+import datetime as dt
 import gc
 import re
 import os
@@ -697,6 +698,7 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
 def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
     """A skipped ServiceNow-style role stays out of the queue, and does not pull a sent company back to To write."""
     from jobwatcher import outreach_app
+    lately = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)).isoformat()  # inside the follow-up wait
     jobs = {
         "live": {"key": "live", "company": "Maple Co", "title": "Senior Frontend Developer", "status": "Applied",
                  "outreach": "Email", "url": "https://x/1", "region": "Vancouver / BC", "posted": "2026-12-01"},
@@ -706,7 +708,7 @@ def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
                  "outreach": "Email", "url": "https://x/3", "region": "California", "posted": "2026-12-03"},
         "waiting": {"key": "waiting", "company": "Okta", "title": "Senior Software Engineer", "status": "Applied",
                     "outreach": "Sent", "url": "https://x/4", "region": "California", "posted": "2026-11-01",
-                    "outreach_sent": "2026-12-17T00:00:00+00:00"},
+                    "outreach_sent": lately},
         "okta-skip": {"key": "okta-skip", "company": "Okta", "title": "Skipped Okta role", "status": "skipped",
                       "outreach": "Email", "url": "https://x/5", "region": "California", "posted": "2026-12-04"},
     }

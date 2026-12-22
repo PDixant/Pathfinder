@@ -252,6 +252,21 @@ def read(job, text):
             "years": years_required(text), "emails": posting_emails(text)}
 
 
+def stated(value, facts):
+    """Put what the job board states as data (pay, workplace) ahead of what was read from the text."""
+    pay = facts.get("compensation") or {}
+    low, high = pay.get("min"), pay.get("max")
+    numbers = [x for x in (low, high) if isinstance(x, (int, float)) and x > 0]
+    if pay.get("source") == "provider" and numbers and pay.get("currency") and pay.get("period") in ("hour", "year"):
+        low, high = min(numbers), max(numbers)
+        value["pay"] = {"source": "provider", "inferred": [], "confidence": "explicit", "min": round(low),
+                        "max": round(high), "currency": str(pay["currency"]).upper()[:3], "period": pay["period"],
+                        "text": "listed by the job board"}
+    if facts.get("workplace_source") == "provider" and facts.get("workplace") in ("remote", "hybrid", "on-site"):
+        value["workplace"] = facts["workplace"]
+    return value
+
+
 @functools.lru_cache(maxsize=200_000)
 def norm_title(title):
     t = re.sub(r"\(.*?\)|\[.*?\]|\b(req|job)\s*#?\s*\w*\d\w*", " ", (title or "").lower())

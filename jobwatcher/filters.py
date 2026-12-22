@@ -1,9 +1,9 @@
 """Your filters: titles, regions, stack keywords and posting age."""
 from __future__ import annotations
 
-from array import array
 import hashlib
 import threading
+import time
 
 from .base import *  # noqa: F401,F403
 from .signals import description_zones, work_auth, workplace, years_required
@@ -36,7 +36,11 @@ _CANADA = re.compile(
 _US = re.compile(
     r"\b(united states|usa|u\.s\.a?|california|san francisco|los angeles|san jose|"
     r"seattle|new york|washington|texas|bay area)\b", re.I)
-POLICY_VERSION = "review-v2"
+POLICY_VERSION = "review-v3"
+POLICY_SETTINGS = ("titles_include", "titles_exclude", "title_aliases", "stack_keywords", "require_stack_match",
+                   "regions", "locations_exclude", "onsite_cities", "remote_regions", "years_experience",
+                   "years_over_ok", "too_many_years", "resume", "reject_clearance", "reject_no_sponsorship",
+                   "reject_on_site")
 CLOSE_DAYS = 7
 CLOSE_CAP = 30
 EXTRA_YEARS = 2
@@ -127,7 +131,9 @@ class Rules:
     def __init__(self, cfg):
         from .ranking import Ranker
         self.ranker = Ranker(cfg)
-        self.policy_key = hashlib.sha256(json.dumps(cfg, default=str, sort_keys=True).encode()).digest()
+        # Only the settings a decision reads, so changing an alert or a schedule keeps saved decisions.
+        self.policy_key = hashlib.sha256(json.dumps(
+            [POLICY_VERSION, {k: cfg.get(k) for k in POLICY_SETTINGS}], default=str, sort_keys=True).encode()).hexdigest()[:16]
         self.office = Places(cfg["onsite_cities"]) if cfg.get("onsite_cities") else None
         self.remote = Places(cfg["remote_regions"]) if cfg.get("remote_regions") else None
         self.title_in = compile_titles(cfg["titles_include"])
@@ -268,7 +274,7 @@ def _work_reject(rules, title, locations, text):
     return None
 
 
-def _facts(r):
+def posting_facts_of(r):
     raw = r["facts"] if "facts" in r.keys() else None
     if isinstance(raw, dict):
         return raw
@@ -319,7 +325,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
         missing.append("date")
         misses.append(("undated", None))
     locations = json.loads(r["locations"] or "[]")
-    facts = _facts(r)
+    facts = posting_facts_of(r)
     kept = [l for l in split_locations(locations) if not any_match(rules.loc_out, l)]
     if split_locations(locations) and not kept and not facts.get("remote_regions"):
         return result("region", locations, hard=True)
@@ -576,6 +582,7 @@ def review_inventory_item(row, text, tracked, rules, now, disabled=(), skipped=(
     job = {"key": key, "company": company, "title": row["title"], "provider": row["provider"],
            "url": row["url"], "locations": locations, "posted": row["posted"], "first_seen": row["first_seen"],
            "outcome": outcome, "reasons": reasons, "described": bool(text), "policy_version": POLICY_VERSION,
+           "skipped": key in skipped and key not in tracked,
            "confidence": report["confidence"], "missing": report["missing"], "older": report["older"],
            "hard": outcome == "excluded", "action": "Review exclusion" if outcome == "excluded" else
            "Open tracker" if outcome == "tracked" else report["action"], "evidence": report["evidence"],
@@ -587,75 +594,91 @@ def review_inventory_item(row, text, tracked, rules, now, disabled=(), skipped=(
     return job
 
 
-# Keep only two integer vectors per row, never descriptions, queries, profile or job data.
-_inventory_lock = threading.Lock()
-_inventory_cache = None
+_decide_lock = threading.Lock()
+DECIDE_BUDGET = 1.5  # seconds one page request may spend on postings not decided yet
 
 
-def _inventory_index(store, tracked, rules, now, disabled, skipped):
-    global _inventory_cache
-    revision = store.revision() if hasattr(store, "revision") else None
-    token = (revision, rules.policy_key, hash(frozenset(tracked)), hash(disabled), hash(skipped))
-    with _inventory_lock:
-        if revision and _inventory_cache and token == _inventory_cache[0]:
-            return _inventory_cache[1]
-    groups = {k: array("q") for k in ("all", "eligible", "review", "pending", "excluded", "tracked")}
-    off = ignored = 0
-    # The review decision excludes age by design. Recompute age and rank only for displayed rows.
-    # A cursor, not LIMIT/OFFSET in a loop: no repeated rescans of the same prefix.
-    columns = {r[1] for r in store.db.execute("PRAGMA table_info(postings)")}
-    extra = ", facts" if "facts" in columns else ""
-    rows = store.db.execute("SELECT rowid, key, company, provider, title, url, locations, posted, first_seen, "
-                            "baseline, text IS NOT NULL AS has_text" + extra +
-                            " FROM postings WHERE open=1 ORDER BY first_seen DESC, key")
-    while batch := rows.fetchmany(200):
-        texts = store.texts_of([r["key"] for r in batch if r["has_text"] and r["key"] not in tracked
-                                and r["company"] not in disabled and r["key"] not in skipped])
-        for row in batch:
-            key, company = row["key"], row["company"]
-            if key in tracked:
-                result = "tracked"
-            elif company in disabled:
-                result = "excluded"
-                off += 1
-            elif key in skipped:
-                result = "excluded"
-                ignored += 1
-            else:
-                result = inspect_posting(row, texts.get, rules, now, rules.max_age, review=True)["outcome"]
-            groups[result].append(row["rowid"])
-            groups["all"].append(row["rowid"])
-    index = (groups, off, ignored)
-    if revision and store.revision() == revision:
-        with _inventory_lock:
-            _inventory_cache = (token, index)
-    return index
+def decide_postings(store, rules, now, budget=DECIDE_BUDGET, stop=None):
+    """Save the review outcome of open postings that have none for these rules, newest first.
+    Returns how many are left. A decision depends on the posting and your rules, never on its age
+    or on what you did with it, so it stays valid until save_board or a settings change."""
+    db, started = store.db, time.monotonic()
+    waiting = "FROM postings WHERE open=1 AND decision_key IS NOT ?"
+    if not _decide_lock.acquire(blocking=False):  # another request is already working through them
+        return db.execute("SELECT COUNT(*) " + waiting, (rules.policy_key,)).fetchone()[0]
+    try:
+        keys = [r[0] for r in db.execute(f"SELECT key {waiting} ORDER BY first_seen DESC, key", (rules.policy_key,))]
+        done = 0
+        while done < len(keys) and time.monotonic() - started < budget and not (stop and stop()):
+            batch = keys[done:done + 400]
+            try:
+                # Read and write in one transaction: a scan can't change a posting in between.
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    rows = db.execute("SELECT key, company, provider, title, url, locations, posted, first_seen, baseline,"
+                                      " facts, text IS NOT NULL AS has_text FROM postings WHERE open=1 AND key IN ("
+                                      + ",".join("?" * len(batch)) + ")", batch).fetchall()
+                    texts = store.texts_of([r["key"] for r in rows if r["has_text"]])
+                    db.executemany("UPDATE postings SET decision=?, decision_key=? WHERE key=?", [
+                        (inspect_posting(r, texts.get, rules, now, rules.max_age, review=True)["outcome"],
+                         rules.policy_key, r["key"]) for r in rows])
+            except sqlite3.OperationalError:
+                break  # a scan is writing: the rest are decided on a later request
+            done += len(batch)
+        return len(keys) - done
+    finally:
+        _decide_lock.release()
 
 
-def review_inventory_page(store, tracked, rules, now, *, offset=0, limit=100, disabled=(), skipped=(), outcome=None):
-    """Live pages ordered by first appearance and stable key. Per-request reads use one snapshot."""
-    disabled, skipped = frozenset(disabled), frozenset(skipped)
+# One outcome per posting. Your own actions come before what the rules say.
+_OUTCOME = ("CASE WHEN key IN (SELECT value FROM json_each(:tracked)) THEN 'tracked'"
+            " WHEN company IN (SELECT value FROM json_each(:disabled)) THEN 'disabled'"
+            " WHEN key IN (SELECT value FROM json_each(:skipped)) THEN 'skipped'"
+            " WHEN decision_key IS NOT :policy THEN 'unchecked' ELSE decision END")
+REVIEW_OUTCOMES = ("eligible", "review", "pending", "excluded", "tracked")
+
+
+def review_counts(store, tracked, rules, disabled=(), skipped=()):
+    args = {"tracked": json.dumps(list(tracked)), "disabled": json.dumps(list(disabled)),
+            "skipped": json.dumps(list(skipped)), "policy": rules.policy_key}
+    return Counter(dict(store.db.execute(
+        f"SELECT {_OUTCOME} AS o, COUNT(*) FROM postings WHERE open=1 GROUP BY o", args).fetchall())), args
+
+
+def review_inventory_page(store, tracked, rules, now, *, offset=0, limit=100, disabled=(), skipped=(), outcome=None,
+                          budget=DECIDE_BUDGET):
+    """Live pages ordered by first appearance and stable key. The reads of one request share a snapshot.
+    unchecked: postings not compared with your current rules yet. They are counted apart, never guessed."""
     offset, limit = max(0, offset), max(1, min(200, limit))
     db = store.db
+    if not db.in_transaction:
+        decide_postings(store, rules, now, budget)
     own_snapshot = not db.in_transaction
     if own_snapshot:
         db.execute("BEGIN")
     try:
-        groups, off, ignored = _inventory_index(store, tracked, rules, now, disabled, skipped)
-        ids = groups[outcome or "all"]
-        page = ids[offset:offset + limit]
-        rows = {r["rowid"]: r for r in db.execute(
-            "SELECT rowid, *, text IS NOT NULL AS has_text FROM postings WHERE rowid IN ("
+        found, args = review_counts(store, tracked, rules, disabled, skipped)
+        counts = {k: found[k] for k in REVIEW_OUTCOMES}
+        counts["excluded"] += found["disabled"] + found["skipped"]
+        total_open = sum(found.values())
+        total = counts[outcome] if outcome else total_open
+        groups = ("excluded", "disabled", "skipped") if outcome == "excluded" else (outcome,)
+        where = f" AND {_OUTCOME} IN ({','.join(repr(g) for g in groups)})" if outcome in REVIEW_OUTCOMES else ""
+        page = [r[0] for r in db.execute(
+            f"SELECT key FROM postings WHERE open=1{where} ORDER BY first_seen DESC, key LIMIT :limit OFFSET :offset",
+            {**args, "limit": limit, "offset": offset})]
+        rows = {r["key"]: r for r in db.execute(
+            "SELECT *, text IS NOT NULL AS has_text FROM postings WHERE key IN ("
             + ",".join("?" * len(page)) + ")", page)} if page else {}
         texts = store.texts_of([r["key"] for r in rows.values() if r["has_text"]])
-        jobs = [review_inventory_item(rows[i], texts.get(rows[i]["key"]), tracked, rules, now, disabled, skipped)
-                for i in page]
+        disabled, skipped = frozenset(disabled), frozenset(skipped)
+        jobs = [review_inventory_item(rows[k], texts.get(k), tracked, rules, now, disabled, skipped) for k in page]
         return {"jobs": jobs, "page_counts": dict(Counter(j["outcome"] for j in jobs)),
-                "total_open": len(groups["all"]), "scanned": len(jobs), "total": len(ids),
-                "counts": {k: len(v) for k, v in groups.items() if k != "all"},
-                "hidden_disabled": off, "hidden_skipped": ignored, "live": True,
+                "total_open": total_open, "scanned": len(jobs), "total": total, "counts": counts,
+                "unchecked": found["unchecked"], "hidden_disabled": found["disabled"],
+                "hidden_skipped": found["skipped"], "live": True,
                 "policy_version": POLICY_VERSION, "offset": offset,
-                "next_offset": offset + len(page) if offset + len(page) < len(ids) else None}
+                "next_offset": offset + len(page) if offset + len(page) < total else None}
     finally:
         if own_snapshot:
             db.rollback()

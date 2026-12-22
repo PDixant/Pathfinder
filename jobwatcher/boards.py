@@ -81,6 +81,15 @@ def fetch_greenhouse(slug, host=None, auto=False):
     return result(slug, jobs, complete=complete)
 
 
+def _ashby_pay(job):
+    """The yearly or hourly salary Ashby lists as structured data. Bonus and equity are left out."""
+    for part in (job.get("compensation") or {}).get("summaryComponents") or []:
+        if isinstance(part, dict) and part.get("compensationType") == "Salary":
+            return {"min": part.get("minValue"), "max": part.get("maxValue"),
+                    "currency": part.get("currencyCode"), "period": part.get("interval")}
+    return None
+
+
 def fetch_ashby(slug, host=None, auto=False):
     data = get_json(f"https://api.ashbyhq.com/posting-api/job-board/{quote(slug)}",
                     {"includeCompensation": "true"})
@@ -103,10 +112,18 @@ def fetch_ashby(slug, host=None, auto=False):
         jobs.append({
             "key": f"ashby:{slug}:{j.get('id')}", "title": j.get("title", ""), "locations": locs,
             "workplace": j.get("workplaceType") or ("remote" if j.get("isRemote") else None),
+            "compensation": _ashby_pay(j),
             "url": j.get("jobUrl") or j.get("applyUrl", ""), "posted": parse_date(j.get("publishedAt")),
             "text": j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", "")),
         })
     return result(slug, jobs, complete=complete)
+
+
+def _lever_pay(value):
+    if not isinstance(value, dict):
+        return None
+    return {"min": value.get("min"), "max": value.get("max"), "currency": value.get("currency"),
+            "period": value.get("interval")}
 
 
 def _norm_lever(slug, postings):
@@ -125,6 +142,7 @@ def _norm_lever(slug, postings):
         jobs.append({
             "key": f"lever:{slug}:{j.get('id')}", "title": j.get("text", ""), "locations": locs,
             "url": j.get("hostedUrl", ""), "posted": parse_date(j.get("createdAt")),
+            "workplace": j.get("workplaceType"), "compensation": _lever_pay(j.get("salaryRange")),
             "text": " ".join(parts),
         })
     return jobs
@@ -273,6 +291,7 @@ def fetch_workable(slug, host=None, auto=False):
             "key": f"workable:{slug}:{code}", "title": j.get("title", ""), "locations": locs,
             "url": j.get("url") or j.get("shortlink") or f"https://apply.workable.com/{slug}/j/{code}/",
             "posted": parse_date(j.get("published_on") or j.get("created_at")),
+            "workplace": "remote" if j.get("telecommuting") else None,
             "text": html_to_text(j.get("description", "")) + " " + html_to_text(j.get("requirements", "")),
         })
     return result(slug, jobs, complete=complete)
@@ -474,7 +493,7 @@ def _page_detail(url):
     parsed = parse_page(got[1])
     found = jobs_on_page(parsed, got[0])
     if found:
-        return {"text": found[0]["text"], "posted": found[0]["posted"]}
+        return {k: found[0].get(k) for k in ("text", "posted", "workplace", "remote_regions", "compensation")}
     text = " ".join(" ".join(parsed.text).split())
     return {"text": text} if text else {}
 
@@ -504,6 +523,7 @@ def fetch_gem(slug, host=None, auto=False):
             "locations": _with_remote(locs, remote, locs[0] if locs else ""),
             "url": j.get("absolute_url") or f"https://jobs.gem.com/{slug}/{j.get('id')}",
             "posted": parse_date(j.get("first_published_at") or j.get("created_at")),
+            "workplace": j.get("location_type"),
             "text": j.get("content_plain") or html_to_text(j.get("content") or ""),
         })
     return result(slug, jobs, complete=complete)
@@ -535,7 +555,7 @@ def fetch_bamboohr(slug, host=None, auto=False):
             "key": f"bamboohr:{slug.lower()}:{j.get('id')}", "title": j.get("jobOpeningName", ""),
             "locations": _with_remote([loc] if loc else [], remote, where.get("country") or ""),
             "url": f"https://{slug.lower()}.bamboohr.com/careers/{j.get('id')}",
-            "posted": parse_date(j.get("datePosted")),
+            "posted": parse_date(j.get("datePosted")), "workplace": "remote" if remote else None,
             "text": None, "load_detail": partial(_bamboo_detail, slug.lower(), j.get("id")),
         })
     return result(slug.lower(), jobs, complete=complete)

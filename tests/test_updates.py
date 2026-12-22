@@ -530,7 +530,10 @@ def test_a_linked_path_is_not_replaced(tmp_path, monkeypatch):
     outside = tmp_path / "outside.py"
     outside.write_text("safe\n")
     (folder / "jobwatcher" / "app.py").unlink()
-    (folder / "jobwatcher" / "app.py").symlink_to(outside)
+    try:
+        (folder / "jobwatcher" / "app.py").symlink_to(outside)
+    except OSError:
+        pytest.skip("can't make symbolic links here")
     zip_update(monkeypatch, "e" * 40, {"jobwatcher/app.py": "v2\n"})
     with pytest.raises(updates.UpdateProblem, match="linked path"):
         apply_current()

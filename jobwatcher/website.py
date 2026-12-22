@@ -507,7 +507,7 @@ def _public_feed(parsed, final):
         link = urljoin(final, href)
         parts = urlparse(link)
         if (not _same_origin(link, final) or parts.query or parts.fragment or
-                not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/){0,4}(?:jobs|openings|careers)(?:\\.json(?:ld)?)?", parts.path)):
+                not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/){0,4}(?:jobs|openings|careers)(?:\.json(?:ld)?)?", parts.path)):
             continue
         if address_problem(link) or not robots_allow(link):
             _acq.failed("blocked")

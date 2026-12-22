@@ -38,36 +38,55 @@ Read-only aggregate checks found a large inventory (over 250k open) and many web
 no readable listings. These are local diagnostic signals, not precision labels or proof of outages.
 No private company rows, credentials or individual job records are reproduced here.
 
-| Audit ID | Original boundary | Status at integration |
-|---|---|---|
-| D01 | discovery.py:175–192 merge_found_boards; runner.py:190–209 same_board; found.py:56–58 | Pending integrated verification |
-| D02 | discovery.py:317–333 run_search | Pending integrated verification |
-| D03 | openlists.py:69–74, :93–145 explore | Pending integrated verification |
-| D04 | runner.py:397–411 settle; :743–766 enabled rows | Pending integrated verification |
-| D05 | discovery.py:664–776; runner.py:237–266 | Pending integrated verification |
-| I01 | website.py:511–515 fetch_website | Pending integrated verification |
-| I02 | website.py:294–369, :473–505 | Pending integrated verification |
-| I03 | website.py:516–573 | Pending integrated verification |
-| I04 | base.py:474–522 scan_recent; boards.py:354–427, :166–225 | Pending integrated verification |
-| I05 | countries.py:77–91; boards.py:298–315, :390–426 | Pending integrated verification |
-| I06 | systems.py:192–213, :292–344, :360–399, :463–498, :529–568, :656–708 | Pending integrated verification |
-| I07 | systems.py:403–459, :502–525, :572–652; boards.py:65–89, :229–256; store.py:99–103 | Pending integrated verification |
-| I08 | base.py:396–445; website.py:19–90; systems.py:138–175; runner.py:342–391 | Pending integrated verification |
-| I09 | runner.py:80–139 | Pending integrated verification |
-| N01 | runner.py:142–146; boards.py:65–110; website.py:232–263; signals.py:50–87, :103–116 | Pending integrated verification |
-| N02 | systems.py:323–335 ADP, :484–493 UKG | Pending integrated verification |
-| N03 | filters.py:239–247; runner.py:793, :821–823; store.py:88 | Pending integrated verification |
-| S01 | systems.py:418, :491, :522, :649, :700; store.py:58–98 | Pending integrated verification |
-| S02 | website.py:590; store.py:99–103; runner.py:824–829 | Pending integrated verification |
-| S03 | store.py:75–90, :169–183; runner.py:92–108 | Pending integrated verification |
-| M01 | filters.py:79–174 | Pending integrated verification |
-| M02 | base.py:242–259; filters.py:153–177, :196–215; skills.py:19–94 | Pending integrated verification |
-| M03 | signals.py:18–32, :95–116; filters.py:218–228 | Pending integrated verification |
-| M04 | filters.py:386–469; api_reading.py:356–382 | Pending integrated verification |
-| M05 | runner.py:171–184, :695–706; filters.py:245–247 | Pending integrated verification |
-| M06 | filters.py:366–375, :483–497; runner.py:810–823 | Pending integrated verification |
-| U01 | ranking.py:297–335 same_job_groups; :219–237 | Pending integrated verification |
-| U02 | api_reading.py:63–71, :298–354; Matches.tsx:219–287; Postings.tsx:12–29 | Pending integrated verification |
-| U03 | found.py:132–167 _verdict; api_reading.py:698–721 | Pending integrated verification |
-| U04 | store.py:108–116; filters.py:366–376; api_reading.py:298–354; ranking.py:312–324 | Pending integrated verification |
-| O01 | runner.py:371–391, :895–903; api_reading.py:746–770; eval.py:57–188 | Pending integrated verification |
+Superseded by the final matrix below.
+
+## Final integration on `cline/cb7ff` (2026-12-21)
+
+Includes main through #116. "Verified" means offline tests with synthetic data on Windows. No live job
+site, real settings, real postings or paid service was used, and CI has not run on this branch.
+
+| Audit ID | Status | What it does now | Evidence |
+|---|---|---|---|
+| D01 | Implemented and verified | Extra boards of one employer are kept as additional sources (`sources.py`, `discovery.merge_found_boards`) | test_units: test_merge |
+| D02 | Implemented and verified | Unknown search results wait in `site_candidates`; nothing is requested until you add one (Companies, Find more) | test_pipeline_integration: possible sites; browser_gate: possible careers sites |
+| D03 | Implemented and verified | `openlists.place_from_details` reads up to 3 details before dropping a board; failed or unclear reads retry after 6 h | test_pipeline_integration: unclear place |
+| D04 | Implemented and verified | 24 h snooze after three complete reads, never a disable | test_units: shared board and snooze |
+| D05 | Partly implemented | Failed reads back off from 10 minutes and "Check now" bypasses it. **Remaining:** the 60-day open-list name lookup and the daily NOT FOUND wait are unchanged | none for the remaining part |
+| I01 | Implemented and verified | Opaque links are read and unrelated titles stay reviewable (`website.py`) | test_units: opaque website job |
+| I02 | Partly implemented | Same-origin rules, rel=next paging, sitemap, opt-in same-site JSON feeds. **Remaining:** no JavaScript rendering | test_units; test_pipeline_integration: public feeds |
+| I03 | Implemented and verified | Page cache refreshes after 24 h, failures after 6 h | test_units: failed detail is retried (the 24 h refresh has no test of its own) |
+| I04 | Implemented and verified | Durable offset cursor; a resumed read never closes postings (`base.scan_recent`) | test_posting_freshness, test_units |
+| I05 | Implemented but unverified | Country-scoped Workday reads are reported as "scoped" and never close postings. A bare "Remote" still names no country, so remote jobs outside the chosen countries can be missed | test_units: Workday countries (no test of the remote case) |
+| I06 | Implemented but unverified | Continuation cursors and total checks for capped systems | fixtures for ADP and Dayforce; other systems not checked against live responses |
+| I07 | Implemented but unverified | Completeness needs consistent totals and unique valid records | test_adp_completeness, test_posting_freshness; single-page provider contracts not checked live |
+| I08 | Implemented and verified | Typed outcomes (`acquisition.py`), shown per source | test_units: partial board; test_pipeline_integration: API sources |
+| I09 | Implemented and verified | Unclear places and dates get a detail read; a plainly unrelated title does not | test_posting_freshness; test_pipeline_integration: likely titles |
+| N01 | Implemented and verified | Provider pay and workplace are kept and outrank text guesses. Mapped for Ashby, Lever, Workable, Gem, Breezy and schema.org | test_pipeline_integration: a guess never replaces. Per-adapter field names follow the code and are not checked live |
+| N02 | Implemented but unverified | ADP and UKG keep every location | code review; test_phase5 reads UKG fixtures |
+| N03 | Implemented and verified | A new board keeps its first-look exemption until its waiting matches are read, for at most 5 reads | test_pipeline_integration: board stays new |
+| S01 | Implemented and verified | A key used by two employers is split; a posting that changes board keeps its history | test_pipeline_integration: moves and clashes |
+| S02 | Partly implemented | Corrected titles, places, links and dates reach tracked jobs. **Remaining:** generic careers sites never prove a full read, so their missing jobs become unverified, not closed | test_posting_freshness |
+| S03 | Implemented and verified | Open descriptions kept within `open_text_budget_mib` (64; 0 = no cap) | test_retention, test_pipeline_integration: settings template |
+| M01 | Implemented and verified | Structured places, `onsite_cities`, `remote_regions` | test_policy_inventory, test_matching |
+| M02 | Implemented and verified | One alias-aware skill matcher | test_matching: stack gate aliases |
+| M03 | Implemented and verified | Negated clearance wording and per-mode workplace | test_policy_inventory, test_hot_path_bounds |
+| M04 | Implemented and verified | Close matches is the full saved inventory, in groups, with reasons, paging and undo | test_pipeline_integration; browser_gate: groups keep undo |
+| M05 | Implemented and verified | Older eligible jobs are labelled Older and stay reachable | test_policy_inventory |
+| M06 | Implemented and verified | Saved outcomes go stale when a relevant setting or the posting changes; acted-on jobs are kept | test_pipeline_integration: saved outcomes |
+| U01 | Implemented and verified | Repeats need matching identity or link; applied and saved copies lead, skipped never does | test_posting_freshness: distinct requisitions |
+| U02 | Implemented and verified | Shared filters with counts of what each one hides | browser_gate: active filters, shared filters |
+| U03 | Implemented and verified | Unread or partial coverage is reported as unknown, not as taken down | test_units: found on Google says why |
+| U04 | Implemented and verified | Review outcomes are stored and indexed (figures below) | synthetic measurement |
+| O01 | Implemented and verified | Scan ledger: planned, read, stored, evicted, evaluated | test_pipeline_integration: ledger API, stopped scan |
+
+### Measurements (synthetic, one Windows computer)
+- Policy benchmark: 288 of 288 relevant samples reachable and 20 of the top 20 relevant, out of 480. The samples were
+  written to exercise the rules, so this is not an estimate of real recall or precision.
+- Review inventory with 291,000 open postings already sorted: about 0.2 s a page.
+- Sorting speed is about 2,500 postings a second. After a settings change or this update, a large inventory is sorted
+  in the background (up to 60 s in a scan, 1.5 s per request). Until then the screen says how many are left.
+
+### Behaviour to know about
+- `postings.db` gains two columns and one index the first time it is opened. The change only adds to it; going back to an older version was not tested.
+- Tests in `test_end_to_end.py` need the alphabetical file order: they fail if `test_recruiters.py` runs first.
+  This predates the work here.
