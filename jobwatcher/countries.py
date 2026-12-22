@@ -89,3 +89,38 @@ def places_in_countries(regions):
             else:
                 return None, place
     return (out or None), ""
+
+
+ANYWHERE = {"anywhere", "worldwide", "global", "international"}
+
+
+def scoping_countries(cfg):
+    """I05: the countries a provider's own country filter may be narrowed to, or (None, why) to read everything.
+
+    Narrowing is only safe when every job your settings could keep is in those countries. A bare "Remote" place (any
+    remote job, wherever its posting is filed), a remote preference with no country ("Anywhere"), or a place this
+    module can't place in a country all mean it is not: those jobs can sit under any country's filter."""
+    def remote_any(place):
+        words = _plain(str(place).lstrip("=")).split()
+        return bool(words) and all(w == "remote" or w in ANYWHERE for w in words)
+
+    regions = cfg.get("regions") or []
+    for region in regions:
+        for place in region.get("match") or []:
+            if remote_any(place):
+                return None, f"\"{place}\" keeps remote jobs from any country"
+    countries, unknown = places_in_countries(regions)
+    if countries is None:
+        return None, f"Pathfinder doesn't know which country \"{unknown}\" is in" if unknown else "no country is named"
+    extra = []
+    for key in ("onsite_cities", "remote_regions"):
+        for place in cfg.get(key) or []:
+            if key == "remote_regions" and remote_any(place):
+                return None, f"remote jobs from \"{place}\" are kept"
+            extra.append(str(place).lstrip("="))
+    if extra:
+        more, unknown = places_in_countries([{"match": extra}])
+        if more is None:
+            return None, f"Pathfinder doesn't know which country \"{unknown}\" is in" if unknown else "no country is named"
+        countries = countries | more
+    return countries, ""

@@ -32,7 +32,7 @@ export function WhyMatched({ job }: { job: Job }) {
     return (
       <p className="why-matched">
         <span className="eyebrow">Why it's here</span>
-        <span>Shown because this company was recently added to the boards Pathfinder can read. After this first look, only jobs posted in the last 24 hours are added.
+        <span>Shown because this company was recently added to the boards Pathfinder can read. You can also review older postings under Close matches.
           {parts.length > 0 && <> {parts.map((p, i) => <Fragment key={i}>{i ? (i === parts.length - 1 ? " and " : ", ") : ""}{p}</Fragment>)}.</>}
         </span>
       </p>
@@ -60,7 +60,7 @@ export async function turnOffCompany(company: string, client: ReturnType<typeof 
       client.invalidateQueries({ queryKey: ["jobs"] }),
       client.invalidateQueries({ queryKey: ["companies"] }),
       client.invalidateQueries({ queryKey: ["summary"] }),
-      client.invalidateQueries({ queryKey: ["close-matches"] }),
+      client.invalidateQueries({ queryKey: ["review-inventory"] }),
     ]);
     return true;
   } catch (e) {
@@ -117,13 +117,15 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
           <dl className="facts">
             <div><dt>Level</dt><dd>{job.level}</dd></div>
             {job.catchup && (
-              <div><dt>Why it's here</dt><dd>Shown because this company was recently added to the boards Pathfinder can read. After this first look, only jobs posted in the last 24 hours are added.</dd></div>
+              <div><dt>Why it's here</dt><dd>Shown because this company was recently added to the boards Pathfinder can read. You can also review older postings under Close matches.</dd></div>
             )}
             <div><dt>Found</dt><dd>{when(job.found)}</dd></div>
             <div><dt>Stack match</dt><dd>{job.stack.join(", ") || "None"}</dd></div>
             {job.score && <div><dt>Company signal</dt><dd>{job.score}, a rough read of its funding facts (see Companies)</dd></div>}
             <div><dt>Board</dt><dd>{job.provider}</dd></div>
-            {job.open && <div><dt>Closed</dt><dd>Still open</dd></div>}
+            {job.open && <div><dt>Closed</dt><dd>{job.availability === "unknown"
+              ? "Not confirmed: the last read couldn't show it is still listed, and nothing shows it closed. Check the posting."
+              : "Still open"}</dd></div>}
           </dl>
         </details>
       </section>

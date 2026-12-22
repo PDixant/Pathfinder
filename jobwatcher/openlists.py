@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .base import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
 from .discovery import merge_found_boards
+from .filters import location_unclear
 
 LIST_URL = "https://raw.githubusercontent.com/jayraj0975/public-ats-job-feeds/main/data/seed_slugs.json"
 LIST_FILE = "open_company_list.json"
@@ -74,6 +75,27 @@ def worth_keeping(rules, jobs):
     return False
 
 
+DETAILS_PER_BOARD = 3
+
+
+def place_from_details(rules, jobs):
+    """For a board whose list doesn't say where its likely jobs are: read a few of them. True when
+    one is in your places, False when none is, None when that is still unknown."""
+    unclear = [j for j in jobs if rules.title_ok(j.get("title", "")) and j.get("load_detail")
+               and (j.get("ambiguous_location") or location_unclear(j.get("locations") or [], rules))]
+    if not unclear:
+        return False
+    known = 0
+    for job in unclear[:DETAILS_PER_BOARD]:
+        if stopping():
+            raise Stopped
+        places = (job["load_detail"]() or {}).get("locations") or []
+        known += bool(places)
+        if places and rules.region_for(places):
+            return True
+    return False if known == len(unclear) else None
+
+
 def explore(cfg, state, rows, rules, now):
     """Check the next batch of boards from the open list. Returns True if the company list changed."""
     ex = cfg["explore"]
@@ -90,14 +112,19 @@ def explore(cfg, state, rows, rules, now):
     watched |= {board_key(c["provider"], c["slug"]) for c in state.get("resolved", {}).values()}
     again = dt.timedelta(days=int(ex.get("recheck_days", 60)))
     todo = []
-    for provider, slug in boards:
+    start = int(st.get("next_board", 0)) % len(boards)
+    for index, (provider, slug) in enumerate(boards[start:] + boards[:start], start):
         k = f"{provider}:{slug.lower()}"
         last = checked.get(k)
         if board_key(provider, slug) in watched or TEST_BOARD.search(slug):
             continue
+        retry = parse_date(st.get("retry", {}).get(k))
+        if retry and now < retry:
+            continue
         if last and now - dt.datetime.fromisoformat(last).replace(tzinfo=dt.timezone.utc) < again:
             continue
         todo.append((provider, slug))
+        st["next_board"] = (index + 1) % len(boards)
         if len(todo) >= per_run:
             break
     if not todo:
@@ -111,6 +138,9 @@ def explore(cfg, state, rows, rules, now):
             return board, None, "skipped"
         try:
             res = FETCHERS[provider](slug, None, False)
+            jobs = (res or {}).get("jobs") or []
+            if jobs and not worth_keeping(rules, jobs):
+                res["place_found"] = place_from_details(rules, jobs)
         except RateLimited:
             paused.add(provider)
             return board, None, "skipped"
@@ -134,9 +164,18 @@ def explore(cfg, state, rows, rules, now):
                          len(found), (last_note - started) / 60)
             if outcome == "skipped":
                 continue  # asked to slow down, or the run was stopped: tried next run
-            checked[f"{provider}:{slug.lower()}"] = today
+            k = f"{provider}:{slug.lower()}"
+            if (not res or res.get("partial") or not res.get("complete", True)
+                    or res.get("place_found", False) is None):
+                # A failed or unclear read is not a "no": look again soon, not after recheck_days.
+                st.setdefault("retry", {})[k] = (now + dt.timedelta(hours=6)).isoformat()
+                if not res:
+                    continue
+            else:
+                st.setdefault("retry", {}).pop(k, None)
+                checked[k] = today
             read_count += 1
-            if res and worth_keeping(rules, res.get("jobs") or []):
+            if res.get("place_found") or worth_keeping(rules, res.get("jobs") or []):
                 found.append((provider, res["slug"], "", ""))
     added, updated = merge_found_boards(state, rows, found, today, mode=cfg["search"]["new_companies"],
                                         region="From open company lists", how="open company list")

@@ -3,7 +3,7 @@ import { go } from "../router";
 
 const CARDS = [
   { n: "1", title: "It reads job boards", text: "Each run reads the boards of the companies you watch." },
-  { n: "2", title: "It keeps what fits", text: "Titles, places and recency decide your matches; one miss goes to Close matches." },
+  { n: "2", title: "It keeps what fits", text: "To review prioritizes clear matches. Close matches also shows older roles, uncertain evidence and exclusions." },
   { n: "3", title: "You check Google", text: "Your saved Google searches find jobs boards miss." },
   { n: "4", title: "You apply on their site", text: "Mark applied here so follow-ups work. Pathfinder never submits an application." },
   { n: "5", title: "You send from your mail", text: "Outreach drafts; your mail app sends. Pathfinder never sends mail." },

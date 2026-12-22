@@ -27,7 +27,10 @@ def test_private_writer_sets_owner_only_mode_and_replaces_symlinks(tmp_path):
     other = tmp_path / "outside.env"
     other.write_text("keep\n", encoding="utf-8")
     link = tmp_path / "linked.env"
-    link.symlink_to(other)
+    try:
+        link.symlink_to(other)
+    except OSError:
+        pytest.skip("can't make symbolic links here")
     write_private(link, "KEY=two\n")
     assert not link.is_symlink()
     assert link.read_text(encoding="utf-8") == "KEY=two\n"

@@ -11,7 +11,7 @@ from .config import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
-from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
+from .discovery import (add_company, dismiss_site_candidate, site_candidates, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
 from .runstate import CLOCKS, clocks
@@ -19,7 +19,8 @@ from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups
 from .counts import FAILED_RESULTS, issue_count, match_counts, needs_you_count, new_since, your_matches_count
-from .filters import find_close_matches, level_for
+from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
+from .sources import summarize
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, outreach_app, referrals
@@ -342,7 +343,9 @@ def register(app, ctx):
                 "found": j.get("found"), "posted": j.get("posted"), "open": bool(j.get("open")),
                 "closed": j.get("closed"), "status": j.get("status") or "New", "notes": j.get("notes") or "",
                 # D5: open, but its company's last read failed, so Pathfinder cannot say it is still posted.
-                "availability": ("closed" if not j.get("open") else "unknown" if j.get("company") in unread else "open"),
+                # S02: the posting itself left its careers site's list without proof it closed: also unknown.
+                "availability": ("closed" if not j.get("open") else "unknown"
+                                 if j.get("company") in unread or j.get("availability") == "unverified" else "open"),
                 "catchup": bool(j.get("catchup")),
                 "outreach": j.get("outreach") or "", "score": score, "tier": tier, "applied": j.get("applied"),
                 **({"application_recorded": True} if j.get("application_recorded") else {}),
@@ -381,6 +384,68 @@ def register(app, ctx):
         finally:
             store.close()
 
+    def skipped_candidates(cfg):
+        db = connect(cfg)
+        try:
+            raw = get_meta(db, "close_matches_skipped", "[]")
+            skipped = json.loads(raw) if raw else []
+            return skipped if isinstance(skipped, list) else []
+        except ValueError:
+            return []
+        finally:
+            db.close()
+
+    def review_rules(cfg):
+        rules = Rules(cfg)
+        rules.ranker = Ranker({**cfg, "skill_idf": _skill_idf(cfg)})  # the same score To review shows
+        return rules
+
+    @app.get("/api/review-inventory")
+    def review_inventory(offset: int = 0, limit: int = 100, outcome: str = ""):
+        """Explain saved open postings, without contacting providers."""
+        cfg = config_or_fail()
+        if outcome and outcome not in REVIEW_OUTCOMES:
+            raise HTTPException(400, f"Outcome must be one of {', '.join(REVIEW_OUTCOMES)}.")
+        path = db_path(cfg)
+        if not path.exists():
+            return {"jobs": [], "page_counts": {}, "total_open": 0, "scanned": 0, "total": 0,
+                    "counts": dict.fromkeys(REVIEW_OUTCOMES, 0), "unchecked": 0, "hidden_disabled": 0,
+                    "hidden_skipped": 0, "live": True, "offset": max(0, offset), "next_offset": None}
+        from .store import PostingStore
+        store = PostingStore(path, cfg.get("keep_postings_days", 5))
+        try:
+            return review_inventory_page(store, files.jobs(cfg), review_rules(cfg), dt.datetime.now(dt.timezone.utc),
+                                         offset=offset, limit=limit, outcome=outcome or None,
+                                         disabled=turned_off_companies(cfg), skipped=skipped_candidates(cfg))
+        finally:
+            store.close()
+
+    @app.get("/api/scan-ledger")
+    def scan_ledger():
+        """What the last scan did at each stage, or null before the first one."""
+        config_or_fail()
+        return files.state().get("scan_ledger") or None
+
+    @app.get("/api/site-candidates")
+    def careers_site_candidates():
+        """Search results that may be careers sites. Pathfinder reads none of them until you add one."""
+        config_or_fail()
+        found = site_candidates(files.state())
+        return {"total": len(found), "sites": found[:25]}
+
+    @app.post("/api/site-candidates/dismiss")
+    def careers_site_dismiss(body: dict = Body(...)):
+        config_or_fail()
+        out = {}
+
+        def change():
+            out["done"] = dismiss_site_candidate(str(body.get("url") or ""))
+        if not companies_file.try_change(change):
+            raise HTTPException(409, "A run is going. Dismiss it when the run finishes.")
+        if not out["done"]:
+            raise HTTPException(404, "That site is no longer waiting.")
+        return {"ok": True}
+
     @app.post("/api/close-matches/add")
     def close_match_add(body: dict = Body(...)):
         cfg = config_or_fail()
@@ -393,12 +458,19 @@ def register(app, ctx):
             row = store.posting(key)
             if row is None or not store.status_of([key]).get(key):
                 raise HTTPException(404, "That posting is no longer saved.")
-            locations = json.loads(row["locations"] or "[]")
-            region = Rules(cfg).region_for(locations) or "Remote / Unlisted"
-            why = str(body.get("why") or body.get("kind") or "one check")
-            now = dt.datetime.now(dt.timezone.utc)
+            rules, now, text = review_rules(cfg), dt.datetime.now(dt.timezone.utc), store.text_of(key)
+            # Checked again here: the list you clicked may be older than your settings or the posting.
+            item = review_inventory_item(row, text, files.jobs(cfg), rules, now, turned_off_companies(cfg))
+            if item["outcome"] == "tracked":
+                raise HTTPException(409, "That job is already in your matches.")
+            if item["hard"]:
+                raise HTTPException(409, "Your settings leave this job out now: "
+                                         + "; ".join(r["text"] for r in item["reasons"]) + ".")
+            locations = item["locations"]
+            region = rules.region_for(locations, posting_facts_of(row)) or "Remote / Unlisted"
+            why = str(body.get("why") or body.get("kind") or "one check")[:500]
             job = {"key": key, "company": row["company"], "provider": row["provider"], "title": row["title"],
-                   "locations": locations, "region": region, "stack": Rules(cfg).stack_for(row["title"], store.text_of(key)),
+                   "locations": locations, "region": region, "stack": rules.stack_for(row["title"], text),
                    "url": row["url"], "posted": row["posted"], "found": now.isoformat(), "status": "New",
                    "notes": "", "open": True, "level": level_for(row["title"]),
                    "nominated": why, "match_origin": "close_match"}
@@ -411,17 +483,23 @@ def register(app, ctx):
 
     @app.post("/api/close-matches/skip")
     def close_match_skip(body: dict = Body(...)):
+        """Not for me. undo: true brings it back to the outcome your settings give it."""
         cfg = config_or_fail()
         key = str(body.get("key") or "")
         if not key:
             raise HTTPException(400, "Send the posting's key.")
         db = connect(cfg)
         try:
-            raw = get_meta(db, "close_matches_skipped", "[]")
-            skipped = json.loads(raw) if raw else []
-            if key not in skipped:
-                skipped.append(key)
-            set_meta(db, "close_matches_skipped", json.dumps(skipped[-3000:]))
+            with db:
+                db.execute("BEGIN IMMEDIATE")  # two quick clicks must not lose one another
+                try:
+                    skipped = json.loads(get_meta(db, "close_matches_skipped", "[]") or "[]")
+                except ValueError:
+                    skipped = []
+                skipped = [k for k in skipped if k != key] if isinstance(skipped, list) else []
+                if body.get("undo") is not True:
+                    skipped.append(key)
+                set_meta(db, "close_matches_skipped", json.dumps(skipped[-3000:]))
         finally:
             db.close()
         return {"ok": True}
@@ -703,7 +781,7 @@ def register(app, ctx):
             total = db.execute(f"SELECT COUNT(*) FROM postings {sql_where}", params).fetchone()[0]
             rows = db.execute(
                 f"SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open, closed,"
-                f" text IS NOT NULL AS has_text"
+                f" text IS NOT NULL AS has_text{_srv.facts_column(db)}"
                 f" FROM postings {sql_where} ORDER BY COALESCE(posted, first_seen) DESC LIMIT ? OFFSET ?",
                 params + [size, (page - 1) * size]).fetchall()
             text_of = lambda key: _posting_text(db, key)  # noqa: E731
@@ -732,7 +810,7 @@ def register(app, ctx):
         try:
             row = db.execute(
                 "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open, closed,"
-                " text IS NOT NULL AS has_text FROM postings WHERE key=?", (key,)).fetchone()
+                f" text IS NOT NULL AS has_text{_srv.facts_column(db)} FROM postings WHERE key=?", (key,)).fetchone()
             if not row:
                 raise HTTPException(404, "That posting is not in your saved postings.")
             report = posting_report(cfg, row, lambda k: _posting_text(db, k), key in files.jobs(cfg))
@@ -746,7 +824,9 @@ def register(app, ctx):
     @app.get("/api/companies")
     def companies():
         cfg = config_or_fail()
-        checked = files.state().get("companies", {})
+        state = files.state()
+        checked, sources = state.get("companies", {}), state.get("additional_sources", {})
+        health = state.get("source_health", {})
         pending = {}
         for _, name, fields in pending_company_edits(cfg):
             pending.setdefault(name, {}).update(fields)
@@ -762,6 +842,12 @@ def register(app, ctx):
             out.append({**{k: r.get(k, "") for k in keep}, "enabled": is_enabled(r),
                         "result": c.get("result", "" if is_enabled(r) else "OFF"), "why": c.get("error", ""),
                         "checked": c.get("checked"), "last_ok": c.get("last_ok"), "partial": bool(c.get("partial")),
+                        "snoozed_until": c.get("snoozed_until") if is_enabled(r) else None,
+                        "coverage": c.get("coverage"), "last_complete": c.get("last_complete"),
+                        "metrics": c.get("metrics"), "allow_public": r.get("allow_public") == "yes",
+                        "sources": [{**summarize(health.get(r["company"], {}).get(key, {})),
+                                     "provider": item["provider"], "active": bool(item.get("active"))}
+                                    for key, item in sources.get(r["company"], {}).items()],
                         "found_on": c.get("provider") or "",
                         "found_slug": c.get("slug") or "", "open": c.get("open"), "matches": c.get("matches", 0),
                         "pending": r["company"] in pending, "from_config": r.get("region") == "From config file",
