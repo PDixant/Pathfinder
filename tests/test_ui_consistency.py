@@ -248,6 +248,10 @@ app = create_app("focus-token", events_token="focus-token")
 sock = __import__("socket").socket()
 sock.bind(("127.0.0.1", 0))
 port = sock.getsockname()[1]
+# Listen before saying the port: a bound socket that isn't listening refuses connections, and on a busy computer the
+# browser could connect before uvicorn's startup got to listen() (net::ERR_CONNECTION_REFUSED). A listening socket
+# queues the connection until the server accepts it.
+sock.listen(64)
 print(f"PORT {port}", flush=True)
 config = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=1)
 uvicorn.Server(config).run(sockets=[sock])

@@ -1996,6 +1996,26 @@ _TARGETS_JS = r"""() => {
 }"""
 
 
+def _settled(page, timeout=15000):
+    """The screen at the address has rendered and stopped moving: its heading is there, nothing is loading, no
+    animation or transition is running, and the layout held still for two frames. A fixed sleep measured a screen
+    that a busy computer had not finished drawing."""
+    page.wait_for_function("""() => {
+      const main = document.querySelector('#main-content .page');
+      if (!main || !main.querySelector('h1')) return false;
+      if (document.querySelector('.loading, .skeleton, [aria-busy="true"]')) return false;
+      return document.getAnimations().every(a => a.playState !== 'running');
+    }""", timeout=timeout)
+    page.evaluate("""() => new Promise(done => {
+      const shot = () => [...document.querySelectorAll('button, a[href], input, select, summary')]
+        .map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }).join('|');
+      let last = shot(), same = 0;
+      const tick = () => { const now = shot(); same = now === last ? same + 1 : 0; last = now;
+        if (same >= 2) done(); else requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    })""")
+
+
 def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pages):
     """B4: WCAG 2.5.8 audit of every visible pointer target on the busiest screens, wide and narrow. A target under
     24 by 24 px passes only when it is inline in text or a 24 px circle on it touches no other target."""
@@ -2007,7 +2027,7 @@ def test_pointer_targets_meet_the_24px_minimum_or_its_spacing_exception(apps, pa
         for h in ("#/jobs", "#/setup", "#/settings?tab=connections", "#/settings?tab=runs",
                   "#/applications?view=list", "#/applications?view=board", "#/companies"):
             page.evaluate("h => { location.hash = h }", h)
-            page.wait_for_timeout(700)
+            _settled(page)  # measure the finished screen, not one still loading or mid-transition
             res = page.evaluate(_TARGETS_JS)
             assert res["total"] > 5, (size, h)
             assert not res["fail"], (size, h, res["fail"][:5])
