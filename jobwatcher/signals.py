@@ -16,6 +16,11 @@ RANGE = re.compile(
 PAY_WORDS = re.compile(r"salary|pay|compensation|wage|base|range|ote|earn", re.I)
 
 AUTH_RULES = [
+    ("authorized", "Existing work authorization required", ("authoriz", "authoris", "right to work"), re.compile(
+        r"\b(?:must|need to|are required to) (?:already )?(?:be (?:legally )?authori[sz]ed to work|"
+        r"have (?:the )?(?:right to work|work authori[sz]ation))", re.I)),
+    ("sponsorship", "Visa sponsorship offered", ("sponsor",), re.compile(
+        r"\b(?:visa sponsorship (?:is )?(?:available|provided|offered)|we (?:offer|provide) visa sponsorship)", re.I)),
     ("citizens_only", "Citizens only", ("citizen",), re.compile(
         r"\b(must|need to|required to) (be|hold) (a )?(u\.?s\.?|united states|us|canadian) citizen|"
         r"\b(u\.?s\.?|united states) citizenship (is )?required|\bcitizens only\b", re.I)),
@@ -23,7 +28,7 @@ AUTH_RULES = [
         r"security clearance|secret clearance|top secret|\bts/sci\b|active clearance|clearance (is )?required|"
         r"\bpublic trust\b", re.I)),
     ("no_sponsorship", "No visa sponsorship", ("sponsor",), re.compile(
-        r"\b(not|unable to|cannot|can't|won't|will not|do not|does not)\s+(be able to\s+)?(provide\s+|offer\s+)?"
+        r"\bno (?:visa )?sponsorship\b|\b(not|unable to|cannot|can't|won't|will not|do not|does not)\s+(be able to\s+)?(provide\s+|offer\s+)?"
         r"(visa\s+|immigration\s+|work permit\s+)?sponsor|without (the need for |requiring )?(current or future )?"
         r"(visa |employer )?sponsorship|sponsorship (is )?not (available|offered|provided)", re.I)),
 ]
@@ -80,7 +85,13 @@ def pay_range(text, place=""):
             cur = "GBP"
         else:
             cur = "CAD" if CANADA.search(place or "") else "USD"  # a bare "$" follows where the job is
-        return {"min": round(low), "max": round(high), "currency": cur, "period": "hour" if hourly else "year",
+        inferred = []
+        if not currency or currency == "$":
+            inferred.append("currency")
+        if not per:
+            inferred.append("period")
+        return {"source": "description", "inferred": inferred, "confidence": "estimated" if inferred else "explicit",
+                "min": round(low), "max": round(high), "currency": cur, "period": "hour" if hourly else "year",
                 "text": m.group(0).strip()}
     return None
 
@@ -96,8 +107,23 @@ def work_auth(text, low=None):
     if not text:
         return []
     low = regex_ascii_lower(text) if low is None else low
-    return [{"id": key, "label": label} for key, label, needles, rx in AUTH_RULES
-            if any(needle in low for needle in needles) and rx.search(text)]
+    out = []
+    for key, label, needles, rx in AUTH_RULES:
+        if not any(needle in low for needle in needles):
+            continue
+        for hit in rx.finditer(text):
+            before = text[max(0, hit.start()-60):hit.start()]
+            after = text[hit.end():hit.end()+65]
+            if key in ("citizens_only", "clearance", "authorized"):
+                if re.search(r"\b(?:no|without|not|optional|preferred|do not require|don't require)"
+                             r"\s+(?:(?:any|an?|active|existing|current|us|u\.s\.)\s+)*$", before, re.I):
+                    continue
+                if re.match(r"[\s,:()-]*(?:(?:is|are|will be)\s+)?(?:not\s+(?:needed|required|necessary)|"
+                            r"optional|preferred|a plus|nice to have)\b", after, re.I):
+                    continue
+            out.append({"id": key, "label": label})
+            break
+    return out
 
 
 def workplace(title, locations, text):
@@ -106,6 +132,8 @@ def workplace(title, locations, text):
         return "hybrid"
     if REMOTE.search(where):
         return "remote"
+    if ONSITE.search(where):
+        return "on-site"
     body = text or ""
     if HYBRID.search(body):
         return "hybrid"
@@ -222,6 +250,21 @@ def read(job, text):
     return {"pay": pay_range(text, place), "work_auth": work_auth(text, low),
             "workplace": workplace(job.get("title"), job.get("locations"), text), "relocation": relocation(text, low),
             "years": years_required(text), "emails": posting_emails(text)}
+
+
+def stated(value, facts):
+    """Put what the job board states as data (pay, workplace) ahead of what was read from the text."""
+    pay = facts.get("compensation") or {}
+    low, high = pay.get("min"), pay.get("max")
+    numbers = [x for x in (low, high) if isinstance(x, (int, float)) and x > 0]
+    if pay.get("source") == "provider" and numbers and pay.get("currency") and pay.get("period") in ("hour", "year"):
+        low, high = min(numbers), max(numbers)
+        value["pay"] = {"source": "provider", "inferred": [], "confidence": "explicit", "min": round(low),
+                        "max": round(high), "currency": str(pay["currency"]).upper()[:3], "period": pay["period"],
+                        "text": "listed by the job board"}
+    if facts.get("workplace_source") == "provider" and facts.get("workplace") in ("remote", "hybrid", "on-site"):
+        value["workplace"] = facts["workplace"]
+    return value
 
 
 @functools.lru_cache(maxsize=200_000)

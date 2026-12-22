@@ -54,7 +54,7 @@ export function Postings() {
         <button type="button" className="job-title" onClick={(e) => { e.stopPropagation(); setPicked(c.row.original.key); }}>{c.row.original.title}</button>
         <span className="cell-sub">{c.row.original.company} · {c.row.original.locations.join("; ") || "No location"}</span>
       </span> },
-    { id: "miss", header: "First miss", size: 240, cell: (c) => <span className="quiet">{c.row.original.tracked || c.row.original.match ? "In your matches" : (c.row.original.first_miss || "")}</span> },
+    { id: "miss", header: "First miss", size: 240, cell: (c) => <span className="quiet">{c.row.original.tracked ? "Tracked" : c.row.original.match ? "Fits current rules" : (c.row.original.first_miss || "")}</span> },
     { id: "tracked", header: "Tracker", size: 104, meta: { panelHide: true }, cell: (c) => (c.row.original.tracked ? <span className="badge">Tracked</span> : null) },
   ], []);
   const selected = data?.rows.find((row) => row.key === picked) ?? null;
@@ -143,7 +143,7 @@ export function PostingWhy({ details, loading, error }: { details?: PostingDetai
             ))}
           </ul>
         )}
-        <p className="hint">Read only. Nothing here changes a status.</p>
+        <p className="hint">Read only. To see review options for saved open roles, go to Jobs → Close matches.</p>
       </section>
     </div>
   );

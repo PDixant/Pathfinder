@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
 from .countries import country_of
+from . import acquisition as _acq
 
 
 # ----------------------------------------------------------------- job boards
@@ -14,13 +15,34 @@ from .countries import country_of
 def _listing_rows(batch, key_of):
     """Keep identifiable jobs from a full-list endpoint, but don't trust a broken list for closure."""
     seen, rows, complete = set(), [], True
+    invalid = duplicates = 0
     for row in batch:
         key = posting_id(key_of(row)) if isinstance(row, dict) else None
         if key is None or key in seen:
+            invalid += int(key is None)
+            duplicates += int(key is not None)
             complete = False
             continue
         seen.add(key)
         rows.append(row)
+    if _acq.current():
+        _acq.current().page(len(batch), invalid, duplicates)
+    return rows, complete
+
+
+def _validated_list(data, field, key_of):
+    rows, complete = _listing_rows(data[field], key_of)
+    for envelope in (data, data.get("meta"), data.get("pagination")):
+        if not isinstance(envelope, dict):
+            continue
+        if any(envelope.get(k) for k in ("next", "nextPage", "hasMore", "has_more", "next_cursor")):
+            complete = False
+        for key in ("total", "totalCount", "total_count"):
+            if key in envelope:
+                count = listing_total(envelope[key])
+                if _acq.current():
+                    _acq.current().expected = count
+                complete &= count == len(rows)
     return rows, complete
 
 
@@ -37,10 +59,7 @@ def fetch_greenhouse(slug, host=None, auto=False):
     data = get_json(f"https://boards-api.greenhouse.io/v1/boards/{quote(slug)}/jobs")
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
         return None
-    rows, complete = _listing_rows(data["jobs"], lambda j: j.get("id"))
-    meta = data.get("meta")
-    if isinstance(meta, dict) and "total" in meta:
-        complete = complete and listing_total(meta["total"]) == len(rows)
+    rows, complete = _validated_list(data, "jobs", lambda j: j.get("id"))
     jobs = []
     for j in rows:
         locs = []
@@ -55,11 +74,20 @@ def fetch_greenhouse(slug, host=None, auto=False):
             "key": f"greenhouse:{slug}:{j.get('id')}", "title": j.get("title", ""), "locations": locs,
             "url": j.get("absolute_url", ""),
             # updated_at changes on every edit, so it is not used as a posting date
-            "posted": parse_date(j.get("first_published")),
+            "posted": parse_date(j.get("first_published")), "updated": j.get("updated_at"),
             "text": html_to_text(j["content"]) if j.get("content") else None,
             "load_detail": partial(_gh_detail, slug, j.get("id")),
         })
     return result(slug, jobs, complete=complete)
+
+
+def _ashby_pay(job):
+    """The yearly or hourly salary Ashby lists as structured data. Bonus and equity are left out."""
+    for part in (job.get("compensation") or {}).get("summaryComponents") or []:
+        if isinstance(part, dict) and part.get("compensationType") == "Salary":
+            return {"min": part.get("minValue"), "max": part.get("maxValue"),
+                    "currency": part.get("currencyCode"), "period": part.get("interval")}
+    return None
 
 
 def fetch_ashby(slug, host=None, auto=False):
@@ -67,7 +95,7 @@ def fetch_ashby(slug, host=None, auto=False):
                     {"includeCompensation": "true"})
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
         return None
-    rows, complete = _listing_rows(data["jobs"], lambda j: j.get("id"))
+    rows, complete = _validated_list(data, "jobs", lambda j: j.get("id"))
     jobs = []
     for j in rows:
         if j.get("isListed") is False:
@@ -83,10 +111,19 @@ def fetch_ashby(slug, host=None, auto=False):
             locs.append(addr)
         jobs.append({
             "key": f"ashby:{slug}:{j.get('id')}", "title": j.get("title", ""), "locations": locs,
+            "workplace": j.get("workplaceType") or ("remote" if j.get("isRemote") else None),
+            "compensation": _ashby_pay(j),
             "url": j.get("jobUrl") or j.get("applyUrl", ""), "posted": parse_date(j.get("publishedAt")),
             "text": j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", "")),
         })
     return result(slug, jobs, complete=complete)
+
+
+def _lever_pay(value):
+    if not isinstance(value, dict):
+        return None
+    return {"min": value.get("min"), "max": value.get("max"), "currency": value.get("currency"),
+            "period": value.get("interval")}
 
 
 def _norm_lever(slug, postings):
@@ -105,6 +142,7 @@ def _norm_lever(slug, postings):
         jobs.append({
             "key": f"lever:{slug}:{j.get('id')}", "title": j.get("text", ""), "locations": locs,
             "url": j.get("hostedUrl", ""), "posted": parse_date(j.get("createdAt")),
+            "workplace": j.get("workplaceType"), "compensation": _lever_pay(j.get("salaryRange")),
             "text": " ".join(parts),
         })
     return jobs
@@ -112,17 +150,13 @@ def _norm_lever(slug, postings):
 
 def _lever_postings(host, slug):
     """Read a Lever board in pages. A full dump of a large board can exceed the JSON size cap."""
-    postings, skip, limit = [], 0, 100
-    max_skip = limit * SETTINGS.get("hard_max_pages", 100)
-    while skip < max_skip:
-        page = get_json(f"{host}/v0/postings/{quote(slug)}", {"mode": "json", "limit": limit, "skip": skip})
-        if not isinstance(page, list):
-            return None if skip == 0 else (postings, False)
-        postings.extend(page)
-        if len(page) < limit:
-            return postings, True
-        skip += limit
-    return postings, False
+    def fetch(skip):
+        data = get_json(f"{host}/v0/postings/{quote(slug)}", {"mode": "json", "limit": 100, "skip": skip})
+        return (data, None) if isinstance(data, list) else None
+
+    scan = scan_recent(fetch, lambda _: None, lambda row: row.get("id"), 100,
+                       scope=("lever", host, slug), until_empty=True)
+    return (list(scan[0].values()), scan[1]) if scan else None
 
 
 def fetch_lever(slug, host=None, auto=False):
@@ -139,8 +173,9 @@ def fetch_lever(slug, host=None, auto=False):
             continue
         data, paged_complete = got
         if data:
-            rows, complete = _listing_rows(data, lambda j: j.get("id"))
-            return result(slug, _norm_lever(slug, rows), host=h, complete=complete and paged_complete)
+            return result(slug, _norm_lever(slug, data), host=h, complete=paged_complete)
+        if not paged_complete:
+            return result(slug, [], host=h, complete=False, partial=True)
         empty_hosts.append(h)
     if empty_hosts and not auto:
         complete = len(empty_hosts) == len(hosts)
@@ -167,6 +202,8 @@ def fetch_smartrecruiters(slug, host=None, auto=False):
     base = f"{SR_API}/{quote(slug)}/postings"
     first = get_json(base, {"limit": 100, "offset": 0})
     if not isinstance(first, dict) or not isinstance(first.get("content"), list):
+        if first is not None:
+            _acq.failed("malformed")
         return None
     total = listing_total(first.get("totalFound"))
     if auto and not first["content"]:
@@ -185,8 +222,9 @@ def fetch_smartrecruiters(slug, host=None, auto=False):
         d = parse_date(p.get("releasedDate"))
         return (now - d).total_seconds() / 86400 if d else None
 
-    if total is None or total <= 100 * SETTINGS["max_pages"]:
-        scan = scan_recent(lambda o: page({}, o), lambda p: None, lambda p: p.get("id"), 100)
+    if total is None or total <= 100 * SETTINGS["max_pages"] or _acq.current():
+        scan = scan_recent(lambda o: page({}, o), lambda p: None, lambda p: p.get("id"), 100,
+                           max_pages=SETTINGS["max_pages"], scope=("sr", slug))
         items, complete, ordered, pages = scan
         postings.update(items)
         note = scan_note(pages, True, complete)
@@ -218,6 +256,8 @@ def fetch_smartrecruiters(slug, host=None, auto=False):
         jobs.append({
             "key": f"smartrecruiters:{slug}:{pid}", "title": p.get("name", ""),
             "locations": [l for l in locs if l],
+            "structured_locations": [{"city": loc.get("city"), "subdivision": loc.get("region"), "country": country}],
+            "workplace": "remote" if loc.get("remote") else None,
             "url": f"https://jobs.smartrecruiters.com/{slug}/{pid}",
             "posted": parse_date(p.get("releasedDate")), "text": None,
             "load_detail": partial(_sr_detail, slug, pid),
@@ -233,7 +273,7 @@ def fetch_workable(slug, host=None, auto=False):
     def code_of(j):
         return j.get("shortcode") or j.get("code") or j.get("id")
 
-    rows, complete = _listing_rows(data["jobs"], code_of)
+    rows, complete = _validated_list(data, "jobs", code_of)
     jobs = []
     for j in rows:
         locs = []
@@ -251,6 +291,7 @@ def fetch_workable(slug, host=None, auto=False):
             "key": f"workable:{slug}:{code}", "title": j.get("title", ""), "locations": locs,
             "url": j.get("url") or j.get("shortlink") or f"https://apply.workable.com/{slug}/j/{code}/",
             "posted": parse_date(j.get("published_on") or j.get("created_at")),
+            "workplace": "remote" if j.get("telecommuting") else None,
             "text": html_to_text(j.get("description", "")) + " " + html_to_text(j.get("requirements", "")),
         })
     return result(slug, jobs, complete=complete)
@@ -362,6 +403,8 @@ def fetch_workday(slug, host=None, auto=False):
 
     first = _wd_list(tenant, shard, site, "", 0)
     if not isinstance(first, dict) or not isinstance(first.get("jobPostings"), list):
+        if first is not None:
+            _acq.failed("malformed")
         return None
     only = None  # the site's filter for your countries, once it's known to be worth using
 
@@ -374,13 +417,15 @@ def fetch_workday(slug, host=None, auto=False):
             total = None  # Workday can send a zero placeholder on continuation pages
         return data["jobPostings"], total
 
-    # Keyword searches come back ranked by relevance, which buries today's postings under
-    # older ones. The unsearched list is newest first, so read it from the top and stop at
-    # the first postings older than the look-back window.
+    # Read preference facets quickly, then periodically walk the full list.
+    # The provider's display order cannot prove that later pages are stale.
+    evidence = _acq.current()
+    identity = ("workday", tenant, shard, site)
     # Labels are whole days and can disagree by one around midnight, hence tolerance=1.
     def scan():
         return scan_recent(lambda o: page("", o), lambda p: wd_age_days(p.get("postedOn")),
-                           lambda p: p.get("externalPath"), 20, tolerance=1)
+                           lambda p: p.get("externalPath"), 20, tolerance=1,
+                           optional_total=True, scope=(*identity, only), max_pages=SETTINGS["max_pages"])
 
     # When the first page isn't enough, read on through jobs in your countries only.
     top = {p["externalPath"]: p for p in first["jobPostings"]
@@ -389,8 +434,17 @@ def fetch_workday(slug, host=None, auto=False):
     in_order = all(b >= a - 1 for a, b in zip(ages, ages[1:]))
     more = (listing_total(first.get("total")) or 0) > 20 and not (in_order and ages and ages[-1] > SETTINGS["window_days"])
     places = workday_places(first, SETTINGS.get("countries")) if more else None
-    if places == {}:
-        got = (dict(top), False, True, 1)  # none of its jobs are in your countries
+    if evidence:
+        state = evidence.state("wd-pass", identity)
+        state["pass"] = (state.get("pass", 0) + 1) % 3
+        if places == {} or not state["pass"]:
+            places = None
+        if places:
+            evidence.page(len(first["jobPostings"]))
+    # Interactive single-board checks have no durable cursor. Keep their quick
+    # preview inexpensive, but never report that preview as complete.
+    if places == {} or (not evidence and len(top) == 20 and in_order and ages and ages[-1] > SETTINGS["window_days"]):
+        got = (dict(top), False, True, 1)
     else:
         only = places
         got = scan()
@@ -402,10 +456,11 @@ def fetch_workday(slug, host=None, auto=False):
     postings, complete, ordered, pages = got
     for path, p in top.items():
         postings.setdefault(path, p)
-    if not ordered:  # this site does not list newest first; add keyword searches as a backstop
+    if not ordered and not complete:  # this site does not list newest first; add keyword searches as a backstop
         for term in SETTINGS["search_terms"]:
             more = scan_recent(lambda o, t=term: page(t, o), lambda p: None,
-                               lambda p: p.get("externalPath"), 20, max_pages=SETTINGS["max_pages"])
+                               lambda p: p.get("externalPath"), 20, max_pages=SETTINGS["max_pages"],
+                               optional_total=True, scope=(*identity, only, term))
             if more:
                 for k, v in more[0].items():
                     postings.setdefault(k, v)
@@ -438,7 +493,7 @@ def _page_detail(url):
     parsed = parse_page(got[1])
     found = jobs_on_page(parsed, got[0])
     if found:
-        return {"text": found[0]["text"], "posted": found[0]["posted"]}
+        return {k: found[0].get(k) for k in ("text", "posted", "workplace", "remote_regions", "compensation")}
     text = " ".join(" ".join(parsed.text).split())
     return {"text": text} if text else {}
 
@@ -468,6 +523,7 @@ def fetch_gem(slug, host=None, auto=False):
             "locations": _with_remote(locs, remote, locs[0] if locs else ""),
             "url": j.get("absolute_url") or f"https://jobs.gem.com/{slug}/{j.get('id')}",
             "posted": parse_date(j.get("first_published_at") or j.get("created_at")),
+            "workplace": j.get("location_type"),
             "text": j.get("content_plain") or html_to_text(j.get("content") or ""),
         })
     return result(slug, jobs, complete=complete)
@@ -488,7 +544,7 @@ def fetch_bamboohr(slug, host=None, auto=False):
     data = get_json(f"https://{slug.lower()}.bamboohr.com/careers/list")
     if not isinstance(data, dict) or not isinstance(data.get("result"), list):
         return None
-    rows, complete = _listing_rows(data["result"], lambda j: j.get("id"))
+    rows, complete = _validated_list(data, "result", lambda j: j.get("id"))
     jobs = []
     for j in rows:
         where = j.get("atsLocation") or j.get("location") or {}
@@ -499,7 +555,7 @@ def fetch_bamboohr(slug, host=None, auto=False):
             "key": f"bamboohr:{slug.lower()}:{j.get('id')}", "title": j.get("jobOpeningName", ""),
             "locations": _with_remote([loc] if loc else [], remote, where.get("country") or ""),
             "url": f"https://{slug.lower()}.bamboohr.com/careers/{j.get('id')}",
-            "posted": parse_date(j.get("datePosted")),
+            "posted": parse_date(j.get("datePosted")), "workplace": "remote" if remote else None,
             "text": None, "load_detail": partial(_bamboo_detail, slug.lower(), j.get("id")),
         })
     return result(slug.lower(), jobs, complete=complete)
@@ -555,6 +611,8 @@ def fetch_rippling(slug, host=None, auto=False):
             job["locations"].append(place)
     for job in merged.values():
         job["load_detail"] = partial(_page_detail, job["url"])
+    if _acq.current():
+        _acq.current().page(len(data), duplicates=len(data) - len(merged))
     return result(slug, list(merged.values()), complete=complete)
 
 

@@ -94,6 +94,9 @@ gap_list_beta = false
 # 2. Where
 # ---------------------------------------------------------------------
 [places]
+# Optional independent office and remote preferences. Empty lists use your existing regions.
+onsite_cities = []
+remote_regions = []
 
 # Ignore these locations. A job listed only in these places is skipped.
 skip = [
@@ -412,6 +415,8 @@ ntfy_server = "https://ntfy.sh"
 # Remove the # at the start of a line to change it. The value shown is
 # the default.
 [advanced]
+# Compressed text for untracked open roles. Zero removes the cap.
+open_text_budget_mib = 64
 
 # parallel_requests = 8                  # job boards read at the same time
 # recheck_not_found_days = 14            # used when check_all_companies_every_run = false

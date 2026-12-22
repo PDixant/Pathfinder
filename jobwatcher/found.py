@@ -54,8 +54,7 @@ def _workday_id(name):
 
 
 def _same_board(provider, slug):
-    k = board_key(provider, slug)
-    return k[:2] if provider == "workday" else k  # a Workday company's sites list the same jobs
+    return board_key(provider, slug)
 
 
 def _is_job(key, provider, job):
@@ -159,10 +158,13 @@ def _verdict(saved, board, job, tracked, watched, named, companies, rules, at, n
         return {"kind": "unread", "why": "Its company isn't in your list yet"}
     if not is_enabled(row):
         return {"company": company, "kind": "unread", "why": "You aren't watching this company (it's turned off)"}
-    result = (companies.get(company) or {}).get("result")
+    health = companies.get(company) or {}
+    result, coverage = health.get("result"), health.get("coverage")
+    if coverage and coverage not in ("complete", "empty_verified", "verified_empty"):
+        return {"company": company, "kind": "unread", "why": "Coverage was incomplete. Availability is unverified."}
     if result in ("OK", "SAME BOARD"):
-        if board[0] in ("workday", "smartrecruiters"):  # big boards are read newest first, back to your hour limit
-            return {"company": company, "kind": "filtered", "why": "Past your hour limit, or taken down"}
+        if not coverage and board[0] in ("workday", "smartrecruiters"):
+            return {"company": company, "kind": "unread", "why": "No verified full read. Availability is unknown."}
         return {"company": company, "kind": "filtered", "why": "No longer on the company's job board"}
     return {"company": company, "kind": "unread", "why": "Pathfinder hasn't been able to read this company's jobs yet"}
 

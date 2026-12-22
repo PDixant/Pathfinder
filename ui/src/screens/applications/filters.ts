@@ -39,18 +39,23 @@ export type SharedContext = {
   withStage: boolean;
 };
 
-/** One rule for both views, applied before the List renders or cards go to lanes. */
-export function passesShared(j: Job, f: SharedFilters, ctx: SharedContext, words = searchWords(f.text)): boolean {
+/** One rule for both views, applied before the List renders or cards go to lanes. Names the first filter that hides
+ *  the job, or null when it passes, so the List can say how many each one hides. */
+export function sharedMiss(j: Job, f: SharedFilters, ctx: SharedContext, words = searchWords(f.text)): "closed" | "repeats" | "date" | "filters" | null {
   const kept = ctx.keep != null && j.key === ctx.keep;
-  if (!f.closed && !j.open && !kept) return false;
-  if (!f.repeats && j.same_as && !kept) return false;
+  if (!f.closed && !j.open && !kept) return "closed";
+  if (!f.repeats && j.same_as && !kept) return "repeats";
   if (f.found === "recent" && ctx.recentApplies && !kept && !(j.notes || j.outreach || j.tailored)
-    && j.found && Date.parse(j.found) < Date.now() - RECENT_DAYS * 86_400_000) return false;
-  if (f.found === "run" && !fromRun(j.found, ctx.lastRun)) return false;
-  if (f.found === "day" && !withinDay(j.found)) return false;
-  if (!words.length) return true;
+    && j.found && Date.parse(j.found) < Date.now() - RECENT_DAYS * 86_400_000) return "date";
+  if (f.found === "run" && !fromRun(j.found, ctx.lastRun)) return "date";
+  if (f.found === "day" && !withinDay(j.found)) return "date";
+  if (!words.length) return null;
   const hay = searchText(j, ctx.withStage);
-  return words.every((w) => hay.includes(w));
+  return words.every((w) => hay.includes(w)) ? null : "filters";
+}
+
+export function passesShared(j: Job, f: SharedFilters, ctx: SharedContext, words = searchWords(f.text)): boolean {
+  return sharedMiss(j, f, ctx, words) === null;
 }
 
 export function sharedActive(f: SharedFilters) {

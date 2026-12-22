@@ -85,13 +85,15 @@ def test_merge():
              ("greenhouse", "newco", "Job Application for SWE at NewCo", "u"), ("lever", "stripe", "Stripe - SWE", "u"),
              ("ashby", "newco", "Dev @ NewCo", "u")]
     added, updated = jw.merge_found_boards(state, rows, found, "2026-11-21")
-    assert [r["company"] for r in updated] == ["Clio"] and rows[1]["board"] == "lever" and rows[1]["status"] == ""
+    assert [r["company"] for r in updated] == ["Clio", "Stripe", "NewCo"] and rows[1]["board"] == "lever" and rows[1]["status"] == ""
     assert "Clio" not in state["companies"]
     names = [r["company"] for r in added]
     assert names == ["NewCo"], names  # same company on a second board is not added twice
     assert all(r["region"] == "Found by search" and r["enabled"] == "yes" for r in added)
-    # stripe already has a working greenhouse board: untouched
-    assert rows[3]["board"] == "greenhouse"
+    # stripe already has a working greenhouse board: it stays the main one, and the lever board is read as well
+    assert (rows[3]["board"], rows[3]["slug"], rows[3]["status"]) == ("greenhouse", "stripe", "ok")
+    extra = {c: [(s["provider"], s["slug"]) for s in v.values()] for c, v in state["additional_sources"].items()}
+    assert extra == {"Stripe": [("lever", "stripe")], "NewCo": [("ashby", "newco")]}
     # second time: nothing new
     a2, u2 = jw.merge_found_boards(state, rows, found, "2026-11-21")
     assert not a2 and not u2
@@ -1453,6 +1455,8 @@ def test_the_same_job_posted_several_times_shows_once():
             {"key": "c", "company": "Cog", "title": "Java Full Stack Engineer", "open": True, "found": "2026-12-03",
              "status": "Applied"},
             {"key": "d", "company": "Cog", "title": "Data Engineer", "open": True}]
+    for job in jobs[:3]:
+        job["url"] = "https://cog.example/jobs/123"
     groups = same_job_groups(jobs, {})
     assert groups["a"] == groups["b"] == groups["c"] == ("c", 2)  # the one you applied to leads
     assert "d" not in groups
@@ -1479,12 +1483,12 @@ def test_two_companies_on_one_board_keep_it_under_one_name():
                                                     {"company": "SpaceX", "region": "California"}],
                same_board("lever", "solo"): [{"company": "Solo", "region": "X"}]}
     owners = board_owners(readers)
-    assert owners[same_board("workday", "nvidia/wd5/x")] == "NVIDIA"  # its name is the board's
-    assert owners[same_board("workday", "ubc/wd10/other")] == "University of British Columbia"  # yours, not a run's
+    assert owners[same_board("workday", "nvidia/wd5/NVIDIAExternalCareerSite")] == "NVIDIA"  # its name is the board's
+    assert owners[same_board("workday", "ubc/wd10/ubcstaffjobs")] == "University of British Columbia"  # yours, not a run's
     assert owners[same_board("greenhouse", "spacex")] == "SpaceX"
     assert same_board("lever", "solo") not in owners
     # Workday sites of one tenant are one board
-    assert same_board("workday", "snapchat/wd1/snap") == same_board("workday", "snapchat/wd1/sourced")
+    assert same_board("workday", "snapchat/wd1/snap") != same_board("workday", "snapchat/wd1/sourced")
 
 
 def test_search_skips_recruiting_agencies_and_other_sites_of_a_watched_workday_tenant():
@@ -1494,9 +1498,10 @@ def test_search_skips_recruiting_agencies_and_other_sites_of_a_watched_workday_t
              ("lever", "zeta", "", "u")]
     added, _ = jw.merge_found_boards(state, rows, found, "2026-12-09")
     assert [r["slug"] for r in added] == ["zeta"]
+    assert next(iter(state["additional_sources"]["Snap"].values()))["slug"] == "snapchat/wd1/sourced"
 
 
-def test_a_run_reads_a_shared_board_once_and_turns_off_far_away_companies(tmp_path, monkeypatch):
+def test_a_run_reads_a_shared_board_once_and_snoozes_far_away_companies(tmp_path, monkeypatch):
     from jobwatcher import runner
     from jobwatcher.filters import Rules
     from jobwatcher.store import PostingStore
@@ -1524,7 +1529,18 @@ def test_a_run_reads_a_shared_board_once_and_turns_off_far_away_companies(tmp_pa
     assert reads["xAI"] == 1 and reads["SpaceX"] == 3  # after the first run it isn't read again
     assert state["jobs"]["greenhouse:spacex:1"]["company"] == "SpaceX"
     far = {r["company"]: r for r in rows}["Faraway"]
-    assert far["enabled"] == "no" and "no jobs in your places in 3 runs" in far["notes"]
+    assert far["enabled"] == "yes" and got["Faraway"]["snoozed_until"]
+    runner.fetch_all(cfg, state, store, rows, rules, now + dt.timedelta(hours=3), dt.timedelta(days=1), None, False)
+    assert reads["Faraway"] == 3
+    # Manual check bypasses the snooze, and the next eligible role clears it.
+    boards["Faraway"] = ("lever", "faraway", ["Vancouver, BC"])
+    runner.fetch_all(cfg, state, store, rows, rules, now + dt.timedelta(hours=4), dt.timedelta(days=1), None, True)
+    assert reads["Faraway"] == 4 and not state["companies"]["Faraway"].get("snoozed_until")
+    # Repeated complete away reads snooze again, but a scheduled recheck still runs.
+    boards["Faraway"] = ("lever", "faraway", ["Lisbon, Portugal"])
+    for hour in (5, 6, 7, 32):
+        runner.fetch_all(cfg, state, store, rows, rules, now + dt.timedelta(hours=hour), dt.timedelta(days=1), None, False)
+    assert reads["Faraway"] == 8 and far["enabled"] == "yes"
     store.close()
 
 
@@ -1605,6 +1621,7 @@ def test_analytics_counts_matches_choices_runs_and_boards():
                   "open": True, "found": "2026-12-08T15:00:00+00:00"},
             "c": {"key": "c", "company": "Gamma", "title": "Web Dev", "region": "Seattle", "open": False,
                   "found": "2026-10-01T15:00:00+00:00", "status": "Interviewing"}}
+    jobs["a"]["url"] = jobs["a2"]["url"] = "https://acme.example/jobs/123"
     ranks = {"a": {"score": 9}, "a2": {"score": 1}, "b": {"score": -2}, "c": {"score": 5}}
     rows = [{"company": "Acme"}, {"company": "Beta", "region": "Found by search"}, {"company": "Gamma", "enabled": "no"}]
     runs = [{"started": "2026-12-09T10:00:00+00:00", "status": "finished", "label": "Checked every company",
@@ -2422,6 +2439,7 @@ def test_applied_counts_every_application_the_same_on_board_and_stats():
         "d": {"key": "d", "company": "Nimbus", "title": "Data Engineer", "open": True, "found": found},
         "e": {"key": "e", "company": "Nimbus", "title": "Product Engineer", "open": True, "found": found, "status": "Skipped"},
     }
+    jobs["a"]["url"] = jobs["b"]["url"] = "https://cog.example/jobs/123"
     groups = same_job_groups(jobs.values(), {})
     assert groups["a"][0] == groups["b"][0]  # a and b are one repeated posting
     stats = analytics.build(jobs, {}, [], {}, [], {}, [], now=now, days=14)
@@ -2430,3 +2448,193 @@ def test_applied_counts_every_application_the_same_on_board_and_stats():
     assert stats["totals"]["applied"] == board["applied_total"] == match_counts(jobs, now=now)["applications"] == 3
     assert next(b["value"] for b in stats["funnel"] if b["label"] == "Applied") == 3
     assert next(b["value"] for b in stats["funnel"] if b["label"] == "Matches") == 4  # matches still fold the repeat
+
+
+def test_opaque_website_job_is_read_and_failed_detail_is_retried(monkeypatch):
+    home = "https://recall.example/careers"
+    link = "https://recall.example/jobs/12345"
+    unrelated = "https://recall.example/jobs/12346-sales-manager"
+    pages = {home: '<a href="/jobs/12345">View opportunity</a>'
+                   '<a href="/jobs/12346-sales-manager">Sales Manager</a>'}
+    website, asked = _site(monkeypatch, pages)
+    monkeypatch.setitem(jw.SETTINGS, "website_pages", {})
+    monkeypatch.setattr(website, "sitemap_job_links", lambda *a: {})
+    result = website.fetch_website(home)
+    assert link in asked and unrelated not in asked
+    assert result["jobs"][0]["title"] == "Unverified job title"
+    assert result["partial"] and not result["complete"]
+    cache = jw.SETTINGS["website_pages"]
+    next(iter(cache.values()))["checked"] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=7)).isoformat()
+    pages[link] = '<script type="application/ld+json">{"@type":"JobPosting","title":"Frontend Developer","description":"React"}</script>'
+    result = website.fetch_website(home)
+    assert result["jobs"][0]["title"] == "Frontend Developer"
+    assert result["jobs"][0]["text"] == "React"
+
+
+def test_partial_board_cannot_close_existing_postings_even_if_complete_flag_is_set(tmp_path, monkeypatch):
+    from jobwatcher import runner
+    from jobwatcher.filters import Rules
+    from jobwatcher.store import PostingStore
+    now = dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc)
+    cfg = jw.load_config()
+    row = {"company": "Fixture", "region": "Toronto", "board": "lever", "slug": "fixture", "enabled": "yes"}
+    state = {"companies": {}, "resolved": {}, "jobs": {}}
+    store = PostingStore(tmp_path / "coverage.db")
+    try:
+        store.save_board("lever:fixture", "Fixture", "lever", [dict(key="old", title="Engineer", url="https://example.test/job")],
+                         now - dt.timedelta(days=1), True, False)
+        monkeypatch.setattr(runner, "fetch_board", lambda row, *args: {
+            "row": row, "provider": "lever", "res": {"slug": "fixture", "complete": True, "partial": True},
+            "postings": [], "details": 0})
+        _, stats = runner.fetch_all(cfg, state, store, [row], Rules(cfg), now, dt.timedelta(days=1), None, False)
+        assert store.status_of(["old"]) == {"old": True}
+        assert state["companies"]["Fixture"]["coverage"] == "partial"
+        assert state["companies"]["Fixture"]["last_complete"] is None
+        assert stats["coverage_partial"] == 1 and stats["posting_records_received"] == 0
+    finally:
+        store.close()
+
+
+def test_d05_a_site_that_did_not_answer_is_retried_within_hours_not_daily(tmp_path, monkeypatch):
+    """D05: a careers page that timed out or answered 5xx/429 is a failure to answer, not "not found". It follows the
+    short retry backoff; a page or board that really is not there still waits the daily recheck."""
+    from jobwatcher import runner
+    from jobwatcher.store import PostingStore
+    asked = []
+    cfg = jw.load_config()
+
+    def fake_board(row, *args):
+        asked.append(row["company"])
+        return {"row": row, "missing": True}
+    monkeypatch.setattr(runner, "fetch_board", fake_board)
+    row = lambda name: {"company": name, "board": "website", "slug": "", "careers_url": f"https://{name[:4].lower()}.example", "enabled": "yes"}  # noqa: E731
+    now, store = dt.datetime.now(dt.timezone.utc), PostingStore(tmp_path / "p.db")
+    ago = lambda **kw: (now - dt.timedelta(**kw)).isoformat()  # noqa: E731
+    later = lambda **kw: (now + dt.timedelta(**kw)).isoformat()  # noqa: E731
+    rows = [row("Down Co"), row("Slow Co"), row("Gone Co"), row("Wait Co")]
+    state = {"resolved": {}, "jobs": {}, "companies": {
+        # failed to answer 2 hours ago; its backoff has run out
+        "Down Co": {"result": "NOT FOUND", "coverage": "retryable", "checked": ago(hours=2), "retry_at": ago(minutes=1),
+                    "careers_url": "https://down.example"},
+        "Slow Co": {"result": "NOT FOUND", "coverage": "rate_limited", "checked": ago(hours=2), "retry_at": ago(minutes=1),
+                    "careers_url": "https://slow.example"},
+        # really not there (404): the daily wait still applies
+        "Gone Co": {"result": "NOT FOUND", "coverage": "not_found", "checked": ago(hours=2), "careers_url": "https://gone.example"},
+        # failed to answer, backoff still running: not asked yet
+        "Wait Co": {"result": "NOT FOUND", "coverage": "retryable", "checked": ago(hours=2), "retry_at": later(hours=1),
+                    "careers_url": "https://wait.example"}}}
+    runner.fetch_all(cfg, state, store, rows, jw.filters.Rules(cfg), now, dt.timedelta(days=1), None, False)
+    assert sorted(asked) == ["Down Co", "Slow Co"]
+    store.close()
+
+
+def test_d05_open_list_lookup_retries_unanswered_boards_and_rechecks_a_new_list(monkeypatch):
+    """D05: the 60-day open-list wait only follows a settled lookup. A candidate board that failed to answer is retried
+    in 6 hours, a rate limit or stop records nothing, and a newly downloaded list is looked through again."""
+    from jobwatcher import discovery, openlists
+    now = dt.datetime(2026, 12, 21, 12, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(openlists, "load_list", lambda state, when: [("greenhouse", "fixtureworks"), ("lever", "quietfixture")])
+    answers = {}
+
+    def fetcher(slug, *a):
+        outcome = answers.get(slug)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+    monkeypatch.setattr(discovery, "FETCHERS", {"greenhouse": fetcher, "lever": fetcher})
+    rows = [{"company": "Fixtureworks", "board": "auto", "slug": ""}, {"company": "Quietfixture", "board": "auto", "slug": ""},
+            {"company": "Nolisting Fixture", "board": "auto", "slug": ""}]
+    state = {"companies": {}, "explore": {"list_downloaded": (now - dt.timedelta(days=3)).isoformat()}}
+
+    answers.update(fixtureworks=OSError("timed out"), quietfixture=None)
+    assert discovery.boards_from_open_list(state, rows, now, list(rows)) == []
+    assert "Fixtureworks" not in state["open_list_checked"]  # unanswered: not settled
+    assert state["open_list_retry"]["Fixtureworks"] == (now + discovery.OPEN_LIST_RETRY).isoformat()
+    assert {"Quietfixture", "Nolisting Fixture"} <= set(state["open_list_checked"])  # settled: no board
+
+    answers["fixtureworks"] = {"slug": "fixtureworks", "jobs": []}
+    assert discovery.boards_from_open_list(state, rows, now + dt.timedelta(hours=1), list(rows)) == []  # still waiting
+    found = discovery.boards_from_open_list(state, rows, now + dt.timedelta(hours=7), list(rows))
+    assert [r["company"] for r in found] == ["Fixtureworks"] and "Fixtureworks" not in state["open_list_retry"]
+
+    answers["quietfixture"] = jw.RateLimited("slow down")
+    state["explore"]["list_downloaded"] = (now + dt.timedelta(days=2)).isoformat()  # a newer list arrived
+    before = dict(state["open_list_checked"])
+    assert discovery.boards_from_open_list(state, rows[1:], now + dt.timedelta(days=3), list(rows[1:])) == []
+    assert state["open_list_checked"]["Quietfixture"] == before["Quietfixture"]  # rate limited: nothing recorded
+    answers["quietfixture"] = {"slug": "quietfixture", "jobs": []}
+    found = discovery.boards_from_open_list(state, rows[1:], now + dt.timedelta(days=3), list(rows[1:]))
+    assert [r["company"] for r in found] == ["Quietfixture"]  # the newer list re-opened a 3-day-old settled lookup
+
+
+def test_i05_country_narrowing_only_when_every_kept_job_is_inside_it():
+    """I05: a bare "Remote" place, a remote preference with no country, or an unknown place means remote jobs filed
+    under any country can be kept, so Workday is read in full; named places and remote regions widen the countries."""
+    from jobwatcher.countries import scoping_countries
+    R = lambda *places: [{"name": "x", "match": list(places)}]  # noqa: E731
+    assert scoping_countries({"regions": R("Toronto", "Vancouver")})[0] == {"canada", "united states"}
+    for regions in (R("Toronto", "Remote"), R("Toronto", "=Remote"), R("Toronto", "Remote, Anywhere")):
+        countries, why = scoping_countries({"regions": regions})
+        assert countries is None and "any country" in why, regions
+    countries, why = scoping_countries({"regions": R("Toronto"), "remote_regions": ["Worldwide"]})
+    assert countries is None and "Worldwide" in why
+    assert scoping_countries({"regions": R("Ontario"), "remote_regions": ["United States"]})[0] == {"canada", "united states"}
+    assert scoping_countries({"regions": R("Ontario"), "onsite_cities": ["Mexico"]})[0] == {"canada", "mexico"}
+    assert scoping_countries({"regions": R("Ontario"), "remote_regions": ["Zurich"]})[0] is None  # unknown: read all
+    assert scoping_countries({"regions": R("Remote US", "=Remote US")})[0] == {"united states"}  # a named remote country
+
+
+def test_i05_a_remote_job_filed_under_another_country_is_still_read(monkeypatch):
+    """The recall hole: with Canada and a bare "Remote" kept, a US-filed remote posting used to be cut by the country
+    filter before any rule saw it. Now the site is read in full and the read is never reported as scoped."""
+    from jobwatcher.countries import scoping_countries
+    counts = {"United States": 40, "India": 30, "Canada": 10}
+    facet = [{"facetParameter": "locationCountry", "values": _choices(United_States=40, India=30, Canada=10)}]
+    countries, _ = scoping_countries({"regions": [{"name": "x", "match": ["Toronto", "Remote"]}]})
+    site, got = _workday(monkeypatch, counts, facet, countries)
+    assert not any(a[0] for a in site.asked) and not got["places_only"]
+    assert Counter(j["locations"][0] for j in got["jobs"])["United States"] == 40
+    # the same site with only Canada named is still narrowed, and that read is "scoped": it never closes jobs elsewhere
+    countries, _ = scoping_countries({"regions": [{"name": "x", "match": ["Toronto"]}]})
+    site, got = _workday(monkeypatch, counts, facet, countries)
+    assert got["places_only"] and all(a[0] == ["Canada"] for a in site.asked[1:])
+
+
+def test_i02_a_script_built_careers_page_is_read_from_its_own_inline_data(monkeypatch):
+    """I02: the job list is drawn by JavaScript, but the page ships it as inline JSON (Next.js and similar). The links in
+    that data go through the ordinary job-link checks: same site only, job paths only, then each job page's own
+    structured data. Nothing on the page is run, and links to other sites in the data are never asked."""
+    import json as _json
+    home = "https://app.fixture.example/careers"
+    state = {"props": {"pageProps": {"jobs": [
+        {"title": "Frontend Developer", "url": "/careers/jobs/48121-frontend-developer", "id": 48121},
+        {"jobTitle": "Platform Developer", "href": "https://app.fixture.example/careers/jobs/48122-platform-developer"},
+        {"title": "Elsewhere", "url": "https://tracker.other.example/careers/jobs/1-elsewhere"},   # another site
+        {"title": "About us", "url": "/about"},                                                     # not a job path
+        {"name": "No link at all"}]}}}
+    shell = ('<html><body><div id="root">Loading…</div>'
+             f'<script id="__NEXT_DATA__" type="application/json">{_json.dumps(state)}</script>'
+             '<script>document.getElementById("root").innerText = "jobs";</script></body></html>')
+    posting = lambda title: (  # noqa: E731
+        f'<script type="application/ld+json">{_json.dumps({"@type": "JobPosting", "title": title, "description": "React"})}</script>')
+    pages = {home: shell,
+             "https://app.fixture.example/careers/jobs/48121-frontend-developer": posting("Frontend Developer"),
+             "https://app.fixture.example/careers/jobs/48122-platform-developer": posting("Platform Developer")}
+    website, asked = _site(monkeypatch, pages)
+    monkeypatch.setitem(jw.SETTINGS, "website_pages", {})
+    monkeypatch.setattr(website, "sitemap_job_links", lambda *a: {})
+    monkeypatch.setitem(jw.SETTINGS, "site_pages_per_run", 10)
+    got = website.fetch_website(home)
+    assert sorted(j["title"] for j in got["jobs"]) == ["Frontend Developer", "Platform Developer"]
+    assert not any("other.example" in u or u.endswith("/about") for u in asked)
+    assert not got["complete"]  # a careers site's list still never proves it is complete
+
+
+def test_i02_inline_data_is_bounded_and_never_from_external_scripts():
+    from jobwatcher import website
+    big = '{"jobs": [' + ",".join('{"title": "T", "url": "/jobs/%d-x-y"}' % i for i in range(5000)) + "]}"
+    parsed = website.parse_page(f'<script type="application/json">{big}</script>'
+                                '<script type="application/json" src="https://cdn.other.example/data.json"></script>')
+    assert len(website.data_links(parsed)) == 500  # at most 500 links a page
+    huge = website.parse_page('<script type="application/json">{"x": "' + "a" * (website.MAX_DATA_BYTES + 10) + '"}</script>')
+    assert huge.data == []  # past the size cap: left unread

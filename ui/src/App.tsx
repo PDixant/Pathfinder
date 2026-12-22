@@ -106,6 +106,8 @@ export function App() {
       : kind === "schedule" ? [["schedule"], ["summary"]]
       : [["jobs"], ["summary"], ["pipeline"], ["outreach"], ["companies"], ["runs"], ["discovery"],
         ["analytics"], ["found-on-google"], ["google-checks"], ["postings"], ["companies-missing"], ["log"], ["schedule"]];
+    if (kind !== "schedule") keys.push(["review-inventory"], ["scan-ledger"]);
+    if (kind === "finished") keys.push(["site-candidates"]);
     for (const queryKey of keys) queued.current.set(queryKey.join("\0"), queryKey);
     window.clearTimeout(refreshTimer.current);
     // Events from one edit or one reconnect land together, and a short run of edits counts as one burst.

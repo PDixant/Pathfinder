@@ -227,7 +227,22 @@ export type Pipeline = {
   follow_up_after_days: number;
 };
 
-export type Company = {
+export type SourceHealth = {
+  provider?: string;
+  coverage?: string | null;
+  checked: string | null;
+  last_complete?: string | null;
+  open: number | null;
+  metrics?: {
+    pages?: number; raw?: number | null; invalid?: number; duplicates?: number; expected?: number | null;
+    scope?: string; continuation?: boolean; outcome?: string;
+  } | null;
+};
+
+export type Company = SourceHealth & {
+  snoozed_until?: string | null;
+  allow_public?: boolean;
+  sources?: SourceHealth[];
   priority: string;
   region: string;
   company: string;
@@ -259,12 +274,10 @@ export type Company = {
   from_config: boolean;
   result: string;
   why: string;
-  checked: string | null;
   last_ok: string | null;
   partial: boolean;
   found_on: string;
   found_slug: string;
-  open: number | null;
   matches: number;
 };
 
@@ -300,6 +313,8 @@ export const RESULTS: Record<string, { label: string; tone: string; explain: str
     tone: "ok",
     explain: "Read this run, but some jobs could have been missed: its list isn't in date order, or job pages were left for the next runs.",
   },
+  SCOPED: { label: "Scoped read", tone: "paused", explain: "Only the selected search or locations were checked." },
+  SNOOZED: { label: "Snoozed", tone: "paused", explain: "Temporarily paused. Open the company to check it now." },
   RETRY: {
     label: "Paused",
     tone: "paused",
@@ -319,10 +334,16 @@ export const RESULTS: Record<string, { label: string; tone: string; explain: str
 };
 
 // Chart order too: neighbours in this order stay apart for colour-blind readers (checked).
-export const RESULT_ORDER = ["OK", "PARTIAL", "RETRY", "NO JOBS READ", "MANUAL", "NOT FOUND", "ERROR", "PENDING", "OFF", ""];
+export const RESULT_ORDER = ["OK", "SCOPED", "PARTIAL", "SNOOZED", "RETRY", "NO JOBS READ", "MANUAL", "NOT FOUND", "ERROR", "PENDING", "OFF", ""];
 
 /** A read that may have missed jobs shows as its own result on the Companies screen. */
-export const shownResult = (c: { result: string; partial?: boolean }) => (c.result === "OK" && c.partial ? "PARTIAL" : c.result);
+export function shownResult(c: { result: string; partial?: boolean; enabled?: boolean; coverage?: string | null; snoozed_until?: string | null }) {
+  if (c.enabled === false) return "OFF";
+  if (c.snoozed_until && Date.parse(c.snoozed_until) > Date.now()) return "SNOOZED";
+  if (c.result === "OK" && (c.partial || c.coverage === "partial")) return "PARTIAL";
+  if (c.coverage === "scoped") return "SCOPED";
+  return c.result;
+}
 
 export function resultInfo(result: string) {
   return RESULTS[result] ?? { label: result, tone: "off", explain: "" };

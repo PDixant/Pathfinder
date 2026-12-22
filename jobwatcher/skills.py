@@ -18,8 +18,8 @@ class ResumeProblem(Exception):
 # with = keeps its capitals ("=Go" isn't the go in "go to market").
 SKILLS = {
     # languages
-    "JavaScript": ["java script", "ES6"], "TypeScript": ["type script"], "Python": [], "Java": ["=Java"],
-    "C#": ["C sharp"], "C++": ["cpp"], "Go": ["golang", "=Go,", "=Go/", "=Go)", "=/Go", "=Go and", "=and Go", "=or Go", "=in Go"],
+    "JavaScript": ["java script", "ES6"], "TypeScript": ["type script", "=TS"], "Python": [], "Java": ["=Java"],
+    "C#": ["C sharp"], "C++": ["cpp"], "Go": ["golang", "=Go,", "=Go/", "=Go)", "=/Go", "=Go and", "=and Go", "=or Go", "=in Go", "=Go developer", "=Go programming", "=Go engineer"],
     "Rust": ["=Rust"], "Ruby": [], "Ruby on Rails": ["=Rails", "ROR"], "PHP": [], "Laravel": [], "Kotlin": [], "Swift": ["=Swift"],
     "Scala": [], "Elixir": [], "Dart": ["=Dart"], "Flutter": [], "Perl": [], "SQL": [], "Bash": ["shell scripting"], "Solidity": [],
     # frontend
@@ -72,23 +72,44 @@ def _spelling(text):
     return re.compile(start + re.escape(text).replace(r"\ ", r"[\s-]+") + end, flags)
 
 
-def patterns(skills):
+def patterns(skills, *, unique=False):
     """[(skill, [(needle, pattern)])] for these skills: every spelling of a known one, a new one as written."""
     known = {k.lower(): k for k in SKILLS}
-    out = []
+    # A configured alias should resolve to the same spellings as the canonical skill.
+    for name, aliases in SKILLS.items():
+        for alias in aliases:
+            if alias.removeprefix("=").isalnum() or not alias.startswith("="):
+                known.setdefault(alias.removeprefix("=").lower(), name)
+    out, seen = [], set()
     for skill in dict.fromkeys(str(s).strip() for s in skills):
         if skill:
             name = known.get(skill.lower())
+            if unique and (name or skill).lower() in seen:
+                continue
+            seen.add((name or skill).lower())
             own = [] if name in LISTED_ONLY else [name or skill]
             out.append((skill, [(_needle(x), _spelling(x)) for x in own + (SKILLS[name] if name else [])]))
     return out
+
+
+def positive_mention(rx, text):
+    """Ignore negated evidence without discarding a later affirmative mention."""
+    for m in rx.finditer(text):
+        before = text[max(0, m.start()-45):m.start()]
+        after = text[m.end():m.end()+52]
+        if re.search(r"\b(?:no|without|not using|don't use|do not use) (?:experience (?:in|with) )?$", before, re.I):
+            continue
+        if re.match(r"\s+(?:experience\s+)?(?:is\s+)?(?:not required|not needed|isn't required)\b", after, re.I):
+            continue
+        return True
+    return False
 
 
 def mentioned(compiled, text):
     """The skills a text names, in your order."""
     text = text or ""
     low = text.lower()
-    return [skill for skill, spellings in compiled if any(needle in low and p.search(text) for needle, p in spellings)]
+    return [skill for skill, spellings in compiled if any(needle in low and positive_mention(p, text) for needle, p in spellings)]
 
 
 _ALL = None

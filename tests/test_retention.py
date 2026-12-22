@@ -75,3 +75,22 @@ def test_csv_applies_freshness_to_offset_and_legacy_timestamps(tmp_path):
             assert {row["Title"] for row in csv.DictReader(file)} == {"old", "local", "legacy"}
     finally:
         store.close()
+
+
+def test_open_description_budget_preserves_old_text_and_tracked_jobs(tmp_path):
+    import zlib
+    now = dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc)
+    body = "A relevant open posting with React and TypeScript"
+    size = len(zlib.compress(body.encode()))
+    store = PostingStore(tmp_path / "budget.db", keep_days=5, open_text_budget_bytes=size)
+    try:
+        for key, days in (("old", 10), ("newer", 8), ("tracked", 20)):
+            store.save_board(key, "Fixture", "test", [dict(key=key, title=key, url="https://example.test/job", text=body)],
+                             now - dt.timedelta(days=days), True, False)
+        assert store.text_of("old") == body
+        assert store.prune(5, {"tracked"}, now) == (0, 1)
+        assert store.text_of("old") is None
+        assert store.text_of("newer") == store.text_of("tracked") == body
+        assert store.counts() == (3, 3)
+    finally:
+        store.close()
