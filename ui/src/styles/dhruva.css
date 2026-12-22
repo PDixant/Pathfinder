@@ -1,7 +1,7 @@
 /* ================================================================ Dhruva
    Dixant Patel's third design language (docs/design/dhruva). Dhruva (ध्रुव) is Sanskrit for fixed, steady, and
-   the pole star: the one point that stays put while everything else turns. The language follows from that:
-   geometry, type and motion are identical by day and by night, and only the light changes.
+   a name for the pole star. The language follows from that: geometry, type and motion are identical by day and
+   by night, and only the light changes.
    Light is Prabhāta (daybreak): camphor-clear stone, green-black ink and one emerald light.
    Dark is Niśā (night): deep mineral green, moonstone text, the same emerald, brighter.
    Emerald is the light (primary action, selection, the active line). Bronze is for attention only: the
@@ -16,7 +16,7 @@
   --display-weight: 600; --display-tracking: -0.015em;
   /* fixed geometry: the same in both themes */
   --r-xs: 2px; --r-s: 6px; --r-m: 10px; --r-l: 16px;
-  /* fixed motion: settles like a needle finding north, never bounces */
+  /* fixed motion: settles, never bounces */
   --launch: cubic-bezier(0.3, 0.7, 0.2, 1); --glide: cubic-bezier(0.3, 0.7, 0.2, 1); --brake: cubic-bezier(0.5, 0, 0.9, 0.6);
   --instant: 90ms; --quick: 160ms; --base: 260ms; --considered: 380ms; --grand: 520ms;
 }

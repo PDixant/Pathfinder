@@ -13,7 +13,7 @@
   <tr>
     <td align="center"><b><a href="Kanso-Design-Language.pdf">Kanso (PDF, 27 pages)</a></b></td>
     <td align="center"><b><a href="Sandhya-Design-Language.pdf">Sandhyā (PDF, 20 pages)</a></b></td>
-    <td align="center"><b><a href="Dhruva-Design-Language.pdf">Dhruva (PDF, 18 pages)</a></b></td>
+    <td align="center"><b><a href="Dhruva-Design-Language.pdf">Dhruva (PDF, 16 pages)</a></b></td>
   </tr>
 </table>
 
@@ -60,7 +60,7 @@ Warm paper, black ink and one colour of light. Kanso sets out the feelings, ten 
 
 ## Dhruva
 
-*Dhruva* (ध्रुव) is Sanskrit for fixed and steady, and the old name for the pole star. It is Dixant's third language and the first made for any product, not just this one: its tokens, component spec, adoption guide, agent prompt and a non-Pathfinder specimen live in [`dhruva/`](dhruva/). Its one rule: geometry, type and motion are identical by day and night, and only the light changes.
+*Dhruva* (ध्रुव) is Sanskrit for fixed and steady, and a name for the pole star. It is Dixant's third language and the first made for any product, not just this one: its tokens, component spec, adoption guide, agent prompt and a non-Pathfinder specimen live in [`dhruva/`](dhruva/). Its one rule: geometry, type and motion are identical by day and night, and only the light changes.
 
 | | Prabhāta (प्रभात), light | Niśā (निशा), dark |
 |---|---|---|

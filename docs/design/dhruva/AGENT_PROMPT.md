@@ -29,8 +29,7 @@ Rules, in order of priority:
    Bundle the fonts; no runtime CDN.
 10. Motion: easing.settle to enter, easing.exit to leave, durations from the duration scale, zero under
     prefers-reduced-motion. No bounce, no scale on press.
-11. No symbols in the chrome: no stars, compasses, charts or religious marks. The only mark is a small square turned
-    on its point, at most once per screen.
+11. No decorative symbols in the chrome. The only mark is a small square turned on its point, at most once per screen.
 
 Work method: inventory the product's current colour, type and spacing variables; map them to Dhruva; switch
 components to roles; then check both themes for (a) contrast of every text and edge against its real background,
