@@ -24,11 +24,11 @@ a.button { text-decoration: none; }
 a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 a:hover { text-decoration-color: var(--light); }
 h1, h2, h3, h4 { margin: 0; font-weight: 500; }
-::selection { background: var(--fill-highlight, var(--surface-highlight)); color: var(--text); }
+::selection { background: var(--surface-highlight); color: var(--text); }
 
 /* the jewel focus ring: 2 px of paint, offset 2 px (a soft halo in the dark) */
-:focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px; border-radius: var(--r-s); }
-/* dark */ :where([data-theme="dark"]) :focus-visible { box-shadow: 0 0 0 6px color-mix(in srgb, var(--light) 16%, transparent); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-s); }
+/* dark */ :where([data-theme="dark"]) :focus-visible { box-shadow: 0 0 0 6px color-mix(in srgb, var(--focus) 16%, transparent); }
 
 .num { font-variant-numeric: tabular-nums; }
 .quiet { color: var(--text-tertiary); }

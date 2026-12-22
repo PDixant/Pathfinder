@@ -6,7 +6,7 @@
 .fit-cell .num { color: var(--text-secondary); }
 .flags-line { display: flex; gap: var(--s3); align-items: center; font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flags-line .warn { color: var(--caution-text); display: inline-flex; gap: 3px; align-items: center; }
-.flags-line .good { color: var(--semantic-positive, var(--positive)); }
+.flags-line .good { color: var(--positive); }
 .data th.col-pay, .data td.col-pay { width: 148px; overflow: visible; white-space: nowrap; text-align: right; }
 .data td.col-pay .cell-stack { align-items: flex-end; }
 .data td.col-pay .cell-stack > * { overflow: visible; text-overflow: clip; white-space: nowrap; max-width: none; }

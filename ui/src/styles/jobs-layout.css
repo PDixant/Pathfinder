@@ -15,7 +15,7 @@
   align-self: flex-start; margin-right: calc(-1 * var(--margin)); border-radius: 0;
   box-shadow: -1px 0 0 var(--line-hair);
 }
-.jobs-workspace[data-layout] .quick-view.is-wide:focus-visible { box-shadow: -1px 0 0 var(--line-hair), inset 0 0 0 2px var(--paint); }
+.jobs-workspace[data-layout] .quick-view.is-wide:focus-visible { box-shadow: -1px 0 0 var(--line-hair), inset 0 0 0 2px var(--focus); }
 /* Two-column panel content from 760 px of panel (08 §5.1). */
 .jobs-workspace[data-panel="two"] .quick-view .details-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); }
 .jobs-workspace[data-panel="one"] .quick-view .details-split { display: block; }
@@ -45,7 +45,7 @@
 .since-strip { display: flex; flex-direction: column; gap: var(--s2); margin: 0 0 var(--s6); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
 .since-strip strong { font-weight: 500; color: var(--text); }
 .since-strip .text-button { font: inherit; }
-.since-strip.is-done { padding: var(--s5) var(--s6); border-radius: var(--r-m, 8px); background: var(--fill-chip, var(--surface)); }
+.since-strip.is-done { padding: var(--s5) var(--s6); border-radius: var(--r-m, 8px); background: var(--surface); }
 .since-title { font: 400 20px/28px var(--font-display); color: var(--text); }
 .applied-date { display: inline-flex; align-items: center; gap: var(--s3); font: 400 13px/18px var(--font-sans); color: var(--text-secondary); }
 .applied-date input { font: 400 13px/18px var(--font-mono); }

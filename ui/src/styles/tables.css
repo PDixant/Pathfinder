@@ -2,7 +2,7 @@
 
 /* list rows: min 64 high, hairlines inset to the text; the whole row is the hit target */
 .rows { list-style: none; margin: 0; padding: 0; }
-.rows > li + li { border-top: 1px solid var(--stroke-soft, var(--line-hair)); }
+.rows > li + li { border-top: 1px solid var(--line-hair); }
 .row { display: flex; align-items: center; gap: var(--s5); min-height: 64px; padding: var(--s4) 0; }
 button.row { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 button.row:hover .row-title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--light); }
@@ -26,20 +26,20 @@ button.row:focus-visible { border-radius: var(--r-s); }
 table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 14px/20px var(--font-sans); letter-spacing: 0.005em; }
 .data th {
   position: sticky; top: var(--bar); z-index: 2; height: 40px; padding: 0 var(--s4); background: var(--canvas); text-align: left;
-  font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); box-shadow: inset 0 -1px 0 var(--stroke-control, var(--line-strong));
+  font: 500 13px/16px var(--font-sans); letter-spacing: 0.02em; color: var(--text-secondary); box-shadow: inset 0 -1px 0 var(--line-strong);
 }
 .data th.num-col, .data td.num-col { text-align: right; }
 .th-sort { display: inline-flex; gap: var(--s2); align-items: center; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; letter-spacing: inherit; }
 .th-sort:hover { color: var(--text); }
 .th-sort[data-dir] { color: var(--text); }
-.data td { height: var(--row-h, 52px); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--stroke-control, var(--line-strong)); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+.data td { height: var(--row-h, 52px); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line-strong); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
 .data td:has(.application-status) { overflow: visible; }
 .data td:first-child { position: relative; }
 .data tbody tr { transition: background-color var(--dur-control) var(--glide); }
 .data tbody tr[tabindex] { cursor: pointer; }
-.data tbody tr:hover { background: var(--fill-chip, var(--surface)); }
-/* dark */ :where([data-theme="dark"]) .data tbody tr:hover { background: var(--fill-highlight, var(--surface-highlight)); }
-.data tbody tr.is-selected { background: var(--fill-highlight, var(--surface-highlight)); }
+.data tbody tr:hover { background: var(--surface); }
+/* dark */ :where([data-theme="dark"]) .data tbody tr:hover { background: var(--surface-highlight); }
+.data tbody tr.is-selected { background: var(--surface-highlight); }
 .data tbody tr.is-selected td:first-child::before {
   content: ""; position: absolute; left: 0; top: 50%; width: 2px; height: 20px; margin-top: -10px; border-radius: 1px; background: var(--light);
 }
@@ -121,7 +121,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .jobs-workspace > .quick-view { order: 2; }
 .quick-view-actions { display: flex; flex: none; align-items: center; gap: var(--s3); }
 .quick-view:focus { outline: none; }
-.quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--paint); }
+.quick-view:focus-visible { box-shadow: var(--e2), 0 0 0 2px var(--focus); }
 .jobs-workspace.has-inspector .quick-view.is-drawer { flex-basis: 380px; width: 380px; }
 /* The job inspector (R2 04) grows to 648 px but always leaves the list 400 px (plus the 16 px gap). */
 .jobs-workspace.has-inspector .quick-view.is-wide { flex-basis: clamp(360px, calc(100% - 416px), 648px); width: clamp(360px, calc(100% - 416px), 648px); }
@@ -161,7 +161,7 @@ table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font: 
 .resume-cell { display: inline-flex; align-items: center; gap: var(--s3); white-space: nowrap; }
 .resume-cell-sep {
   display: inline-block; width: 1px; height: 14px; flex: 0 0 auto;
-  background: var(--border); opacity: 0.9;
+  background: var(--line-strong);
 }
 .convert-resume { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--s2); }
 .convert-resume.needs-tex { color: var(--text-secondary); }

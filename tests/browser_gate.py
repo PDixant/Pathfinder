@@ -2413,3 +2413,81 @@ def test_a_posting_that_left_its_list_says_not_confirmed(apps, pages):
     row.click()
     page.locator("#job-details").get_by_text("More details").click()
     expect(page.locator("#job-details")).to_contain_text("Not confirmed: the last read couldn't show it is still listed")
+
+
+# ------------------------------------------------------------------ colour roles, rendered, in every theme
+THEMES = ("screen", "structural", "tiger-eye", "infrared", "nori", "sumi", "sandhya", "utthana", "dhruva")
+ROLE_PAIRS = (  # foreground, backgrounds, minimum (text 4.5, UI edges and indicators 3)
+    ("text", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight", "selected-bg"), 4.5),
+    ("text-secondary", ("canvas", "surface", "surface-raised", "surface-sunken", "surface-highlight"), 4.5),
+    ("text-tertiary", ("canvas", "surface", "surface-raised"), 4.5),
+    ("paint-text", ("canvas", "surface", "surface-raised"), 4.5),
+    ("positive", ("surface", "positive-soft"), 4.5), ("negative", ("surface", "negative-soft"), 4.5),
+    ("info", ("surface", "info-soft"), 4.5), ("caution-text", ("surface", "caution-soft"), 4.5),
+    ("on-action", ("action",), 4.5), ("on-paint", ("paint",), 4.5), ("on-negative-fill", ("negative-fill",), 4.5),
+    ("line-strong", ("canvas", "surface", "surface-raised"), 3), ("light", ("canvas", "surface", "surface-raised"), 3),
+    ("control-on", ("surface", "surface-raised"), 3), ("selected-line", ("canvas", "surface"), 3),
+    ("focus", ("canvas", "surface", "surface-raised", "surface-sunken"), 3),
+)
+# Recorded in docs/design-system/existing-theme-audit.md. Kanso's book sets line-strong #64696A (3.35:1 on its
+# canvas); on the raised tone it is 2.82:1, and Utthāna's colours are Mridul Sharma's to change, not ours.
+ROLE_EXCEPTIONS = {
+    ("screen", "dark", "line-strong", "surface-raised"), ("sumi", "dark", "line-strong", "surface-raised"),
+    ("utthana", "dark", "line-strong", "surface-raised"), ("utthana", "light", "text-secondary", "surface-sunken"),
+    ("utthana", "light", "text-secondary", "surface-highlight"),
+}
+RESOLVE_ROLES = r"""(roles) => {
+  const host = document.querySelector('.page') || document.body, probe = document.createElement('i');
+  host.appendChild(probe); const out = {};
+  for (const r of roles) { probe.style.backgroundColor = ''; probe.style.backgroundColor = `var(--${r})`;
+    out[r] = getComputedStyle(probe).backgroundColor; }
+  probe.remove(); return out; }"""
+
+
+def _resolved_rgb(css_colour):
+    numbers = [float(n) for n in re.findall(r"[\d.]+", css_colour)]
+    if css_colour.startswith("color(srgb"):
+        numbers = [n * 255 for n in numbers[:3]] + numbers[3:]
+    alpha = numbers[3] if len(numbers) > 3 else 1
+    return "#%02X%02X%02X" % tuple(round(n) for n in numbers[:3]), alpha
+
+
+def _roles(page):
+    names = sorted({fg for fg, _bgs, _need in ROLE_PAIRS} | {bg for _fg, bgs, _need in ROLE_PAIRS for bg in bgs})
+    return page.evaluate(RESOLVE_ROLES, names)
+
+
+@pytest.mark.parametrize("paint", THEMES)
+def test_every_theme_resolves_every_role_to_a_readable_pair(apps, pages, paint):
+    app = apps(size=4)
+    page = pages(app, size=(1400, 900))
+    failures = []
+    for mode in ("light", "dark"):
+        app.api("appearance", "PUT", json={"theme": mode, "paint": paint})
+        app.open(page)
+        page.reload()
+        page.locator(".page").first.wait_for()
+        values = _roles(page)
+        for fg, bgs, need in ROLE_PAIRS:
+            for bg in bgs:
+                (f, fa), (b, ba) = _resolved_rgb(values[fg]), _resolved_rgb(values[bg])
+                assert fa == 1 and ba == 1, f"{paint} {mode}: --{fg} or --{bg} did not resolve ({values[fg]}, {values[bg]})"
+                ratio = contrast_ratio(f, b)
+                if ratio < need and (paint, mode, fg, bg) not in ROLE_EXCEPTIONS:
+                    failures.append(f"{paint} {mode}: --{fg} {f} on --{bg} {b} is {ratio:.2f}:1, needs {need}")
+    assert not failures, "\n".join(failures)
+
+
+def test_switching_theme_leaves_no_value_behind(apps, pages):
+    """Every role after switching while the app runs equals the same theme loaded fresh."""
+    app = apps(size=4)
+    page = pages(app, size=(1400, 900))
+    app.api("appearance", "PUT", json={"theme": "dark", "paint": "screen"})
+    app.open(page)
+    page.reload()
+    page.locator(".page").first.wait_for()
+    fresh = _roles(page)
+    for paint in ("sandhya", "utthana", "nori", "screen"):
+        page.evaluate("(p) => document.documentElement.setAttribute('data-paint-choice', p)", paint)
+    page.wait_for_timeout(100)
+    assert _roles(page) == fresh

@@ -34,7 +34,7 @@
 /* Empty lanes stay columns so the name, help, and drop target stay usable. */
 .board-col.is-empty { min-height: 200px; }
 .board-col.is-empty .cards { min-height: 72px; }
-/* dark (R2-19): lanes sit a step below the cards so the cards keep their edge */ :where([data-theme="dark"]) .board-col { background: color-mix(in srgb, var(--canvas) 55%, var(--surface)); }
+/* dark (R2-19): lanes are the surface and cards rise to the raised tone with a top-edge light, as dark elevation does */ :where([data-theme="dark"]) .board-col { background: var(--surface); }
 .board-col.is-over { box-shadow: 0 0 0 2px var(--light); }
 .col-head { display: flex; justify-content: space-between; align-items: baseline; padding: var(--s1) var(--s2) 0; }
 .col-head h2 { font: 500 14px/20px var(--font-sans); }
@@ -42,13 +42,13 @@
 .col-help { margin: var(--s1) var(--s2) var(--s4); font: 400 13px/16px var(--font-sans); color: var(--text-tertiary); }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 .pcard {
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s2); padding: var(--s4) var(--s6) var(--s4) var(--s4); border-radius: var(--r-m); background: var(--fill-chip, var(--surface)); box-shadow: var(--edge), inset 0 0 0 1px var(--stroke-soft, transparent);
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s2); padding: var(--s4) var(--s6) var(--s4) var(--s4); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--edge);
   font: 400 14px/20px var(--font-sans); cursor: grab; transition: opacity var(--dur-control) var(--glide), box-shadow var(--dur-control) var(--glide);
 }
 /* dark: a clear step up from the column, raised with the edge highlight */
-/* dark */ :where([data-theme="dark"]) .pcard { background: var(--fill-highlight, var(--surface-highlight)); box-shadow: var(--edge), 0 0 0 1px var(--line-hair); }
+/* dark */ :where([data-theme="dark"]) .pcard { background: var(--surface-raised); box-shadow: var(--edge), 0 0 0 1px var(--line-hair); }
 .pcard:hover { box-shadow: var(--edge), 0 0 0 1px var(--paint-text); }
-/* dark */ :where([data-theme="dark"]) .pcard:hover { box-shadow: var(--edge), 0 0 0 1px var(--stroke-control, var(--line-strong)); }
+/* dark */ :where([data-theme="dark"]) .pcard:hover { box-shadow: var(--edge), 0 0 0 1px var(--line-strong); }
 .pcard:active { cursor: grabbing; }
 .pcard.is-dragging { opacity: 0.4; }
 /* the grip: six dots in the top corner say the card can be picked up */

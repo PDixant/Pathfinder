@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Log, a Dhruva specimen</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../tokens/dhruva.css">
+<script>
+  // a saved choice wins; otherwise dhruva.css follows the system
+  try { const t = new URLSearchParams(location.search).get("theme") || localStorage.getItem("dh-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+  /* Everything below reads Dhruva tokens. There is no colour in this file. */
+  *, *::before, *::after { box-sizing: border-box; }
+  html { background: var(--dh-color-bg-canvas); color: var(--dh-color-text-primary); }
+  body { margin: 0; font: var(--dh-type-body); -webkit-font-smoothing: antialiased; }
+  .num { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--dh-color-focus-ring); outline-offset: 2px; }
+  .app { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+  nav.side { border-right: 1px solid var(--dh-color-line-hair); padding: var(--dh-space-5) var(--dh-space-3); display: flex; flex-direction: column; gap: var(--dh-space-1); }
+  .brand { display: flex; align-items: center; gap: var(--dh-space-2); font: var(--dh-type-subheading); padding: 0 var(--dh-space-3) var(--dh-space-5); }
+  .mark { width: 10px; height: 10px; background: var(--dh-color-accent-base); transform: rotate(45deg); border-radius: 1px; }
+  .nav-item { display: flex; justify-content: space-between; align-items: center; height: 40px; padding: 0 var(--dh-space-3); border-radius: var(--dh-radius-s); color: var(--dh-color-text-secondary); text-decoration: none; font: var(--dh-type-label); border-left: 2px solid transparent; transition: background var(--dh-duration-quick) var(--dh-easing-settle); }
+  .nav-item:hover { background: color-mix(in srgb, var(--dh-color-accent-base) 7%, transparent); }
+  .nav-item[aria-current] { color: var(--dh-color-text-primary); border-left-color: var(--dh-color-accent-base); border-radius: 0 var(--dh-radius-s) var(--dh-radius-s) 0; }
+  .nav-item small { font: var(--dh-type-caption); color: var(--dh-color-text-tertiary); }
+  .side .spacer { flex: 1; }
+  main { padding: var(--dh-space-7) var(--dh-space-7) var(--dh-space-8); max-width: 1180px; }
+  header.page { display: flex; align-items: end; justify-content: space-between; gap: var(--dh-space-5); border-bottom: 1px solid var(--dh-color-line-hair); padding-bottom: var(--dh-space-5); margin-bottom: var(--dh-space-5); }
+  h1 { font: var(--dh-type-title); letter-spacing: var(--dh-type-title-tracking); margin: 0; }
+  h2 { font: var(--dh-type-heading); letter-spacing: var(--dh-type-heading-tracking); margin: 0 0 var(--dh-space-3); }
+  .lede { color: var(--dh-color-text-secondary); margin: var(--dh-space-2) 0 0; max-width: 60ch; }
+  .over { font: var(--dh-type-overline); letter-spacing: var(--dh-type-overline-tracking); text-transform: uppercase; color: var(--dh-color-text-tertiary); }
+  .row { display: flex; gap: var(--dh-space-2); align-items: center; flex-wrap: wrap; }
+  .btn { height: 40px; padding: 0 var(--dh-space-4); border-radius: var(--dh-radius-s); font: var(--dh-type-label); border: 1px solid var(--dh-color-line-strong); background: transparent; color: var(--dh-color-text-primary); cursor: pointer; display: inline-flex; align-items: center; gap: var(--dh-space-2); transition: background var(--dh-duration-quick) var(--dh-easing-settle); }
+  .btn:hover { background: color-mix(in srgb, var(--dh-color-accent-base) 7%, transparent); }
+  .btn:active { background: color-mix(in srgb, var(--dh-color-accent-base) 12%, transparent); }
+  .btn.primary { background: var(--dh-color-accent-base); color: var(--dh-color-accent-on); border-color: transparent; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--dh-color-accent-base) 94%, var(--dh-color-bg-canvas)); }
+  .btn.quiet { border-color: transparent; }
+  .btn.danger { background: var(--dh-color-status-negative-fill); color: var(--dh-color-status-on-negative-fill); border-color: transparent; }
+  .btn[disabled] { color: var(--dh-color-text-disabled); border-color: var(--dh-color-line-hair); cursor: not-allowed; background: transparent; }
+  .chip { height: 32px; padding: 0 var(--dh-space-3); border-radius: var(--dh-radius-pill); border: 1px solid var(--dh-color-line-strong); background: transparent; color: var(--dh-color-text-primary); font: var(--dh-type-label); cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--dh-color-bg-highlight); box-shadow: inset 0 0 0 1px var(--dh-color-accent-base); border-color: var(--dh-color-accent-base); }
+  .search { height: 40px; width: 280px; padding: 0 var(--dh-space-3); border-radius: var(--dh-radius-s); border: 1px solid var(--dh-color-line-strong); background: var(--dh-color-bg-surface); color: var(--dh-color-text-primary); font: var(--dh-type-body-small); }
+  .search::placeholder { color: var(--dh-color-text-tertiary); }
+  .grid { display: grid; grid-template-columns: 1fr 340px; gap: var(--dh-space-5); margin-top: var(--dh-space-5); align-items: start; }
+  .card { background: var(--dh-color-bg-surface); border-radius: var(--dh-radius-m); padding: var(--dh-space-5); box-shadow: var(--dh-shadow-edge); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--dh-space-4); margin-bottom: var(--dh-space-5); }
+  .stat .n { font: var(--dh-type-numeral); font-variant-numeric: tabular-nums; letter-spacing: var(--dh-type-numeral-tracking); margin-top: var(--dh-space-2); }
+  .stat p { margin: var(--dh-space-1) 0 0; color: var(--dh-color-text-secondary); font: var(--dh-type-body-small); }
+  table { width: 100%; border-collapse: collapse; font: var(--dh-type-body-small); }
+  th { text-align: left; font: var(--dh-type-caption); letter-spacing: var(--dh-type-caption-tracking); color: var(--dh-color-text-secondary); padding: 0 var(--dh-space-3) var(--dh-space-2); border-bottom: 1px solid var(--dh-color-line-strong); }
+  td { padding: 0 var(--dh-space-3); height: 48px; border-bottom: 1px solid var(--dh-color-line-hair); }
+  tbody tr:hover { background: color-mix(in srgb, var(--dh-color-accent-base) 7%, transparent); }
+  tbody tr[aria-selected="true"] { background: var(--dh-color-bg-highlight); box-shadow: inset 2px 0 0 var(--dh-color-accent-base); }
+  td .sub { color: var(--dh-color-text-tertiary); font: var(--dh-type-caption); }
+  td.r, th.r { text-align: right; }
+  .mono { font: var(--dh-type-code); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font: var(--dh-type-caption); padding: 2px var(--dh-space-2); border-radius: var(--dh-radius-xs); }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .b-pos { color: var(--dh-color-status-positive); background: color-mix(in srgb, var(--dh-color-status-positive) 12%, var(--dh-color-bg-surface)); }
+  .b-neg { color: var(--dh-color-status-negative); background: color-mix(in srgb, var(--dh-color-status-negative) 12%, var(--dh-color-bg-surface)); }
+  .b-cau { color: var(--dh-color-status-caution-text); background: color-mix(in srgb, var(--dh-color-status-caution) 16%, var(--dh-color-bg-surface)); }
+  .b-inf { color: var(--dh-color-status-info); background: color-mix(in srgb, var(--dh-color-status-info) 12%, var(--dh-color-bg-surface)); }
+  [data-theme="dark"] .b-pos { background: color-mix(in srgb, var(--dh-color-status-positive) 10%, var(--dh-color-bg-canvas)); }
+  [data-theme="dark"] .b-neg { background: color-mix(in srgb, var(--dh-color-status-negative) 10%, var(--dh-color-bg-canvas)); }
+  [data-theme="dark"] .b-cau { background: color-mix(in srgb, var(--dh-color-status-caution) 12%, var(--dh-color-bg-canvas)); }
+  [data-theme="dark"] .b-inf { background: color-mix(in srgb, var(--dh-color-status-info) 10%, var(--dh-color-bg-canvas)); }
+  .field { display: grid; gap: var(--dh-space-1); margin-bottom: var(--dh-space-4); }
+  .field label { font: var(--dh-type-label); color: var(--dh-color-text-secondary); }
+  .field input, .field select { height: 40px; padding: 0 var(--dh-space-3); border: 1px solid var(--dh-color-line-strong); border-radius: var(--dh-radius-s); background: var(--dh-color-bg-surface); color: var(--dh-color-text-primary); font: var(--dh-type-body); }
+  .field input:focus { border-color: var(--dh-color-text-primary); }
+  .field .help { font: var(--dh-type-caption); color: var(--dh-color-text-tertiary); }
+  .field.invalid input { border-color: var(--dh-color-status-negative); }
+  .field.invalid .help { color: var(--dh-color-status-negative); }
+  .check { display: flex; align-items: center; gap: var(--dh-space-2); font: var(--dh-type-body-small); margin-bottom: var(--dh-space-2); cursor: pointer; }
+  .check input { appearance: none; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--dh-color-line-strong); border-radius: var(--dh-radius-xs); background: var(--dh-color-bg-surface); display: grid; place-items: center; }
+  .check input:checked { background: var(--dh-color-accent-base); border-color: var(--dh-color-accent-base); }
+  .check input:checked::after { content: ""; width: 5px; height: 9px; border: solid var(--dh-color-accent-on); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+  .seg { display: inline-flex; background: var(--dh-color-bg-sunken); border-radius: var(--dh-radius-s); padding: 2px; }
+  .seg button { height: 32px; padding: 0 var(--dh-space-3); border: 0; border-radius: 4px; background: transparent; color: var(--dh-color-text-secondary); font: var(--dh-type-label); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--dh-color-bg-raised); color: var(--dh-color-text-primary); box-shadow: var(--dh-shadow-e1); }
+  .notice { display: flex; gap: var(--dh-space-3); align-items: start; padding: var(--dh-space-3) var(--dh-space-4); border-radius: var(--dh-radius-m); background: color-mix(in srgb, var(--dh-color-status-info) 10%, var(--dh-color-bg-surface)); color: var(--dh-color-status-info); font: var(--dh-type-body-small); margin-top: var(--dh-space-4); }
+  .notice b { color: var(--dh-color-text-primary); font-weight: 600; }
+  .dialog { background: var(--dh-color-bg-raised); border-radius: var(--dh-radius-l); box-shadow: var(--dh-shadow-e3); padding: var(--dh-space-6); margin-top: var(--dh-space-5); }
+  .dialog p { color: var(--dh-color-text-secondary); margin: 0 0 var(--dh-space-5); }
+  .tabs { display: flex; gap: var(--dh-space-5); border-bottom: 1px solid var(--dh-color-line-hair); margin-bottom: var(--dh-space-4); }
+  .tabs a { padding: var(--dh-space-2) 0; color: var(--dh-color-text-secondary); text-decoration: none; font: var(--dh-type-label); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a[aria-current] { color: var(--dh-color-text-primary); border-bottom-color: var(--dh-color-accent-base); }
+  footer { margin-top: var(--dh-space-7); color: var(--dh-color-text-tertiary); font: var(--dh-type-caption); }
+  @media (max-width: 900px) { .app { grid-template-columns: 1fr; } nav.side { display: none; } .grid { grid-template-columns: 1fr; } main { padding: var(--dh-space-5); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Field Log">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>Field Log</div>
+    <a class="nav-item" href="#" aria-current="page">Shoots <small class="num">48</small></a>
+    <a class="nav-item" href="#">Locations <small class="num">17</small></a>
+    <a class="nav-item" href="#">Gear <small class="num">9</small></a>
+    <a class="nav-item" href="#">Light forecast</a>
+    <span class="spacer"></span>
+    <a class="nav-item" href="#">Settings</a>
+  </nav>
+  <main>
+    <header class="page">
+      <div>
+        <div class="over">Winter season</div>
+        <h1>Shoots</h1>
+        <p class="lede">Every outing with what the light did and what came home. Twelve frames still need sorting.</p>
+      </div>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Theme">
+          <button type="button" data-set="light">Prabhāta</button>
+          <button type="button" data-set="dark">Niśā</button>
+        </div>
+        <button class="btn primary" type="button">New shoot</button>
+      </div>
+    </header>
+
+    <div class="stats">
+      <div class="card stat"><div class="over">Keepers this month</div><div class="n num">63</div><p>Up from 41 in November</p></div>
+      <div class="card stat"><div class="over">Golden hours caught</div><div class="n num">11 of 19</div><p>Fog cost four mornings</p></div>
+      <div class="card stat"><div class="over">Next clear sky</div><div class="n num">Thu 06:52</div><p>Sunrise, 3% cloud, wind 8 km/h</p></div>
+    </div>
+
+    <div class="tabs"><a href="#" aria-current="page">All</a><a href="#">Landscape</a><a href="#">Night</a><a href="#">Macro</a></div>
+
+    <div class="row" style="justify-content: space-between">
+      <div class="row">
+        <input class="search" type="search" placeholder="Place, lens or note" aria-label="Search shoots">
+        <button class="chip" aria-pressed="true">Last 30 days</button>
+        <button class="chip" aria-pressed="false">Unsorted only</button>
+        <button class="chip" aria-pressed="false">Fog</button>
+      </div>
+      <button class="btn quiet" type="button">Export</button>
+    </div>
+
+    <div class="grid">
+      <div class="card" style="padding: var(--dh-space-3) 0 0">
+        <table>
+          <thead><tr><th style="padding-left: var(--dh-space-5)">Shoot</th><th>Light</th><th>Lens</th><th class="r">Frames</th><th style="padding-right: var(--dh-space-5)">State</th></tr></thead>
+          <tbody>
+            <tr><td style="padding-left: var(--dh-space-5)">Ridge before sunrise<div class="sub">Dec 18 · 06:40</div></td><td>Clear, low sun</td><td class="mono">24–70 f/4</td><td class="r num">142</td><td style="padding-right: var(--dh-space-5)"><span class="badge b-pos">Edited</span></td></tr>
+            <tr aria-selected="true"><td style="padding-left: var(--dh-space-5)">Valley fog<div class="sub">Dec 16 · 07:05</div></td><td>Fog lifting</td><td class="mono">70–200 f/2.8</td><td class="r num">88</td><td style="padding-right: var(--dh-space-5)"><span class="badge b-cau">12 unsorted</span></td></tr>
+            <tr><td style="padding-left: var(--dh-space-5)">Pole star trails<div class="sub">Dec 12 · 23:10</div></td><td>New moon</td><td class="mono">14 f/1.8</td><td class="r num">310</td><td style="padding-right: var(--dh-space-5)"><span class="badge b-inf">Stacking</span></td></tr>
+            <tr><td style="padding-left: var(--dh-space-5)">Frost on moss<div class="sub">Dec 9 · 08:30</div></td><td>Overcast</td><td class="mono">100 macro</td><td class="r num">64</td><td style="padding-right: var(--dh-space-5)"><span class="badge b-pos">Edited</span></td></tr>
+            <tr><td style="padding-left: var(--dh-space-5)">Lakeshore at dusk<div class="sub">Dec 3 · 16:20</div></td><td>Rain</td><td class="mono">24–70 f/4</td><td class="r num">0</td><td style="padding-right: var(--dh-space-5)"><span class="badge b-neg">Card error</span></td></tr>
+          </tbody>
+        </table>
+        <p style="padding: var(--dh-space-3) var(--dh-space-5); margin: 0; color: var(--dh-color-text-tertiary); font: var(--dh-type-caption)">Showing 5 of 48</p>
+      </div>
+
+      <div>
+        <form class="card" onsubmit="return false">
+          <h2>Valley fog</h2>
+          <div class="field"><label for="place">Place</label><input id="place" value="Lookout above the river"><span class="help">Shown on the map, never shared</span></div>
+          <div class="field invalid"><label for="iso">Base ISO</label><input id="iso" value="64000" aria-invalid="true" aria-describedby="iso-e"><span class="help" id="iso-e">⚠ Above this body's range (100 to 51200)</span></div>
+          <label class="check"><input type="checkbox" checked> Fog was the subject</label>
+          <label class="check"><input type="checkbox"> Return when the river is frozen</label>
+          <div class="row" style="margin-top: var(--dh-space-4)"><button class="btn" type="button">Cancel</button><button class="btn" type="button" disabled>Save</button></div>
+          <div class="notice" role="note"><span aria-hidden="true">i</span><span><b>Fog forecast:</b> 80% chance on Saturday from 05:30.</span></div>
+        </form>
+        <div class="dialog" role="dialog" aria-label="Delete frames">
+          <h2>Delete 12 rejected frames?</h2>
+          <p>They leave this log and the card copy. Edited frames are kept.</p>
+          <div class="row" style="justify-content: flex-end"><button class="btn" type="button">Cancel</button><button class="btn danger" type="button">Delete 12 frames</button></div>
+        </div>
+      </div>
+    </div>
+    <footer>A specimen of the Dhruva design language, by Dixant Patel. Every colour on this page is a Dhruva token; switch the theme above and nothing moves but the light.</footer>
+  </main>
+</div>
+<script>
+  const root = document.documentElement;
+  const mark = () => { const cur = root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.querySelectorAll("[data-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === cur))); };
+  document.querySelectorAll("[data-set]").forEach((b) => b.addEventListener("click", () => { root.dataset.theme = b.dataset.set; try { localStorage.setItem("dh-theme", b.dataset.set); } catch (e) {} mark(); }));
+  mark();
+</script>
+</body>
+</html>

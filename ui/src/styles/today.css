@@ -74,8 +74,8 @@
 .google-result-list li:first-child { border-top: 0; }
 .google-result-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .google-kind { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font: 500 12px/16px var(--font-sans); }
-.google-kind.kind-match { background: var(--positive-soft, color-mix(in srgb, var(--positive) 14%, var(--surface))); color: var(--positive); }
-.google-kind.kind-filtered { background: var(--negative-soft, color-mix(in srgb, var(--negative) 14%, var(--surface))); color: var(--negative); }
+.google-kind.kind-match { background: var(--positive-soft, var(--positive-soft)); color: var(--positive); }
+.google-kind.kind-filtered { background: var(--negative-soft, var(--negative-soft)); color: var(--negative); }
 .google-kind.kind-unread { background: var(--paint-soft); color: var(--text-secondary); }
 .google-why { white-space: normal; font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 @media (max-width: 900px) {
@@ -114,9 +114,10 @@
 .resume-problem { display: flex; gap: var(--s2); margin: var(--s3) 0 0; font: 400 14px/20px var(--font-sans); color: var(--negative); }
 .resume-problem .icon { flex: none; margin-top: 2px; }
 
-/* Tinted grounds: lift caption contrast everywhere complementary fills are used (all themes). */
-.shell :is(.segmented, .pill-select, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected, .nav-item, .pcard, .board-col) {
-  --text-tertiary: color-mix(in srgb, var(--text-secondary) 70%, var(--text-tertiary));
+/* Sunken grounds sit a step darker than the canvas the tertiary ink was checked against (Ekānta: 4.36:1), so
+   captions on them use the secondary ink. One rule here, instead of a different grey per component. */
+.shell :is(.segmented, .well, .query-help, .search-list li, .board-col, .person-choice, .job-group, .add-person, .confirm, .resume-drop, .data tbody tr.is-selected, .data tbody tr:hover, [data-slot="segmented-control"], kbd) {
+  --text-tertiary: var(--text-secondary);
 }
 
 /* Sandhyā: its condensed headings, the structural light on the main button, and Sūkṣma's square buttons */
@@ -129,14 +130,13 @@
 :root[data-paint-choice="sandhya"][data-theme="dark"] :is(.button, .badge) { border-radius: var(--r-s); }
 :root[data-paint-choice="sandhya"]:not([data-theme="dark"]) :is(.eyebrow, .badge) { font-size: 12px; letter-spacing: 0.01em; text-transform: none; }
 :root[data-paint-choice="sandhya"][data-theme="dark"] :is(.eyebrow, .badge) { letter-spacing: 0.08em; }
-/* captions reach 4.5:1 on tinted grounds too */
 /* Utthāna: ExtraBold headings, and lift on the one main button */
 :root[data-paint-choice="utthana"] :is(.t-display-l, .t-display-m, .t-headline, .t-figure, .page-head h1, .empty h2, .sheet-head h2,
   .modal h2, .workspace h2, .welcome-body h2, .no-token h1, .stat-tile-value) { font-weight: 800; letter-spacing: -0.015em; }
 :root[data-paint-choice="utthana"] :is(.card > h2, .settings-section > h2, .search-list h3) { font-weight: 700; }
 :root[data-paint-choice="utthana"] .button.primary:disabled { background: var(--surface-sunken); color: var(--text-disabled); }
 :root[data-paint-choice="utthana"] :is(.eyebrow, .badge) { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
-:root[data-paint-choice="utthana"]:not([data-theme="dark"]) .shell :is(.segmented, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected) { --text-secondary: #5E5C62; --text-tertiary: #5E5C62; }
+:root[data-paint-choice="utthana"]:not([data-theme="dark"]) .shell :is(.segmented, .query-help, .search-list li, .resume-drop.is-over, .data tbody tr:hover, .data tbody tr.is-selected, .board-col, .job-group, [data-slot="segmented-control"], kbd) { --text-secondary: #5E5C62; --text-tertiary: #5E5C62; }
 
 /* Phase 2 Jobs */
 .page-head.with-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4) var(--s6); }
@@ -144,7 +144,7 @@
 .search-with-key { display: inline-flex; align-items: center; gap: var(--s2); }
 .job-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .job-title:hover { text-decoration: underline; text-decoration-color: var(--light); }
-.job-group td { height: 36px; background: var(--fill-sunken, var(--surface-sunken)); font: 500 13px/18px var(--font-sans); }
+.job-group td { height: 36px; background: var(--surface-sunken); font: 500 13px/18px var(--font-sans); }
 .job-group-label { margin-right: var(--s3); }
 .do-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); width: 100%; min-width: 0; white-space: normal; }
 .do-cell > * { flex: 0 0 auto; }
@@ -171,12 +171,12 @@
 .jobs-toolbar .pill-select,
 .jobs-toolbar .jobs-filter {
   height: var(--control-h-sm); padding: 0 var(--s4); border-radius: var(--r-pill);
-  box-shadow: inset 0 0 0 1px var(--stroke-control, var(--line-strong));
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   background: transparent; font: 500 13px/16px var(--font-sans); color: var(--text);
 }
 .jobs-toolbar .pill-select { padding-right: 32px; background: transparent var(--chevron) no-repeat right 12px center; }
 .jobs-toolbar .jobs-filter.is-set, .jobs-toolbar .pill-select.is-set {
-  background-color: color-mix(in srgb, var(--positive) 16%, var(--surface));
+  background-color: var(--selected-bg);
 }
 .jobs-count { white-space: nowrap; }
 .jobs-toolbar .toolbar-end { flex-wrap: wrap; max-width: 100%; min-width: 0; }
@@ -211,7 +211,7 @@
 .settings-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
 .settings-search {
   display: flex; align-items: center; gap: var(--s3); min-width: min(100%, 280px); flex: 1 1 280px;
-  padding: 0 var(--s3); border: 1px solid var(--stroke-control, var(--line-strong)); border-radius: var(--r-s);
+  padding: 0 var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-s);
   background: var(--surface);
 }
 .settings-search .icon { color: var(--text-tertiary); }
@@ -237,8 +237,8 @@
 .settings-forms :where([id^="sec-"], [id^="f-"], #search-builder, #search-list, #order-extras) {
   scroll-margin-block-start: calc(var(--bar) + var(--s4));
 }
-.settings-rail-item:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
-.settings-rail-item[aria-current="true"] { color: var(--text); font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); box-shadow: inset 2px 0 0 var(--paint-text, var(--light)); }
+.settings-rail-item:hover { color: var(--text); background: var(--hover-bg); }
+.settings-rail-item[aria-current="true"] { color: var(--text); font-weight: 600; background: none; box-shadow: inset 2px 0 0 var(--paint-text, var(--light)); }
 .field[data-slot="field"] {
   display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--s3) var(--s6);
 }

@@ -9,7 +9,7 @@ from threading import Barrier
 
 import pytest
 
-from ui_gates import contrast_ratio, filter_contract, mix_hex, rule_body, status_contract, styles_text, theme_tokens
+from ui_gates import contrast_ratio, filter_contract, rule_body, status_contract, styles_text, theme_tokens
 from jobwatcher import tracked
 from jobwatcher.server import pipeline_stats
 
@@ -263,15 +263,14 @@ def test_shipped_theme_contrast_and_density_tokens():
     css = styles_text()
     assert contrast_ratio("#111314", "#FFFFFF") == pytest.approx(18.63, abs=0.05)
     for name, tokens in theme_tokens(css):
-        dark = name.endswith("-dark")
-        # Infrared's declared dark line is 2.95:1, just under the 3:1 border target. Light lines clear 3.
-        line_floor = 2.9 if dark else 3
+        # Every theme's declared values clear these on their own: no rule mixes the dark ink or lines afterwards
+        # (docs/design-system/existing-theme-audit.md, A-01). Input edges reach 3:1 on the surface in every theme.
         for foreground, background, floor in (
             ("text", "canvas", 7),
             ("text", "surface", 7),
             ("text-secondary", "surface", 4.5),
             ("text-tertiary", "surface", 4.5),
-            ("line-strong", "surface", line_floor),
+            ("line-strong", "surface", 3),
         ):
             ratio = contrast_ratio(tokens[foreground], tokens[background])
             # WCAG reports contrast to two decimals, so 2.998 is a passing 3.00.
@@ -279,29 +278,17 @@ def test_shipped_theme_contrast_and_density_tokens():
                 f"{name} --{foreground} {tokens[foreground]} on --{background} {tokens[background]} "
                 f"is {ratio:.2f}, below {floor}"
             )
-        if name.endswith("-dark"):
-            # Dark type is mixed back from paper-white so it does not bloom. The mix still has to clear AA.
-            ink = mix_hex("#E6E4DC", tokens["text-secondary"], 0.72)
-            line = mix_hex(tokens["text-secondary"], tokens["canvas"], 0.58)
-            ink_ratio = contrast_ratio(ink, tokens["canvas"])
-            line_ratio = contrast_ratio(line, tokens["canvas"])
-            assert round(ink_ratio, 2) >= 7, f"{name} mixed ink {ink} on {tokens['canvas']} is {ink_ratio:.2f}"
-            line_floor = 4 if name == "kanso-dark" else 2.9
-            assert round(line_ratio, 2) >= line_floor, (
-                f"{name} mixed line {line} on {tokens['canvas']} is {line_ratio:.2f}, below {line_floor}"
-            )
 
     assert "--content-wide: 100%" in css
     assert css.count("--bonnet: 32px") == 1 and css.count("--row-h: 52px") == 1
     compact = rule_body(css, r':root\[data-density="compact"\]')
     assert "--bonnet: 16px" in compact and "--row-h: 40px" in compact
-    assert ":focus-visible { outline: 2px solid var(--paint-text, var(--light)); outline-offset: 2px;" in css
+    assert ":focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;" in css  # the focus role, per theme
     card = rule_body(css, r"(?m)^\.card")
     assert "box-shadow: var(--edge)" in card and "border:" not in card
     dark = rule_body(css, r":root:where\(\[data-theme=\"dark\"\]\)")
     assert "--st-paused: #5994B5" in dark and css.count("#5994B5") == 1
-    assert "color-mix(in srgb, #E6E4DC 72%, var(--text-secondary))" in css
-    assert "color-mix(in srgb, var(--text-secondary) 58%, var(--canvas))" in css
+    assert "#E6E4DC" not in css and "var(--text-secondary) 58%" not in css  # the old every-theme dark mix is gone
 
 
 def test_status_affordance_contract():
