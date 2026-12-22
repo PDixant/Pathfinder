@@ -696,6 +696,8 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
 
 def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
     """A skipped ServiceNow-style role stays out of the queue, and does not pull a sent company back to To write."""
+    import datetime as dt
+
     from jobwatcher import outreach_app
     jobs = {
         "live": {"key": "live", "company": "Maple Co", "title": "Senior Frontend Developer", "status": "Applied",
@@ -706,7 +708,8 @@ def test_outreach_hides_skipped_roles_until_asked(monkeypatch):
                  "outreach": "Email", "url": "https://x/3", "region": "California", "posted": "2026-12-03"},
         "waiting": {"key": "waiting", "company": "Okta", "title": "Senior Software Engineer", "status": "Applied",
                     "outreach": "Sent", "url": "https://x/4", "region": "California", "posted": "2026-11-01",
-                    "outreach_sent": "2026-12-17T00:00:00+00:00"},
+                    # sent yesterday: inside the 5-day follow-up window whatever day the test runs
+                    "outreach_sent": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).isoformat()},
         "okta-skip": {"key": "okta-skip", "company": "Okta", "title": "Skipped Okta role", "status": "skipped",
                       "outreach": "Email", "url": "https://x/5", "region": "California", "posted": "2026-12-04"},
     }
