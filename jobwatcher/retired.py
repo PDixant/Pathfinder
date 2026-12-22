@@ -236,20 +236,44 @@ def guidance(decision, python=sys.executable):
     return ""
 
 
-def main():
+def still_installed():
+    """Which retired packages are installed now, read again from the environment's metadata."""
+    names = set()
+    for dist in metadata.distributions():
+        name = key(dist.metadata["Name"])
+        if name in {key(n) for n in RETIRED}:
+            names.add(name)
+    return sorted(names)
+
+
+def main(argv=None):
+    """Remove what decide() allows. With --json, the last line printed is a machine-readable report:
+    {"removed": [...], "kept": {...}, "skipped": "...", "note": "...", "still_installed": [...]}."""
+    argv = sys.argv[1:] if argv is None else argv
+    report = {"removed": [], "kept": {}, "skipped": "", "note": "", "still_installed": []}
     try:
         decision = decide()
     except Exception as exc:  # never fail an install or update over unused packages
+        report["skipped"] = f"the check failed ({exc.__class__.__name__})"
         print(f"Skipped removing packages Pathfinder no longer uses ({exc.__class__.__name__}).")
-        return 0
-    if decision.remove:
-        done = subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "--disable-pip-version-check",
-                               *decision.remove], capture_output=True, text=True)
-        if done.returncode == 0:
-            print(f"Removed packages Pathfinder no longer uses: {', '.join(decision.remove)}")
-    note = guidance(decision)
-    if note:
-        print(note)
+        decision = None
+    if decision is not None:
+        report["kept"], report["skipped"] = dict(decision.keep), decision.skipped
+        if decision.remove:
+            done = subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "--disable-pip-version-check",
+                                   *decision.remove], capture_output=True, text=True)
+            report["removed"] = list(decision.remove)
+            if done.returncode == 0:
+                print(f"Removed packages Pathfinder no longer uses: {', '.join(decision.remove)}")
+        report["note"] = guidance(decision)
+        if report["note"]:
+            print(report["note"])
+    try:
+        report["still_installed"] = still_installed()
+    except Exception:
+        report["still_installed"] = []
+    if "--json" in argv:
+        print(json.dumps(report, sort_keys=True))
     return 0  # best effort: a package left behind is unused, not a failure
 
 

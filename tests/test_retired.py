@@ -244,7 +244,7 @@ def test_an_update_never_removes_the_tray_library_this_process_uses(monkeypatch)
     assert updates.remove_retired_packages() is False and ran == []
 
 
-def test_on_windows_a_loaded_pillow_waits_for_install_pathfinder(monkeypatch, caplog):
+def test_on_windows_a_loaded_pillow_waits_for_the_next_finished_update(monkeypatch, caplog):
     ran = []
     monkeypatch.setattr(updates.subprocess, "run", lambda *a, **k: ran.append(a))
     monkeypatch.delitem(sys.modules, "pystray", raising=False)
@@ -252,7 +252,7 @@ def test_on_windows_a_loaded_pillow_waits_for_install_pathfinder(monkeypatch, ca
     monkeypatch.setattr(updates.sys, "platform", "win32")
     with caplog.at_level("INFO"):
         assert updates.remove_retired_packages() is False and ran == []
-    assert "Install Pathfinder" in caplog.text
+    assert "before the app loads" in caplog.text
 
 
 def test_the_cleanup_runs_by_path_so_it_never_imports_pillow(monkeypatch):

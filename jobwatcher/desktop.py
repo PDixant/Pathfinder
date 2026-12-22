@@ -216,8 +216,16 @@ def open_app(argv):
     logging.getLogger("uvicorn.error").setLevel(logging.WARNING)
     guard_logs()
     migrate_install()
-    if os.environ.pop("JOBWATCHER_AFTER_UPDATE", None):
-        time.sleep(1.5)  # let the copy that updated finish closing
+    if os.environ.pop("JOBWATCHER_AFTER_UPDATE", None) and not os.environ.get("PATHFINDER_PARENT_WAITED"):
+        time.sleep(1.5)  # only when jobwatcher.maintenance could not wait for the copy that updated to exit
+    from . import maintenance
+    summary = maintenance.status_summary()
+    if summary:
+        log.info("%s", summary)
+    blocked = maintenance.migration_blocked()
+    if blocked:
+        return fail(f"Pathfinder can't open your job database yet: {blocked}\n\nYour data is unchanged. Details are in "
+                    f"{maintenance.LOG} in the Pathfinder folder.")
     from .updates import recover_before_launch, UpdateProblem
     try:
         recover_before_launch()
