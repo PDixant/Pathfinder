@@ -2,14 +2,16 @@
 import { BadInput, changeJob, findSame, LIMITS } from './lib/jobs.js';
 import { createStore, KEY, NewerData } from './lib/store.js';
 import { file, makeEnvelope } from './lib/destinations.js';
+import { AccountProblem, createAccount, DEFAULTS } from './lib/account.js';
 
 const $ = (id) => document.getElementById(id);
 const store = createStore();
+const account = createAccount();
 let removed = null;
 let editing = null;
 
 const say = (text, kind = '') => { $('status').textContent = text; $('status').dataset.kind = kind; };
-const explain = (error) => say(error instanceof BadInput || error instanceof NewerData ? error.message : 'That did not work. Nothing was changed.', 'problem');
+const explain = (error) => say([BadInput, NewerData, AccountProblem].some((kind) => error instanceof kind) ? error.message : 'That did not work. Nothing was changed.', 'problem');
 
 function row(job) {
   const li = $('row').content.firstElementChild.cloneNode(true);
@@ -53,10 +55,47 @@ function row(job) {
 
 function show(jobs) {
   $('jobs').replaceChildren(...jobs.map(row));
-  $('count').textContent = jobs.length === 1 ? '1 job, kept in this browser only' : `${jobs.length} jobs, kept in this browser only`;
+  $('count').textContent = jobs.length === 1 ? '1 job' : `${jobs.length} jobs`;
   $('count').hidden = $('export').hidden = !jobs.length;
   $('empty').hidden = jobs.length > 0;
+  showAccount(jobs).catch(explain);
 }
+
+// ---- the optional account
+async function showAccount(jobs) {
+  const on = await account.connected(), sent = await account.sent();
+  const waiting = jobs.filter((job) => !sent.has(job.id));
+  if (jobs.length) $('count').textContent += on ? '' : ', kept in this browser only';
+  $('connect').hidden = $('service').hidden = on;
+  $('disconnect').hidden = !on;
+  $('send-all').hidden = !on || !waiting.length;
+  $('send-all').textContent = waiting.length === 1 ? 'Send 1 job' : `Send ${waiting.length} jobs`;
+  $('account-about').hidden = on;
+}
+for (const name of ['api', 'issuer', 'client']) $(`service-${name}`).value = DEFAULTS[name];
+$('connect').onclick = async () => {
+  try {
+    await account.connect(Object.fromEntries(['api', 'issuer', 'client'].map((name) => [name, $(`service-${name}`).value])));
+    say('Connected. Jobs you save from now on go to your account too.', 'done');
+  } catch (error) { explain(error); }
+  show(await store.list());
+};
+$('disconnect').onclick = async () => {
+  await account.disconnect();
+  show(await store.list());
+  say('Disconnected. Your list is still here.', 'done');
+};
+$('send-all').onclick = async () => {
+  const jobs = await store.list(), sent = await account.sent();
+  let done = 0;
+  $('send-all').disabled = true;
+  try {
+    for (const job of jobs.filter((other) => !sent.has(other.id))) { await account.send(job); done += 1; }
+    say(done === 1 ? 'Sent 1 job.' : `Sent ${done} jobs.`, 'done');
+  } catch (error) { explain(error); if (done) $('status').textContent = `Sent ${done}. ${$('status').textContent}`; }
+  $('send-all').disabled = false;
+  show(jobs);
+};
 
 $('undo').onclick = async () => {
   const job = removed;

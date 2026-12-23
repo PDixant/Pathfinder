@@ -95,17 +95,120 @@ test('the export leaves notes out unless asked, and checks itself', () => {
 test('the manifest asks for as little as possible', () => {
   const m = JSON.parse(read('manifest.json'));
   assert.deepEqual(m.permissions, ['activeTab', 'storage']);
-  for (const key of ['host_permissions', 'optional_host_permissions', 'optional_permissions', 'content_scripts', 'background', 'externally_connectable', 'web_accessible_resources', 'chrome_url_overrides', 'update_url', 'key'])
+  assert.deepEqual(m.optional_permissions, ['identity'], 'asked for only when an account is connected');
+  assert.deepEqual(m.optional_host_permissions, ['http://127.0.0.1/*', 'https://*.authkit.app/*']);
+  for (const key of ['host_permissions', 'content_scripts', 'background', 'externally_connectable', 'web_accessible_resources', 'chrome_url_overrides', 'update_url'])
     assert.equal(key in m, false, key);
   assert.match(m.content_security_policy.extension_pages, /default-src 'none'; script-src 'self'/);
+  assert.match(m.content_security_policy.extension_pages, /connect-src http:\/\/127\.0\.0\.1:\* https:\/\/\*\.authkit\.app;/);
 });
 
-test('no code from elsewhere, no HTML from pages, no connections', () => {
+test('no code from elsewhere, no HTML from pages, and one file that connects', () => {
   const files = ['popup.js', 'list.js', 'popup.html', 'list.html', 'style.css', ...readdirSync(new URL('lib/', here)).map((f) => `lib/${f}`)];
   for (const f of files) {
     const text = read(f);
-    assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|executeScript/, f);
+    assert.equal(/\bfetch\(/.test(text), f === 'lib/account.js', `${f}: only the account file may connect`);
+    assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|executeScript/, f);
     assert.doesNotMatch(text, /(src|href|import|url\()\s*=?\s*["'(]?\s*(https?:)?\/\//, f);
     assert.doesNotMatch(text, /<script(?![^>]*src=")|\son\w+=["']/, f);
   }
+});
+
+// ---- the optional account, with a pretend service
+const { createAccount, serviceUrl, AccountProblem } = await import('../lib/account.js');
+function world({ allow = true, change = {} } = {}) {
+  const w = { data: {}, asked: [], jobs: [], n: 0, good: null, renew: null, revoked: [], granted: null, answers: {}, down: false };
+  w.area = { get: async (k) => (k in w.data ? { [k]: structuredClone(w.data[k]) } : {}), set: async (v) => { Object.assign(w.data, structuredClone(v)); }, remove: async (k) => { delete w.data[k]; } };
+  let line = Promise.resolve();
+  w.locks = { request: (_, fn) => { const next = line.then(fn, fn); line = next.catch(() => {}); return next; } };
+  const issuer = 'http://127.0.0.1:9100', reply = (status, body) => ({ status, json: async () => body });
+  const tokens = () => { w.n += 1; w.good = `access-${w.n}`; w.renew = `renew-${w.n}`; return reply(200, { access_token: w.good, refresh_token: w.renew, expires_in: 900 }); };
+  w.web = async (url, o = {}) => {
+    if (w.down) throw new TypeError('network');
+    assert.equal(o.redirect, 'error'); assert.equal(o.credentials, 'omit');
+    w.asked.push(url);
+    const f = Object.fromEntries(new URLSearchParams(typeof o.body === 'string' && !o.body.startsWith('{') ? o.body : ''));
+    if (url.endsWith('openid-configuration')) return reply(200, { issuer, authorization_endpoint: `${issuer}/auth`, token_endpoint: `${issuer}/token`, revocation_endpoint: `${issuer}/revoke`, ...change });
+    if (url.endsWith('/revoke')) { w.revoked.push(f.token); return reply(200, {}); }
+    if (url.endsWith('/token')) {
+      if (f.grant_type === 'refresh_token') return f.refresh_token === w.renew ? tokens() : reply(400, { error: 'invalid_grant' });
+      return f.code === 'good' && f.code_verifier.length >= 43 && !('client_secret' in f) ? tokens() : reply(400, { error: 'invalid_grant' });
+    }
+    if (o.headers.Authorization !== `Bearer ${w.good}`) return reply(401, {});
+    if (w.answers.inbox) return w.answers.inbox;
+    w.jobs.push(JSON.parse(o.body));
+    return reply(201, { new: true });
+  };
+  w.browser = {
+    permissions: { request: async (p) => { w.granted = p; return allow; }, remove: async () => { w.granted = null; } },
+    identity: { getRedirectURL: () => 'https://abc.chromiumapp.org/', launchWebAuthFlow: async ({ url }) => { w.page = new URL(url); return w.back?.(w.page) ?? `https://abc.chromiumapp.org/?code=good&state=${w.page.searchParams.get('state')}&iss=${encodeURIComponent(issuer)}`; } },
+  };
+  w.account = createAccount(w);
+  return w;
+}
+
+test('nothing connects until the person asks', async () => {
+  const w = world();
+  assert.equal(await w.account.connected(), false);
+  await assert.rejects(w.account.send(job(1)), /Not connected/);
+  assert.deepEqual([w.asked, w.granted], [[], null]);
+});
+
+test('connecting asks for exactly the services in use, and sends only an address and a title', async () => {
+  const w = world();
+  await w.account.connect();
+  assert.deepEqual(w.granted, { permissions: ['identity'], origins: ['http://127.0.0.1/*'] });
+  const q = w.page.searchParams;
+  assert.equal(q.get('code_challenge_method'), 'S256'); assert.equal(q.get('resource'), 'https://api.pathfinder.test'); assert.ok(q.get('state').length >= 32);
+  const one = job(1, { company: 'Secret Co', notes: 'private thought' });
+  await w.account.send(one);
+  assert.deepEqual(w.jobs, [{ url: one.url, title: one.title }]);
+  assert.ok((await w.account.sent()).has(one.id));
+});
+
+test('answers that do not belong to this sign-in are refused', async () => {
+  for (const back of [(u) => 'https://abc.chromiumapp.org/?code=good&state=other', (u) => `https://evil.example/?code=good&state=${u.searchParams.get('state')}`, (u) => `https://abc.chromiumapp.org/?state=${u.searchParams.get('state')}`,
+    (u) => `https://abc.chromiumapp.org/?code=good&state=${u.searchParams.get('state')}&iss=https%3A%2F%2Fevil.example`]) {
+    const w = world(); w.back = back;
+    await assert.rejects(w.account.connect(), AccountProblem, String(back));
+    assert.equal(await w.account.connected(), false);
+  }
+  await assert.rejects(world({ allow: false }).account.connect(), /not allowed/);
+  for (const change of [{ issuer: 'https://evil.example' }, { token_endpoint: 'https://evil.example/token' }, { authorization_endpoint: 'http://127.0.0.1:1/auth' }]) await assert.rejects(world({ change }).account.connect(), /not set up/);
+});
+
+test('ten jobs at once share one renewal', async () => {
+  const w = world();
+  await w.account.connect();
+  w.data['pathfinder.account'].until = 0;
+  await Promise.all([...Array(10)].map((_, i) => w.account.send(job(i + 1))));
+  assert.equal(w.n, 2); assert.equal(w.jobs.length, 10); assert.equal((await w.account.sent()).size, 10);
+});
+
+test('a refusal or an outage keeps the job here and says so', async () => {
+  const w = world();
+  await w.account.connect();
+  for (const [code, says] of [['not_in_plan', /does not include/], ['no_account', /Sign in to Pathfinder/], ['<img>', /still in your list/]]) {
+    w.answers.inbox = { status: 403, json: async () => ({ code }) };
+    await assert.rejects(w.account.send(job(1)), says);
+  }
+  w.down = true;
+  await assert.rejects(w.account.send(job(1)), /Couldn’t reach/);
+  assert.equal((await w.account.sent()).size, 0); assert.ok(await w.account.connected(), 'being offline does not disconnect');
+});
+
+test('a sign-in that ended elsewhere, and disconnecting', async () => {
+  const w = world();
+  await w.account.connect();
+  w.good = w.renew = 'changed';
+  await assert.rejects(w.account.send(job(1)), /Connect your account again/);
+  assert.equal(await w.account.connected(), false);
+  await w.account.connect(); w.down = true;
+  await w.account.disconnect();
+  assert.deepEqual([w.data, w.granted], [{}, null], 'also when offline');
+});
+
+test('only known kinds of addresses', () => {
+  assert.equal(serviceUrl(' https://calm-otter-12.authkit.app/ '), 'https://calm-otter-12.authkit.app');
+  for (const bad of ['https://evil.example', 'https://authkit.app.evil.example', 'http://x.authkit.app', 'https://u:p@x.authkit.app', 'http://127.0.0.1:8080/?a=1', 'http://10.0.0.1', 'javascript:1', '']) assert.throws(() => serviceUrl(bad), AccountProblem, bad);
 });

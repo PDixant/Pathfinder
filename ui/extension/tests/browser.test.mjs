@@ -174,13 +174,13 @@ test('it works with no connection, and never contacted anyone', async () => {
   const page = await open('/job/2');
   await context.setOffline(true);
   const popup = await click(page);
-  assert.equal(await popup.run((u) => fetch(u, { mode: 'no-cors' }).then(() => 'reached', () => 'blocked'), site), 'blocked');
   await popup.press('#save');
   await popup.saved();
   const p = await listPage(); await p.waitForSelector('.title');
   await context.setOffline(false);
-  // Online again, and to an address that answers: the extension's own rules still forbid every connection.
-  assert.equal(await p.evaluate((u) => fetch(u, { mode: 'no-cors' }).then(() => 'reached', () => 'blocked'), site), 'blocked');
+  // Online again: the extension's own rules forbid every address except this computer's and the sign-in service's.
+  for (const u of [site.replace('127.0.0.1', 'localhost'), 'https://example.com/', 'https://authkit.app/']) assert.equal(await p.evaluate((x) => fetch(x, { mode: 'no-cors' }).then(() => 'reached', () => 'blocked'), u), 'blocked', u);
+  assert.equal(await p.textContent('#count'), '1 job, kept in this browser only');
   assert.deepEqual(outside, []);
   await page.close(); await p.close();
 });

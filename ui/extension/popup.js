@@ -2,13 +2,15 @@
 // Nothing is read from inside the page, and nothing is saved until "Save job" is pressed.
 import { BadInput, addJob, changeJob, cleanText, cleanUrl, findSame, makeJob, LIMITS } from './lib/jobs.js';
 import { createStore, NewerData } from './lib/store.js';
+import { AccountProblem, createAccount } from './lib/account.js';
 
 const $ = (id) => document.getElementById(id);
 const store = createStore();
+const account = createAccount();
 let existing = null;
 
 const say = (text, kind = '') => { $('status').textContent = text; $('status').dataset.kind = kind; };
-const explain = (error) => say(error instanceof BadInput || error instanceof NewerData ? error.message : 'That did not work. Nothing was changed.', 'problem');
+const explain = (error) => say([BadInput, NewerData, AccountProblem].some((kind) => error instanceof kind) ? error.message : 'That did not work. Nothing was changed.', 'problem');
 
 async function start() {
   const jobs = await store.list();
@@ -45,7 +47,11 @@ $('form').addEventListener('submit', async (event) => {
     $('heading').textContent = 'Saved';
     $('save').textContent = 'Save changes';
     $('open-list').textContent = `See saved jobs (${jobs.length})`;
-    say('It is in your list, in this browser only.', 'done');
+    if (await account.connected()) {  // the list here comes first, so nothing is lost if this fails
+      say('It is in your list. Sending it to your account…');
+      await account.send(existing = jobs.find((other) => other.id === existing.id));
+      say('It is in your list, and waiting for Pathfinder on your computer.', 'done');
+    } else say('It is in your list, in this browser only.', 'done');
   } catch (error) { explain(error); }
   $('save').disabled = false;
 });

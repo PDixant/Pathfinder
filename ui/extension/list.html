@@ -21,6 +21,19 @@
       <h2>No saved jobs yet</h2>
       <p>Open a job page, then press the Pathfinder button beside the address bar.</p>
     </section>
+    <section id="account">
+      <h2>Send jobs to Pathfinder on your computer</h2>
+      <p id="account-about">Optional. If you have a Pathfinder account, jobs you save can wait there until Pathfinder on your computer picks them up. The account gets each job's title and address. Companies and notes you type stay here.</p>
+      <button id="connect">Connect my account</button>
+      <button id="send-all" hidden>Send jobs</button>
+      <button id="disconnect" hidden>Disconnect</button>
+      <details id="service">
+        <summary>Test settings</summary>
+        <label>Account service<input id="service-api" spellcheck="false"></label>
+        <label>Sign-in service<input id="service-issuer" spellcheck="false"></label>
+        <label>Client ID<input id="service-client" spellcheck="false"></label>
+      </details>
+    </section>
     <section id="export" hidden>
       <h2>Take your list with you</h2>
       <p>Saves a file on this computer. Removing the extension deletes this list, so export it first.</p>

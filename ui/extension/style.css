@@ -37,6 +37,6 @@ a { color: var(--paint); text-underline-offset: 3px; }
 .title { font-size: 17px; overflow-wrap: anywhere; } .notes { margin-top: 6px; white-space: pre-wrap; }
 .actions { display: flex; gap: 8px; align-items: start; }
 .editor { grid-column: 1 / -1; } .editor > div { display: flex; gap: 8px; margin-top: 14px; }
-#empty, #export { margin-top: 40px; } #empty p, #export p { margin-top: 6px; max-width: 56ch; }
+#empty, #export, #account { margin-top: 40px; } #account button { margin: 14px 8px 0 0; } #account details { margin-top: 18px; font-size: 13px; } #empty p, #export p, #account p { margin-top: 6px; max-width: 56ch; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 15px; margin: 14px 0; }
 @media (max-width: 480px) { #jobs li { grid-template-columns: 1fr; } }
