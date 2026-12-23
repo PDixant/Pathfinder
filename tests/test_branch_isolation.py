@@ -422,31 +422,40 @@ def test_actions_are_pinned():
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", use), (path.name, use)
 
 
-@pytest.mark.parametrize("kind", ["git", "zip"])
+@pytest.mark.parametrize("kind", ["git", "download"])
 def test_an_update_check_never_offers_the_beta(tmp_path, monkeypatch, kind):
-    """Copies that people have today follow main. A prod-beta far ahead of it is not offered to them."""
+    """A prod-beta far ahead of main is not offered to the copies that people have, whether they follow main or its releases."""
     monkeypatch.syspath_prepend(str(ROOT))
     from jobwatcher import updates
     assert "JOBWATCHER_UPDATE_BRANCH" in os.environ or updates.BRANCH == "main"
     world, mine = World(tmp_path, monkeypatch), tmp_path / "mine"
-    subprocess.run(["git", "clone", "-q", str(world.hub), str(mine)], check=True, capture_output=True)
-    beta = world.commit("prod-beta", {"beta_only.py": "beta\n"})
-    monkeypatch.setattr(updates, "ROOT", mine)
-    monkeypatch.setattr(updates, "BRANCH", "main")
-    if kind == "git":
-        monkeypatch.setattr(updates, "_official_origin", lambda url: url == str(world.hub))
-        info = updates._check_git()
-        assert info["newer"] is False and info["target"] is None
-        main = world.commit("main", {"shared.py": "2\n"})
-        assert updates._check_git()["target"] == main
-    else:
-        main, asked = world.head("main"), []
+    asked = []
 
-        def github(path, **kw):
-            asked.append(path)
-            return {"sha": main, "commit": {"tree": {"sha": "a" * 40}, "committer": {"date": "2026-12-22T00:00:00Z"}}}
-        monkeypatch.setattr(updates, "_github", github)
-        monkeypatch.setattr(updates, "_local_version", lambda: {"commit": main})
-        info = updates._check_download()
-        assert info["newer"] is False and asked == [f"repos/{updates.REPO}/commits/main"]
-    assert beta[:7] not in json.dumps(info)
+    def github(path, **kw):
+        asked.append(path)
+        if path.endswith("/releases/latest"):
+            return {"tag_name": "v9.0.0"}
+        if "/compare/" in path:
+            return {"status": "ahead", "ahead_by": 1, "commits": []}
+        sha = world.head("main")
+        return {"sha": sha, "commit": {"tree": {"sha": "a" * 40}, "committer": {"date": "2026-12-22T00:00:00Z"}}}
+
+    def release():  # what is on main now is the newest release
+        git(world.dev, "tag", "-f", "v9.0.0", world.head("main")), git(world.dev, "push", "-qf", "origin", "v9.0.0")
+    if kind == "git":
+        subprocess.run(["git", "clone", "-q", str(world.hub), str(mine)], check=True, capture_output=True)
+        monkeypatch.setattr(updates, "_official_origin", lambda url: url == str(world.hub))
+    else:
+        mine.mkdir()
+        (mine / ".jobwatcher-version").write_text(json.dumps({"commit": world.head("main")}))
+    monkeypatch.setattr(updates, "ROOT", mine)
+    monkeypatch.setattr(updates, "_github", github)
+    release()
+    beta = world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    info = updates.check("1.0.0", force=True)
+    assert updates.kind() == kind and info["problem"] is None and info["newer"] is False
+    main = world.commit("main", {"shared.py": "2\n"})
+    release()
+    info = updates.check("1.0.0", force=True)
+    assert info["can_update"] and info["target"] == main
+    assert beta[:7] not in json.dumps(info) and not [path for path in asked if "beta" in path]
