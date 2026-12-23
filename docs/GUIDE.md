@@ -153,7 +153,7 @@ Want it checking after you close the window? Turn on **Keep running after closin
 
 ## Updates
 
-When a new version is on GitHub, **New version ready** appears at the top right of the app, with what changed. **Update now** downloads it, installs anything new it needs, and reopens Pathfinder on it. **Settings → Updates** shows your version and has **Check for updates**.
+When a new version is released on GitHub, **New version ready** appears at the top right of the app, with what changed. **Update now** downloads it, installs anything new it needs, and reopens Pathfinder on it. **Settings → Updates** shows your version and has **Check for updates**.
 
 After an update, Pathfinder opens with a short note on what's new. Versions are numbered, and each one is also a [release on GitHub](https://github.com/PDixant/Pathfinder/releases).
 

@@ -1,12 +1,16 @@
 """Keeping Pathfinder up to date: the app tells you when there's a newer version on GitHub, and its
 Update button installs it and restarts.
 
+Only a published release is a new version: never a draft, a prerelease, or work on the main branch that hasn't
+been released. A copy that is already newer than the latest release waits for the next one, and is never taken
+back. (JOBWATCHER_UPDATE_BRANCH makes a copy follow a branch instead, for testing.)
+
 How a copy updates depends on how it was set up:
-  git        a clone of the repository: every new commit on GitHub is a new version, and updating is
-             a fast-forward to the reviewed commit from the configured Pathfinder repository.
-  download   a folder from GitHub's "Download ZIP": the latest commit on GitHub is compared with the
-             one this folder has, and updating downloads that commit and copies its files over Job
-             Watcher's own. Your files (settings, company list, data, keys) are never in a download.
+  git        a clone of the repository: updating is a fast-forward to the release's commit, which has to be
+             on the main branch of the configured Pathfinder repository.
+  download   a folder from GitHub's "Download ZIP": the release's commit is compared with the one this
+             folder has, and updating downloads that commit and copies its files over Pathfinder's own.
+             Your files (settings, company list, data, keys) are never in a download.
   installed  Windows release notifications only until the native update path is verified.
   portable   Windows release notifications; replacement is manual when verified assets are available.
 When an update changes the packages Pathfinder needs, they're installed as the app starts again.
@@ -39,7 +43,11 @@ def _update_repo(value):
 REPO = _update_repo(os.environ.get("JOBWATCHER_UPDATE_REPO", ""))
 if REPO != OFFICIAL_REPO:
     log.warning("Updates come from %s instead of %s (JOBWATCHER_UPDATE_REPO is set).", REPO, OFFICIAL_REPO)
-BRANCH = os.environ.get("JOBWATCHER_UPDATE_BRANCH", "main")
+FOLLOW = os.environ.get("JOBWATCHER_UPDATE_BRANCH", "").strip()  # a branch to follow instead of releases
+BRANCH = FOLLOW or "main"  # the branch a clone tracks, and that a release has to be on
+if FOLLOW:
+    log.warning("Updates come from the %s branch, not from releases (JOBWATCHER_UPDATE_BRANCH is set).", FOLLOW)
+RELEASE_REF = "refs/jobwatcher/release"  # where a clone keeps the release it fetched, apart from your own tags
 ROOT = SOURCE_DIR  # the Pathfinder folder being updated
 CHECK_EVERY = dt.timedelta(hours=3)
 SHARED_FILES = ("config.toml", "companies.csv")  # yours are copies of these, so they can be put back
@@ -60,7 +68,7 @@ def version_file():
 
 
 def cache_path():
-    key = hashlib.sha256(os.fsencode(ROOT.resolve()) + b"\0" + f"{REPO}/{BRANCH}".encode()).hexdigest()[:20]
+    key = hashlib.sha256(os.fsencode(ROOT.resolve()) + b"\0" + f"{REPO}/{FOLLOW or 'releases'}".encode()).hexdigest()[:20]
     return BASE / ".app_window" / f"update-{key}.json"
 
 
@@ -152,6 +160,33 @@ def changelog_at(ref):
 
 
 # ----------------------------------------------------------------- checking
+def _release():
+    """The latest published release: its tag, and the commit GitHub has for that tag. GitHub leaves drafts and
+    prereleases out of releases/latest; they're refused here as well."""
+    body = _github(f"repos/{REPO}/releases/latest", required=True)
+    tag = body.get("tag_name")
+    if not isinstance(tag, str) or not TAG.fullmatch(tag) or body.get("draft") or body.get("prerelease"):
+        raise UpdateProblem("GitHub didn't return a stable release tagged vMAJOR.MINOR.PATCH.")
+    return tag, _source(f"tags/{tag}")
+
+
+def _source(ref):
+    """The commit that GitHub has for this branch, tag or commit."""
+    commit = _github(f"repos/{REPO}/commits/{ref}", required=True)
+    tree = ((commit.get("commit") or {}).get("tree") or {}).get("sha")
+    if any(not isinstance(x, str) or not SHA.fullmatch(x) for x in (commit.get("sha"), tree)):
+        raise UpdateProblem("GitHub didn't supply a valid source revision.")
+    return commit
+
+
+def _still_latest(reviewed):
+    """Nothing is installed from a release that was withdrawn or replaced after you saw it."""
+    if not FOLLOW:
+        tag, commit = _release()
+        if (tag, commit["sha"]) != (reviewed.get("release"), reviewed["target"]):
+            raise UpdateProblem("The latest release changed since you reviewed it. Check again before applying.")
+
+
 def _official_origin(url):
     names = (REPO, *FORMER_REPOS) if REPO == OFFICIAL_REPO else (REPO,)
     allowed = [start + name for name in names
@@ -176,32 +211,50 @@ def _git_upstream():
     return upstream, source
 
 
-def _fetch(upstream):
+def _precedes(older, newer):
+    """Whether one commit is in the other's history. A clone made with --depth lacks the history, so GitHub is asked."""
+    if git("merge-base", "--is-ancestor", older, newer).returncode == 0:
+        return True
+    if _out(git("rev-parse", "--is-shallow-repository")) != "true":
+        return False
+    return _github(f"repos/{REPO}/compare/{older}...{newer}", required=True).get("status") in ("ahead", "identical")
+
+
+def _fetch(upstream, tag=None):
+    """Bring the tracked branch, and this release, up to date here. Returns the commit to update to."""
     ref, source = upstream
-    fetched = git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", source,
-                  f"+refs/heads/{BRANCH}:{ref}")
+    wanted = [f"+refs/heads/{BRANCH}:{ref}", *([f"+refs/tags/{tag}:{RELEASE_REF}"] if tag else [])]
+    fetched = git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", source, *wanted)
     if fetched.returncode:
         raise UpdateProblem("Git couldn't download the Pathfinder update. Check your connection and try again.")
-    latest = _out(git("rev-parse", "--verify", f"{ref}^{{commit}}"))
+    latest = _out(git("rev-parse", "--verify", f"{RELEASE_REF if tag else ref}^{{commit}}"))
     if not SHA.fullmatch(latest):
         raise UpdateProblem("Git didn't return a valid update revision.")
+    if tag and not _precedes(latest, _out(git("rev-parse", "--verify", f"{ref}^{{commit}}"))):
+        raise UpdateProblem(f"Release {tag} isn't on Pathfinder's {BRANCH} branch, so it can't be installed.")
     return latest
 
 
-def _check_git():
+def _check_git(current):
     head = _out(git("rev-parse", "HEAD"))
     date = _out(git("log", "-1", "--format=%cI"))
-    latest = _fetch(_git_upstream())
+    upstream = _git_upstream()
+    tag, commit = (None, None) if FOLLOW else _release()
+    latest = _fetch(upstream, tag)
+    if tag and latest != commit["sha"]:
+        raise UpdateProblem(f"Git and GitHub don't agree on what release {tag} is. Try again later.")
     behind = int(_out(git("rev-list", "--count", f"{head}..{latest}")) or 0)
     ahead = int(_out(git("rev-list", "--count", f"{latest}..{head}")) or 0)
-    log_ = _out(git("log", "--format=%H%x1f%cI%x1f%s", "-n", "30", f"{head}..{latest}"))
+    if tag and (_version(tag) < _version(current) or (behind and ahead and _precedes(latest, head))):
+        behind = 0  # this copy is already newer than the release: wait for the next one
+    log_ = _out(git("log", "--format=%H%x1f%cI%x1f%s", "-n", "30", f"{head}..{latest}")) if behind else ""
     changes = [_change(*line.split("\x1f", 2)) for line in log_.splitlines() if line.count("\x1f") == 2]
     problem = None
     if behind and ahead:
         problem = ("This folder and GitHub each have new commits. Use Git to reconcile the branches "
                    "before updating, then check again.")
-    return {"commit": head[:7], "date": date, "latest": latest[:7], "newer": behind > 0, "behind": behind,
-            "target": latest if behind and not ahead else None, "base_commit": head,
+    return {"commit": head[:7], "date": date, "latest": tag or latest[:7], "newer": behind > 0, "behind": behind,
+            "target": latest if behind and not ahead else None, "base_commit": head, "release": tag,
             "changelog": git("show", f"{latest}:CHANGELOG.md").stdout if behind else "",
             "changes": changes, "can_update": behind > 0 and not ahead, "problem": problem,
             "url": f"https://github.com/{REPO}/compare/{head[:12]}...{latest[:12]}" if behind and not ahead else None}
@@ -214,21 +267,22 @@ def _newest_code_time():
     return dt.datetime.fromtimestamp(max(times), dt.timezone.utc) if times else None
 
 
-def _check_download():
+def _check_download(current):
     mine = _local_version()
-    latest = _github(f"repos/{REPO}/commits/{BRANCH}", required=True)
-    sha, info = latest.get("sha"), latest.get("commit") or {}
-    tree = (info.get("tree") or {}).get("sha")
-    if not isinstance(sha, str) or not SHA.fullmatch(sha) or not isinstance(tree, str) or not SHA.fullmatch(tree):
-        raise UpdateProblem("GitHub didn't supply a valid source revision.")
+    tag, latest = (None, _source(BRANCH)) if FOLLOW else _release()
+    sha, info = latest["sha"], latest["commit"]
     when = (info.get("committer") or {}).get("date")
-    out = {"commit": (mine.get("commit") or "")[:7] or None, "date": mine.get("date"), "latest": sha[:7],
-           "target": sha, "base_commit": mine.get("commit"), "tree": tree, "target_date": when,
-           "url": f"https://github.com/{REPO}/commits/{BRANCH}"}
+    out = {"commit": (mine.get("commit") or "")[:7] or None, "date": mine.get("date"), "latest": tag or sha[:7],
+           "target": sha, "base_commit": mine.get("commit"), "tree": info["tree"]["sha"], "target_date": when, "release": tag,
+           "url": f"https://github.com/{REPO}/releases/tag/{tag}" if tag else f"https://github.com/{REPO}/commits/{BRANCH}"}
+    if tag and _version(tag) < _version(current):  # this copy has a version that isn't released yet
+        return {**out, "newer": False, "behind": 0, "changes": []}
     if mine.get("commit"):
         if mine["commit"] == sha:
             return {**out, "newer": False, "behind": 0, "changes": []}
         compare = _github(f"repos/{REPO}/compare/{mine['commit']}...{sha}", required=True)
+        if tag and compare.get("status") == "behind":  # already newer than the release: wait for the next one
+            return {**out, "newer": False, "behind": 0, "changes": []}
         if compare.get("status") != "ahead":
             return {**out, "newer": False, "can_update": False,
                     "problem": "Couldn't verify that GitHub's source is newer than this folder."}
@@ -294,7 +348,7 @@ def _check(current, force):
             fresh = False
     if force or not fresh:
         try:
-            found = (_check_git() if how == "git" else _check_download() if how == "download"
+            found = (_check_git(current) if how == "git" else _check_download(current) if how == "download"
                      else _check_release(current, how))
         except UpdateProblem as exc:
             found = {"newer": False, "problem": str(exc)}
@@ -352,7 +406,7 @@ class ReviewedUpdate:
 
 
 def _identity(info):
-    return tuple(info.get(key) for key in ("kind", "target", "base_commit", "tree"))
+    return tuple(info.get(key) for key in ("kind", "target", "base_commit", "tree", "release"))
 
 
 # ----------------------------------------------------------------- updating
@@ -491,7 +545,8 @@ def _apply_git(reviewed, save_changes, step, before_install):
     if old != reviewed.get("base_commit") or old == target or not SHA.fullmatch(target):
         raise UpdateProblem("This checkout changed since you reviewed the update. Check it again.")
     step("Downloading the new version from GitHub")
-    if _fetch(upstream) != target:
+    _still_latest(reviewed)
+    if _fetch(upstream, reviewed.get("release")) != target:
         raise UpdateProblem("GitHub's revision changed since you reviewed it. Check again before applying.")
     if git("merge-base", "--is-ancestor", old, target).returncode:
         raise UpdateProblem("This checkout can't fast-forward to the reviewed update. Update it with Git.")
@@ -647,6 +702,7 @@ def _apply_download(reviewed, step, before_install):
     old, sha, tree = previous.get("commit"), reviewed["target"], reviewed["tree"]
     if (old != reviewed.get("base_commit") or old == sha or not SHA.fullmatch(sha) or not SHA.fullmatch(tree)):
         raise UpdateProblem("This folder changed since you reviewed the update. Check it again.")
+    _still_latest(reviewed)
     # Query the immutable commit, not the current branch tip, and verify its recorded tree.
     commit = _github(f"repos/{REPO}/commits/{sha}") or {}
     if commit.get("sha") != sha or ((commit.get("commit") or {}).get("tree") or {}).get("sha") != tree:
