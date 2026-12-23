@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 
+from ..channel import APP_NAME
 from . import TrayMenu, icon_path
 
 _WINFORMS = None
@@ -146,7 +147,7 @@ class WindowsTray:
 
         def show():
             if self.icon is not None:
-                self.icon.ShowBalloonTip(5000, title or "Pathfinder", message or title or " ", Forms.ToolTipIcon.Info)
+                self.icon.ShowBalloonTip(5000, title or APP_NAME, message or title or " ", Forms.ToolTipIcon.Info)
         return self.run_on_tray(show)
 
     def stop(self):

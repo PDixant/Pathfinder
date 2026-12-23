@@ -13,6 +13,8 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent
+if '\nCHANNEL = "beta"\n' in (ROOT / "jobwatcher" / "channel.py").read_text(encoding="utf-8"):
+    raise SystemExit("Pathfinder Beta has no Windows build yet: it would carry Pathfinder's own name and app ID.")
 ICON = str(ROOT / "jobwatcher" / "assets" / ("icon.ico" if sys.platform == "win32" else "icon.png"))
 
 datas = [

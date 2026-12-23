@@ -6,6 +6,7 @@
 ;
 ; Updating from inside the app runs this installer with /SILENT once its SHA-256 matches the release's
 ; SHA256SUMS.txt; it closes Pathfinder, installs the new version and opens it again.
+#error Pathfinder Beta has no installer yet. This one would replace the Pathfinder people already have.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif

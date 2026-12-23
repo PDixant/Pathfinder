@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PATHFINDER_TEST_AS_STABLE: "1"  # prod-beta only: see jobwatcher/channel.py. tests/test_beta_identity.py tests the beta.
+
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
