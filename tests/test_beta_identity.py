@@ -80,6 +80,52 @@ def test_the_test_switch_does_nothing_with_a_real_folder(person):
     assert ask(code, person, **off, JOBWATCHER_HOME=folder) == "beta"
 
 
+def copy_of_the_app(folder):
+    (folder / "jobwatcher").mkdir(parents=True)
+    (folder / "jobwatcher" / "channel.py").write_bytes((ROOT / "jobwatcher" / "channel.py").read_bytes())
+    return folder
+
+
+def who(folder, env):
+    code = f"""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("channel", {str(folder / "jobwatcher" / "channel.py")!r})
+        channel = importlib.util.module_from_spec(spec); spec.loader.exec_module(channel)
+        print(json.dumps([channel.CHANNEL, channel.UPDATES, channel.DATA_IN_SOURCE]))"""
+    return ask(code, {k: v for k, v in env.items() if k != "PYTHONPATH"})
+
+
+def test_a_copy_of_the_normal_app_never_turns_into_the_beta(person, tmp_path):
+    """v1.10.0 follows main. If this code got there too early, those people keep their jobs, and still get the next update."""
+    git = lambda folder, *args: subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)  # noqa: E731
+    assert who(copy_of_the_app(tmp_path / "plain"), person)[0] == "beta"
+
+    download = copy_of_the_app(tmp_path / "download")
+    (download / ".jobwatcher-version").write_text("{}")
+    assert who(download, person) == ["stable", True, True]
+
+    hub, clone = tmp_path / "hub.git", tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(hub)], check=True)
+    subprocess.run(["git", "clone", "-q", str(hub), str(clone)], check=True, capture_output=True)
+    copy_of_the_app(clone)
+    git(clone, "checkout", "-q", "-B", "main"), git(clone, "add", "."), git(clone, "commit", "-qm", "x"), git(clone, "push", "-qu", "origin", "main")
+    assert who(clone, person) == ["stable", True, True]
+    git(clone, "checkout", "-q", "-b", "mine", "--track", "origin/main")
+    assert who(clone, person)[0] == "stable", "any branch that follows main updates itself from it"
+    git(clone, "push", "-q", "origin", "main:prod-beta"), git(clone, "fetch", "-q"), git(clone, "checkout", "-q", "-b", "prod-beta", "--track", "origin/prod-beta")
+    assert who(clone, person)[0] == "beta"
+    git(clone, "checkout", "-q", "-b", "commercial/x", "--no-track")
+    assert who(clone, person)[0] == "beta"
+    git(clone, "worktree", "add", "-q", str(tmp_path / "beside"), "main"), git(clone, "worktree", "add", "-q", str(tmp_path / "beta"), "prod-beta", "--force")
+    assert who(tmp_path / "beside", person)[0] == "stable" and who(tmp_path / "beta", person)[0] == "beta"
+
+
+@pytest.mark.skipif("main" not in (os.environ.get("GITHUB_BASE_REF"), os.environ.get("GITHUB_REF_NAME")), reason="only for main")
+def test_main_is_never_called_the_beta():
+    """A fresh download has nothing that says which app it is, so main itself has to say so."""
+    assert '\nCHANNEL = "stable"\n' in (ROOT / "jobwatcher" / "channel.py").read_text(encoding="utf-8")
+
+
 def test_updates_are_off_and_never_ask_github(person):
     got = ask("""
         import logging, requests
