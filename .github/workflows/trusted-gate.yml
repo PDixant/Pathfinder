@@ -1,0 +1,29 @@
+# Sets the `trusted-gate` status after the tests finish. GitHub always takes this file and its script from main, so a pull request
+# cannot change its own judge. It never runs code from the pull request. See .github/scripts/trusted_gate.py
+name: trusted gate
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  judge:
+    if: github.event.workflow_run.event != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Judge the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/trusted_gate.py
