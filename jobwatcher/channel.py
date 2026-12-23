@@ -6,6 +6,7 @@ This file exists only on prod-beta. Standard library only: the installer and job
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -22,7 +23,33 @@ def _tested_as_stable():
     return os.environ.get("GITHUB_ACTIONS") == "true" or bool(home and temporary in Path(home).resolve().parents)
 
 
-if _tested_as_stable():
+def _is_the_normal_app(root):
+    """Whether this folder is a copy of Pathfinder that people already use, which got this code through an update. That must
+    not happen before the beta is ready. If it does, the copy stays Pathfinder: same name, same jobs, and it still gets the
+    update that puts things right. As the beta it would open with an empty folder and never update again.
+
+    A downloaded copy has the updater's version file. A clone that updates itself is on a branch that follows origin/main."""
+    if (root / ".jobwatcher-version").exists():
+        return True
+    try:
+        git = root / ".git"
+        if git.is_file():  # a worktree
+            git = (root / git.read_text(encoding="utf-8").removeprefix("gitdir:").strip()).resolve()
+        branch = re.fullmatch(r"ref: refs/heads/(.+)", (git / "HEAD").read_text(encoding="utf-8").strip())
+        shared = git / "commondir"
+        config = (git / shared.read_text(encoding="utf-8").strip() if shared.exists() else git) / "config"
+        lines = config.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return False
+    section, wanted = "", f'[branch "{branch[1]}"]' if branch else None
+    for line in map(str.strip, lines):
+        section = line if line.startswith("[") else section
+        if section == wanted and re.fullmatch(r"merge\s*=\s*refs/heads/main", line):
+            return True
+    return False
+
+
+if _tested_as_stable() or _is_the_normal_app(Path(__file__).resolve().parent.parent):
     CHANNEL = "stable"
 # stable: exactly what every copy uses today (several still carry the app's first name, Job Watcher).
 _CHANNELS = {
