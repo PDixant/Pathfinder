@@ -2,9 +2,12 @@
 import json
 
 import pytest
-from test_updates import _git, _publish, _tag, fake_github, github, github_zip, zip_update  # noqa: F401  (github is a fixture)
+import test_updates
+from test_updates import _git, _publish, _tag, zip_update
 
 from jobwatcher import updates
+
+github = test_updates.github  # the fixture
 
 
 def app(folder):
