@@ -18,6 +18,33 @@ def apply_current(**kwargs):
     return updates.apply(reviewed=updates.check("0.6.0", force=True), **kwargs)
 
 
+def release(monkeypatch, hub):
+    """GitHub's API for the releases of this repository: its newest tag, unless a test says otherwise."""
+    state = {"tag": None}
+
+    def answer(path, *, required=False):
+        tag = state["tag"] or sp.run(["git", "-C", str(hub), "tag", "--sort=-v:refname"], capture_output=True, text=True).stdout.split("\n")[0]
+        if path.endswith("/releases/latest"):
+            return {"tag_name": tag, "draft": False, "prerelease": False, **state.get("extra", {})}
+        if "/commits/tags/" in path:
+            sha = state.get("sha") or _git(hub, "rev-parse", path.rsplit("/", 1)[1] + "^{commit}")
+            return {"sha": sha, "commit": {"tree": {"sha": _git(hub, "rev-parse", sha + "^{tree}")}}}
+        if "/compare/" in path:
+            a, b = path.rsplit("/", 1)[1].split("...")
+            ahead, behind = (int(_git(hub, "rev-list", "--count", r)) for r in (f"{a}..{b}", f"{b}..{a}"))
+            return {"status": "diverged" if ahead and behind else "ahead" if ahead else "behind" if behind else "identical"}
+        return None
+    monkeypatch.setattr(updates, "_github", answer)
+    return state
+
+
+def _tag(maintainer, name=None):
+    """Publish what the maintainer has now as the next release."""
+    n = len(_git(maintainer, "tag").split())
+    _git(maintainer, "tag", "-a", name or f"v1.0.{n}", "-m", "release")
+    _git(maintainer, "push", "-q", "origin", "--tags")
+
+
 def _git(folder, *args):
     return sp.run(["git", "-C", str(folder), *args], check=True, capture_output=True, text=True).stdout.strip()
 
@@ -40,6 +67,8 @@ def github(tmp_path, monkeypatch):
     _git(maintainer, "add", ".")
     _git(maintainer, "commit", "-qm", "First version")
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
+    _tag(maintainer)
+    release(monkeypatch, remote)
     sp.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
     monkeypatch.setattr(updates, "ROOT", mine)
     monkeypatch.setattr(updates, "make_my_copies", lambda: [])
@@ -57,6 +86,7 @@ def test_a_clone_sees_and_installs_new_versions(github):
     (maintainer / "pyproject.toml").write_text("deps = 2\n")
     _git(maintainer, "commit", "-qam", "Years of experience filter")
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
+    _tag(maintainer)
     assert updates.check("0.6.0")["newer"] is False  # checked a moment ago: GitHub isn't asked again
     u = updates.check("0.6.0", force=True)
     assert u["newer"] and u["behind"] == 1 and u["can_update"]
@@ -79,6 +109,7 @@ def _publish(maintainer, **files):
     _git(maintainer, "add", ".")
     _git(maintainer, "commit", "-qm", "New")
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
+    _tag(maintainer)
 
 
 def test_manual_pull_invalidates_cached_update_at_same_version(github):
@@ -231,7 +262,8 @@ def zip_update(monkeypatch, sha, files, *, contents=None, zipped=None, matching=
         entries.append({"path": path, "type": "blob", "mode": "100644", "sha": blob, "size": len(data)})
     fake_github(monkeypatch, {
         f"/commits/{sha}": commit if matching else {"sha": "b" * 40},
-        "/commits/main": commit if branch_latest else {},
+        "/releases/latest": {"tag_name": "v9.0.0"},
+        "/commits/tags/v9.0.0": commit if branch_latest else {},
         "/compare/": {"status": "ahead", "ahead_by": 1, "commits": []},
         f"/trees/{tree}": {"sha": tree, "truncated": False, "tree": entries, **(metadata or {})},
         "codeload": zipped if zipped is not None else github_zip(sha, files if contents is None else contents),
@@ -455,6 +487,7 @@ def test_an_update_says_whats_new_not_what_was_merged(github):
     _git(maintainer, "checkout", "-q", "-")
     _git(maintainer, "merge", "-q", "--no-ff", "maps", "-m", "Merge pull request #12 from x/maps")
     _git(maintainer, "push", "-q", "origin", "HEAD:main")
+    _tag(maintainer)
     u = updates.check("1.0.0", force=True)
     assert u["newer"] and u["version"] == "1.10.0" and [r["version"] for r in u["news"]] == ["1.10.0", "1.9.0"]
     assert [c["message"] for c in u["changes"]] == ["Maps"] and "changelog" not in u
