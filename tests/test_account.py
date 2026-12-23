@@ -363,13 +363,13 @@ def test_the_routes_for_reminders(web, app):
 
 def test_bringing_in_saved_jobs(web, app):
     c, jobs = app
-    web.answers["GET", "/v1/inbox"] = (200, {"saved": saved("https://www.jobs.example.com/1/?utm_source=x", "https://acme.example/jobs?reference=7", "https://acme.example/jobs?reference=8")}, {})
-    assert c.get("/api/account/saved").json() == {"count": 3}
-    assert c.post("/api/account/saved/collect").json() == {"added": 2, "known": 1}, "the first is k1 by another link"
+    web.answers["GET", "/v1/inbox"] = (200, {"saved": saved("https://www.jobs.example.com/1/?utm_source=x", "https://acme.example/jobs?reference=7", "https://acme.example/jobs?reference=8", "https://b.example/#/job/1", "https://b.example/#/job/2", "https://b.example/#apply")}, {})
+    assert c.get("/api/account/saved").json() == {"count": 6}
+    assert c.post("/api/account/saved/collect").json() == {"added": 5, "known": 1}, "the first is k1 by another link"
     new = [j for k, j in jobs().items() if k.startswith("browser:")]
-    assert {j["url"] for j in new} == {"https://acme.example/jobs?reference=7", "https://acme.example/jobs?reference=8"} and {j["status"] for j in new} == {"Interested"}
+    assert {j["url"] for j in new} == {"https://acme.example/jobs?reference=7", "https://acme.example/jobs?reference=8", "https://b.example/#/job/1", "https://b.example/#/job/2", "https://b.example/#apply"} and {j["status"] for j in new} == {"Interested"}
     assert jobs()["k1"]["notes"] == "private", "what was here is not touched"
-    assert c.post("/api/account/saved/collect").json() == {"added": 0, "known": 3}, "the account forgot to remove them: still no doubles"
+    assert c.post("/api/account/saved/collect").json() == {"added": 0, "known": 6}, "the account forgot to remove them: still no doubles"
 
 
 def test_redirects_are_not_followed(web):

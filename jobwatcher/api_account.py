@@ -143,4 +143,4 @@ def plain_address(url):
     """The same posting from two links counts as one: without the fragment, a final slash, and the parts that only track a click."""
     u = urlsplit(str(url or ""))
     query = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_") and k.lower() not in CLICKS)
-    return f"{(u.hostname or '').removeprefix('www.')}{u.path.rstrip('/')}?{urlencode(query)}"
+    return f"{(u.hostname or '').removeprefix('www.')}{u.path.rstrip('/')}?{urlencode(query)}{'#' + u.fragment if u.fragment[:1] in ('/', '!') else ''}"  # some sites keep the job after "#/"
