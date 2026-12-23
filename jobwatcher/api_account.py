@@ -1,12 +1,15 @@
 """Routes for the optional account (jobwatcher/account.py). Tokens never reach the window: it only learns what to show."""
 from __future__ import annotations
 
-import zlib
+import uuid
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import Body, HTTPException
 
 from . import account as accounts
-from .server import postings_db
+from .base import *  # noqa: F401,F403
+from .filters import level_for
+from .tracked import add_job
 
 
 def register(app, ctx):
@@ -72,17 +75,72 @@ def register(app, ctx):
         changed()
         return {"ok": True}
 
-    @app.post("/api/account/summary")
-    def summary(body: dict = Body(...)):
-        """A short summary of one saved posting. Only that posting's text is sent, and only when you ask."""
-        db = postings_db(ctx.config_or_fail())
-        row = None
-        if db is not None:
-            try:
-                row = db.execute("SELECT text FROM postings WHERE key=?", (str(body.get("key") or ""),)).fetchone()
-            finally:
-                db.close()
-        if not row or row["text"] is None:
-            raise HTTPException(404, "This posting has no saved description.")
-        text = zlib.decompress(row["text"]).decode("utf-8")
-        return {"summary": str(do(lambda: me.summarize(text)).get("summary") or "")}
+    @app.post("/api/account/start-again")
+    def start_again():
+        do(lambda: me.register(again=True))
+        changed()
+        return {"ok": True}
+
+    # ------------------------------------------------------------ reminders
+    def tracked(body):
+        job = ctx.files.jobs(ctx.config_or_fail()).get(str(body.get("key") or ""))
+        if not job:
+            raise HTTPException(404, "That job is not in your tracker.")
+        return job
+
+    def identity(value):
+        try:
+            return str(uuid.UUID(str(value)))
+        except ValueError:
+            raise HTTPException(400, "Send the reminder's id.") from None
+
+    @app.get("/api/account/reminders")
+    def reminders():
+        return {"reminders": do(me.reminders)}
+
+    @app.post("/api/account/reminders")
+    def remind(body: dict = Body(...)):
+        """A new reminder, or a new time for one when `version` is sent."""
+        version = body.get("version")
+        if version is not None and type(version) is not int:
+            raise HTTPException(400, "Send the version you were looking at.")
+        return do(lambda: me.remind(identity(body.get("id")), tracked(body), str(body.get("at") or "")[:16], str(body.get("zone") or "")[:64], version))
+
+    @app.post("/api/account/reminders/cancel")
+    def cancel_reminder(body: dict = Body(...)):
+        return do(lambda: me.cancel_reminder(identity(body.get("id"))))
+
+    # ------------------------------------------------------------ jobs saved from the browser
+    @app.get("/api/account/saved")
+    def saved():
+        return {"count": len(do(lambda: me.call("GET", "/v1/inbox")).get("saved", []))}
+
+    @app.post("/api/account/saved/collect")
+    def collect():
+        cfg = ctx.config_or_fail()
+        have = {plain_address(j.get("url")) for j in ctx.files.jobs(cfg).values()}
+
+        def keep(item):
+            address = plain_address(item["url"])
+            if address in have:
+                return False
+            have.add(address)
+            host = (urlsplit(item["url"]).hostname or "").removeprefix("www.")
+            job = {"key": "browser:" + hashlib.sha256(address.encode()).hexdigest()[:24], "company": host, "provider": "other", "title": item["title"] or host, "locations": [],
+                   "region": "Remote / Unlisted", "stack": [], "url": item["url"], "posted": None, "found": dt.datetime.now(dt.timezone.utc).isoformat(),
+                   "status": "Interested", "notes": "", "open": True, "level": level_for(item["title"]), "match_origin": "browser"}
+            return add_job(cfg, job["key"], job)
+        out = do(lambda: me.collect(keep))
+        if out["added"]:
+            ctx.hub.publish("job_changed", {})
+        return out
+
+
+CLICKS = {"gclid", "fbclid", "msclkid", "gh_src", "trk", "refid", "trackingid"}  # exact names: "reference" could be the job itself
+
+
+def plain_address(url):
+    """The same posting from two links counts as one: without the fragment, a final slash, and the parts that only track a click."""
+    u = urlsplit(str(url or ""))
+    query = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_") and k.lower() not in CLICKS)
+    return f"{(u.hostname or '').removeprefix('www.')}{u.path.rstrip('/')}?{urlencode(query)}"

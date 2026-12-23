@@ -5,6 +5,8 @@ Nothing here runs, shows or connects unless this copy is Pathfinder Beta and an 
     PATHFINDER_ACCOUNT_API      the account service, such as http://127.0.0.1:8080
     PATHFINDER_ACCOUNT_ISSUER   the sign-in service, such as http://127.0.0.1:9100
     PATHFINDER_ACCOUNT_CLIENT   this app's name there (pathfinder-desktop when left out)
+    PATHFINDER_ACCOUNT_PORT     only if the sign-in service can't take any port: the one it knows, such as 47823
+    PATHFINDER_ACCOUNT_RESOURCE what the sign-in is for, if the account service has another name than RESOURCE below
 
 You sign in on the sign-in service's own page in your browser, so Pathfinder never sees your password. The answer comes back to a
 one-time address on this computer, tied to this sign-in with PKCE and a random state (RFC 8252 and RFC 7636). Pathfinder keeps the
@@ -30,7 +32,7 @@ from .base import *  # noqa: F401,F403
 STORED_AS = "PATHFINDER_ACCOUNT"
 WAIT_SECONDS = 300
 MAX_ANSWER = 1_000_000
-MAX_TEXT = 12_000
+RESOURCE = "https://api.pathfinder.test"  # a name both services know, not an address to visit (RFC 8707)
 PAGES = ("checkout.stripe.com", "billing.stripe.com")  # the only addresses a purchase may open
 SAY = {
     "slow_down": "That was a lot of requests. Try again in a while.",
@@ -41,9 +43,12 @@ SAY = {
     "cancel_subscription_first": "Cancel your subscription first, then delete the account.",
     "nothing_to_manage": "There is no purchase to manage yet.",
     "payment_page_unavailable": "The payment page isn't available right now. You were not charged.",
-    "provider_refused": "The summary service said no. You were not charged for this one.",
-    "provider_unclear": "No clear answer came back. Try again: the same summary is never counted twice.",
-    "in_progress": "This one is already being made.",
+    "no_verified_email": "Reminders need an email address you confirmed when you signed in.",
+    "time_not_possible": "Choose a time in the future, within two years.",
+    "unknown_time_zone": "This computer's time zone isn't one the reminder service knows.",
+    "too_many_reminders": "You have 200 reminders waiting. Cancel one first.",
+    "reminder_changed": "This reminder changed somewhere else. Look at it again.",
+    "no_such_reminder": "That reminder no longer exists.",
 }
 
 
@@ -88,6 +93,7 @@ class Account:
         self.discovered = None
         self.pending = None                    # the sign-in going on: {"cancel": Event, "port": int}
         self.problem = ""
+        self.deleted = False                   # this sign-in's account was deleted, so a new one is made only when asked
 
     # ------------------------------------------------------------ talking to the services
     def _ask(self, method, url, **kw):
@@ -121,6 +127,10 @@ class Account:
     @property
     def client_id(self):
         return os.environ.get("PATHFINDER_ACCOUNT_CLIENT") or "pathfinder-desktop"
+
+    @property
+    def resource(self):
+        return os.environ.get("PATHFINDER_ACCOUNT_RESOURCE") or RESOURCE
 
     # ------------------------------------------------------------ the saved sign-in
     def _saved(self):
@@ -208,12 +218,15 @@ class Account:
         with self.lock:
             if self.pending:
                 self.pending["cancel"].set()
-            provider, self.problem = self._provider(), ""
+            provider, self.problem, self.deleted = self._provider(), "", False
             verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
-            server = _Return(state)
+            try:
+                server = _Return(state, int(os.environ.get("PATHFINDER_ACCOUNT_PORT") or 0))
+            except (OSError, ValueError, OverflowError):
+                raise AccountProblem("The port for signing in is already in use. Close other sign-in windows and try again.") from None
             mine = self.pending = {"cancel": threading.Event(), "port": server.server_port}
         address = f"http://127.0.0.1:{server.server_port}/callback"
-        query = {"response_type": "code", "client_id": self.client_id, "redirect_uri": address, "scope": "openid offline_access", "prompt": "consent", "state": state,
+        query = {"response_type": "code", "client_id": self.client_id, "redirect_uri": address, "scope": "openid offline_access", "resource": self.resource, "prompt": "consent", "state": state,
                  "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256"}
 
         def wait():
@@ -231,7 +244,7 @@ class Account:
                         if mine["cancel"].is_set():
                             return
                         self._take(d)
-                    self.call("POST", "/v1/account")  # the first time, this makes the account; after that it changes nothing
+                    self.register()
                 elif got:
                     problem = "Sign-in was cancelled in the browser." if got.get("error") == "access_denied" else "Sign-in didn't finish. Try again."
                 elif not mine["cancel"].is_set():
@@ -248,6 +261,16 @@ class Account:
                 done()
         threading.Thread(target=wait, name="account-sign-in", daemon=True).start()
         self.open_page(f"{provider['authorization_endpoint']}?{urlencode(query)}")
+
+    def register(self, again=False):
+        """The first time, this makes the account; after that it changes nothing. After a deletion it needs `again`."""
+        try:
+            self.call("POST", "/v1/account", {"start_again": True} if again else None)
+            self.deleted = False
+        except AccountProblem as exc:
+            if exc.code != "account_deleted":
+                raise
+            self.deleted = True
 
     def cancel_sign_in(self):
         with self.lock:
@@ -276,12 +299,17 @@ class Account:
         if not available():
             return {"available": False}
         out = {"available": True, "signing_in": self.pending is not None, "signed_in": False, "problem": self.problem, "keeps": keystore._keyring() is not None}
+        if self.signed_in() and self.deleted:
+            return {**out, "deleted": True}
         if self.signed_in():
             try:
                 out.update(signed_in=True, profile=self.call("GET", "/v1/me"), options=self.call("GET", "/v1/purchase/options").get("options", []))
             except SignedOut as exc:
                 out.update(signed_in=False, problem=str(exc))
             except AccountProblem as exc:
+                if exc.code == "no_account":  # deleted on another computer or on the web
+                    self.deleted = True
+                    return {**out, "deleted": True}
                 out.update(problem=str(exc))
         return out
 
@@ -302,22 +330,45 @@ class Account:
         self.call("DELETE", "/v1/me")
         self.sign_out()
 
-    def summarize(self, text):
-        """Sends this text and nothing else. The same text on the same day is one request, so trying again is never counted twice."""
-        text = text.strip()[:MAX_TEXT]
-        if not text:
-            raise AccountProblem("This posting has no description to summarize.")
-        key = hashlib.sha256(f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%d}\n{text}".encode()).hexdigest()[:48]
-        return self.call("POST", "/v1/lab/summary", {"text": text}, key=key)
+    # ------------------------------------------------------------ reminders and jobs saved from the browser
+    def reminders(self):
+        return self.call("GET", "/v1/reminders").get("reminders", [])
+
+    def remind(self, rid, job, at, zone, version=None):
+        """Sends the job's title, company and address and the time, and nothing else. The same id again makes no second reminder."""
+        title = " at ".join(x for x in (str(job.get("title") or ""), str(job.get("company") or "")) if x)[:160] or "A job"
+        url = str(job.get("url") or "")
+        body = {"title": title, "url": url if re.fullmatch(r"https?://[^\s]{1,1990}", url) else None, "at": at, "zone": zone}
+        if version is None:
+            return self.call("POST", "/v1/reminders", {**body, "id": rid})
+        return self.call("PUT", f"/v1/reminders/{rid}", {**body, "version": version})
+
+    def cancel_reminder(self, rid):
+        return self.call("DELETE", f"/v1/reminders/{rid}")
+
+    def collect(self, keep):
+        """Brings in the jobs saved from the browser. keep(job) returns only once the job is in the tracker on this computer; after
+        that it is removed from the account. If anything stops halfway, the rest stays there, and what is here already is not added twice."""
+        added = known = 0
+        for item in self.call("GET", "/v1/inbox").get("saved", []):
+            url, rid = str(item.get("url") or ""), str(item.get("id") or "")
+            if not re.fullmatch(r"https?://[^\s]{1,1990}", url) or not re.fullmatch(r"[0-9a-f-]{36}", rid):
+                continue  # not something this version understands: leave it where it is
+            if keep({"url": url, "title": " ".join(str(item.get("title") or "").split())[:300], "saved_at": str(item.get("saved_at") or "")[:40]}):
+                added += 1
+            else:
+                known += 1
+            self.call("DELETE", f"/v1/inbox/{rid}")
+        return {"added": added, "known": known}
 
 
 class _Return(HTTPServer):
     """The one-time address on this computer that the browser comes back to."""
     allow_reuse_address = False
 
-    def __init__(self, state):
+    def __init__(self, state, port=0):
         self.state, self.got = state, None
-        super().__init__(("127.0.0.1", 0), _ReturnPage)
+        super().__init__(("127.0.0.1", port), _ReturnPage)
         self.timeout = 0.5
 
     def get_request(self):

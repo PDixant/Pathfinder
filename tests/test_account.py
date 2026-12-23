@@ -32,7 +32,7 @@ class Services:
                     self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(raw)
-            do_GET = do_POST = do_PATCH = do_DELETE = answer
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
 
             def log_message(self, *a):
                 pass
@@ -245,24 +245,131 @@ def test_only_the_payment_page_is_opened(web, url, opens):
     assert opened == ([url] if opens else [])
 
 
-def test_a_summary_sends_the_text_only_and_trying_again_is_the_same_request(web):
+JOB = {"title": "Engineer", "company": "Acme", "url": "https://jobs.example.com/1", "notes": "private", "status": "Interested"}
+RID = "3f0c1f5e-3c1b-4c57-9d3b-111111111111"
+
+
+def test_a_reminder_sends_four_things_only(web):
     me = sign_in(web)
-    web.answers["POST", "/v1/lab/summary"] = (200, {"summary": "short", "charged": True, "rerun": False}, {})
-    assert me.summarize("a long posting")["summary"] == me.summarize("a long posting ")["summary"] == "short"
-    a, b = web.calls[-2:]
-    assert a == b and a[2] == {"text": "a long posting"} and 8 <= len(a[3]) <= 64
-    with pytest.raises(accounts.AccountProblem, match="no description"):
-        me.summarize("   ")
+    web.answers["POST", "/v1/reminders"] = (201, {"id": RID, "state": "scheduled"}, {})
+    me.remind(RID, JOB, "2027-01-20T09:00", "America/Toronto")
+    assert web.calls[-1][2] == {"id": RID, "title": "Engineer at Acme", "url": JOB["url"], "at": "2027-01-20T09:00", "zone": "America/Toronto"}
+    me.remind(RID, {**JOB, "url": "javascript:alert(1)", "title": "x" * 500}, "2027-01-21T09:00", "UTC", version=3)
+    method, path, body, _ = web.calls[-1]
+    assert (method, path, body["url"], len(body["title"]), body["version"]) == ("PUT", f"/v1/reminders/{RID}", None, 160, 3) and "id" not in body
 
 
 def test_refusals_are_plain_sentences(web):
     me = sign_in(web)
-    web.answers["POST", "/v1/lab/summary"] = (403, {"code": "not_in_plan", "detail": {}}, {})
-    with pytest.raises(accounts.AccountProblem, match="doesn't include"):
-        me.summarize("text")
-    web.answers["POST", "/v1/lab/summary"] = (500, {"code": "<script>"}, {})
-    with pytest.raises(accounts.AccountProblem, match="couldn't do that"):
-        me.summarize("text")
+    for code, says in (("not_in_plan", "doesn't include"), ("no_verified_email", "email address you confirmed"), ("time_not_possible", "in the future"), ("<script>", "couldn't do that")):
+        web.answers["POST", "/v1/reminders"] = (409, {"code": code, "detail": {}}, {})
+        with pytest.raises(accounts.AccountProblem, match=says):
+            me.remind(RID, JOB, "x", "y")
+
+
+def saved(*urls):
+    return [{"id": RID[:-1] + str(i), "url": u, "title": f"Job {i}", "saved_at": "2027-01-01T00:00:00+00:00"} for i, u in enumerate(urls)]
+
+
+def test_a_saved_job_leaves_the_account_only_after_it_is_here(web):
+    me, order = sign_in(web), []
+    web.answers["GET", "/v1/inbox"] = (200, {"saved": saved("https://a.example/1", "https://a.example/2", "javascript:alert(1)")}, {})
+
+    def keep(job):
+        order.append(("kept", job["url"], [c[:2] for c in web.calls if c[0] == "DELETE"]))
+        return True
+    assert me.collect(keep) == {"added": 2, "known": 0}
+    assert order == [("kept", "https://a.example/1", []), ("kept", "https://a.example/2", [("DELETE", f"/v1/inbox/{RID[:-1]}0")])]
+    assert [c[1] for c in web.calls if c[0] == "DELETE"] == [f"/v1/inbox/{RID[:-1]}0", f"/v1/inbox/{RID[:-1]}1"], "what this version can't read is left alone"
+
+
+def test_a_failure_here_leaves_the_job_in_the_account(web):
+    me = sign_in(web)
+    web.answers["GET", "/v1/inbox"] = (200, {"saved": saved("https://a.example/1")}, {})
+
+    def full(job):
+        raise OSError("disk full")
+    with pytest.raises(OSError):
+        me.collect(full)
+    assert not [c for c in web.calls if c[0] == "DELETE"]
+
+
+def test_after_a_deletion_nothing_comes_back_by_itself(web):
+    web.answers["POST", "/v1/account"] = (409, {"code": "account_deleted"}, {})
+    me = sign_in(web)
+    assert me.status() == {**me.status(), "deleted": True, "signed_in": False} and web.calls[-1] == ("POST", "/v1/account", None, None)
+    del web.answers["POST", "/v1/account"]
+    me.register(again=True)
+    assert web.calls[-1][2] == {"start_again": True} and me.status()["signed_in"]
+    web.answers["GET", "/v1/me"] = (403, {"code": "no_account"}, {})
+    assert me.status()["deleted"], "deleted on the web meanwhile"
+
+
+def test_what_the_sign_in_asks_for(web, monkeypatch):
+    sign_in(web)
+    assert web.asked["resource"] == "https://api.pathfinder.test" and web.asked["scope"] == "openid offline_access"
+    monkeypatch.setenv("PATHFINDER_ACCOUNT_RESOURCE", "https://api.example.test")
+    sign_in(web)
+    assert web.asked["resource"] == "https://api.example.test"
+
+
+def test_a_fixed_port_for_services_that_need_one(web, monkeypatch):
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        monkeypatch.setenv("PATHFINDER_ACCOUNT_PORT", str(port))
+        with pytest.raises(accounts.AccountProblem, match="already in use"):
+            accounts.Account(open_page=lambda u: None).start_sign_in()
+    sign_in(web)
+    assert web.asked["redirect_uri"] == f"http://127.0.0.1:{port}/callback"
+    for bad in ("x", "99999"):
+        monkeypatch.setenv("PATHFINDER_ACCOUNT_PORT", bad)
+        with pytest.raises(accounts.AccountProblem):
+            accounts.Account(open_page=lambda u: None).start_sign_in()
+
+
+@pytest.fixture
+def app(web, monkeypatch, tmp_path):
+    """The app's own routes, signed in, with a tracker in a new folder."""
+    from fastapi.testclient import TestClient
+    from jobwatcher import server, tracked
+    monkeypatch.setattr(server, "use_app_for_edits", lambda cfg: None)
+    app = server.create_app("t", schedule=False)
+    cfg = {"postings_db": str(tmp_path / "postings.db")}
+    tracked.add_job(cfg, "k1", {**JOB, "key": "k1", "open": True})
+    sign_in(web, app.state.account)
+    from jobwatcher import api_account
+    real = api_account.add_job
+    monkeypatch.setattr(api_account, "add_job", lambda _, key, job: real(cfg, key, job))
+    monkeypatch.setattr(server.Files, "jobs", lambda self, _: tracked.load_jobs(cfg))
+    with TestClient(app, headers={"X-Token": "t"}, base_url="http://127.0.0.1") as c:
+        yield c, lambda: tracked.load_jobs(cfg)
+    app.state.detach()
+
+
+def test_the_routes_for_reminders(web, app):
+    c, _ = app
+    web.answers["POST", "/v1/reminders"] = (201, {"id": RID, "state": "scheduled"}, {})
+    web.answers["GET", "/v1/reminders"] = (200, {"reminders": [{"id": RID}]}, {})
+    good = {"id": RID, "key": "k1", "at": "2027-01-20T09:00", "zone": "UTC"}
+    assert c.post("/api/account/reminders", json=good).json()["state"] == "scheduled" and "private" not in str(web.calls)
+    assert c.get("/api/account/reminders").json() == {"reminders": [{"id": RID}]}
+    for change, status in (({"key": "nope"}, 404), ({"id": "../../v1/me"}, 400), ({"version": "1"}, 400), ({"version": True}, 400)):
+        assert c.post("/api/account/reminders", json={**good, **change}).status_code == status, change
+    assert c.post("/api/account/reminders/cancel", json={"id": "../me"}).status_code == 400
+    assert c.post("/api/account/reminders/cancel", json={"id": RID}).status_code == 200 and web.calls[-1][:2] == ("DELETE", f"/v1/reminders/{RID}")
+
+
+def test_bringing_in_saved_jobs(web, app):
+    c, jobs = app
+    web.answers["GET", "/v1/inbox"] = (200, {"saved": saved("https://www.jobs.example.com/1/?utm_source=x", "https://acme.example/jobs?reference=7", "https://acme.example/jobs?reference=8")}, {})
+    assert c.get("/api/account/saved").json() == {"count": 3}
+    assert c.post("/api/account/saved/collect").json() == {"added": 2, "known": 1}, "the first is k1 by another link"
+    new = [j for k, j in jobs().items() if k.startswith("browser:")]
+    assert {j["url"] for j in new} == {"https://acme.example/jobs?reference=7", "https://acme.example/jobs?reference=8"} and {j["status"] for j in new} == {"Interested"}
+    assert jobs()["k1"]["notes"] == "private", "what was here is not touched"
+    assert c.post("/api/account/saved/collect").json() == {"added": 0, "known": 3}, "the account forgot to remove them: still no doubles"
 
 
 def test_redirects_are_not_followed(web):

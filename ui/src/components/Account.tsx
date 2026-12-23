@@ -8,7 +8,7 @@ import { Button } from "./ui/button";
 
 type Included = { feature: string; included: boolean; limit: number | null; used: number; resets_at: string | null };
 type AccountInfo = {
-  available: boolean; signing_in?: boolean; signed_in?: boolean; problem?: string; keeps?: boolean;
+  available: boolean; deleted?: boolean; signing_in?: boolean; signed_in?: boolean; problem?: string; keeps?: boolean;
   profile?: { display_name: string; email: string | null; plan: string; plan_source: string; plan_ends_at: string | null; features: Included[] };
   options?: { product: string; kind: string }[];
 };
@@ -20,7 +20,7 @@ export const useAccount = () => useQuery({
 });
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
-const FEATURES: Record<string, string> = { "lab.summary": "Posting summaries", "lab.notify": "Notices" };
+const FEATURES: Record<string, string> = { "cloud.reminders": "Email reminders", "cloud.inbox": "Jobs saved from your browser" };
 
 export function AccountPanel() {
   const client = useQueryClient();
@@ -62,6 +62,14 @@ export function AccountPanel() {
           <p role="status">Finish signing in in your browser.</p>
           <div className="card-foot"><Button type="button" variant="outline" onClick={() => act("cancel")}>Cancel</Button></div>
         </>
+      ) : a.deleted ? (
+        <>
+          <p role="status">You deleted this account. You can start a new, empty one with the same sign-in.</p>
+          <div className="card-foot">
+            <Button type="button" onClick={() => act("start-again", {}, "Started a new account.")} disabled={busy}>Start a new account</Button>
+            <Button type="button" variant="outline" onClick={() => act("sign-out", {}, "Signed out.")} disabled={busy}>Sign out</Button>
+          </div>
+        </>
       ) : !a.signed_in ? (
         <>
           <div className="card-foot"><Button type="button" onClick={() => act("sign-in")} disabled={busy}>Sign in</Button></div>
@@ -72,8 +80,8 @@ export function AccountPanel() {
         <>
           <dl className="facts">
             <div><dt>Signed in as</dt><dd>{p.display_name || p.email || "you"}{p.display_name && p.email && <span className="quiet"> ({p.email})</span>}</dd></div>
-            {p.features.filter((f) => f.included).map((f) => (
-              <div key={f.feature}><dt>{FEATURES[f.feature] ?? f.feature}</dt>
+            {p.features.filter((f) => f.included && FEATURES[f.feature]).map((f) => (
+              <div key={f.feature}><dt>{FEATURES[f.feature]}</dt>
                 <dd>{f.limit == null ? "Included" : `${Math.max(0, f.limit - f.used)} of ${f.limit} left`}
                   {f.limit != null && f.resets_at && <span className="quiet"> until {day(f.resets_at)}</span>}</dd></div>
             ))}
@@ -89,6 +97,7 @@ export function AccountPanel() {
             <Button type="button" variant="outline" onClick={() => act("sign-out", {}, "Signed out.")} disabled={busy}>Sign out</Button>
           </div>
           {p.plan_source === "" && (a.options ?? []).length > 0 && <p className="hint">Opens the payment page in your browser. It shows the price before you pay.</p>}
+          <SavedInBrowser />
           <details style={{ marginTop: 24 }}>
             <summary>Your data and other computers</summary>
             <div className="card-foot">
@@ -106,24 +115,41 @@ export function AccountPanel() {
   );
 }
 
-/** Under a posting's description, only for people whose account includes it. Asking sends that posting's text, nothing else. */
-export function PostingSummary({ job }: { job: Job }) {
+type Reminder = { id: string; title: string; url: string | null; at: string; zone: string; due_at: string; state: string; version: number };
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return local(d); };
+const moment = (r: Reminder) => new Date(r.due_at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
+const NOT_SENT: Record<string, string> = {
+  no_access: "It wasn't sent, because your account no longer included reminders.", missed: "It wasn't sent, because the service was down for too long.",
+  failed: "It wasn't sent, because the email service refused it.",
+};
+
+/** An email at a time you choose, also when this computer is off. Only for people whose account includes it, or who still have one waiting. */
+export function JobReminder({ job }: { job: Job }) {
   const client = useQueryClient();
   const account = useAccount();
-  const [made, setMade] = useState<{ key: string; text: string }>();
+  const p = account.data?.signed_in ? account.data.profile : undefined;
+  const list = useQuery({ queryKey: ["account", "reminders"], queryFn: () => api<{ reminders: Reminder[] }>("account/reminders"), enabled: !!p, staleTime: 60_000, retry: false });
+  const [at, setAt] = useState(tomorrow);
+  const [id, setId] = useState(() => crypto.randomUUID());
+  const [moving, setMoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  useEffect(() => setError(undefined), [job.key]);
-  const f = account.data?.profile?.features.find((x) => x.feature === "lab.summary");
-  if (!account.data?.signed_in || !f?.included) return null;
-  const left = f.limit == null ? 1 : f.limit - f.used;
-  const text = made?.key === job.key ? made.text : "";
-  async function ask() {
+  useEffect(() => { setError(undefined); setMoving(false); setAt(tomorrow()); setId(crypto.randomUUID()); }, [job.key]);
+  const mine = (list.data?.reminders ?? []).filter((r) => r.url === job.url);
+  const waiting = mine.find((r) => r.state === "scheduled");
+  const last = mine.find((r) => r.state !== "scheduled" && r.state !== "cancelled");
+  const included = p?.features.some((f) => f.feature === "cloud.reminders" && f.included);
+  if (!p || (!included && !waiting)) return null;
+  async function run(path: string, body: object, done: string) {
     setBusy(true);
     setError(undefined);
     try {
-      const got = await send<{ summary: string }>("account/summary", "POST", { key: job.key });
-      setMade({ key: job.key, text: got.summary });
+      await send(`account/reminders${path}`, "POST", body);
+      toast(done, "good");
+      setMoving(false);
+      setId(crypto.randomUUID());  // only now: trying again after a lost answer must not make a second one
     } catch (e) {
       setError(e);
     } finally {
@@ -131,16 +157,64 @@ export function PostingSummary({ job }: { job: Job }) {
       void client.invalidateQueries({ queryKey: ["account"] });
     }
   }
+  const field = `remind-${job.key}`;
   return (
-    <div style={{ marginBottom: 16 }}>
-      {text ? <div className="reading" role="status">{text}</div> : (
+    <section className="sheet-section" aria-labelledby="remind-title">
+      <h3 id="remind-title">Email reminder</h3>
+      <ErrorNote error={error ?? list.error} />
+      {waiting && !moving ? (
         <>
-          <Button type="button" variant="outline" size="sm" onClick={ask} loading={busy} disabled={busy || left < 1}>Summarize this posting</Button>
-          <p className="hint" style={{ marginTop: 8 }}>{left < 1 ? `None left until ${f.resets_at ? day(f.resets_at) : "later"}.`
-            : `Sends this posting's description to your account's summary service. Your resume and notes are not sent.${f.limit == null ? "" : ` ${left} left.`}`}</p>
+          <p>{moment(waiting)}</p>
+          <div className="card-foot">
+            {included && <Button type="button" variant="outline" size="sm" onClick={() => { setAt(waiting.at); setMoving(true); }}>Change the time</Button>}
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => run("/cancel", { id: waiting.id }, "Reminder cancelled.")}>Cancel reminder</Button>
+          </div>
         </>
+      ) : (
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          void run("", { id: waiting?.id ?? id, key: job.key, at, zone: ZONE, ...(waiting ? { version: waiting.version } : {}) }, "Reminder set.");
+        }}>
+          {last && <p className="hint">{NOT_SENT[last.state] ?? `The last one was sent on ${moment(last)}.`}</p>}
+          <label htmlFor={field}>When</label>
+          <div className="card-foot" style={{ marginTop: 8 }}>
+            <input id={field} type="datetime-local" required value={at} min={local(new Date())} aria-describedby={`${field}-hint`} onChange={(e) => setAt(e.target.value)} />
+            <Button type="submit" size="sm" loading={busy} disabled={busy}>{waiting ? "Save the new time" : "Set reminder"}</Button>
+            {waiting && <Button type="button" variant="outline" size="sm" onClick={() => setMoving(false)}>Keep the old time</Button>}
+          </div>
+          <p className="hint" id={`${field}-hint`} style={{ marginTop: 8 }}>
+            {p.email ? `Goes to ${p.email}, also when this computer is off. ` : ""}Your account gets this job's title, company and link. Your resume and notes stay here.
+          </p>
+        </form>
       )}
-      <ErrorNote error={error} />
+    </section>
+  );
+}
+
+/** Jobs saved with the browser extension wait in the account until you bring them in. */
+function SavedInBrowser() {
+  const client = useQueryClient();
+  const saved = useQuery({ queryKey: ["account", "saved"], queryFn: () => api<{ count: number }>("account/saved"), staleTime: 60_000, retry: false });
+  const [busy, setBusy] = useState(false);
+  const count = saved.data?.count ?? 0;
+  if (!count) return null;
+  async function collect() {
+    setBusy(true);
+    try {
+      const got = await send<{ added: number; known: number }>("account/saved/collect", "POST", {});
+      toast([got.added ? `Added ${got.added} to Jobs, under Interested.` : "", got.known ? `${got.known} you already had.` : ""].filter(Boolean).join(" ") || "Nothing to add.", "good");
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That didn't work. Anything not added yet is still in your account.", "bad");
+    } finally {
+      setBusy(false);
+      void client.invalidateQueries({ queryKey: ["account"] });
+    }
+  }
+  return (
+    <div style={{ marginTop: 24 }}>
+      <p>{count === 1 ? "1 job you saved in your browser is waiting." : `${count} jobs you saved in your browser are waiting.`}</p>
+      <div className="card-foot"><Button type="button" size="sm" onClick={collect} loading={busy} disabled={busy}>Add to my jobs</Button></div>
     </div>
   );
 }
