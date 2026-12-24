@@ -1,0 +1,124 @@
+# Unsigned test builds of Pathfinder Beta for Windows and macOS. No release, no signing, no secrets: the account service's addresses are
+# public repository variables, and without them the beta has no accounts. Pathfinder's own builds are in windows-candidates.yml.
+name: Beta installers (unsigned)
+on:
+  pull_request:
+    branches: [prod-beta, "commercial/**"]
+    paths: ["packaging/**", "jobwatcher/channel.py", ".github/workflows/beta-installers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-installers-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PATHFINDER_ACCOUNT_API: ${{ vars.BETA_ACCOUNT_API }}
+  PATHFINDER_ACCOUNT_ISSUER: ${{ vars.BETA_ACCOUNT_ISSUER }}
+  PATHFINDER_ACCOUNT_CLIENT: ${{ vars.BETA_ACCOUNT_CLIENT }}
+  PATHFINDER_ACCOUNT_RESOURCE: ${{ vars.BETA_ACCOUNT_RESOURCE }}
+  PATHFINDER_ACCOUNT_PORT: ${{ vars.BETA_ACCOUNT_PORT }}
+
+jobs:
+  windows:
+    if: github.ref_name != 'main'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - &version
+        id: version
+        shell: bash
+        run: |
+          python packaging/release.py >> "$GITHUB_OUTPUT"
+          echo "build=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          python packaging/beta_account.py
+      - name: Build the app and the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -q -e ".[app]" pyinstaller
+          python packaging/version_info.py $env:VERSION "Pathfinder Beta"
+          python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder-beta.spec
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DAppVersion=$env:VERSION" "/DBuild=$env:BUILD" packaging/pathfinder-beta.iss
+      - name: Install it, open it, remove it
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stable = "$env:LOCALAPPDATA\Programs\Pathfinder", "$env:APPDATA\JobWatcher"
+          $app = "$env:LOCALAPPDATA\Programs\Pathfinder Beta"
+          $setup = Start-Process packaging\Output\PathfinderBetaSetup-unsigned.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw "setup ended with $($setup.ExitCode)" }
+          python packaging/check_beta.py "$app\pathfinder-beta.exe"
+          if ($stable | Where-Object { Test-Path $_ }) { throw 'the beta made something that belongs to Pathfinder' }
+          $gone = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($gone.ExitCode) { throw "uninstall ended with $($gone.ExitCode)" }
+          for ($i = 0; (Test-Path "$app\Pathfinder Beta.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (Test-Path "$app\Pathfinder Beta.exe") { throw 'the app is still there' }
+          mkdir out | Out-Null
+          Copy-Item packaging\Output\PathfinderBetaSetup-unsigned.exe out
+      - &label
+        name: Say what this is
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cp packaging/BETA-BUILD.txt out/READ-ME-FIRST.txt
+          echo "Version $VERSION, commit $GITHUB_SHA" >> out/READ-ME-FIRST.txt
+          cd out && { sha256sum Pathfinder* 2>/dev/null || shasum -a 256 Pathfinder*; } > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pathfinder-beta-windows-x64-UNSIGNED
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    if: github.ref_name != 'main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - *version
+      - name: Build the app and the disk image
+        run: |
+          set -euo pipefail
+          python -m pip install -q -e ".[app]" pyinstaller pillow
+          python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder-beta.spec
+          test "$(defaults read "$PWD/dist/Pathfinder Beta.app/Contents/Info" CFBundleIdentifier)" = io.github.jobwatcher.beta
+          mkdir -p image out
+          cp -R "dist/Pathfinder Beta.app" image/
+          ln -s /Applications image/Applications
+          hdiutil create -quiet -volname "Pathfinder Beta" -srcfolder image -format UDZO "out/PathfinderBeta-arm64-unsigned.dmg"
+      - name: Open it from the disk image
+        run: |
+          set -euo pipefail
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/beta" out/PathfinderBeta-arm64-unsigned.dmg
+          cp -R "$RUNNER_TEMP/beta/Pathfinder Beta.app" "$RUNNER_TEMP/"
+          hdiutil detach -quiet "$RUNNER_TEMP/beta"
+          python packaging/check_beta.py "$RUNNER_TEMP/Pathfinder Beta.app/Contents/MacOS/Pathfinder Beta"
+          test ! -e "$HOME/Library/Application Support/Job Watcher"
+      - *label
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pathfinder-beta-macos-arm64-UNSIGNED
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
