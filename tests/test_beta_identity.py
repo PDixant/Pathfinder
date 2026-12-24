@@ -212,3 +212,18 @@ def test_the_installer_adds_a_second_app_and_removes_only_its_own(person, tmp_pa
                           [(bin_dir / n).read_text() for n in ("pathfinder", "jobwatcher")], (apps / "jobwatcher.desktop").read_text()]))""", person)
     assert got[0] == ["pathfinder-beta"] and all("beta" in name.lower() for name in got[1]) and got[2] and got[3]
     assert got[4] == ["stable", "stable"] and got[5] == "stable"
+
+
+def test_the_beta_installer_shares_nothing_with_the_stable_one():
+    import re
+    stable, beta = ((ROOT / "packaging" / f"{n}.iss").read_text(encoding="utf-8") for n in ("pathfinder", "pathfinder-beta"))
+    one = lambda text, name: re.search(rf"^{name}=(.+)$", text, re.M)[1]  # noqa: E731
+    for name in ("AppId", "AppName", "DefaultDirName", "DefaultGroupName", "OutputBaseFilename", "UninstallDisplayName"):
+        assert one(stable, name) != one(beta, name), name
+    rules = "\n".join(x for x in beta.splitlines() if not x.startswith(";"))
+    assert not re.search(r"JobWatcher|Job Watcher|\\Pathfinder\\|\\Pathfinder\.exe|PDixant\.Pathfinder\"|\[Registry\]|\[InstallDelete\]|WizardSilent", rules)
+    assert "PDixant.Pathfinder.Beta" in rules and "unsigned" in one(beta, "OutputBaseFilename")
+    for n in ("pathfinder.iss", "pathfinder.spec"):  # Pathfinder's own build stays impossible from here
+        assert re.search(r"#error|raise SystemExit", (ROOT / "packaging" / n).read_text(encoding="utf-8"))
+    flow = (ROOT / ".github" / "workflows" / "beta-installers.yml").read_text(encoding="utf-8")
+    assert "secrets." not in flow and "contents: read" in flow and not re.search(r"write|gh release|create-release", flow)
