@@ -28,6 +28,9 @@ Permissions: `activeTab` (this one tab, after your click) and `storage` (the lis
 
 ## Connecting an account (testing)
 
+This folder connects to services on this computer only. For hosted staging, make a copy that knows that one address:
+`node staging.mjs ../../../pathfinder-extension-staging --api https://... --issuer https://....authkit.app --client client_...`. It keeps this extension's ID, so the callback address at the sign-in service stays the same, and Chrome loads one of the two at a time.
+
 The list page has **Send jobs to Pathfinder on your computer**. Sign-in uses the service's own page with PKCE. The extension has no secret, and its sign-in can only add jobs to your inbox: it can't read your account, and it never talks to the app on your computer directly. The renewing key is kept in the extension's storage, which web pages can't read, but which is not encrypted on disk: disconnect on a shared computer.
 
 The `key` in `manifest.json` is a public key. It gives the unpacked extension the same ID everywhere (`bmhlkldilpfjapdnebjkpnmbmhjafodk`), so the return address `https://bmhlkldilpfjapdnebjkpnmbmhjafodk.chromiumapp.org/` can be registered at the sign-in service. A store release would get its own.

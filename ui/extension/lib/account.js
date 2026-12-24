@@ -4,7 +4,9 @@
 // one thing: add a job to the person's inbox. It cannot read the account, the inbox or anything on the computer.
 // The keys stay in the extension's own storage, which web pages cannot reach, and never go into a list, an export or a message.
 
-export const DEFAULTS = { api: 'http://127.0.0.1:8080', issuer: 'http://127.0.0.1:9100', client: 'pathfinder-extension' };
+import { DEFAULTS, HOSTS } from './service.js';
+
+export { DEFAULTS };
 const RESOURCE = 'https://api.pathfinder.test'; // a name both services know, not an address to visit
 const KEY = 'pathfinder.account', SENT = 'pathfinder.sent';
 const SAY = {
@@ -20,11 +22,11 @@ export class AccountProblem extends Error {}
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
 
-// https on the sign-in service's domain, or this computer. The manifest allows nothing else either.
+// https on the sign-in service's domain or at a named account service, or this computer. The manifest allows nothing else either.
 export function serviceUrl(value) {
   let u;
   try { u = new URL(String(value).trim()); } catch { throw new AccountProblem('This is not a web address.'); }
-  const ok = (u.protocol === 'http:' && u.hostname === '127.0.0.1') || (u.protocol === 'https:' && u.hostname.endsWith('.authkit.app'));
+  const ok = (u.protocol === 'http:' && u.hostname === '127.0.0.1') || (u.protocol === 'https:' && (u.hostname.endsWith('.authkit.app') || HOSTS.includes(u.hostname)));
   if (!ok || u.username || u.password || u.search || u.hash) throw new AccountProblem('This address is not one this version can connect to.');
   return u.href.replace(/\/+$/, '');
 }

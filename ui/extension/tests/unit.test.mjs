@@ -212,3 +212,25 @@ test('only known kinds of addresses', () => {
   assert.equal(serviceUrl(' https://calm-otter-12.authkit.app/ '), 'https://calm-otter-12.authkit.app');
   for (const bad of ['https://evil.example', 'https://authkit.app.evil.example', 'http://x.authkit.app', 'https://u:p@x.authkit.app', 'http://127.0.0.1:8080/?a=1', 'http://10.0.0.1', 'javascript:1', '']) assert.throws(() => serviceUrl(bad), AccountProblem, bad);
 });
+
+test('a staging copy reaches one account service and one sign-in service', async () => {
+  const { mkdtemp, readFile: read, rm: remove, readdir } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { make } = await import('../staging.mjs');
+  const out = await mkdtemp(path.join(tmpdir(), 'pf-ext-'));
+  const good = { api: 'https://account.example.com', issuer: 'https://made-up.authkit.app', client: 'client_madeup1' };
+  try {
+    const m = await make(out, good);
+    assert.deepEqual(m.optional_host_permissions, ['https://account.example.com/*', 'https://made-up.authkit.app/*']);
+    assert.match(m.content_security_policy.extension_pages, /connect-src https:\/\/account\.example\.com https:\/\/made-up\.authkit\.app;/);
+    assert.ok(!JSON.stringify(m).includes('127.0.0.1') && !(await readdir(out)).includes('tests'));
+    assert.equal(m.key, JSON.parse(await read(new URL('../manifest.json', import.meta.url), 'utf8')).key);
+    const made = await import(`file://${path.join(out, 'lib', 'account.js')}`);
+    assert.equal(made.serviceUrl(made.DEFAULTS.api), good.api);
+    for (const bad of ['https://other.example.com', 'https://account.example.com.evil.test', 'https://x.account.example.com']) assert.throws(() => made.serviceUrl(bad));
+    const here = await import('../lib/account.js');
+    assert.throws(() => here.serviceUrl(good.api), 'the ordinary copy knows no hosted service');
+    for (const bad of [{ api: 'http://account.example.com' }, { api: 'https://u:p@account.example.com' }, { api: 'https://account.example.com/x' }, { issuer: 'https://evil.test' }, { client: 'sk' + '_test_madeup' }]) await assert.rejects(make(out, { ...good, ...bad }));
+  } finally { await remove(out, { recursive: true, force: true }); }
+});
