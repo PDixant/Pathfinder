@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
@@ -137,6 +138,50 @@ def test_it_is_off(monkeypatch, beta, api, issuer):
         me.call("GET", "/v1/me")
 
 
+def test_an_installed_beta_knows_its_service_and_nothing_stands_in(monkeypatch, tmp_path, web):
+    built = tmp_path / "account_service.json"
+    monkeypatch.setattr(accounts, "BUILT_IN", built)
+    for name in ("API", "ISSUER", "CLIENT"):
+        monkeypatch.delenv(f"PATHFINDER_ACCOUNT_{name}", raising=False)
+    for bad in (None, "", "[]", "{", '{"PATHFINDER_ACCOUNT_API": 5}', '{"PATHFINDER_ACCOUNT_API": "https://a.example"}'):
+        if bad is not None:
+            built.write_text(bad)
+        assert not accounts.available(), bad
+    built.write_text(json.dumps({"PATHFINDER_ACCOUNT_API": "https://api.example", "PATHFINDER_ACCOUNT_ISSUER": "https://id.example", "PATHFINDER_ACCOUNT_CLIENT": "client_1"}))
+    assert accounts.available() and accounts.Account().client_id == "client_1"
+    monkeypatch.setenv("PATHFINDER_ACCOUNT_API", web.url)
+    assert accounts._service("PATHFINDER_ACCOUNT_API") == web.url, "a developer's own setting wins"
+    monkeypatch.setenv("PATHFINDER_ACCOUNT_API", "")
+    assert not accounts.available(), "and can turn it off"
+    monkeypatch.delenv("PATHFINDER_ACCOUNT_API")
+    monkeypatch.setattr(channel, "BETA", False)
+    assert not accounts.available(), "never in the normal app"
+
+
+def test_what_goes_into_an_installer_is_public(monkeypatch, tmp_path, capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("beta_account", Path(__file__).resolve().parents[1] / "packaging" / "beta_account.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    target = tmp_path / "account_service.json"
+    monkeypatch.setattr(tool, "TARGET", target)
+    for name in (*tool.NEEDED, *tool.OPTIONAL):
+        monkeypatch.delenv(name, raising=False)
+    target.write_text("left over")
+    assert tool.main([]) == 0 and not target.exists()
+    good = {"PATHFINDER_ACCOUNT_API": "https://api.example", "PATHFINDER_ACCOUNT_ISSUER": "https://id.example", "PATHFINDER_ACCOUNT_CLIENT": "client_1"}
+    for name, value in good.items():
+        monkeypatch.setenv(name, value)
+    assert tool.main([]) == 0 and json.loads(target.read_text()) == good
+    target.unlink()
+    for name, value in (("API", "http://api.example"), ("API", "https://127.0.0.1"), ("API", "https://u:p@api.example"), ("CLIENT", "sk_" + "test_made_up"), ("RESOURCE", "whsec" + "_made_up"), ("PORT", "x")):
+        with monkeypatch.context() as m:
+            m.setenv(f"PATHFINDER_ACCOUNT_{name}", value)
+            assert tool.main([]) == 1 and not target.exists() and value not in capsys.readouterr().err
+    monkeypatch.delenv("PATHFINDER_ACCOUNT_ISSUER")
+    assert tool.main([]) == 1, "half a configuration is a mistake, not a beta without accounts"
+
+
 def test_signed_out_asks_nobody_anything(web):
     out = accounts.Account().status()
     assert out["available"] and not out["signed_in"] and web.calls == []
@@ -224,7 +269,14 @@ def test_being_offline_does_not_sign_you_out(web):
     me = sign_in(web)
     web.down = True
     me.good_until = 0
-    assert me.status()["problem"] and web.store.saved
+    out = me.status()
+    assert out["problem"] and web.store.saved
+    assert out["signed_in"] and out["offline"] and out["profile"] is None, "signed in, only out of reach: no reason to ask for the sign-in again"
+    web.down = False
+    me.status()
+    web.down = True
+    me.good_until = 0
+    assert me.status()["profile"]["plan"] == "free", "what it said last, to look at"
     web.down = False
     assert me.status()["profile"]["plan"] == "free"
 

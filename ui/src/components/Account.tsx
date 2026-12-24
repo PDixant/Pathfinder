@@ -8,8 +8,8 @@ import { Button } from "./ui/button";
 
 type Included = { feature: string; included: boolean; limit: number | null; used: number; resets_at: string | null };
 type AccountInfo = {
-  available: boolean; deleted?: boolean; signing_in?: boolean; signed_in?: boolean; problem?: string; keeps?: boolean;
-  profile?: { display_name: string; email: string | null; plan: string; plan_source: string; plan_ends_at: string | null; features: Included[] };
+  available: boolean; deleted?: boolean; signing_in?: boolean; signed_in?: boolean; problem?: string; offline?: boolean; keeps?: boolean;
+  profile?: { display_name: string; email: string | null; plan: string; plan_source: string; plan_state?: string; plan_ends_at: string | null; features: Included[] } | null;
   options?: { product: string; kind: string }[];
 };
 
@@ -22,6 +22,15 @@ export const useAccount = () => useQuery({
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
 const FEATURES: Record<string, string> = { "cloud.reminders": "Email reminders", "cloud.inbox": "Jobs saved from your browser" };
 
+const HELD: Record<string, string> = { subscription: "Subscription", pass: "One-time pass", grant: "Included for you" };
+type Profile = NonNullable<AccountInfo["profile"]>;
+/** What the service says the account holds. An older service sends no state, so the source has to do. */
+function plan(p: Profile): string {
+  const held = p.plan_source ? HELD[p.plan_source] ?? "Paid" : "Free";
+  if (p.plan_state === "payment_problem") return `${held}. The last payment didn't go through.`;
+  return p.plan_state === "ended" && !p.plan_source ? "Free. What you had before has ended." : held;
+}
+
 export function AccountPanel() {
   const client = useQueryClient();
   const account = useAccount();
@@ -29,7 +38,10 @@ export function AccountPanel() {
   const [sure, setSure] = useState(false);
   const a = account.data;
   useEffect(() => { if (!a?.signed_in) setSure(false); }, [a?.signed_in]);
-  if (!a?.available) return null;
+  const retry = <Button type="button" variant="outline" onClick={() => void account.refetch()} loading={account.isFetching} disabled={account.isFetching}>Try again</Button>;
+  if (!a) return account.error ? <section className="card settings-section"><ErrorNote error={account.error} /><div className="card-foot">{retry}</div></section>
+    : <p role="status">Loading your account</p>;
+  if (!a.available) return <p>This copy of {APP_NAME} has no account service. Everything in it works without one.</p>;
   async function act(path: string, body: object = {}, done = "") {
     setBusy(true);
     try {
@@ -53,7 +65,7 @@ export function AccountPanel() {
   const p = a.profile;
   return (
     <section className="card settings-section" aria-labelledby="sec-account">
-      <h2 id="sec-account">Account</h2>
+      <h2 id="sec-account">{a.signed_in ? "Your account" : a.signing_in ? "Signing in" : "Sign in"}</h2>
       <p className="hint section-lead">Optional. {APP_NAME} finds and tracks jobs without an account, and your jobs, resume and keys stay on this computer.</p>
       <ErrorNote error={account.error} />
       {a.problem && <p role="status">{a.problem}</p>}
@@ -76,9 +88,13 @@ export function AccountPanel() {
           <p className="hint" style={{ marginTop: 16 }}>Opens your browser. {a.keeps ? "This computer's password store keeps you signed in."
             : "This computer has no password store, so you'll sign in again each time you open the app."}</p>
         </>
-      ) : p && (
+      ) : !p ? (
+        <div className="card-foot">{retry}<Button type="button" variant="outline" onClick={() => act("sign-out", {}, "Signed out.")} disabled={busy}>Sign out</Button></div>
+      ) : (
         <>
+          {a.offline && <p className="hint">This is what your account held when it last answered.</p>}
           <dl className="facts">
+            <div><dt>Plan</dt><dd>{plan(p)}</dd></div>
             <div><dt>Signed in as</dt><dd>{p.display_name || p.email || "you"}{p.display_name && p.email && <span className="quiet"> ({p.email})</span>}</dd></div>
             {p.features.filter((f) => f.included && FEATURES[f.feature]).map((f) => (
               <div key={f.feature}><dt>{FEATURES[f.feature]}</dt>
@@ -88,16 +104,17 @@ export function AccountPanel() {
             {p.plan_ends_at && <div><dt>{p.plan_source === "subscription" ? "Current period ends" : "Ends"}</dt><dd>{day(p.plan_ends_at)}</dd></div>}
           </dl>
           <div className="card-foot">
-            {p.plan_source === "" && (a.options ?? []).map((o) => (
+            {a.offline && retry}
+            {p.plan_source === "" && p.plan_state !== "payment_problem" && (a.options ?? []).map((o) => (
               <Button key={o.product} type="button" onClick={() => act("buy", { product: o.product })} disabled={busy}>
                 {o.kind === "subscription" ? "See the subscription" : "See the one-time pass"}
               </Button>
             ))}
-            {p.plan_source === "subscription" && <Button type="button" variant="outline" onClick={() => act("manage")} disabled={busy}>Manage subscription</Button>}
+            {!a.offline && (p.plan_source === "subscription" || p.plan_state === "payment_problem") && <Button type="button" variant={p.plan_state === "payment_problem" ? "default" : "outline"} onClick={() => act("manage")} disabled={busy}>{p.plan_state === "payment_problem" ? "Fix the payment" : "Manage subscription"}</Button>}
             <Button type="button" variant="outline" onClick={() => act("sign-out", {}, "Signed out.")} disabled={busy}>Sign out</Button>
           </div>
           {p.plan_source === "" && (a.options ?? []).length > 0 && <p className="hint">Opens the payment page in your browser. It shows the price before you pay.</p>}
-          <SavedInBrowser />
+          {!a.offline && <SavedInBrowser />}
           <details style={{ marginTop: 24 }}>
             <summary>Your data and other computers</summary>
             <div className="card-foot">

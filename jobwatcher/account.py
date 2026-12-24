@@ -1,6 +1,7 @@
 """An optional Pathfinder account. Everything else in Pathfinder works without one, offline and signed out.
 
-Nothing here runs, shows or connects unless this copy is Pathfinder Beta and an account service is set:
+Nothing here runs, shows or connects unless this copy is Pathfinder Beta and an account service is set, in the environment or in
+account_service.json, which only an installed beta has (packaging/beta_account.py). There is no address to fall back on:
 
     PATHFINDER_ACCOUNT_API      the account service, such as http://127.0.0.1:8080
     PATHFINDER_ACCOUNT_ISSUER   the sign-in service, such as http://127.0.0.1:9100
@@ -33,6 +34,7 @@ STORED_AS = "PATHFINDER_ACCOUNT"
 WAIT_SECONDS = 300
 MAX_ANSWER = 1_000_000
 RESOURCE = "https://api.pathfinder.test"  # a name both services know, not an address to visit (RFC 8707)
+BUILT_IN = Path(__file__).with_name("account_service.json")  # addresses and public names, never a secret
 PAGES = ("checkout.stripe.com", "billing.stripe.com")  # the only addresses a purchase may open
 SAY = {
     "slow_down": "That was a lot of requests. Try again in a while.",
@@ -64,9 +66,20 @@ class SignedOut(AccountProblem):
         super().__init__("Sign in again.", "signed_out")
 
 
+def _set(name):
+    """A setting from the environment, or else what this installed beta was built with."""
+    if name in os.environ:
+        return os.environ[name].strip()
+    try:
+        value = json.loads(BUILT_IN.read_text(encoding="utf-8")).get(name)
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def _service(name):
     """A service address: https anywhere, or http on this computer for development."""
-    raw = os.environ.get(name, "").strip().rstrip("/")
+    raw = _set(name).rstrip("/")
     u = urlsplit(raw)
     local = u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")
     if not raw or not (u.scheme == "https" and u.hostname or local) or u.username or u.query or u.fragment:
@@ -93,6 +106,7 @@ class Account:
         self.discovered = None
         self.pending = None                    # the sign-in going on: {"cancel": Event, "port": int}
         self.problem = ""
+        self.known = None                      # what the service last said, to show while it can't be reached. Decides nothing
         self.deleted = False                   # this sign-in's account was deleted, so a new one is made only when asked
 
     # ------------------------------------------------------------ talking to the services
@@ -126,11 +140,11 @@ class Account:
 
     @property
     def client_id(self):
-        return os.environ.get("PATHFINDER_ACCOUNT_CLIENT") or "pathfinder-desktop"
+        return _set("PATHFINDER_ACCOUNT_CLIENT") or "pathfinder-desktop"
 
     @property
     def resource(self):
-        return os.environ.get("PATHFINDER_ACCOUNT_RESOURCE") or RESOURCE
+        return _set("PATHFINDER_ACCOUNT_RESOURCE") or RESOURCE
 
     # ------------------------------------------------------------ the saved sign-in
     def _saved(self):
@@ -188,7 +202,7 @@ class Account:
             return self.access
 
     def _forget(self):
-        self.access, self.good_until = "", 0.0
+        self.access, self.good_until, self.known = "", 0.0, None
         self._save("")
 
     def call(self, method, path, body=None, key=None):
@@ -221,7 +235,7 @@ class Account:
             provider, self.problem, self.deleted = self._provider(), "", False
             verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
             try:
-                server = _Return(state, int(os.environ.get("PATHFINDER_ACCOUNT_PORT") or 0))
+                server = _Return(state, int(_set("PATHFINDER_ACCOUNT_PORT") or 0))
             except (OSError, ValueError, OverflowError):
                 raise AccountProblem("The port for signing in is already in use. Close other sign-in windows and try again.") from None
             mine = self.pending = {"cancel": threading.Event(), "port": server.server_port}
@@ -303,14 +317,16 @@ class Account:
             return {**out, "deleted": True}
         if self.signed_in():
             try:
-                out.update(signed_in=True, profile=self.call("GET", "/v1/me"), options=self.call("GET", "/v1/purchase/options").get("options", []))
+                self.known = self.call("GET", "/v1/me")
+                out.update(signed_in=True, profile=self.known, options=self.call("GET", "/v1/purchase/options").get("options", []))
             except SignedOut as exc:
                 out.update(signed_in=False, problem=str(exc))
             except AccountProblem as exc:
                 if exc.code == "no_account":  # deleted on another computer or on the web
                     self.deleted = True
                     return {**out, "deleted": True}
-                out.update(problem=str(exc))
+                # Still signed in. Only the service is missing, so don't ask for the sign-in again.
+                out.update(signed_in=True, offline=exc.code == "offline", problem=str(exc), profile=self.known)
         return out
 
     def _open_payment(self, answer):

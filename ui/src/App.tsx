@@ -20,13 +20,14 @@ import { HowPathfinderWorks } from "./screens/HowPathfinderWorks";
 import { JobsScreen, PostingsScreen } from "./screens/Jobs";
 import { FoundOnGoogle } from "./screens/FoundOnGoogle";
 import { Settings } from "./screens/Settings";
+import { AccountPanel, useAccount } from "./components/Account";
 import { StatsScreen } from "./screens/Stats";
 import { Outreach } from "./screens/Outreach";
 import { Pipeline, usePipeline } from "./screens/Pipeline";
 
 // One paint per screen. Structural is the default; the application journey wears Nori; Settings is ink.
 // A paint chosen in Settings, Appearance replaces this and is worn on every screen.
-const PAINT: Partial<Record<Place, string>> = { applications: "nori", analytics: "nori", settings: "sumi", setup: "sumi" };
+const PAINT: Partial<Record<Place, string>> = { applications: "nori", analytics: "nori", settings: "sumi", account: "sumi", setup: "sumi" };
 
 /** A place in the sidebar (08 §7 nav item): a number, a dot, or a warning count, each with an accessible name. */
 type NavItem = { screen: Place; label: string; icon: string; count?: number; dot?: boolean; warn?: number; badgeLabel?: string };
@@ -66,7 +67,7 @@ export function App() {
       method: "POST",
       keepalive: true,
       headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
-      body: JSON.stringify({ screen: route.screen }),
+      body: JSON.stringify({ screen: route.screen === "account" ? "settings" : route.screen }),
     }).catch(() => { /* best effort */ });
   }, [route.screen]);
 
@@ -140,6 +141,7 @@ export function App() {
   const jobs = jobsBadge(summary.data);
   const needsYou = summary.data?.jobs.needs_you ?? 0;
   const issues = summary.data?.companies.issues ?? 0;
+  const account = useAccount();
   const places: NavItem[] = [
     { screen: "jobs", label: NAV.jobs, icon: "jobs", count: jobs.count, dot: jobs.dot, badgeLabel: jobs.label },
     { screen: "applications", label: NAV.applications, icon: "applications", count: needsYou || undefined,
@@ -150,6 +152,8 @@ export function App() {
     { screen: "setup", label: NAV.setup, icon: "setup" },
   ];
   const footer: NavItem[] = [
+    ...(account.data?.available ? [{ screen: "account", label: NAV.account, icon: "account", dot: account.data.profile?.plan_state === "payment_problem" || undefined,
+      badgeLabel: account.data.profile?.plan_state === "payment_problem" ? "a payment needs your attention" : undefined } as NavItem] : []),
     { screen: "settings", label: NAV.settings, icon: "settings" },
   ];
   const view = route.params.get("view");
@@ -241,6 +245,13 @@ export function App() {
           )}
           {route.screen === "companies" && <CompaniesPlace tab={companiesTab} />}
           {(route.screen === "settings" || route.screen === "setup") && <Settings place={route.screen} />}
+          {route.screen === "account" && (
+            <>
+              <header className="page-head"><h1>{NAV.account}</h1></header>
+              <hr className="character" style={{ marginBottom: 32 }} />
+              <AccountPanel />
+            </>
+          )}
           {route.screen === "how" && <HowPathfinderWorks />}
         </div>
       </main>

@@ -20,7 +20,6 @@ import { ClaudeHelp, Connections, PhoneAlerts } from "./SettingsExtras";
 import { ResumeUpload } from "./ResumeUpload";
 import { SearchBuilder } from "./SearchBuilder";
 import { UpdatesPanel } from "../components/Update";
-import { AccountPanel } from "../components/Account";
 import {
   JOB_DAILY, LABELS, PANELS, TABS, placeTabs, droppedSkills, type PreviewCounts, id, matchesWords, removedSkillNote, same,
   skillNames, tidy, type PanelId, type SearchPreview, type SettingsPreview, type TabId,
@@ -442,7 +441,6 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
           ) : (
             <>
           {tab === "connections" && panelShown("status") && <ConnectionRows onSetUp={() => pickSection("sec-keys")} />}
-          {tab === "connections" && !querying && <AccountPanel />}
           {tab === "connections" && panelShown("usage") && <UsageThisMonth />}
           {tab === "advanced" && panelShown("settings_file") && (
             <section className="card settings-section" aria-labelledby="sec-settings-file">
