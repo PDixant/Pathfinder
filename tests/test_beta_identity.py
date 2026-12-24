@@ -145,6 +145,8 @@ def test_both_apps_run_at_the_same_time(person):
     home = Path(person["HOME"])
     stable_data = home / "stable-data"
     code = FAKE_BROWSER + "import sys; from jobwatcher.desktop import main; sys.exit(main(['--browser']))"
+    # Asked before anything runs: asking also sets up the beta's folder, and Windows refuses two copies of one file at once.
+    data = {"stable": stable_data, "beta": Path(ask("from jobwatcher import channel\nprint(json.dumps(str(channel.user_data_dir())))", person))}
     running = {}
     try:
         for name, extra in (("stable", {"JOBWATCHER_HOME": str(stable_data), "PATHFINDER_TEST_AS_STABLE": "1"}), ("beta", {})):
@@ -152,7 +154,6 @@ def test_both_apps_run_at_the_same_time(person):
                 stable_data.mkdir()
             running[name] = subprocess.Popen([sys.executable, "-c", code], env={**person, **extra}, cwd=str(home),
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        data = {"stable": stable_data, "beta": Path(ask("from jobwatcher import channel\nprint(json.dumps(str(channel.user_data_dir())))", person))}
         seen = {}
         end = time.monotonic() + 60
         while len(seen) < 2 and time.monotonic() < end:

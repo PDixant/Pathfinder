@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 /** The places in the sidebar (Dec 2026 redesign; Analytics is its own place again) plus the footer. Older names still parse and are redirected by canonical(). */
-export type Place = "jobs" | "applications" | "analytics" | "companies" | "setup" | "settings" | "how";
+export type Place = "jobs" | "applications" | "analytics" | "companies" | "setup" | "settings" | "account" | "how";
 type Legacy = "dashboard" | "applied" | "postings" | "google" | "close" | "pipeline" | "outreach" | "activity";
 export type Screen = Place | Legacy;
-const SCREENS: Screen[] = ["jobs", "applications", "analytics", "companies", "setup", "settings", "how",
+const SCREENS: Screen[] = ["jobs", "applications", "analytics", "companies", "setup", "settings", "account", "how",
   "dashboard", "applied", "postings", "google", "close", "pipeline", "outreach", "activity"];
 
 export type Route = { screen: Place; params: URLSearchParams };
