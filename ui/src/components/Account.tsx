@@ -8,15 +8,16 @@ import { Button } from "./ui/button";
 
 type Included = { feature: string; included: boolean; limit: number | null; used: number; resets_at: string | null };
 type AccountInfo = {
-  available: boolean; deleted?: boolean; signing_in?: boolean; signed_in?: boolean; problem?: string; offline?: boolean; keeps?: boolean;
-  profile?: { display_name: string; email: string | null; plan: string; plan_source: string; plan_state?: string; plan_ends_at: string | null; features: Included[] } | null;
+  available: boolean; deleted?: boolean; signing_in?: boolean; signed_in?: boolean; problem?: string; offline?: boolean; waking?: boolean; keeps?: boolean;
+  profile?: { display_name: string; email: string | null; plan: string; plan_source: string; plan_state?: string; plan_ends_at: string | null; features: Included[];
+    background?: string; mail?: string } | null;
   options?: { product: string; kind: string }[];
 };
 
 /** Nothing about accounts shows unless this copy has an account service (jobwatcher/account.py). */
 export const useAccount = () => useQuery({
   queryKey: ["account"], queryFn: () => api<AccountInfo>("account"), staleTime: 60_000, retry: false, refetchOnWindowFocus: true,
-  refetchInterval: (q) => (q.state.data?.signing_in ? 1500 : false),
+  refetchInterval: (q) => (q.state.data?.signing_in ? 1500 : q.state.data?.waking ? 5000 : false),
 });
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
@@ -24,6 +25,9 @@ const FEATURES: Record<string, string> = { "cloud.reminders": "Email reminders",
 
 const HELD: Record<string, string> = { subscription: "Subscription", pass: "One-time pass", grant: "Included for you" };
 type Profile = NonNullable<AccountInfo["profile"]>;
+/** A test service isn't always at work. Said wherever someone could otherwise wait for something that nothing will send. */
+const notice = (p: Profile) => [p.background === "delayed" && "Payments and reminders aren't being handled right now. They are kept, and handled when the service runs again.",
+  p.mail === "simulated" && "This is a test service, so reminder emails are only simulated."].filter(Boolean).join(" ");
 /** What the service says the account holds. An older service sends no state, so the source has to do. */
 function plan(p: Profile): string {
   const held = p.plan_source ? HELD[p.plan_source] ?? "Paid" : "Free";
@@ -93,6 +97,7 @@ export function AccountPanel() {
       ) : (
         <>
           {a.offline && <p className="hint">This is what your account held when it last answered.</p>}
+          {!a.offline && notice(p) && <p role="status">{notice(p)}</p>}
           <dl className="facts">
             <div><dt>Plan</dt><dd>{plan(p)}</dd></div>
             <div><dt>Signed in as</dt><dd>{p.display_name || p.email || "you"}{p.display_name && p.email && <span className="quiet"> ({p.email})</span>}</dd></div>
@@ -200,7 +205,7 @@ export function JobReminder({ job }: { job: Job }) {
             {waiting && <Button type="button" variant="outline" size="sm" onClick={() => setMoving(false)}>Keep the old time</Button>}
           </div>
           <p className="hint" id={`${field}-hint`} style={{ marginTop: 8 }}>
-            {p.email ? `Goes to ${p.email}, also when this computer is off. ` : ""}Your account gets this job's title, company and link. Your resume and notes stay here.
+            {notice(p) ? `${notice(p)} ` : ""}{p.email ? `Goes to ${p.email}, also when this computer is off. ` : ""}Your account gets this job's title, company and link. Your resume and notes stay here.
           </p>
         </form>
       )}

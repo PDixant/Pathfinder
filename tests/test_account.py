@@ -20,6 +20,7 @@ ME = {"account_id": "a1", "display_name": "Ann", "email": None, "plan": "free", 
 class Services:
     """A pretend sign-in service and account service in one. Refresh tokens work once, like the real ones."""
     def __init__(self):
+        self.woken = []
         self.calls, self.codes, self.good, self.refresh, self.count, self.down, self.answers, self.revoked = [], {}, set(), None, 0, False, {}, []
         outer = self
 
@@ -63,6 +64,9 @@ class Services:
             want = self.codes.pop(form["code"], None)
             proof = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"].encode()).digest()).rstrip(b"=").decode()
             return self.tokens() if want == (proof, form["redirect_uri"]) else (400, {"error": "invalid_grant"}, {})
+        if u.path == "/healthz":  # wakes a sleeping service while someone signs in. Says nothing about them
+            self.woken.append((method, u.query, headers.get("Authorization"), body or None))
+            return 200, {"ok": True}, {}
         self.calls.append((method, u.path, json.loads(body) if body else None, headers.get("Idempotency-Key")))
         if headers.get("Authorization", "").removeprefix("Bearer ") not in self.good:
             return 401, {"code": "unauthenticated"}, {}
@@ -182,6 +186,54 @@ def test_what_goes_into_an_installer_is_public(monkeypatch, tmp_path, capsys):
     assert tool.main([]) == 1, "half a configuration is a mistake, not a beta without accounts"
 
 
+def test_a_sleeping_service_is_starting_not_gone(web, monkeypatch):
+    me = sign_in(web)
+    me.status()
+    real, asleep = me.http.request, {"html": True}
+
+    def request(method, url, **kw):
+        if "/v1/" not in url:
+            return real(method, url, **kw)
+        if not asleep["html"]:
+            raise accounts.requests.ReadTimeout
+        r = accounts.requests.Response()
+        r.status_code, r.headers["Content-Type"], r.raw = 200, "text/html", __import__("io").BytesIO(b"<title>Starting</title>")
+        r.raw.read = lambda n, decode_content=False, _r=r.raw.read: _r(n)
+        return r
+    monkeypatch.setattr(me.http, "request", request)
+    for asleep["html"] in (True, False):
+        out = me.status()
+        assert out["signed_in"] and out["offline"] and out["waking"] and "starting" in out["problem"] and out["profile"]["plan"] == "free", "the last known, to look at"
+    with pytest.raises(accounts.AccountProblem):  # what is paid for is never given from what was known
+        me.remind("r1", {"title": "t", "url": "https://jobs.example.test/1"}, "2027-01-01T09:00", "UTC")
+    monkeypatch.setattr(accounts, "WAKING_SECONDS", 0)
+    assert not me.status()["waking"], "asking by itself ends"
+    monkeypatch.setattr(me.http, "request", real)
+    assert me.status()["profile"]["plan"] == "free" and not me.waking
+
+
+def test_signing_in_while_the_service_starts(web, monkeypatch):
+    monkeypatch.setattr(accounts, "RETRY_SECONDS", 0)
+    me, tries, awake, woken = accounts.Account(), [], threading.Event(), threading.Event()
+    real = me.http.request
+
+    def request(method, url, **kw):
+        if "/healthz" in url:
+            woken.set()
+        if "/v1/" in url and not awake.is_set():
+            tries.append(url)
+            raise accounts.requests.ReadTimeout
+        return real(method, url, **kw)
+    monkeypatch.setattr(me.http, "request", request)
+    sign_in(web, me)
+    assert woken.wait(5), "asked to start as soon as the sign-in begins"
+    assert len(tries) == 3 and "starting" in me.status()["problem"]
+    awake.set()
+    out = me.status()
+    assert out["profile"]["plan"] == "free" and "deleted" not in out, "the account is made then, and nobody is told it was deleted"
+    assert [c[:2] for c in web.calls if c[0] == "POST"] == [("POST", "/v1/account")]
+
+
 def test_signed_out_asks_nobody_anything(web):
     out = accounts.Account().status()
     assert out["available"] and not out["signed_in"] and web.calls == []
@@ -192,6 +244,7 @@ def test_signing_in(web):
     me = sign_in(web)
     assert web.asked["code_challenge_method"] == "S256" and web.asked["redirect_uri"].startswith("http://127.0.0.1:") and len(web.asked["state"]) >= 32
     assert web.calls == [("POST", "/v1/account", None, None)]
+    assert set(web.woken) <= {("GET", "", None, None)}, "waking the service says nothing about who is signing in"
     assert me.status()["profile"]["display_name"] == "Ann"
     assert web.store.saved == {(keys.SERVICE, accounts.STORED_AS): "refresh-token-1"}, "only the renewing key is kept"
 

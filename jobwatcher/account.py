@@ -32,11 +32,14 @@ from .base import *  # noqa: F401,F403
 
 STORED_AS = "PATHFINDER_ACCOUNT"
 WAIT_SECONDS = 300
+WAKING_SECONDS = 180   # how long a silent service may count as starting. After that it counts as out of reach
+RETRY_SECONDS = 5
 MAX_ANSWER = 1_000_000
 RESOURCE = "https://api.pathfinder.test"  # a name both services know, not an address to visit (RFC 8707)
 BUILT_IN = Path(__file__).with_name("account_service.json")  # addresses and public names, never a secret
 PAGES = ("checkout.stripe.com", "billing.stripe.com")  # the only addresses a purchase may open
 SAY = {
+    "beta_full": "The beta is full right now. Everything on this computer keeps working.",
     "slow_down": "That was a lot of requests. Try again in a while.",
     "not_in_plan": "Your account doesn't include this.",
     "quota_exhausted": "You've used all of this for now.",
@@ -106,7 +109,9 @@ class Account:
         self.discovered = None
         self.pending = None                    # the sign-in going on: {"cancel": Event, "port": int}
         self.problem = ""
+        self.waking = 0.0                      # since when the service has been starting. A test service sleeps when nobody uses it
         self.known = None                      # what the service last said, to show while it can't be reached. Decides nothing
+        self.new = False                       # just signed in, and the service hasn't confirmed the account yet
         self.deleted = False                   # this sign-in's account was deleted, so a new one is made only when asked
 
     # ------------------------------------------------------------ talking to the services
@@ -119,10 +124,14 @@ class Account:
                     raise AccountProblem("The account service sent too much.")
                 if r.status_code == 204:
                     return 204, {}
+                if "html" in r.headers.get("Content-Type", "") and url.startswith(_service("PATHFINDER_ACCOUNT_API") or "-"):
+                    raise requests.ReadTimeout  # the host's own page while the service starts, never an answer of ours
                 data = json.loads(body)
                 if not isinstance(data, dict) or 300 <= r.status_code < 400:
                     raise ValueError
                 return r.status_code, data
+        except requests.ReadTimeout:
+            raise AccountProblem("The account service is starting. This can take a minute. Everything else in Pathfinder works.", "waking") from None
         except (requests.RequestException, OSError):
             raise AccountProblem("Couldn't reach the account service. Everything else in Pathfinder still works.", "offline") from None
         except ValueError:
@@ -258,6 +267,7 @@ class Account:
                         if mine["cancel"].is_set():
                             return
                         self._take(d)
+                        self.new = True
                     self.register()
                 elif got:
                     problem = "Sign-in was cancelled in the browser." if got.get("error") == "access_denied" else "Sign-in didn't finish. Try again."
@@ -274,17 +284,31 @@ class Account:
                         self.pending, self.problem = None, problem
                 done()
         threading.Thread(target=wait, name="account-sign-in", daemon=True).start()
+        threading.Thread(target=self._wake, name="account-wake", daemon=True).start()
         self.open_page(f"{provider['authorization_endpoint']}?{urlencode(query)}")
 
     def register(self, again=False):
         """The first time, this makes the account; after that it changes nothing. After a deletion it needs `again`."""
+        for left in (2, 1, 0):  # asking twice makes one account, so a service that is still starting can be asked again
+            try:
+                self.call("POST", "/v1/account", {"start_again": True} if again else None)
+                self.deleted = self.new = False
+                return
+            except AccountProblem as exc:
+                if exc.code == "waking" and left:
+                    time.sleep(RETRY_SECONDS)
+                    continue
+                if exc.code != "account_deleted":
+                    raise
+                self.deleted, self.new = True, False
+                return
+
+    def _wake(self):
+        """Someone is signing in, so a service that sleeps when nobody uses it may as well start now. The answer doesn't matter."""
         try:
-            self.call("POST", "/v1/account", {"start_again": True} if again else None)
-            self.deleted = False
-        except AccountProblem as exc:
-            if exc.code != "account_deleted":
-                raise
-            self.deleted = True
+            self.http.request("GET", _service("PATHFINDER_ACCOUNT_API") + "/healthz", timeout=(5, 40), allow_redirects=False).close()
+        except requests.RequestException:
+            pass
 
     def cancel_sign_in(self):
         with self.lock:
@@ -317,7 +341,12 @@ class Account:
             return {**out, "deleted": True}
         if self.signed_in():
             try:
+                if self.new:  # the service was still starting when the sign-in finished
+                    self.register()
+                    if self.deleted:
+                        return {**out, "deleted": True}
                 self.known = self.call("GET", "/v1/me")
+                self.waking = 0.0
                 out.update(signed_in=True, profile=self.known, options=self.call("GET", "/v1/purchase/options").get("options", []))
             except SignedOut as exc:
                 out.update(signed_in=False, problem=str(exc))
@@ -326,7 +355,9 @@ class Account:
                     self.deleted = True
                     return {**out, "deleted": True}
                 # Still signed in. Only the service is missing, so don't ask for the sign-in again.
-                out.update(signed_in=True, offline=exc.code == "offline", problem=str(exc), profile=self.known)
+                self.waking = (self.waking or time.monotonic()) if exc.code == "waking" else 0.0
+                soon = bool(self.waking) and time.monotonic() - self.waking < WAKING_SECONDS  # the screen asks again by itself only this long
+                out.update(signed_in=True, offline=exc.code in ("offline", "waking"), waking=soon, problem=str(exc), profile=self.known)
         return out
 
     def _open_payment(self, answer):
