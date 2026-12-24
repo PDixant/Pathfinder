@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Saved jobs</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="list.js"></script>
+</head>
+<body class="page">
+  <main>
+    <header>
+      <h1>Saved jobs</h1>
+      <p id="count" class="quiet"></p>
+    </header>
+    <p id="status" role="status" aria-live="polite"></p>
+    <button id="undo" hidden>Undo</button>
+    <ul id="jobs"></ul>
+    <section id="empty" hidden>
+      <h2>No saved jobs yet</h2>
+      <p>Open a job page, then press the Pathfinder button beside the address bar.</p>
+    </section>
+    <section id="account">
+      <h2>Send jobs to Pathfinder on your computer</h2>
+      <p id="account-about">Optional. If you have a Pathfinder account, jobs you save can wait there until Pathfinder on your computer picks them up. The account gets each job's title and address. Companies and notes you type stay here.</p>
+      <button id="connect">Connect my account</button>
+      <button id="send-all" hidden>Send jobs</button>
+      <button id="disconnect" hidden>Disconnect</button>
+      <details id="service">
+        <summary>Test settings</summary>
+        <label>Account service<input id="service-api" spellcheck="false"></label>
+        <label>Sign-in service<input id="service-issuer" spellcheck="false"></label>
+        <label>Client ID<input id="service-client" spellcheck="false"></label>
+      </details>
+    </section>
+    <section id="export" hidden>
+      <h2>Take your list with you</h2>
+      <p>Saves a file on this computer. Removing the extension deletes this list, so export it first.</p>
+      <label class="check"><input id="notes" type="checkbox"> Include my notes</label>
+      <button id="export-button">Export to a file</button>
+    </section>
+  </main>
+  <template id="row">
+    <li>
+      <div class="job">
+        <a class="title" target="_blank" rel="noopener noreferrer"></a>
+        <p class="where quiet"></p>
+        <p class="notes"></p>
+      </div>
+      <div class="actions"><button class="edit">Edit</button><button class="delete">Delete</button></div>
+      <form class="editor" hidden novalidate>
+        <label>Job title<input name="title" maxlength="300"></label>
+        <label>Company<input name="company" maxlength="160"></label>
+        <label>Address<input name="url" type="url" spellcheck="false"></label>
+        <label>Notes<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+        <div><button class="primary" type="submit">Save changes</button><button type="button" class="cancel">Cancel</button></div>
+      </form>
+    </li>
+  </template>
+</body>
+</html>
