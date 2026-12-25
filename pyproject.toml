@@ -20,10 +20,10 @@ dependencies = [
 
 [project.optional-dependencies]
 # The desktop app
-app = ["fastapi>=0.162.5", "uvicorn>=0.29", "pywebview>=5.0", "tomlkit>=0.12", "pypdf>=5", "keyring>=25.7.0"]
+app = ["fastapi>=0.162.5", "uvicorn>=0.29", "pywebview>=5.0", "tomlkit>=0.12", "pypdf>=7.4.2", "keyring>=25.7.0"]
 # Desktop pop-ups
 extras = ["plyer"]
-dev = ["pytest>=8", "pyflakes", "httpx", "fastapi>=0.162.5", "uvicorn>=0.29", "tomlkit>=0.12", "pypdf>=5"]
+dev = ["pytest>=8", "pyflakes", "httpx", "fastapi>=0.162.5", "uvicorn>=0.29", "tomlkit>=0.12", "pypdf>=7.4.2"]
 
 [project.scripts]
 pathfinder = "jobwatcher.desktop:main"
