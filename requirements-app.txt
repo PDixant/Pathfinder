@@ -2,7 +2,7 @@
 # The desktop app (python app.py, or the jobwatcher command)
 fastapi>=0.162.5
 uvicorn>=0.29
-pywebview>=5.0
+pywebview>=6.2.1
 tomlkit>=0.12
 # Reads your skills from an uploaded resume
 pypdf>=5
