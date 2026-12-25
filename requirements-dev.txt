@@ -4,7 +4,7 @@ pyflakes
 tzdata
 # for the app's server tests
 fastapi>=0.162.5
-uvicorn>=0.29
+uvicorn>=0.54.0
 httpx
 tomlkit>=0.12
 pypdf>=5
