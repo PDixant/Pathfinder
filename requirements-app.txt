@@ -3,7 +3,7 @@
 fastapi>=0.162.5
 uvicorn>=0.29
 pywebview>=5.0
-tomlkit>=0.12
+tomlkit>=0.15.3
 # Reads your skills from an uploaded resume
 pypdf>=5
 keyring>=25.7.0
