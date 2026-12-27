@@ -65,8 +65,10 @@ class AccountProblem(Exception):
 
 
 class SignedOut(AccountProblem):
-    def __init__(self):
-        super().__init__("Sign in again.", "signed_out")
+    def __init__(self, why=""):
+        """why: only after a new sign-in that the service turned down, where signing in again changes nothing."""
+        super().__init__(f"You signed in, but the account service didn't accept it (reason: {why}). Signing in again won't help until that is fixed."
+                         if why else "Sign in again.", "signed_out")
 
 
 def _set(name):
@@ -109,6 +111,7 @@ class Account:
         self.discovered = None
         self.pending = None                    # the sign-in going on: {"cancel": Event, "port": int}
         self.problem = ""
+        self.why = ""                          # why the service turned down a new sign-in. One of the words in _why, never a value
         self.waking = 0.0                      # since when the service has been starting. A test service sleeps when nobody uses it
         self.known = None                      # what the service last said, to show while it can't be reached. Decides nothing
         self.new = False                       # just signed in, and the service hasn't confirmed the account yet
@@ -199,7 +202,7 @@ class Account:
                 return self.access
             saved = self._saved()
             if not saved:
-                raise SignedOut
+                raise SignedOut(self.why)
             status, d = self._ask("POST", self._provider()["token_endpoint"],
                                   data={"grant_type": "refresh_token", "client_id": self.client_id, "refresh_token": saved})
             if status != 200:
@@ -230,10 +233,33 @@ class Account:
             return d
         if status == 401:
             with self.lock:
+                if self.access:
+                    why = self._why()
+                    log.warning("Sign-in refused by the account service: %s %s, http 401, reason %s.", method, "/".join(path.split("/")[:3]), why)
+                    if self.new:
+                        self.why = why
                 self._forget()
-            raise SignedOut
+            raise SignedOut(self.why)
         code = str(d.get("code") or "")
         raise AccountProblem(SAY.get(code, "The account service couldn't do that."), code)
+
+    def _why(self):
+        """A guess at why the sign-in was refused, from the parts of our own token that aren't secret. Returns one of these words and
+        nothing from the token, which the service checks properly: this is only for the message and the log."""
+        try:
+            part = self.access.split(".")[1]
+            c = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+            if self.resource not in (c["aud"] if isinstance(c["aud"], list) else [c["aud"]]):
+                return "audience"    # the sign-in service has no resource indicator for this account service
+            if str(c["iss"]).rstrip("/") != _service("PATHFINDER_ACCOUNT_ISSUER"):
+                return "issuer"
+            if self.client_id not in (c.get("client_id"), c.get("azp")):
+                return "client"
+            if not 0 < c["exp"] - c["iat"] <= 3600:
+                return "lifetime"    # the service takes sign-ins that last an hour at most
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            return "unreadable"
+        return "service"             # these parts look right, so the reason is at the account service
 
     # ------------------------------------------------------------ signing in
     def start_sign_in(self, done=lambda: None):
@@ -241,7 +267,7 @@ class Account:
         with self.lock:
             if self.pending:
                 self.pending["cancel"].set()
-            provider, self.problem, self.deleted = self._provider(), "", False
+            provider, self.problem, self.deleted, self.why = self._provider(), "", False, ""
             verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
             try:
                 server = _Return(state, int(_set("PATHFINDER_ACCOUNT_PORT") or 0))
@@ -262,6 +288,8 @@ class Account:
                     status, d = self._ask("POST", provider["token_endpoint"], data={"grant_type": "authorization_code", "client_id": self.client_id,
                                                                                     "code": got["code"], "redirect_uri": address, "code_verifier": verifier})
                     if status != 200:
+                        known = ("invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "invalid_target", "invalid_scope")
+                        log.warning("Sign-in refused at the token exchange: http %d, %s.", status, d.get("error") if d.get("error") in known else "other")
                         raise AccountProblem("Sign-in didn't finish. Try again.")
                     with self.lock:
                         if mine["cancel"].is_set():

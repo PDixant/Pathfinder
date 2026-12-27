@@ -21,6 +21,7 @@ class Services:
     """A pretend sign-in service and account service in one. Refresh tokens work once, like the real ones."""
     def __init__(self):
         self.woken = []
+        self.mint = lambda n: f"access-token-{n}"
         self.calls, self.codes, self.good, self.refresh, self.count, self.down, self.answers, self.revoked = [], {}, set(), None, 0, False, {}, []
         outer = self
 
@@ -44,7 +45,7 @@ class Services:
 
     def tokens(self):
         self.count += 1
-        access, self.refresh = f"access-token-{self.count}", f"refresh-token-{self.count}"
+        access, self.refresh = self.mint(self.count), f"refresh-token-{self.count}"
         self.good = {access}
         return 200, {"access_token": access, "refresh_token": self.refresh, "expires_in": 900}, {}
 
@@ -247,6 +248,22 @@ def test_signing_in(web):
     assert set(web.woken) <= {("GET", "", None, None)}, "waking the service says nothing about who is signing in"
     assert me.status()["profile"]["display_name"] == "Ann"
     assert web.store.saved == {(keys.SERVICE, accounts.STORED_AS): "refresh-token-1"}, "only the renewing key is kept"
+
+
+def jwt_like(**claims):
+    part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+    return f"{part({'alg': 'RS256'})}.{part(claims)}.signature-never-shown"
+
+
+@pytest.mark.parametrize("why, wrong", [("audience", {"aud": "client_environment"}), ("issuer", {"iss": "https://elsewhere.example"}),
+                                        ("client", {"client_id": "client_other"}), ("lifetime", {"exp": 90000}), ("service", {}), ("unreadable", None)])
+def test_a_new_sign_in_that_the_service_turns_down_says_why(web, caplog, why, wrong):
+    good = {"aud": accounts.RESOURCE, "iss": web.url, "client_id": "pathfinder-desktop", "iat": 0, "exp": 900, "sub": "user_private"}
+    web.mint = lambda n: jwt_like(**{**good, **wrong}) if wrong is not None else f"opaque-{n}"
+    web.answers["POST", "/v1/account"] = (401, {"code": "unauthenticated"}, {})
+    me = sign_in(web)
+    assert f"(reason: {why})" in me.problem and me.status()["signed_in"] is False and not web.store.saved
+    assert f"reason {why}" in caplog.text and "signature-never-shown" not in caplog.text and "user_private" not in caplog.text
 
 
 def test_the_sign_in_survives_a_restart_and_renews_once_each_time(web):
