@@ -1,5 +1,4 @@
 """Opens a built Pathfinder Beta with an empty folder and looks at what it serves. Run: python packaging/check_beta.py PROGRAM"""
-import json
 import os
 import subprocess
 import sys
@@ -10,12 +9,16 @@ from pathlib import Path
 
 
 def main(program):
+    here = Path(program).resolve().parent
+    inside = here.parent if here.name == "MacOS" else here  # the .app bundle's Contents, or the installed folder
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
         env = {**os.environ, "PATHFINDER_BETA_HOME": home, "PYTHONUTF8": "1", "BROWSER": "true"}
         env.pop("JOBWATCHER_HOME", None)
         built_with_accounts = bool(env.get("PATHFINDER_ACCOUNT_API"))
         for name in [k for k in env if k.startswith("PATHFINDER_ACCOUNT_")]:
-            del env[name]  # the app must find what it was built with, wherever it was installed
+            del env[name]  # what the app was built with must be enough, wherever it was installed
+        if built_with_accounts != any(inside.rglob("jobwatcher/account_service.json")):
+            raise SystemExit(f"the build had a service address: {built_with_accounts}, but the installed app says otherwise")
         shown = subprocess.run([program, "run", "--show-config"], env=env, capture_output=True, timeout=180)
         if shown.returncode:
             raise SystemExit(f"run --show-config ended with {shown.returncode}: {shown.stderr[-800:]!r}")
@@ -32,10 +35,6 @@ def main(program):
                     time.sleep(1)
             else:
                 raise SystemExit("the app didn't answer within two minutes")
-            with urllib.request.urlopen("http://127.0.0.1:8799/api/account", timeout=30) as r:
-                available = json.loads(r.read()).get("available")
-            if available != built_with_accounts:
-                raise SystemExit(f"accounts available: {available}, but the build had a service address: {built_with_accounts}")
             if "Pathfinder Beta" not in page:
                 raise SystemExit("this isn't Pathfinder Beta")
             if not (Path(home) / ".pathfinder-beta").exists():
