@@ -69,6 +69,21 @@ jobs:
           if ($gone.ExitCode) { throw "uninstall ended with $($gone.ExitCode)" }
           for ($i = 0; (Test-Path "$app\Pathfinder Beta.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
           if (Test-Path "$app\Pathfinder Beta.exe") { throw 'the app is still there' }
+      - name: Install into a folder of your own choosing, update it there, open it
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $there = "$env:RUNNER_TEMP\My apps é ü 日本\Pathfinder Beta"
+          $usual = "$env:LOCALAPPDATA\Programs\Pathfinder Beta\Pathfinder Beta.exe"
+          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          foreach ($args_ in @((@($quiet) + "/DIR=`"$there`""), $quiet)) {  # the second run is an update and names no folder
+            $setup = Start-Process packaging\Output\PathfinderBetaSetup-unsigned.exe -ArgumentList $args_ -Wait -PassThru
+            if ($setup.ExitCode) { throw "setup ended with $($setup.ExitCode)" }
+          }
+          if (Test-Path $usual) { throw 'the update went to the usual folder, not the chosen one' }
+          python packaging/check_beta.py "$there\pathfinder-beta.exe"
+          $gone = Start-Process "$there\unins000.exe" $quiet -Wait -PassThru
+          if ($gone.ExitCode) { throw "uninstall ended with $($gone.ExitCode)" }
           mkdir out | Out-Null
           Copy-Item packaging\Output\PathfinderBetaSetup-unsigned.exe out
       - &label
