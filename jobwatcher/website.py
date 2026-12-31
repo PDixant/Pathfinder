@@ -1,7 +1,7 @@
 """Companies' own careers websites: robots.txt, page parsing, JSON-LD and microdata job postings."""
 from __future__ import annotations
 
-from . import acquisition as _acq, safeweb
+from . import acquisition as _acq, endpoints, safeweb
 from .base import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
 
@@ -177,6 +177,7 @@ class PageParser(HTMLParser):
         self.base = None
         self.next_page = None
         self.feeds = []
+        self.scripts = []  # addresses of the page's script files, never run
         self._a = None
         self._script = None
         self._skip = 0
@@ -196,6 +197,8 @@ class PageParser(HTMLParser):
             self._a = [a["href"], []]
         if tag == "script":
             kind = (a.get("type") or "").lower()
+            if a.get("src"):
+                self.scripts.append(a["src"])
             self._script = [] if "ld+json" in kind else None
             self._data = [] if kind == "application/json" and not a.get("src") else None
             self._skip += 1
@@ -483,12 +486,15 @@ def sitemap_job_links(careers_url, robots, max_files=3, max_urls=5000):
         if url in visited or not robots.can_fetch(USER_AGENT, url):
             continue
         visited.add(url)
+        before = evidence.failure if evidence else None
         try:
             got = get_page(url, accept="application/xml,text/xml,*/*", max_bytes=10_000_000)
         except BlockedAddress as exc:
             log.info("Sitemap skipped: %s", exc)
             continue
         read += 1
+        if evidence and evidence.failure == "not_found":
+            evidence.failure = before  # many sites have no sitemap; that isn't the careers page missing
         if not got:
             continue
         entries = sitemap_entries(got[1])
@@ -640,7 +646,16 @@ def _public_feed(parsed, final):
     return []
 
 
-def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
+def _search_note(search):
+    """What looking for the site's own job list came to, for the company's details. Empty when it wasn't allowed."""
+    return {"none": " Pathfinder also looked for the site's own job list and found none it could use.",
+            "failed": " Pathfinder also looked for the site's own job list, but the site didn't answer; it tries again in a few hours.",
+            "waiting": " Pathfinder looked for the site's own job list lately and tries again later.",
+            "run_full": " Pathfinder didn't get to look for the site's own job list this run.",
+            }.get(search.outcome if search else "", "")
+
+
+def fetch_website(url, host=None, auto=False, _hop=0, _seen=None, _agreed=None):
     """A company's own careers site. If the page is really a Greenhouse, Lever, Ashby,
     Workable, SmartRecruiters or Workday board, that board is read instead (and the company is
     switched to it). Otherwise job pages that publish standard job details are read, a few new
@@ -650,6 +665,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         careers = "https://" + careers
     seen = set() if _seen is None else _seen
     marker = clean_url(careers)
+    _agreed = _agreed or careers  # the address you allowed extra requests for: never carried to another site
     if marker in seen or _hop > 2:
         return None
     seen.add(marker)
@@ -727,7 +743,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         # Nothing to read here: follow the page's "Search jobs" link (one step) and read that instead.
         nxt = job_search_link(parsed, final)
         if nxt and robots_allow(nxt):
-            r = fetch_website(nxt, host, auto, _hop=_hop + 1, _seen=seen)
+            r = fetch_website(nxt, host, auto, _hop=_hop + 1, _seen=seen, _agreed=_agreed)
             hop_note = (r or {}).get("note") or ""
             if r is not None and (r.get("jobs") or r.get("switch_to") or hop_note.startswith("Read through")):
                 r["note"] = ("Jobs read from another page linked from the careers page. " + hop_note).strip()
@@ -740,10 +756,23 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         for link, mod in sitemap_job_links(final, robots_for(final)).items():
             candidates.setdefault(link, ("", mod))
 
-    if not jobs and not candidates and evidence and evidence.allow_public and _same_origin(final, careers):
+    listed, search = {}, None  # what the site's own job list said about each link; how looking for that list went
+    if not jobs and not candidates and evidence and evidence.allow_public and _same_origin(final, _agreed):
         for job in _public_feed(parsed, final):
             key = key_for(job["url"])
             jobs[key] = {**job, "key": key}
+        if not jobs:
+            search = endpoints.discover(final, text, parsed.scripts, _agreed, lambda link: looks_like_job_link(link, final), robots_allow)
+            if search.board:
+                switched = switch_board(*search.board)
+                if switched is not None and switched.get("jobs"):
+                    return switched
+                search = None
+            else:
+                for row in search.jobs:
+                    link = clean_url(row["url"])
+                    candidates.setdefault(link, (row["title"], None))
+                    listed[link] = row
     to_read = []
     for link, (label, mod) in candidates.items():
         key = key_for(link)
@@ -756,16 +785,18 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         if not title and not opaque:
             if evidence and (slug_title or label) and label.lower() != "team":
                 # Listing evidence alone can be reviewed without requesting unrelated detail pages.
-                jobs[key] = {"key": key, "title": label or slug_title, "locations": [],
-                             "url": link, "text": None, "posted": None}
+                said = listed.get(link) or {}
+                jobs[key] = {"key": key, "title": label or slug_title, "locations": said.get("locations") or [],
+                             "url": link, "text": None, "posted": said.get("posted")}
             continue
         preferred = bool(title)
         title = title or "Unverified job title"
         with _PAGES_LOCK:
             known = cache.get(key)
+        said = listed.get(link) or {}
         placeholder = {"key": key, "title": (known or {}).get("t") or title,
-                       "posted": parse_date((known or {}).get("p")),
-                       "locations": (known or {}).get("l") or [], "url": link, "text": None}
+                       "posted": parse_date((known or {}).get("p")) or said.get("posted"),
+                       "locations": (known or {}).get("l") or said.get("locations") or [], "url": link, "text": None}
         checked = parse_date((known or {}).get("checked"))
         ttl = PAGE_REFRESH if (known or {}).get("t") and not (known or {}).get("retry") else PAGE_RETRY
         if checked and now - checked < ttl:
@@ -844,16 +875,17 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         note = (f"Its careers page runs on {system}, which loads the jobs in your browser, so Pathfinder can't "
                 "read them yet; check it directly." if system else
                 "No job links found on the careers page. It probably loads jobs with JavaScript, "
-                "which this script cannot read; check it directly.")
+                "which this script cannot read; check it directly.") + _search_note(search)
     else:
-        note = (f"Careers website{' (sitemap)' if used_sitemap else ''}: {len(jobs)} relevant job "
+        how = " (found through the site's own job list)" if listed else " (sitemap)" if used_sitemap else ""
+        note = (f"Careers website{how}: {len(jobs)} relevant job "
                 f"link{'s' if len(jobs) != 1 else ''}, {read} page{'s' if read != 1 else ''} read this run"
                 + (f", {no_data} without job details" if no_data else "")
                 + (f", {left} more left for the next runs" if left else "") + ".")
     out = [{k: j.get(k) for k in ("key", "title", "locations", "url", "posted", "text",
                                     "workplace", "remote_regions", "compensation")}
            for j in jobs.values()]
-    res = result(careers, out, complete=False, note=note, partial=left > 0 or no_data > 0 or any(j.get("title") == "Unverified job title" for j in out))
+    res = result(careers, out, complete=False, note=note, partial=left > 0 or no_data > 0 or bool(listed) or any(j.get("title") == "Unverified job title" for j in out))
     if system:
         res["system"] = system
     return res

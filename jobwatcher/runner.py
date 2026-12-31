@@ -19,6 +19,7 @@ from .filters import *  # noqa: F401,F403
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from . import endpoints
 from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
@@ -840,6 +841,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                                else None)
     with _ROBOTS_LOCK:
         _ROBOTS.clear()
+    endpoints.new_run()
     rules = Rules(cfg)
     SETTINGS["rules"] = rules
     SETTINGS["countries"], unknown = scoping_countries(cfg)

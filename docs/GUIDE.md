@@ -111,6 +111,12 @@ Some companies have no job board Pathfinder knows, or a careers page that shows 
 2. **Then one web search each.** A company with no careers page gets `"Company" careers jobs`, and Pathfinder takes the first job board link or the company's own careers page. A company whose careers page shows nothing readable gets a search on the job board sites. A board is only taken if it belongs to that company, so a search for "Bolt" can't attach some other company's board.
 3. **Read right away.** Whatever is found is read in the same run, and the company isn't searched for again. If a newly found careers page turns out unreadable, its board is searched for on the next run. A company where nothing is found is tried again after 60 days.
 
+**When a careers page builds its list with JavaScript.** Open the company, choose **Edit** and turn on **Allow extra requests**. Pathfinder
+then looks through the page's own script files for the address of its public job list, and reads that list. It never runs the scripts, signs
+in, sends cookies or keys, or asks for anything robots.txt excludes. It makes at most 5 requests for scripts and 5 for lists, for up to 30
+companies a run. A list that worked is used directly for a week. One that isn't found is looked for again after 3 days, then less often. Your
+OK is for that address only: it's off again when the address changes.
+
 **Companies → Finding new companies** lists the companies still without a readable board, and why. When a careers page is built on a system Pathfinder can't read yet (Jobvite, SuccessFactors, Taleo, Phenom and others), it's named there. **Find job boards** at the top of **Companies** looks them all up at once, up to your monthly search limit. **Remove these companies** takes them all out of your company list, except any with a job in your tracker. They're saved to `companies_removed.csv` first, so any of them can be added back.
 
 ### Open company lists
