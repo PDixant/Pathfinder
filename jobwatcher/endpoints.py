@@ -11,6 +11,8 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 
+import urllib3
+
 from .base import *  # noqa: F401,F403
 from . import acquisition as _acq, safeweb
 from .boards import find_boards_in_html
@@ -36,6 +38,7 @@ NEVER = re.compile(r"/(?:auth\w*|log-?in|log-?out|sign-?\w+|oauth\w*|sso|session
                    r"appl(?:y|ications?)|upload\w*|submit\w*|alerts?|subscri\w+|track\w*|analytics|events?|log|delete|update|create|graphql)(?=[/._?-]|$)|"
                    r"\.(?:js|mjs|css|map|html?|php|aspx?|png|jpe?g|gif|svg|webp|ico|woff2?|pdf|xml|txt|zip)$", re.I)
 SECRET = re.compile(r"token|key|secret|auth|sig|session|pass|cred|email|user", re.I)
+SECRETISH = re.compile(r"eyJ|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z|(?=(?:[^0-9]*[0-9]){4})(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_=]{20,}\Z", re.I)  # looks like a key: a UUID, or long with letters and digits mixed
 PAGERS = ("page", "offset", "cursor", "limit")
 TITLES = ("title", "jobTitle", "job_title", "positionTitle", "name")
 LINKS = ("url", "href", "path", "link", "absolute_url", "applyUrl", "jobUrl", "canonicalUrl")
@@ -104,6 +107,9 @@ def usable(link, page):
     query = parse_qs(parts.query, keep_blank_values=True)
     if len(query) > 4 or any(SECRET.search(name) for name in query):
         return None
+    values = [v for name, found in query.items() if name.lower() not in PAGERS for v in found]
+    if any(SECRETISH.match(piece) for piece in (*parts.path.split("/"), *values)):
+        return None
     return link
 
 
@@ -135,6 +141,34 @@ def clean_path(link):
     return urlparse(link).path.rstrip("/").lower()
 
 
+def _within(seconds, request):
+    """What request() returns, or a refusal once the time is up. It covers what a socket's own timeout doesn't: looking the
+    name up, and headers that arrive a byte at a time. The request is left to end by itself and its answer is thrown away."""
+    got, done, left = {}, threading.Event(), threading.Event()
+
+    def work():
+        try:
+            got["answer"] = request()
+        except BaseException as exc:  # handed to the caller below
+            got["error"] = exc
+        done.set()
+        if left.is_set() and "answer" in got:
+            got["answer"].close()
+    threading.Thread(target=work, name="jobwatcher-list", daemon=True).start()
+    ends = time.monotonic() + max(0.0, seconds)
+    while not done.wait(0.1):
+        if stopping() or time.monotonic() > ends:
+            left.set()
+            if done.is_set() and "answer" in got:
+                got["answer"].close()
+            if stopping():
+                raise Stopped
+            raise _Refused("out of time", soon=True)
+    if "error" in got:
+        raise got["error"]
+    return got["answer"]
+
+
 class _Reader:
     """One company's requests: its own session with nothing saved, counted, timed and polite."""
 
@@ -151,11 +185,17 @@ class _Reader:
         site = HostLimiter.site(link)
         if site in LIMITER.blocked or site in LIMITER.silent:
             raise _Refused("asked to slow down", soon=True)
+        if LIMITER.next_slot.get(site, 0.0) > self.ends:
+            raise _Refused("asked to slow down", soon=True)  # the wait alone would use up the time
         LIMITER.wait(site, SETTINGS["website_interval"])
+        left = min(ANSWER_SECONDS, self.ends - time.monotonic())
+        ends = time.monotonic() + left
+        if left <= 0:
+            raise _Refused("out of time", soon=True)
         try:
             with guard(requests.Session()) as alone:
                 alone.trust_env = False
-                response = unless_stopped(lambda: alone.get(
+                response = _within(left, lambda: alone.get(
                     link, headers={"Accept": ", ".join(kinds), "User-Agent": USER_AGENT}, timeout=(3, 5), stream=True, allow_redirects=False))
                 with response:
                     if response.status_code == 429:
@@ -165,17 +205,18 @@ class _Reader:
                         raise _Refused(f"answered {response.status_code}", soon=response.status_code >= 500)
                     if response.headers.get("Content-Type", "").split(";")[0].strip().lower() not in kinds:
                         raise _Refused("not the kind of file expected")
-                    body, began = bytearray(), time.monotonic()
-                    for chunk in response.iter_content(16_384):  # sizes are counted after unpacking
+                    body = bytearray()
+                    # read1 gives what has arrived, so the time is checked however slowly it comes. Sizes are counted after unpacking.
+                    while chunk := response.raw.read1(16_384, decode_content=True):
                         if stopping():
                             raise Stopped
                         body.extend(chunk)
-                        if len(body) > limit or time.monotonic() - began > ANSWER_SECONDS or time.monotonic() > self.ends:
+                        if len(body) > limit or time.monotonic() > ends:
                             raise _Refused("too large or too slow")
                     return bytes(body)
         except BlockedAddress:
             raise _Refused("not a public address") from None
-        except requests.RequestException:
+        except (requests.RequestException, urllib3.exceptions.HTTPError, OSError):
             raise _Refused("no answer", soon=True) from None
 
     def script(self, link):

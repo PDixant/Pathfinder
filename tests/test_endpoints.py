@@ -1,10 +1,16 @@
 """The job list behind a careers page built with JavaScript (#120). A small site on this computer; no outside requests."""
+import contextlib
 import datetime as dt
 import gzip
 import json
+import os
+import socket
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -263,6 +269,7 @@ PAGE = "https://acme.example/careers"
 
 @pytest.mark.parametrize("link", [
     "https://acme.example/api/jobs", "https://acme.example/api/v2/positions?department=5", "https://acme.example/data/openings.json",
+    "https://acme.example/api/summer-2026-internship-list/jobs", "https://acme.example/api/jobs?cursor=eyJwYWdlIjoyfQ",
 ])
 def test_plain_job_lists_on_the_same_site_are_usable(link):
     assert endpoints.usable(link, PAGE) == link
@@ -273,7 +280,8 @@ def test_plain_job_lists_on_the_same_site_are_usable(link):
     "https://user:pw@acme.example/api/jobs", "https://127.0.0.1/api/jobs", "https://[::1]/api/jobs", "https://acme.example/api/jobs?api_key=1",
     "https://acme.example/api/jobs?accessToken=1", "https://acme.example/api/login/jobs", "https://acme.example/api/jobs/apply",
     "https://acme.example/graphql/jobs", "https://acme.example/api/jobs/../../admin", "https://acme.example/static/jobs.js", "https://acme.example/api/teams",
-    "https://acme.example/api/admin/jobs", "https://acme.example/api/jobs%2f..%2fusers", "file:///etc/jobs", "https://acme.example/api/jobs#x",
+    "https://acme.example/api/admin/jobs", "https://acme.example/api/9f8e7d6c5b4a39281706f5e4d3c2b1a0/jobs", "https://acme.example/api/jobs?board=eyJhbGciOi",
+    "https://acme.example/api/jobs?c=3f2b8c1d-77aa-4c1e-9e55-0a1b2c3d4e5f", "https://acme.example/api/jobs%2f..%2fusers", "file:///etc/jobs", "https://acme.example/api/jobs#x",
 ])
 def test_other_addresses_are_never_asked_for(link):
     assert endpoints.usable(link, PAGE) is None
@@ -306,32 +314,83 @@ def test_private_addresses_are_refused_when_connecting_too(monkeypatch):
         server.server.server_close()
 
 
+@pytest.mark.parametrize("where", ["headers", "body"])
+def test_a_site_that_sends_one_byte_at_a_time_cannot_go_past_the_time_limit(site, monkeypatch, where):
+    slow = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        with contextlib.suppress(OSError):
+            while True:
+                conn = slow.accept()[0]
+                with contextlib.suppress(OSError):
+                    if where == "body":
+                        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n")
+                    for _ in range(400):
+                        conn.sendall(b"x" if where == "headers" else b" ")
+                        time.sleep(0.05)
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setattr(endpoints, "ANSWER_SECONDS", 0.5)
+    page = f"http://127.0.0.1:{slow.getsockname()[1]}/careers"
+    began = time.monotonic()
+    with pytest.raises(endpoints._Refused):
+        endpoints._Reader(page, lambda link: True).list(page.replace("/careers", "/api/jobs"))
+    assert time.monotonic() - began < 3
+    slow.close()
+
+
+def test_a_long_wait_the_site_asked_for_is_not_waited_out(site):
+    link = site.url + "/api/jobs"
+    LIMITER.next_slot[website.HostLimiter.site(link)] = time.monotonic() + 600
+    try:
+        with pytest.raises(endpoints._Refused, match="slow down"):
+            endpoints._Reader(site.url + "/careers", lambda link: True).list(link)
+    finally:
+        LIMITER.next_slot.clear()
+    assert site.asked == []
+
+
 def test_the_report_script_measures_before_and_after_on_a_local_site(tmp_path):
     """install/validation/careers_report.py, run as a person would, against two small sites on this computer."""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
+    root, home, temp = Path(__file__).resolve().parent.parent, tmp_path / "me", tmp_path / "temp"
+    home.mkdir()
+    temp.mkdir()
+    (home / ".netrc").write_text("machine 127.0.0.1 login me password sentinel-login\n")
     a, b = Site(), Site()
+    key = "9f8e7d6c5b4a39281706f5e4d3c2b1a0"
+
+    def run(name, *more):
+        out = tmp_path / name
+        done = subprocess.run([sys.executable, str(root / "install/validation/careers_report.py"), "--companies", str(listed), "--interval", "1", "--out", str(out), *more],
+                              capture_output=True, text=True, timeout=120,
+                              env={**os.environ, "PATHFINDER_ALLOW_PRIVATE_SITES": "1", "HOME": str(home), "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp),
+                                   "SERPER_API_KEY": "sentinel-key"})
+        text = out.read_text(encoding="utf-8") if out.exists() else ""
+        assert "sentinel" not in text + done.stdout + done.stderr and not list(temp.glob("pathfinder-*"))
+        return done, text, json.loads(text[text.index("{"):]) if text else None
     try:
         a.pages.update({"/careers": SHELL, "/static/app.js": 'fetch("/api/jobs")', "/api/jobs": {"jobs": rows(1, 3)}})
         b.pages["/careers"] = '<title>Careers at B</title><a href="/careers/jobs/1001-software-engineer">Software Engineer</a>'
         listed = tmp_path / "list.csv"
         listed.write_text("company,board,slug,careers_url,enabled,status\n"
                           f"A,website,,{a.url}/careers?ref=secret,yes,ok\nB,website,,{b.url}/careers,yes,ok\n"
-                          f"C,auto,,{b.url}/careers?ref=secret,yes,not_found\nD,auto,,{b.url}/gone,yes,not_found\n", encoding="utf-8")
-        out = tmp_path / "report.txt"
-        done = subprocess.run([sys.executable, str(root / "install/validation/careers_report.py"), "--companies", str(listed), "--interval", "0",
-                               "--out", str(out)], capture_output=True, text=True, timeout=120,
-                              env={**os.environ, "PATHFINDER_ALLOW_PRIVATE_SITES": "1"})
+                          f"C,auto,,{b.url}/careers?ref=secret,yes,not_found\nD,auto,,{b.url}/{key}/gone,yes,not_found\nE,auto,,,yes,not_found\n", encoding="utf-8")
+        before = listed.read_bytes()
+        done, text, report = run("report.txt")
         assert done.returncode == 0, done.stderr
-        text = out.read_text(encoding="utf-8")
-        report = json.loads(text[text.index("{"):])
         totals = report["totals"]
         assert (totals["read"], totals["companies_with_jobs_today"], totals["companies_recovered"], totals["jobs_recovered"]) == (2, 1, 1, 3)
         assert totals["not_found_links_checked"] == 2 and totals["not_found_links_that_answered"] == 1
-        assert report["marked_not_found"][0]["title"] == "Careers at B" and "secret" not in text
+        assert report["marked_not_found"][0]["title"] == "Careers at B" and "secret" not in text and key not in text and "(left out)" in text
+        assert report["marked_not_found_without_any_link"] == ["E"] and totals["not_reached"] == totals["interrupted"] == []
+        assert not any("Authorization" in h or "Cookie" in h for h in a.headers + b.headers)  # the login in .netrc is never used
+        assert listed.read_bytes() == before
+        # the same name again is never written over, and a run that ends early still says what it did
+        assert run("report.txt")[0].returncode == 2 and (tmp_path / "report.txt").read_text(encoding="utf-8") == text
+        done, text, report = run("short.txt", "--max-requests", "2")
+        assert done.returncode == 3 and report["totals"]["stopped_by"] == "the request limit"
+        assert len(report["totals"]["interrupted"]) == 1 and len(report["totals"]["not_reached"]) <= 1
+        for wrong in (("--sample", "0"), ("--interval", "0"), ("--max-requests", "99999")):
+            assert run("never.txt", *wrong)[0].returncode == 2
     finally:
         for s in (a, b):
             s.server.shutdown()
