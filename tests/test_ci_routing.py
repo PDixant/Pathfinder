@@ -49,8 +49,8 @@ FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray upgrade:6 install:3"
     (["docs/GUIDE.md"], "u3.12"),
     (["README.md", "docs/screenshots/new.png"], "u3.12"),
     (["docs/design/ujas/tokens/ujas.resolved.json"], DESKTOP),  # run 50991682012: a checksum that only failed on Windows
-    (["ui/src/App.tsx", "jobwatcher/ui_dist/assets/app.js"], f"{LINUX} frontend browser"),
-    (["ui/package-lock.json"], f"{LINUX} frontend browser"),
+    (["ui/src/App.tsx", "jobwatcher/ui_dist/assets/app.js"], "u3.12 frontend browser"),
+    (["ui/package-lock.json"], "u3.12 frontend browser"),
     (["jobwatcher/ranking.py"], f"{DESKTOP} browser upgrade:2"),
     (["config.toml"], f"{DESKTOP} browser upgrade:2"),
     (["ui/src/App.tsx", "config.toml"], f"{DESKTOP} frontend browser upgrade:2"),  # used to skip the Python tests
@@ -64,9 +64,9 @@ FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray upgrade:6 install:3"
     (["pyproject.toml", "requirements-app.txt"], f"{DESKTOP} browser tray upgrade:6 install:3"),
     (["jobwatcher/__init__.py", "CHANGELOG.md"], f"{DESKTOP} browser tray upgrade:6 install:3"),
     (["packaging/pathfinder.iss"], DESKTOP),
-    ([".github/workflows/release.yml"], LINUX),
-    ([".github/workflows/something-new.yml"], LINUX),
-    ([".github/dependabot.yml"], LINUX),
+    ([".github/workflows/release.yml"], "u3.12"),
+    ([".github/workflows/something-new.yml"], "u3.12"),
+    ([".github/dependabot.yml"], "u3.12"),
     ([".github/workflows/tests.yml"], FULL),
     ([".github/scripts/choose_jobs.py"], FULL),
     (["something/new.txt"], FULL),

@@ -39,7 +39,7 @@ RULES = (  # a folder ends with /
     # The checks. Only tests.yml and this file decide what runs here. The others are read by tests that run on Linux.
     (".github/workflows/tests.yml", EVERYTHING),
     (".github/scripts/choose_jobs.py", EVERYTHING),
-    (".github/", LINUX),
+    (".github/", QUICK),
     # Words and pictures. Tests read the changelog, the README and docs/design, whose checksums once failed on Windows alone.
     ("docs/design/", LINUX | WINDOWS),
     ("docs/", QUICK),
@@ -77,9 +77,9 @@ RULES = (  # a folder ends with /
     ("jobwatcher/tracked.py", UPDATER),
     ("jobwatcher/update_archive.py", UPDATER),
     ("jobwatcher/updates.py", UPDATER),
-    # The interface: its source, and what is built from it. Python tests read both.
-    ("jobwatcher/ui_dist/", LINUX | {"frontend", "browser"}),
-    ("ui/", LINUX | {"frontend", "browser"}),
+    # The interface: its source, and what is built from it. Python tests read both, the same way in every Python.
+    ("jobwatcher/ui_dist/", QUICK | {"frontend", "browser"}),
+    ("ui/", QUICK | {"frontend", "browser"}),
     # The rest of the app, and the files a new copy starts with
     ("jobwatcher/", APP),
     ("outreach.py", APP),
