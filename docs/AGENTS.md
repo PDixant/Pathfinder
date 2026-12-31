@@ -41,7 +41,7 @@ A red `trusted-gate` means that the owner has to read the change first. Never wo
 ## No new files in the top folder
 
 Copies on v1.10.0 refuse a whole update if the top folder has a file that they don't know. That is why this page is in `docs/`, and why
-`.github/`, `jobwatcher/`, `tests/` and `ui/` each have a one-line `CLAUDE.md` that loads it. Commit before you run
+`.github/`, `tests/` and `ui/` each have a one-line `CLAUDE.md` that loads it. Commit before you run
 `tests/test_published_updater.py`: it only sees files that Git tracks.
 
 ## When a merge breaks something
