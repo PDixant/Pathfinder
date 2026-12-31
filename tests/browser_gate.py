@@ -2761,6 +2761,16 @@ def test_jobs_posted_filter(apps, pages):
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
 
 
+def _saved_settings(page, app, ready):
+    """The work eligibility answers once the save has arrived. wait_for_function can't do this: it takes a promise for a yes."""
+    for _ in range(100):
+        answers = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+        if ready(answers):
+            return answers
+        page.wait_for_timeout(100)
+    raise AssertionError(f"The save never arrived: {answers}")
+
+
 @pytest.mark.parametrize("size,scheme", [((1366, 900), "light"), ((390, 844), "dark")])
 def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, size, scheme):
     """#91: a job says who may apply in the posting's own words and never claims you can't when nothing was said. After you
@@ -2800,9 +2810,7 @@ def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, si
     box.fill("Canada")
     box.press("Enter")
     page.get_by_role("button", name=re.compile("^Save")).first.click()
-    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
-      .then((s) => JSON.stringify(s).includes('"citizen_of"') && s.sections.find((x) => x.id === 'eligibility').fields[0].value.includes('Canada'))""")
-    saved = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+    saved = _saved_settings(page, app, lambda answers: answers["citizen_of"])
     assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False}
 
 
@@ -2825,8 +2833,7 @@ def test_your_citizenship_answers_are_left_out_of_copied_settings_and_can_be_cle
     extras.get_by_role("button", name="Remove Iceland").click()
     extras.get_by_role("switch", name="That's every country I'm a citizen or resident of").click()
     page.get_by_role("button", name=re.compile("^Save")).first.click()
-    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
-      .then((s) => !JSON.stringify(s).includes('Iceland'))""")
+    _saved_settings(page, app, lambda answers: not answers["citizen_of"])
     assert "Iceland" not in app.api("settings").text
 
 
