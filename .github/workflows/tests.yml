@@ -47,12 +47,15 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 .github/scripts/choose_jobs.py
+      # Takes seconds, and used to fail in every Python job at once, after all the others had started too.
+      - name: Unused names and code that can't run
+        run: pipx run pyflakes outreach.py app.py tests .github/scripts
 
   test:
     # Always: every kind of file has Python tests that read it.
     needs: changes
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 30
     env:
       PYTHONUNBUFFERED: "1"
     strategy:
@@ -66,10 +69,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install requests openpyxl pytest pyflakes tzdata "tomli; python_version < '3.11'" "fastapi>=0.110" "uvicorn>=0.29" httpx tomlkit
-      - run: python -m pyflakes outreach.py tests
+      # Without pypdf, the one package that only the desktop app brings. That makes the same difference on every system, to
+      # two tests, so the second round of the whole suite runs once.
       - name: Tests (core dependencies)
-        run: python -m pytest -v --tb=short --durations=30 tests
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          pip install requests openpyxl pytest tzdata "fastapi>=0.110" "uvicorn>=0.29" httpx tomlkit
+          python -c "import importlib.util, sys; sys.exit('pypdf is installed, so this would test nothing new' if importlib.util.find_spec('pypdf') else 0)"
+          python -m pytest -v --tb=short --durations=30 tests
       - run: pip install -r requirements-dev.txt
       - run: python -m pyflakes outreach.py app.py tests
       - name: Tests (full dev dependencies)
@@ -82,7 +89,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.tray == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       PYTHONUNBUFFERED: "1"
       PATHFINDER_REQUIRE_NATIVE_TRAY: "1"
@@ -118,7 +125,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.upgrade == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       PYTHONUNBUFFERED: "1"
     strategy:
@@ -146,6 +153,7 @@ jobs:
           name: upgrade-report-${{ matrix.os }}-${{ matrix.variant }}
           path: ${{ runner.temp }}/upgrade-report.json
           if-no-files-found: ignore
+          retention-days: 14
 
   frontend:
     needs: changes
@@ -174,7 +182,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       PYTHONUNBUFFERED: "1"
     steps:
@@ -277,6 +285,7 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"  # findings are in the log and the summary; this kept an empty file for every run
       - name: Remove the temporary root copy
         if: always()
         run: rm -f .gitleaksignore

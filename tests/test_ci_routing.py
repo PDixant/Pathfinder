@@ -144,6 +144,14 @@ def test_what_the_native_tray_tests_use_starts_them():
         assert "tray" in jobs.needs(path if (ROOT / path).exists() else f"jobwatcher/{name}/__init__.py")
 
 
+def test_a_skipped_pypdf_test_is_run_somewhere():
+    """The whole suite runs without pypdf on one system only, and with it on all of them."""
+    text = blocks()["test"]
+    assert text.count("python -m pytest") == 2 and "if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'\n" in text
+    full = text.split("- run: pip install -r requirements-dev.txt", 1)[1]
+    assert "python -m pytest" in full and "if:" not in full and "pypdf" in (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+
+
 # ---------------------------------------------------------------- asking Git what changed
 @pytest.fixture
 def repo(tmp_path):
