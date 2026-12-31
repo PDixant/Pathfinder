@@ -32,6 +32,8 @@ export function inertOutside(keep: HTMLElement): () => void {
 export function trapTab(root: HTMLElement) {
   return (e: KeyboardEvent) => {
     if (e.key !== "Tab" || e.defaultPrevented) return;
+    // A dialog opened from this layer (Message, a consent question) is on top and keeps Tab to itself.
+    if ([...document.querySelectorAll("[aria-modal='true']")].some((d) => d !== root && !root.contains(d) && !d.contains(root))) return;
     const items = focusables(root);
     if (!items.length) { e.preventDefault(); root.focus({ preventScroll: true }); return; }
     const first = items[0], last = items[items.length - 1];
