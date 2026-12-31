@@ -3,8 +3,9 @@ address, and a release server on this computer. Windows only, on a throwaway com
 Run by .github/workflows/packaged-update.yml.
 
     python packaging/check_packaged_update.py key WORK      before building: a key for this check only, and an app that trusts it
-    python packaging/check_packaged_update.py run WORK      WORK/9.9.1 and WORK/9.9.2 each have the installer and the portable
-                                                            ZIP (on a beta branch with build 1: WORK/9.9.1.1 and WORK/9.9.2.1)
+    python packaging/check_packaged_update.py break         before building the last version: make the app end with an error
+    python packaging/check_packaged_update.py run WORK      WORK/9.9.1, 9.9.2 and 9.9.3 each have the installer and the portable
+                                                            ZIP (on a beta branch with build 1: WORK/9.9.1.1 and so on)
 
 The key is made here, used once and never published. The app trusts it only because this check rewrites update_trust.json
 before building, with the channel "test", which reads from 127.0.0.1 and nothing else."""
@@ -29,11 +30,15 @@ sys.path[:0] = [str(ROOT), str(ROOT / "packaging")]
 from jobwatcher import packaged  # noqa: E402  its names are this branch's: Pathfinder, or Pathfinder Beta
 
 SETUP, ZIPPED, FOLDER, EXE = packaged.FILES["installer"], packaged.FILES["portable"], packaged.ZIP_ROOT, packaged.APP
-OLD, NEW, PORT = "9.9.1", "9.9.2", 8977
-if packaged.BETA:  # a beta's version ends in its build number; the workflow builds both of these as build 1
-    OLD, NEW = f"{OLD}.1", f"{NEW}.1"
-TAG = f"beta-v{NEW.rsplit('.', 1)[0]}-1" if packaged.BETA else f"v{NEW}"
+OLD, NEW, BROKEN, PORT = "9.9.1", "9.9.2", "9.9.3", 8977  # 9.9.3 closes with an error when it opens
+if packaged.BETA:  # a beta's version ends in its build number; the workflow builds all of these as build 1
+    OLD, NEW, BROKEN = f"{OLD}.1", f"{NEW}.1", f"{BROKEN}.1"
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+
+
+def tag(version):
+    """The release that has this version."""
+    return f"beta-v{version.rsplit('.', 1)[0]}-1" if packaged.BETA else f"v{version}"
 
 
 def say(text):
@@ -160,7 +165,7 @@ def data_is_intact(app, backup=True):
 
 def serve(work):
     site = work / "site"
-    for folder in (site / "latest/download", site / f"download/{TAG}"):
+    for folder in (site / "latest/download", *(site / f"download/{tag(v)}" for v in (NEW, BROKEN))):
         folder.mkdir(parents=True, exist_ok=True)
 
     class Handler(SimpleHTTPRequestHandler):
@@ -171,19 +176,19 @@ def serve(work):
     return site
 
 
-def publish(work, site, tamper=False):
+def publish(work, site, tamper=False, version=NEW):
     import sign_update
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     key = Ed25519PrivateKey.from_private_bytes((work / "test-key").read_bytes())
-    files = site / f"download/{TAG}"
+    files = site / f"download/{tag(version)}"
     for name in (SETUP, ZIPPED):
-        shutil.copy2(work / NEW / name, files / name)
-    manifest = sign_update.describe(files, NEW, "test")
+        shutil.copy2(work / version / name, files / name)
+    manifest = sign_update.describe(files, version, "test")
     described = files if packaged.BETA else site / "latest/download"  # a beta is found through the list of releases
     (described / "update.json").write_bytes(manifest)
     (described / "update.json.sig").write_bytes(sign_update.sign(manifest, key))
     if packaged.BETA:
-        (site / "releases.json").write_text(json.dumps([{"tag_name": TAG, "draft": False, "prerelease": True,
+        (site / "releases.json").write_text(json.dumps([{"tag_name": tag(version), "draft": False, "prerelease": True,
                                                          "assets": [{"name": "update.json"}, {"name": "update.json.sig"}]}]))
     if tamper:
         for name in (SETUP, ZIPPED):
@@ -214,6 +219,19 @@ def refuses_tampering(app, work, site, folder):
     assert status == 400 and "doesn't match its signed description" in got["detail"], (status, got)
     assert app.call("ping")[0] == 200 and sorted(p.name for p in folder.parent.iterdir()) == before
     publish(work, site)
+
+
+def comes_back_from_a_broken_version(app, work, site, folder):
+    """A genuine, signed update whose app ends with an error as soon as it opens."""
+    ours = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file() and not p.name.startswith("unins")}
+    publish(work, site, version=BROKEN)
+    pid = app.info()["pid"]
+    status, got = app.update(app.review())
+    assert status == 200 and got["restart"], (status, got)
+    now = app.wait_open(NEW, 600, not_pid=pid)
+    assert "closed with an error when it first opened" in (now.get("problem") or ""), now
+    assert all((folder / name).read_bytes() == data for name, data in ours.items()), "a file of the version before is different"
+    data_is_intact(app)
 
 
 def installed(work, site):
@@ -252,6 +270,8 @@ def installed(work, site):
     assert not (Path(os.environ["LOCALAPPDATA"]) / "Programs" / FOLDER).exists(), "it was installed somewhere else"
     app.close()
     assert app.open()["current"] == NEW
+    say("installed: a new version that ends with an error is taken out again")
+    comes_back_from_a_broken_version(app, work, site, folder)
     app.close()
     gone = subprocess.run([str(folder / "unins000.exe"), *QUIET], timeout=300)
     assert gone.returncode == 0
@@ -267,6 +287,7 @@ def portable(work, site):
         z.extractall(parent)
     folder = parent / FOLDER
     app = App(folder / EXE, home)
+    publish(work, site)  # the app looks as it opens: after the broken version of the check before, it would rightly refuse this one
     assert app.open()["current"] == OLD
     seed(app)
     say("portable: a changed ZIP is refused and the app carries on")
@@ -313,6 +334,8 @@ def portable(work, site):
     while (left := sorted(p.name for p in parent.iterdir())) != [FOLDER] and time.monotonic() < ends:
         time.sleep(2)
     assert left == [FOLDER], f"left behind: {left}"
+    say("portable: a new version that ends with an error is taken out again")
+    comes_back_from_a_broken_version(app, work, site, folder)
     app.close()
     say(f"portable: failed safely, then updated from {OLD} to {NEW}, reopened, data intact, nothing left behind")
 
@@ -320,6 +343,10 @@ def portable(work, site):
 def main():
     if sys.platform != "win32":
         raise SystemExit("This check needs Windows.")
+    if sys.argv[1] == "break":  # not for the update's own helper, which has to do its work first
+        launch = ROOT / "packaging" / "launch.py"
+        launch.write_text(launch.read_text(encoding="utf-8").replace("    main()", '    import sys\n    sys.exit(1) if sys.argv[1:2] != ["finish-update"] else main()'), encoding="utf-8")
+        return
     todo, work = sys.argv[1], Path(sys.argv[2]).resolve()
     work.mkdir(parents=True, exist_ok=True)
     if todo == "key":

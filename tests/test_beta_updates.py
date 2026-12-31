@@ -1,6 +1,10 @@
 """Pathfinder Beta on the shared updater: its own names, its own trusted keys, signed beta prereleases only."""
 import base64
+import itertools
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -119,3 +123,47 @@ def test_the_updates_page_offers_a_beta_only_from_beta_releases(beta):
     assert info["newer"] and info["can_update"] and info["target"] == "2.0.0.7" and info["base_commit"] == "1.10.0.1"
     publish(beta)
     assert updates._check_release("1.10.0.1", "installed")["newer"] is False
+
+
+# ---------------------------------------------------------------- beta-installers.yml: always there, and builds only when needed
+FLOW = ROOT / ".github" / "workflows" / "beta-installers.yml"
+on_linux = pytest.mark.skipif(sys.platform != "linux", reason="it runs on GitHub's Linux machines")
+
+
+def step(after):
+    """The program of the first `run: |` after this text."""
+    lines = FLOW.read_text(encoding="utf-8").split(after, 1)[1].split("run: |\n", 1)[1].split("\n")
+    indent = len(lines[0]) - len(lines[0].lstrip())
+    return "\n".join(line[indent:] for line in itertools.takewhile(lambda x: not x.strip() or x.startswith(" " * indent), lines))
+
+
+@on_linux
+@pytest.mark.parametrize("build, results, fine", [
+    ("true", {}, True), ("false", dict.fromkeys(("windows", "macos", "update"), "skipped"), True), ("true", {"windows": "skipped"}, False),
+    ("true", {"update": "skipped"}, False), ("true", {"macos": "failure"}, False), ("true", {"update": "cancelled"}, False), ("false", {"update": "failure"}, False),
+    (None, {}, False), (None, {**dict.fromkeys(("windows", "macos", "update"), "skipped"), "changes": "failure"}, False)])
+def test_one_check_stands_for_all_beta_installers(build, results, fine):
+    needs = {name: {"result": results.get(name, "success"), "outputs": {"build": build} if name == "changes" and build else {}} for name in ("changes", "windows", "macos", "update")}
+    done = subprocess.run([sys.executable, "-c", step("Everything that this change needs has passed")], env={**os.environ, "NEEDS": json.dumps(needs)}, capture_output=True, text=True)
+    assert (done.returncode == 0) is fine, done.stderr
+    text = FLOW.read_text(encoding="utf-8")
+    assert "  beta-installers:\n    needs: [changes, windows, macos, update]\n    if: always()\n" in text and "paths:" not in text, "a check that isn't always there can't be required"
+
+
+@on_linux
+@pytest.mark.parametrize("changed, ref, by_hand, build", [
+    ("docs/GUIDE.md", "7/merge", False, "false"), ("packaging/pathfinder-beta.iss", "7/merge", False, "true"), ("jobwatcher/packaged.py", "7/merge", False, "true"),
+    ("docs/GUIDE.md", "sync/main-to-prod-beta-auto", True, "false"), ("jobwatcher/updates.py", "sync/main-to-prod-beta-auto", True, "true"), ("docs/GUIDE.md", "prod-beta", True, "true")])
+def test_the_beta_is_built_only_for_what_goes_into_it(tmp_path, changed, ref, by_hand, build):
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", *a], cwd=tmp_path, check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    git("init", "-q"), git("commit", "-q", "--allow-empty", "-m", "beta"), git("update-ref", "refs/remotes/origin/prod-beta", "HEAD")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / changed).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / changed).write_text("x")
+    git("add", "-A"), git("commit", "-qm", "change")
+    out = tmp_path / "out"
+    env = {**os.environ, "GITHUB_REF_NAME": ref, "GITHUB_OUTPUT": str(out), "BASE": "" if by_hand else base, "HEAD": "" if by_hand else git("rev-parse", "HEAD")}
+    assert subprocess.run(["bash", "-e", "-c", step("- id: files")], cwd=tmp_path, env=env, capture_output=True).returncode == 0
+    assert out.read_text() == f"build={build}\n"
+    if not by_hand:  # a question that Git can't answer is no "nothing changed"
+        assert subprocess.run(["bash", "-e", "-c", step("- id: files")], cwd=tmp_path, env={**env, "BASE": "0" * 40}, capture_output=True).returncode != 0

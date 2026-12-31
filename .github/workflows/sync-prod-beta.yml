@@ -1,8 +1,13 @@
-# Every change on main is offered to prod-beta as a pull request. One direction only. It never merges, tags, releases or deploys.
+# Every change on main is offered to prod-beta as a pull request, once main's own tests have passed. One direction only. It never
+# merges, tags, releases or deploys.
 # The work is in .github/scripts/sync_prod_beta.py. How to do it by hand: docs/BRANCHING_AND_RELEASE_STRATEGY.md
 name: sync main into prod-beta
 on:
-  push:
+  # Not on the push itself: each sync starts every test again on the merged result, and several merges in a row would do that for
+  # commits that were already replaced or that fail on main.
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
     branches: [main]
   schedule:
     - cron: "17 9 * * 1"  # Mondays, in case a run was lost
@@ -10,15 +15,23 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: sync-prod-beta
-  cancel-in-progress: false  # a waiting run reads the newest branches when its turn comes
-
 jobs:
   sync:
-    if: github.repository == 'PDixant/Pathfinder' && github.ref == 'refs/heads/main'
+    # The second half only saves runs that would do nothing: main's own passing tests, never a pull request from a branch that is
+    # also called main. main can have moved on by now, so the script asks about its newest commit itself, however this started.
+    if: >-
+      github.repository == 'PDixant/Pathfinder' && github.ref == 'refs/heads/main'
+      && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: sync-prod-beta
+      cancel-in-progress: false  # a waiting run reads the newest branches when its turn comes
+    outputs:
+      build: ${{ steps.sync.outputs.build }}
+      pull: ${{ steps.sync.outputs.pull }}
     permissions:
       contents: write        # the sync branch
       pull-requests: write   # the pull request
@@ -32,12 +45,18 @@ jobs:
         with:
           client-id: ${{ vars.SYNC_APP_CLIENT_ID }}
           private-key: ${{ secrets.SYNC_APP_KEY }}
+          # Not more than this, whatever the app may do. Not workflows: then it can't push a version of one that nobody reviewed.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          permission-actions: read
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
           token: ${{ steps.app.outputs.token || github.token }}
       - name: Merge and open or update the pull request
+        id: sync
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SYNC_APP: ${{ steps.app.outputs.token != '' }}
@@ -45,3 +64,120 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python3 .github/scripts/sync_prod_beta.py
+
+  # Both branches changed ui/, so neither one's jobwatcher/ui_dist fits. This runs npm packages: nothing here can write, and nothing
+  # is cached, because a cache made on main would be used by every other run.
+  build:
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ui: ${{ steps.merge.outputs.ui }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The merged interface
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/scripts/sync_prod_beta.py --interface "$RUNNER_TEMP/merged"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.merge.outputs.ui != ''
+        with:
+          node-version: "22.24.0"
+          package-manager-cache: false
+      - name: Build it
+        if: steps.merge.outputs.ui != ''
+        run: |
+          cd "$RUNNER_TEMP/merged/ui"
+          npm ci --ignore-scripts
+          npm run build -- --outDir "$RUNNER_TEMP/built"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.merge.outputs.ui != ''
+        with:
+          name: merged-interface
+          path: ${{ runner.temp }}/built
+          if-no-files-found: error
+          retention-days: 1
+
+  # The same as the first job, with that build. It takes files from it and runs none of them. The tests of the sync build the
+  # interface once more from its own ui/ and compare every byte.
+  finish:
+    needs: build
+    if: needs.build.outputs.ui != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: sync-prod-beta
+      cancel-in-progress: false
+    outputs:
+      pull: ${{ steps.sync.outputs.pull }}
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    steps:
+      - id: app
+        if: vars.SYNC_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SYNC_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          permission-actions: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merged-interface
+          path: ${{ runner.temp }}/built
+      - name: Merge and open or update the pull request
+        id: sync
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          SYNC_APP: ${{ steps.app.outputs.token != '' }}
+          UI: ${{ needs.build.outputs.ui }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/scripts/sync_prod_beta.py --built "$RUNNER_TEMP/built"
+
+  # GitHub starts nothing after tests that its built-in token started, so trusted-gate.yml never hears of them. This waits for them
+  # and asks the same script. With the sync app there is no number here, and trusted-gate.yml does it.
+  judge:
+    needs: [sync, finish]
+    if: always() && !cancelled() && (needs.sync.outputs.pull || needs.finish.outputs.pull) != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: judge-sync
+      cancel-in-progress: true  # a newer sync made this one's commit old
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Wait for the tests, then judge the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ needs.sync.outputs.pull || needs.finish.outputs.pull }}
+          WAIT: "40"
+        run: python3 .github/scripts/trusted_gate.py

@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: true
-
 jobs:
   release:
     # Only for pushes to this repository's own main, never for a pull request
@@ -24,6 +20,13 @@ jobs:
       && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, and never stopped halfway: a tag without its release has to be repaired by hand. A waiting one may be
+    # replaced by a newer one. That loses nothing: publish_release.py leaves a commit alone that isn't the newest on main, and
+    # publishes a version that was missed after the next push that passes.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write  # to make the tag and the release
     steps:

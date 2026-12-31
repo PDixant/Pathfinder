@@ -149,12 +149,12 @@ The channel `test` reads from `127.0.0.1` only and is used by the check below, w
 
 - `tests/test_packaged_updates.py`, on every system, with pretend programs: each refusal above, files changed after the check, an
   update that stops dead at eleven points (the helper is a real process that ends there), going back, and folders that aren't ours.
-- `.github/workflows/packaged-update.yml`, on Windows Server 2022: builds two real versions that trust a key made for that run, installs
+- `.github/workflows/packaged-update.yml`, on Windows Server 2022: builds three real versions that trust a key made for that run, installs
   the older one, and updates it through the running app, for the installer and the portable ZIP. A changed file, a file held open by
-  another program, a missing app folder and `Put Pathfinder back.cmd`, folder names with spaces and other alphabets, and your data.
+  another program, a new version that ends with an error as it opens, a missing app folder and `Put Pathfinder back.cmd`, folder names with spaces and other alphabets, and your data.
 
-Not tested: a new version that crashes at start on real Windows (only with pretend programs), a real power cut, and everything in the
-list below.
+Not tested: a real power cut (the check above takes the folder away while the app is closed, which is only like one), and everything in
+the list below.
 
 ## By hand, on Windows 10 and on Windows 11
 
