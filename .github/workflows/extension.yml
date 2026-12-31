@@ -1,0 +1,43 @@
+# The browser extension in ui/extension, only on prod-beta and pull requests into it. Runs every time, so that it can be a required check.
+name: extension
+on:
+  pull_request:
+    branches: [prod-beta, "commercial/**"]
+  push:
+    branches: [prod-beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui/extension
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.24.0"
+      - name: Rules, lists and the account connection
+        run: node --test tests/unit.test.mjs
+      - name: Get a browser
+        run: |
+          mkdir "$RUNNER_TEMP/browser" && cd "$RUNNER_TEMP/browser"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - name: The extension in that browser
+        run: |
+          export PF_PLAYWRIGHT="$RUNNER_TEMP/browser/package.json"
+          export PF_CHROME="$(node -e "console.log(require('$RUNNER_TEMP/browser/node_modules/playwright').chromium.executablePath())")"
+          node --test --test-concurrency=1 tests/browser.test.mjs tests/account.test.mjs

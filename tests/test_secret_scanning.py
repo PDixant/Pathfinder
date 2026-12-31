@@ -1,10 +1,11 @@
-"""Secret scanning stays strict: .gitleaksignore dismisses only two exact historical findings, and Gitleaks still
+"""Secret scanning stays strict: .gitleaksignore dismisses only three exact findings, and Gitleaks still
 catches realistic credentials added anywhere else, including in the same file, rule and line numbers.
 
 The credentials below are generated when the test runs and live only in a throwaway Git repository, so nothing
 key-shaped is committed here. The Gitleaks tests run when a gitleaks binary is on PATH (the CI `secrets` job installs
 the checksum-verified 8.24.3 release and sets PATHFINDER_REQUIRE_GITLEAKS=1, so a missing binary fails there).
 """
+import base64
 import json
 import os
 import re
@@ -21,6 +22,7 @@ IGNORE = ROOT / ".github" / "gitleaks" / "false-positives.gitleaksignore"
 DISMISSED = {
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:97",
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:99",
+    "49a242082bb466b521ff3c7d49e84ef3ef7fedc3:ui/extension/manifest.json:generic-api-key:26",  # a public key, see the test below
 }
 
 
@@ -29,8 +31,14 @@ def entries():
             if line.strip() and not line.lstrip().startswith("#")]
 
 
-def test_only_the_two_reviewed_historical_findings_are_dismissed():
-    assert set(entries()) == DISMISSED and len(entries()) == 2
+def test_only_the_reviewed_findings_are_dismissed():
+    assert set(entries()) == DISMISSED and len(entries()) == 3
+
+
+def test_the_key_in_the_extension_manifest_is_a_public_key():
+    """It is DER for SubjectPublicKeyInfo with rsaEncryption (RFC 5280), 294 bytes for 2048 bits. A private key starts otherwise and is far longer."""
+    raw = base64.b64decode(json.loads((ROOT / "ui" / "extension" / "manifest.json").read_text(encoding="utf-8"))["key"], validate=True)
+    assert len(raw) == 294 and raw.startswith(bytes.fromhex("30820122300d06092a864886f70d01010105000382010f00"))
 
 
 def test_every_dismissal_is_one_exact_finding():

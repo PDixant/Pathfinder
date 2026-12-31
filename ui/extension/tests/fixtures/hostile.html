@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8">
+<title>&lt;img src=x onerror="document.title='owned';window.OWNED=1"&gt;&lt;script&gt;window.OWNED=1&lt;/script&gt; Engineer &#x202E;gnp.exe</title>
+<h1>A page that tries things</h1>
+<script>
+  // What a hostile page can try from the outside. None of it may reach the extension.
+  window.results = {};
+  results.chromeStorage = typeof chrome !== 'undefined' && !!chrome.storage;
+  results.runtime = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.sendMessage);
+  window.tryFrame = (id) => new Promise((done) => {
+    const f = document.createElement('iframe');
+    f.src = `chrome-extension://${id}/list.html`;
+    f.onload = () => { let inside = 'blocked'; try { inside = f.contentDocument ? 'readable' : 'blocked'; } catch {} done(inside); };
+    f.onerror = () => done('blocked'); document.body.append(f); setTimeout(() => done('blocked'), 1500);
+  });
+  window.tryFetch = (id) => fetch(`chrome-extension://${id}/list.html`).then(() => 'readable', () => 'blocked');
+</script>
