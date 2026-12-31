@@ -10,7 +10,7 @@ from .config import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
-from . import channel, feedback, news, system, updates
+from . import channel, feedback, native_update, news, system, updates
 from . import __version__
 from .server import meta_value, set_meta_value, AFTER_UPDATE_MODES
 
@@ -89,7 +89,7 @@ def register(app, ctx):
 
     @app.get("/api/update")
     def update(force: bool = False, target_echo: bool = False):
-        if not channel.UPDATES:
+        if not channel.UPDATES and not native_update.available():
             return {"newer": False, "kind": channel.CHANNEL, "current": __version__, "installed": False, "can_update": False,
                     "changes": [], "news": [], "problem": channel.NO_UPDATES}
         return reviewed_update.check(__version__, force, supports_target=target_echo)
@@ -133,9 +133,10 @@ def register(app, ctx):
             raise HTTPException(409, "A run is going. Update when it finishes.")
         saved_cfg = None
         try:
-            if not channel.UPDATES:
+            native = native_update.available()
+            if not channel.UPDATES and not native:
                 raise updates.UpdateProblem(channel.NO_UPDATES)
-            if updates.kind() in ("installed", "portable"):
+            if updates.kind() in ("installed", "portable") and not native:
                 raise updates.UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
             reviewed = reviewed_update.target(body.get("review_id"))
             then_run = str(body.get("then_run") or "")

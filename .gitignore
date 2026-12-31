@@ -118,3 +118,4 @@ companies_removed.csv
 /.local-research/
 # Written when an installed beta is built: packaging/beta_account.py
 /jobwatcher/account_service.json
+/jobwatcher/update_build.json

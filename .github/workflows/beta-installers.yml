@@ -20,6 +20,9 @@ env:
   PATHFINDER_ACCOUNT_CLIENT: ${{ vars.BETA_ACCOUNT_CLIENT }}
   PATHFINDER_ACCOUNT_RESOURCE: ${{ vars.BETA_ACCOUNT_RESOURCE }}
   PATHFINDER_ACCOUNT_PORT: ${{ vars.BETA_ACCOUNT_PORT }}
+  # The public half of the update key (docs/NATIVE_UPDATES.md). Empty: the build doesn't update itself.
+  PATHFINDER_UPDATE_PUBLIC_KEY: ${{ vars.BETA_UPDATE_PUBLIC_KEY }}
+  PATHFINDER_BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
   windows:
@@ -42,6 +45,7 @@ jobs:
           python packaging/release.py >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
           python packaging/beta_account.py
+          python packaging/update_build.py
       - name: Build the app and the installer
         shell: pwsh
         env:
@@ -81,6 +85,16 @@ jobs:
             if ($setup.ExitCode) { throw "setup ended with $($setup.ExitCode)" }
           }
           if (Test-Path $usual) { throw 'the update went to the usual folder, not the chosen one' }
+          # What the app's own Update button runs: silent, in the chosen folder, and it opens the app again.
+          if (!(Test-Path "$there\_internal\cryptography")) { throw 'the build cannot check an update signature' }
+          $setup = Start-Process packaging\Output\PathfinderBetaSetup-unsigned.exe -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RELAUNCH=1', "/DIR=`"$there`"" -Wait -PassThru
+          if ($setup.ExitCode) { throw "the update ended with $($setup.ExitCode)" }
+          $opened = $null
+          for ($i = 0; !$opened -and $i -lt 30; $i++) { Start-Sleep 1; $opened = Get-Process 'Pathfinder Beta' -ErrorAction SilentlyContinue }
+          if (!$opened) { throw 'the app was not opened again' }
+          if ($opened[0].Path -ne "$there\Pathfinder Beta.exe") { throw 'a different copy was opened' }
+          $opened | Stop-Process -Force
+          Start-Sleep 3
           python packaging/check_beta.py "$there\pathfinder-beta.exe"
           $gone = Start-Process "$there\unins000.exe" $quiet -Wait -PassThru
           if ($gone.ExitCode) { throw "uninstall ended with $($gone.ExitCode)" }

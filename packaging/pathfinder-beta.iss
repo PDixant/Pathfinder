@@ -1,7 +1,7 @@
 ; Windows installer for Pathfinder Beta (Inno Setup 6.3 or newer), after packaging/pathfinder-beta.spec:
 ;     iscc /DAppVersion=1.10.0 /DBuild=abc1234 packaging\pathfinder-beta.iss
 ; A second app: its own AppId, folder, shortcuts and data (%APPDATA%\PathfinderBeta). It never touches Pathfinder.
-; Not signed, never released, and it doesn't update itself. Uninstalling keeps your data.
+; Not signed. A build with an update key updates itself (docs/NATIVE_UPDATES.md). Uninstalling keeps your data.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
@@ -52,3 +52,11 @@ Name: "{autodesktop}\Pathfinder Beta"; Filename: "{app}\Pathfinder Beta.exe"; Ap
 
 [Run]
 Filename: "{app}\Pathfinder Beta.exe"; Description: "Open Pathfinder Beta"; Flags: nowait postinstall skipifsilent
+; An update started by the app runs silently; this opens the new version when it's in.
+Filename: "{app}\Pathfinder Beta.exe"; Flags: nowait; Check: RelaunchAsked
+
+[Code]
+function RelaunchAsked: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

@@ -26,7 +26,7 @@ import subprocess
 import tempfile
 
 from .base import *  # noqa: F401,F403
-from . import news, update_archive as archive
+from . import __version__, native_update, news, update_archive as archive
 from .config import find_git, make_my_copies
 
 OFFICIAL_REPO = APP_REPO_URL.removeprefix("https://github.com/")
@@ -69,7 +69,9 @@ def version_file():
 
 def cache_path():
     key = hashlib.sha256(os.fsencode(ROOT.resolve()) + b"\0" + f"{REPO}/{FOLLOW or 'releases'}".encode()).hexdigest()[:20]
-    return BASE / ".app_window" / f"update-{key}.json"
+    # A beta build can be newer under the same version number, so what was found for an earlier build isn't reused.
+    suffix = f"-{native_update.current_tag()}" if native_update.available() else ""
+    return BASE / ".app_window" / f"update-{key}{suffix}.json"
 
 
 def packages_flag():
@@ -306,6 +308,14 @@ def _local_version():
     return mine
 
 
+def _check_native():
+    native_update.clean_old_downloads()
+    try:
+        return native_update.check(REPO)
+    except native_update.Refused as exc:
+        raise UpdateProblem(str(exc)) from None
+
+
 def _check_release(current, how):
     body = _github(f"repos/{REPO}/releases/latest", required=True)
     latest = body.get("tag_name") or ""
@@ -349,6 +359,7 @@ def _check(current, force):
     if force or not fresh:
         try:
             found = (_check_git(current) if how == "git" else _check_download(current) if how == "download"
+                     else _check_native() if how == "installed" and native_update.available()
                      else _check_release(current, how))
         except UpdateProblem as exc:
             found = {"newer": False, "problem": str(exc)}
@@ -416,11 +427,15 @@ def apply(save_changes=False, step=lambda text: None, *, reviewed=None, before_i
     yes to keeping copies of program files you edited, and updating anyway. step(text) is told what's
     happening, in words for the window."""
     how = kind()
-    if how in ("portable", "installed"):
+    native = how == "installed" and native_update.available()
+    if how in ("portable", "installed") and not native:
         raise UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
     if not reviewed or not reviewed.get("can_update") or reviewed.get("kind") != how:
         raise UpdateProblem("Check for updates and review the version before applying it.")
     try:
+        if native:
+            with RunLock():
+                return _apply_installer(reviewed, step, before_install)
         with _source_lock(), RunLock():
             return _apply(reviewed, save_changes, step, before_install)
     except Busy:
@@ -429,6 +444,20 @@ def apply(save_changes=False, step=lambda text: None, *, reviewed=None, before_i
         raise UpdateProblem(str(exc)) from exc
     except OSError as exc:
         raise UpdateProblem(f"Pathfinder couldn't access an update file ({exc.__class__.__name__}).") from exc
+
+
+def _apply_installer(reviewed, step, before_install):
+    """An installed Windows copy: download the signed installer, check it, then let it replace the app.
+    Your settings and jobs are in your own data folder, which the installer doesn't touch."""
+    try:
+        step("Downloading the new version from GitHub")
+        installer = native_update.download(REPO, reviewed)
+        before_install()
+        step("Installing the new version")
+        native_update.launch(installer)
+    except native_update.Refused as exc:
+        raise UpdateProblem(str(exc)) from None
+    return {"from": __version__, "to": reviewed["release"], "files": None, "packages": False, "installer": True}
 
 
 def _source_lock():
@@ -450,6 +479,8 @@ def recover_before_launch():
 
 
 def running_target():
+    if kind() == "installed" and native_update.available():
+        return native_update.current_tag()
     if kind() == "git":
         return _out(git("rev-parse", "HEAD"))
     if kind() == "download":

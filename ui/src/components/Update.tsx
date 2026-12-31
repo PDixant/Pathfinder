@@ -67,7 +67,7 @@ export function useApplyUpdate() {
 /** The new version by name, or just "A new version" when GitHub doesn't say. */
 export const newVersion = (u: UpdateInfo) =>
   u.version ? `Pathfinder ${u.version}`
-    : u.kind === "installed" || u.kind === "portable" ? `Pathfinder ${(u.latest ?? "").replace(/^v/, "")}` : "A new version";
+    : u.kind === "installed" || u.kind === "portable" ? `Pathfinder ${(u.latest ?? "").replace(/^(beta-)?v/, "")}` : "A new version";
 
 /** What's new, version by version, in the changelog's own words. brief: only each version's title and opening words. */
 export function News({ releases, brief, limit = 99 }: { releases: Release[]; brief?: boolean; limit?: number }) {
@@ -293,6 +293,7 @@ function UpdateStatus() {
       <p className="hint" style={{ marginTop: 24 }}>
         {u.kind === "git" ? "This folder is a Git clone, so updating fast-forwards to the revision shown here."
           : u.kind === "download" ? "Updating verifies the reviewed revision against GitHub's file manifest and keeps recoverable backups while replacing files."
+          : u.signed ? "Updating downloads the installer from GitHub and runs it only if its signature and checksum are right."
           : "Verified Windows update artifacts are not available. Check the release notes for source installation options."}{" "}
         Your settings, company list, jobs and keys are never touched. Checked {checkedLabel}.
       </p>

@@ -8,3 +8,5 @@ uvicorn>=0.54.0
 httpx
 tomlkit>=0.15.3
 pypdf>=7.4.2
+# Checks the signature of an update (jobwatcher/native_update.py)
+cryptography>=44

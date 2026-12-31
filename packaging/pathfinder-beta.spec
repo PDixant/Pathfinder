@@ -23,10 +23,12 @@ datas = [(str(ROOT / "jobwatcher" / "ui_dist"), "jobwatcher/ui_dist"), (str(ROOT
 datas += [(str(ROOT / name), "defaults") for name in ("config.toml", "companies.csv", "CHANGELOG.md", "about_me.example.md", ".env.example", "resume_rules.example.md")]
 service = ROOT / "jobwatcher" / "account_service.json"
 datas += [(str(service), "jobwatcher")] if service.exists() else []
+update = ROOT / "jobwatcher" / "update_build.json"  # packaging/update_build.py
+datas += [(str(update), "jobwatcher")] if update.exists() else []
 
 a = Analysis(
     [str(ROOT / "packaging" / "launch.py")], pathex=[str(ROOT)], datas=datas,
-    hiddenimports=["outreach", "job_watcher", "tomlkit"] + collect_submodules("uvicorn") + collect_submodules("keyring.backends") + collect_submodules("jobwatcher"),
+    hiddenimports=["outreach", "job_watcher", "tomlkit", "cryptography.hazmat.primitives.asymmetric.ed25519"] + collect_submodules("uvicorn") + collect_submodules("keyring.backends") + collect_submodules("jobwatcher"),
     excludes=["tkinter", "yfinance", "pandas", "numpy", "matplotlib", "pytest"],
 )
 pyz = PYZ(a.pure)

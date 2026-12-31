@@ -482,6 +482,7 @@ export type UpdateInfo = {
   current: string; kind: "git" | "download" | "installed" | "portable" | "beta"; commit: string | null; date: string | null;
   latest: string | null; url: string | null; newer: boolean; behind: number | null; changes: UpdateChange[];
   can_update: boolean; problem: string | null; installed: boolean; checked: string;
+  signed?: boolean;
   news?: Release[]; version?: string | null; // what's new in plain words, and the version it's for
 };
 export type Release = { version: string; date: string | null; title: string; items: { kind: string; lead: string; text: string }[] };
