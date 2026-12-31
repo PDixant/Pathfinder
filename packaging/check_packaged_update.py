@@ -120,8 +120,14 @@ class App:
         assert status == 200, got
         return got
 
-    def update(self, review):
-        return self.call("update/apply", {"review_id": review["review_id"]}, timeout=600)
+    def update(self, review, seconds=60):
+        """The app answers a moment before its window is there, and it only updates with one. Nobody can click that early."""
+        ends = time.monotonic() + seconds
+        while True:
+            status, got = self.call("update/apply", {"review_id": review["review_id"]}, timeout=600)
+            if status != 400 or "in its own window" not in str(got) or time.monotonic() > ends:
+                return status, got
+            time.sleep(1)
 
 
 def seed(app):
