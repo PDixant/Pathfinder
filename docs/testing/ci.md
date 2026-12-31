@@ -38,7 +38,7 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 
 ## When you add something
 
-- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
+- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`, and add its name to `CHECKS` in `sync_prod_beta.py`, or no sync starts it. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
 - **A new folder or file at the top:** add a rule. Until then it starts everything, and `tests/test_ci_routing.py` fails to remind you.
 - **A job that uses another file:** the same test reads `tests.yml` and fails if a change to that file wouldn't start the job.
 - **A new job:** add it to `needs` and `runs_when` in `all-checks`. `tests/test_ci_gate.py` checks both.
@@ -46,6 +46,12 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 - **A dependency:** `pyproject.toml` counts. A test fails if the `requirements` files say something else.
 
 A wrong choice can't pass quietly. If Git can't compare the commits, `changes` fails and so does `all-checks`. A job that was needed and got skipped or cancelled fails it too.
+
+## Updates by Dependabot
+
+Dependabot raises versions, but can't build the interface. Its npm pull requests change only `ui/package.json` and the lock file, so `frontend` fails on them. That job then keeps the build it made to compare, and `rebuild-interface.yml` adds it to the pull request as one commit. After that, press **Approve workflows to run** on the pull request: GitHub doesn't start tests by itself for a commit that a workflow made. Look at the change before you merge: a font or an icon can look different and pass every test.
+
+The job that writes runs nothing it was given. It takes only files of a build, only for a branch of Dependabot, and only if nothing but those two files changed. `frontend` builds and compares all of it again.
 
 ## What a pull request tests
 
