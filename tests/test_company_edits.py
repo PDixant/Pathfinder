@@ -168,6 +168,19 @@ def test_the_shared_list_is_well_formed():
             assert link.scheme == "https" and "." in link.netloc and not link.username, r["company"]
 
 
+def test_the_shared_list_adds_up():
+    """The numbers in docs/research/career-links-2026-12-30.md. A change to the list changes them on purpose."""
+    rows = {r["company"]: r for r in _catalog()}
+    off = {name for name, r in rows.items() if r["enabled"] == "no"}
+    assert len(rows) == 974 and sum(bool(r["careers_url"]) for r in rows.values()) == 967
+    assert sum(r["status"] == "not_found" for r in rows.values()) == 20
+    assert off == {"Aurora Innovation", "Chard / Nanotech Security", "Clearwater Clinical", "Ecoation", "Lighthouse Labs", "Prodigy", "Timbre Games",
+                   "Twilio SendGrid", "Untether AI"}
+    for name in ("Aurora", "Shoebox", "Prodigy Education", "Twilio", "Twilio Segment", "Iugo Mobile Entertainment", "Damon Motors"):
+        assert rows[name]["enabled"] == "yes"  # the employer behind a turned-off row, or not proven closed
+    assert (rows["Prodigy Education"]["board"], rows["Prodigy Education"]["slug"]) == ("ashby", "prodigy-education")
+
+
 def test_corrections_reach_an_existing_copy_and_keep_everything_yours(tmp_path):
     """The real shared list over a copy from before this correction: links are corrected; notes, whether you watch a
     company, companies you added and a link you set yourself all stay, and no company is removed."""
@@ -179,11 +192,17 @@ def test_corrections_reach_an_existing_copy_and_keep_everything_yours(tmp_path):
     by["Clearwater Clinical"].update(enabled="yes")
     by["Oscar Health"].update(verified="2026-12-19", careers_url="https://www.hioscar.com/careers", status="not_found")
     tracked.apply_company_edit(by["Oscar Health"], {"careers_url": "https://mine.example/oscar"})
+    for name in ("Timbre Games", "Twilio SendGrid", "Prodigy"):
+        by[name].update(enabled="yes", notes="applied in May")
+    by["Prodigy Education"].update(board="workable", slug="prodigy", verified="2026-12-19")
     mine.append({"company": "Mine Co", "board": "website", "careers_url": "https://mine.example/jobs", "enabled": "yes"})
     changed, got = _lists(tmp_path, shared, mine)
-    assert changed == 2 and len(got) == len(mine)
+    assert changed == 3 and len(got) == len(mine)
     assert (got["Aurora"]["board"], got["Aurora"]["slug"], got["Aurora"]["notes"]) == ("website", "", "my note")
     assert got["Globant"]["careers_url"] == "https://career.globant.com/" and got["Globant"]["enabled"] == "no"
     assert got["Clearwater Clinical"]["enabled"] == "yes"  # turned off for new copies only
     assert got["Oscar Health"]["careers_url"] == "https://mine.example/oscar"
+    assert got["Prodigy Education"]["slug"] == "prodigy-education"
+    for name in ("Timbre Games", "Twilio SendGrid", "Prodigy"):  # still there, still watched, your notes kept
+        assert got[name]["enabled"] == "yes" and got[name]["notes"] == "applied in May"
     assert got["Mine Co"]["careers_url"] == "https://mine.example/jobs"

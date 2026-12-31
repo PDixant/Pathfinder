@@ -2870,3 +2870,31 @@ def test_match_range_works_with_analytics_links_and_the_board(apps, pages):
     _nav(page, "Applications").click()
     _apps_tab(page, "Board").click()
     expect(page.get_by_text(re.compile(r"\bMatch\b")).first).to_be_visible()
+
+
+def test_a_company_without_a_careers_link_shows_its_official_board(apps, pages):
+    """#44: the board stands in for the careers page only when there is none, and says that it does."""
+    app = apps(size=1)
+    page = pages(app, (1340, 880))
+    changes = [{"careers_url": "", "board": "greenhouse", "slug": "maple"}]
+
+    def companies(route):
+        body = route.fetch().json()
+        (body if isinstance(body, list) else body["companies"])[0].update(changes[0])
+        route.fulfill(json=body)
+    page.route("**/api/companies", companies)
+    app.open(page)
+
+    def careers():
+        page.evaluate("location.hash = '#/companies'")
+        page.reload()
+        page.locator("table.data tbody tr").first.click()
+        return page.locator(".details section[aria-label='Careers'] dl > div").filter(has=page.locator("dt", has_text=re.compile("^Careers page$")))
+    shown = careers()
+    expect(shown.get_by_role("link")).to_have_attribute("href", "https://job-boards.greenhouse.io/maple")
+    expect(shown).to_contain_text("this is its official board")
+    changes[0] = {"careers_url": "https://maple.example/careers", "board": "greenhouse", "slug": "maple"}
+    shown = careers()
+    expect(shown.get_by_role("link")).to_have_attribute("href", "https://maple.example/careers")
+    changes[0] = {"careers_url": "", "board": "greenhouse", "slug": "../evil"}
+    expect(careers()).to_have_count(0)

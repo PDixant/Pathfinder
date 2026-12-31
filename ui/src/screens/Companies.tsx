@@ -193,6 +193,18 @@ function lastRunText(c: Company) {
   return resultInfo(shown).explain;
 }
 
+/** The company's own page on a known job board, for one without a careers page link. Only boards whose address follows from the name. */
+function boardPage(c: Company) {
+  if (!c.slug || !/^[\w./-]+$/.test(c.slug)) return "";
+  if (c.board === "workday") {
+    const [tenant, pod, site] = c.slug.split("/");
+    return site ? `https://${tenant}.${pod}.myworkdayjobs.com/${site}` : "";
+  }
+  const at: Record<string, string> = { greenhouse: "https://job-boards.greenhouse.io/", ashby: "https://jobs.ashbyhq.com/", lever: "https://jobs.lever.co/",
+    workable: "https://apply.workable.com/", smartrecruiters: "https://careers.smartrecruiters.com/" };
+  return at[c.board] && !c.slug.includes("/") ? at[c.board] + c.slug : "";
+}
+
 function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
   const jobs = useJobs();
   const actions = useRunActions();
@@ -232,6 +244,8 @@ function CompanyDetails({ c, locked }: { c: Company; locked: boolean }) {
           <div><dt>Home page</dt><dd>{c.home_page ? <External href={c.home_page}>{c.home_page.replace(/^https:\/\//, "").replace(/\/$/, "")}</External>
             : <><span className="quiet">Not known. </span><External href={siteFor(c)}>Search the web</External></>}</dd></div>
           {c.careers_url && <div><dt>Careers page</dt><dd>{blocked ? c.careers_url : <External href={c.careers_url}>{c.careers_url}</External>}</dd></div>}
+          {!c.careers_url && boardPage(c) && <div><dt>Careers page</dt><dd><External href={boardPage(c)}>{boardOf(c)} job board</External>
+            <span className="quiet"> No careers page of its own is listed, so this is its official board.</span></dd></div>}
           {c.system && <div><dt>Job system</dt><dd>{c.system}</dd></div>}
           <div><dt>Open postings</dt><dd className="num">{openCount(c)}</dd></div>
           {c.domain && <div><dt>Email domain</dt><dd>{c.domain}</dd></div>}
