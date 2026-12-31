@@ -9,9 +9,10 @@ updates:
     schedule:
       interval: weekly
     groups:
-      actions:
+      actions:  # a new major version still comes alone: it can change what the checks do
         applies-to: version-updates
         patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /ui
     schedule:
@@ -27,7 +28,9 @@ updates:
       interval: weekly
     groups:
       # No update-types here: these are lower limits (>=) without a lock file, so Dependabot has no installed version to compare
-      # with and would leave every one of them out of the group. The tests always install the newest versions anyway.
+      # with and would leave every one of them out of the group. So a new major version is in here with the others: read the list.
+      # It is less risky than it sounds, because the tests and new installs already use the newest versions, whatever the limit
+      # says. If one of them breaks something, add it to exclude-patterns: then it comes alone, and the rest can go on.
       python:
         applies-to: version-updates
         patterns: ["*"]
