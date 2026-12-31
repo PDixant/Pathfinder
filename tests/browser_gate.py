@@ -2755,3 +2755,118 @@ def test_jobs_posted_filter(apps, pages):
     expect(rows.filter(has_text=OLDER)).to_have_count(1)
     page.get_by_role("button", name="Remove Posted: Last 7 days").click()
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
+
+
+# points -> what is shown out of 100. 4.4 and 4.5 sit either side of a mark; None has no score at all.
+_SCORES = {"Lowest": (-5, 0), "Fair edge": (1.5, 40), "Almost good": (4.4, 59), "Good edge": (4.5, 60), "Strong edge": (7, 75),
+           "Highest": (14, 100), "No score": (None, None)}
+
+
+def _scored_jobs(page):
+    """The first fixture job, once for each score above."""
+    def handle(route):
+        base = next(j for j in route.fetch().json() if j["key"] == KEY)
+        route.fulfill(json=[
+            {**base, "key": f"fixture:score-{i}", "title": f"Score: {name}", "same_as": None, "copies": 0,
+             "rank": None if points is None else {"score": points, "reasons": [["fixture", points]], "top": "fixture"}}
+            for i, (name, (points, _)) in enumerate(_SCORES.items())])
+    page.route(re.compile(r"/api/jobs$"), handle)
+
+
+@pytest.mark.parametrize("size,scheme", [((1600, 900), "light"), ((390, 844), "dark")])
+def test_jobs_match_range(apps, pages, size, scheme):
+    """#64: the score shown out of 100 is the one the range uses. Both ends count, a job with no score is left out
+    while a limit is set, a range that can't work says so and changes nothing, and the range is remembered."""
+    app = apps()
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    _scored_jobs(page)
+    app.open(page)
+    rows = page.get_by_role("table", name="To review").get_by_role("row")
+
+    def shows(*names):
+        expect(rows.filter(has_text="Score: ")).to_have_count(len(names))
+        for name in names:
+            expect(rows.filter(has_text=f"Score: {name}")).to_have_count(1)
+        expect(page.locator(".jobs-count")).to_contain_text(f"Showing {len(names)} of {len(_SCORES)}")
+        gone = len(_SCORES) - len(names)
+        hidden = page.get_by_role("group", name="Hidden jobs")
+        expect(hidden).to_contain_text(f"{gone} by other filters") if gone else expect(hidden).to_have_count(0)
+
+    shows(*_SCORES)
+    for name, (points, shown) in _SCORES.items():
+        cell = rows.filter(has_text=f"Score: {name}").locator(".match-cell")
+        if shown is None:
+            expect(cell).to_have_count(0)
+        else:
+            expect(cell.locator(".num")).to_have_text(str(shown))
+            assert cell.get_attribute("title").startswith(f"{shown} out of 100, ")
+
+    page.get_by_role("button", name=re.compile("^(More filters|Filters)")).click()
+    low, high = page.get_by_label("Lowest match score"), page.get_by_label("Highest match score")
+    low.fill("60")
+    shows("Good edge", "Strong edge", "Highest")
+    low.fill("59")
+    shows("Almost good", "Good edge", "Strong edge", "Highest")
+    high.fill("75")
+    shows("Almost good", "Good edge", "Strong edge")
+    low.fill("")
+    shows("Lowest", "Fair edge", "Almost good", "Good edge", "Strong edge")
+    low.fill("75")
+    shows("Strong edge")  # equal ends are one score
+    for bad, why in (("80", "Lowest is above highest"), ("abc", "whole numbers from 0 to 100"), ("101", "whole numbers"), ("5.5", "whole numbers")):
+        low.fill(bad[:3])
+        expect(page.locator(".score-range [role=status]")).to_contain_text(why)
+        expect(low).to_have_attribute("aria-invalid", "true")
+        shows("Strong edge")
+    low.fill("0")
+    high.fill("")
+    shows(*[name for name, (points, _) in _SCORES.items() if points is not None])  # 0 is a limit: only the unscored job goes
+    high.fill("0")
+    shows("Lowest")
+    high.fill("100")
+    low.fill("100")
+    shows("Highest")
+    assert low.bounding_box()["width"] >= 60 and high.bounding_box()["width"] >= 60
+
+    # remembered after a reload, and its chip takes off the range but not the level
+    page.get_by_label("Level", exact=True).select_option(label="Mid")
+    page.keyboard.press("Escape")
+    page.reload()
+    shows("Highest")
+    page.get_by_role("button", name="Remove Match: 100").click()
+    shows(*_SCORES)
+    expect(page.get_by_role("button", name="Remove Level: Mid")).to_be_visible()
+    page.get_by_role("button", name=re.compile("^(More filters|Filters)")).click()
+    expect(low).to_have_value("")
+
+
+def test_match_range_works_with_analytics_links_and_the_board(apps, pages):
+    """#64: a word from Analytics and a range both apply, clearing one keeps the other, saved entries that make no sense
+    are ignored, and the Board says a match limit is not applied there."""
+    app = apps()
+    page = pages(app, (1600, 900))
+    _scored_jobs(page)
+    app.open(page)
+    rows = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text="Score: ")
+    expect(rows).to_have_count(len(_SCORES))
+    page.evaluate("location.hash = '#/jobs?score=Good&found=any'")
+    expect(rows).to_have_count(1)
+    page.evaluate("location.hash = '#/jobs?score=Strong&found=any'")
+    expect(rows).to_have_count(2)
+    page.get_by_role("button", name="More filters").click()
+    page.get_by_label("Highest match score").fill("80")
+    expect(rows).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Remove Match score: Strong").click()
+    expect(rows).to_have_count(5)
+    expect(page.get_by_role("button", name="Remove Match: 80 or less")).to_be_visible()
+
+    page.evaluate("""() => localStorage.setItem('jw.jobFiltersV2', JSON.stringify({ found: '', scoreMin: 90, scoreMax: '10' }))""")
+    page.goto("about:blank")
+    app.open(page)
+    expect(rows).to_have_count(1)  # the usable limit stays, the text one is dropped
+    page.evaluate("""() => localStorage.setItem('jw.appliedFilters', JSON.stringify({ closed: true, repeats: true, scoreMin: 0 }))""")
+    _nav(page, "Applications").click()
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_text(re.compile(r"\bMatch\b")).first).to_be_visible()
