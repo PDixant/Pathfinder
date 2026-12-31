@@ -14,6 +14,11 @@ from . import channel, feedback, news, system, updates
 from . import __version__
 from .server import meta_value, set_meta_value, AFTER_UPDATE_MODES
 
+def _updates_itself():
+    """A beta run from source updates with Git. An installed one updates itself only once it trusts a beta key."""
+    return channel.UPDATES or (updates.kind() in ("installed", "portable") and updates.packaged.ready())
+
+
 def register(app, ctx):
 
     files = ctx.files
@@ -89,7 +94,7 @@ def register(app, ctx):
 
     @app.get("/api/update")
     def update(force: bool = False, target_echo: bool = False):
-        if not channel.UPDATES:
+        if not _updates_itself():
             return {"newer": False, "kind": channel.CHANNEL, "current": __version__, "installed": False, "can_update": False,
                     "changes": [], "news": [], "problem": channel.NO_UPDATES}
         return reviewed_update.check(__version__, force, supports_target=target_echo)
@@ -133,7 +138,7 @@ def register(app, ctx):
             raise HTTPException(409, "A run is going. Update when it finishes.")
         saved_cfg = None
         try:
-            if not channel.UPDATES:
+            if not _updates_itself():
                 raise updates.UpdateProblem(channel.NO_UPDATES)
             if updates.kind() in ("installed", "portable"):
                 if not updates.packaged.ready():

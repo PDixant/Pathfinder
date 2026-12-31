@@ -26,7 +26,7 @@ import subprocess
 import tempfile
 
 from .base import *  # noqa: F401,F403
-from . import news, packaged, update_archive as archive
+from . import channel, news, packaged, update_archive as archive
 from .config import find_git, make_my_copies
 
 OFFICIAL_REPO = APP_REPO_URL.removeprefix("https://github.com/")
@@ -320,7 +320,23 @@ def _signed_offer(current, how, info):
             "target": found["version"], "tree": found["manifest"], "base_commit": current}
 
 
+def _check_beta(current, how):
+    """A beta copy follows signed beta prereleases only, never the stable release."""
+    info = {"latest": None, "newer": False, "changes": [], "changelog": "", "can_update": False, "problem": None}
+    if not packaged.ready():
+        return {**info, "problem": channel.NO_UPDATES}
+    try:
+        tag, version = packaged.newest_beta(packaged.trust())
+        if not tag or packaged.version_tuple(version) <= packaged.version_tuple(current):
+            return info
+    except packaged.Refused as exc:
+        return {**info, "problem": str(exc)}
+    return _signed_offer(current, how, info)
+
+
 def _check_release(current, how):
+    if packaged.BETA:
+        return _check_beta(current, how)
     if (packaged.trust() or {}).get("local"):  # a test build asks its own test server and never GitHub
         return _signed_offer(current, how, {"latest": None, "newer": False, "changes": [], "changelog": ""})
     body = _github(f"repos/{REPO}/releases/latest", required=True)
@@ -344,6 +360,7 @@ def _check_release(current, how):
 
 def check(current, force=False):
     """Is there a newer Pathfinder? Asks GitHub at most every few hours unless forced."""
+    current = packaged.current_version(current)
     with CHECK_LOCK:
         return _check(current, force)
 
@@ -509,7 +526,7 @@ def running_target():
     if kind() == "download":
         return _local_version().get("commit")
     from . import __version__
-    return __version__  # the packaged app: its version is its target
+    return packaged.current_version(__version__)  # the packaged app: its version is its target
 
 
 def _apply(reviewed, save_changes, step, before_install):

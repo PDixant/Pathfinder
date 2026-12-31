@@ -4,7 +4,7 @@ name: Beta installers (unsigned)
 on:
   pull_request:
     branches: [prod-beta, "commercial/**"]
-    paths: ["packaging/**", "jobwatcher/channel.py", ".github/workflows/beta-installers.yml"]
+    paths: ["packaging/**", "jobwatcher/channel.py", "jobwatcher/packaged.py", ".github/workflows/beta-installers.yml"]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +49,8 @@ jobs:
           BUILD: ${{ steps.version.outputs.build }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -m pip install -q -e ".[app]" pyinstaller
+          python -m pip install -q -e ".[app,packaged]" pyinstaller
+          Set-Content jobwatcher/assets/build.json "{`"build`": $env:GITHUB_RUN_NUMBER}" -Encoding ascii  # orders builds of one version
           python packaging/version_info.py $env:VERSION "Pathfinder Beta"
           python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder-beta.spec
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
@@ -86,6 +87,7 @@ jobs:
           if ($gone.ExitCode) { throw "uninstall ended with $($gone.ExitCode)" }
           mkdir out | Out-Null
           Copy-Item packaging\Output\PathfinderBetaSetup-unsigned.exe out
+          Compress-Archive "dist\Pathfinder Beta" out\PathfinderBetaPortable.zip
       - &label
         name: Say what this is
         shell: bash

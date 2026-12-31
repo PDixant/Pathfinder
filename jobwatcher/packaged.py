@@ -22,15 +22,15 @@ import zipfile
 import urllib3
 
 from .base import *  # noqa: F401,F403
-from . import maintenance
+from . import channel, maintenance
 
 CONTEXT = b"pathfinder-update-v1\n"  # signed together with the manifest, so a signature can't be used for anything else
 MANIFEST, SIGNATURE = "update.json", "update.json.sig"
-FILES = {"installer": "PathfinderSetup.exe", "portable": "PathfinderPortable.zip"}
 MAX_MANIFEST, MAX_ARTIFACT, MAX_UNPACKED, MAX_MEMBERS = 64_000, 400_000_000, 1_500_000_000, 20_000
 SPARE_BYTES = 300_000_000
 DOWNLOAD_SECONDS, SMALL_SECONDS, INSTALL_SECONDS, HEALTH_SECONDS = 30 * 60, 60, 20 * 60, 10 * 60
-VERSION = re.compile(r"(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\Z", re.ASCII)
+MAX_LISTING = 4_000_000
+TAGGED = re.compile(r"beta-v(\d{1,6}\.\d{1,6}\.\d{1,6})-(\d{1,9})\Z", re.ASCII)
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 # Where GitHub sends a release download. Anything else is refused, although the signature would catch a wrong file anyway.
 GITHUB = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
@@ -40,6 +40,34 @@ QUIET = 0x08000000 | 0x00000200 if sys.platform == "win32" else 0  # no console 
 
 class Refused(Exception):
     """The update can't be trusted or can't be installed; the message says why and what to do."""
+
+
+def flavour(beta):
+    """The names of this copy: Pathfinder, or the separate Pathfinder Beta. Files, trusted keys and releases are never shared."""
+    global BETA, FILES, APP, CONSOLE, PROGRAMS, ZIP_ROOT, TRUST_FILE, VERSION
+    BETA = beta
+    FILES = ({"installer": "PathfinderBetaSetup-unsigned.exe", "portable": "PathfinderBetaPortable.zip"} if beta
+             else {"installer": "PathfinderSetup.exe", "portable": "PathfinderPortable.zip"})
+    APP, CONSOLE = ("Pathfinder Beta.exe", "pathfinder-beta.exe") if beta else ("Pathfinder.exe", "jobwatcher.exe")
+    PROGRAMS = (APP, CONSOLE)
+    ZIP_ROOT = "Pathfinder Beta" if beta else "Pathfinder"
+    TRUST_FILE = "update_trust_beta.json" if beta else "update_trust.json"
+    n = r"(?:0|[1-9]\d{0,5})"  # a beta version has a fourth number: the build
+    VERSION = re.compile(rf"{n}\.{n}\.{n}" + (r"(?:\.(?:0|[1-9]\d{0,8}))?" if beta else "") + r"\Z", re.ASCII)
+
+
+flavour(channel.BETA)
+
+
+def current_version(text):
+    """The version updates are compared with. A beta adds its build number: 1.10.0, build 57, is 1.10.0.57."""
+    if not BETA or text.count(".") != 2:
+        return text
+    try:
+        build = json.loads((Path(__file__).resolve().parent / "assets" / "build.json").read_text(encoding="utf-8"))["build"]
+    except (OSError, ValueError, KeyError, TypeError):
+        build = 0  # not built by the installer workflow
+    return f"{text}.{build if type(build) is int and build > 0 else 0}"
 
 
 def version_tuple(text):
@@ -52,7 +80,7 @@ def version_tuple(text):
 def trust(path=None):
     """The keys this build trusts, or None when there are none: then it doesn't update itself."""
     try:
-        data = json.loads((path or Path(__file__).resolve().parent / "assets" / "update_trust.json").read_text(encoding="utf-8"))
+        data = json.loads((path or Path(__file__).resolve().parent / "assets" / TRUST_FILE).read_text(encoding="utf-8"))
         keys = {k: base64.b64decode(v, validate=True) for k, v in data["keys"].items() if k not in data["revoked"]}
         channel, source = data["channel"], str(data["source"]).rstrip("/")
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -62,7 +90,7 @@ def trust(path=None):
     parts = urlparse(source)
     # A test build reads from this computer and says so in its channel. Every other build reads from GitHub over https.
     local = channel == "test" and parts.scheme == "http" and parts.hostname == "127.0.0.1"
-    if not local and not (channel in ("stable", "beta") and parts.scheme == "https" and parts.netloc == "github.com"):
+    if not local and not (channel == ("beta" if BETA else "stable") and parts.scheme == "https" and parts.netloc == "github.com"):
         return None
     return {"channel": channel, "source": source, "keys": keys, "local": local}
 
@@ -146,14 +174,14 @@ def choose(data, how, current, trusted, seen=None, now=None):
 
 
 # ------------------------------------------------------------------ downloading
-def _open(url, trusted, limit_redirects=4):
+def _open(url, trusted, limit_redirects=4, hosts=GITHUB):
     """The answer for this address, following redirects only within GitHub's own hosts and only over https."""
     alone = requests.Session()
     alone.trust_env = False  # no saved logins; Windows' own proxy settings aren't used either
     for _ in range(limit_redirects + 1):
         parts = urlparse(url)
         fine = (parts.scheme == "http" and parts.hostname == "127.0.0.1") if trusted["local"] else (
-            parts.scheme == "https" and parts.hostname in GITHUB and parts.port in (None, 443))
+            parts.scheme == "https" and parts.hostname in hosts and parts.port in (None, 443))
         if not fine or parts.username or parts.password:
             raise Refused("The download was sent to an address Pathfinder doesn't use, so it stopped.")
         answer = alone.get(url, timeout=(10, 30), stream=True, allow_redirects=False, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
@@ -182,13 +210,13 @@ def _blocks(answer, size, seconds):
 BROKEN = (requests.RequestException, urllib3.exceptions.HTTPError, OSError)
 
 
-def _small(url, trusted):
+def _small(url, trusted, limit=MAX_MANIFEST, hosts=GITHUB):
     try:
-        with _open(url, trusted) as answer:
+        with _open(url, trusted, hosts=hosts) as answer:
             body = bytearray()
             for block in _blocks(answer, 8192, SMALL_SECONDS):
                 body.extend(block)
-                if len(body) > MAX_MANIFEST:
+                if len(body) > limit:
                     raise Refused("The update's description is too large.")
             return bytes(body)
     except BROKEN as exc:
@@ -222,19 +250,53 @@ def _write(path, data):
     replace_file(tmp, path)
 
 
+def newest_beta(trusted):
+    """(tag, version) of the newest published beta prerelease that has a signed description, or (None, None). The list only
+    says where to look: what is trusted is the signed description, and its version has to be the tag's."""
+    if trusted["local"]:
+        url, hosts = f"{trusted['source']}/releases.json", GITHUB
+    else:
+        repo = urlparse(trusted["source"]).path.strip("/").removesuffix("/releases")
+        url, hosts = f"https://api.github.com/repos/{repo}/releases?per_page=50", ("api.github.com",)
+    try:
+        releases = json.loads(_small(url, trusted, MAX_LISTING, hosts))
+    except ValueError:
+        raise Refused("The list of releases can't be read. Try again later.") from None
+    found = []
+    for r in releases if isinstance(releases, list) else []:
+        if not isinstance(r, dict) or r.get("draft") is not False or r.get("prerelease") is not True:
+            continue
+        match = TAGGED.fullmatch(str(r.get("tag_name")))
+        assets = {a.get("name") for a in r.get("assets") or [] if isinstance(a, dict)}
+        if match and {MANIFEST, SIGNATURE} <= assets:
+            version = f"{match[1]}.{match[2]}"
+            found.append((tuple(map(int, version.split("."))), version, match[0]))
+    if not found:
+        return None, None
+    _, version, tag = max(found)
+    return tag, version
+
+
 def offer(current, how):
     """The verified update for this copy. Downloads only the small signed description. Raises Refused."""
     trusted = trust()
     if not trusted or not ready():
         raise Refused("This copy of Pathfinder can't check updates by itself. Download the new version from its release page.")
-    base = f"{trusted['source']}/latest/download"
+    current, tag, named = current_version(current), None, None
+    if BETA:
+        tag, named = newest_beta(trusted)
+        if not tag:
+            raise Refused("There is no signed beta release yet.")
+    base = f"{trusted['source']}/download/{tag}" if tag else f"{trusted['source']}/latest/download"
     manifest = _small(f"{base}/{MANIFEST}", trusted)
     signature = _small(f"{base}/{SIGNATURE}", trusted)
     data = verify(manifest, signature, trusted)
     found = choose(data, how, current, trusted, _seen(trusted["channel"]))
+    if tag and found["version"] != named:
+        raise Refused("The signed update and its release don't agree. Try again later.")
     _write(_seen_path(), {**(load_json(_seen_path(), {}) or {}), trusted["channel"]: {"version": found["version"], "issued": found["issued"]}})
     signed = {"manifest": base64.b64encode(manifest).decode(), "signature": base64.b64encode(signature).decode()}
-    return {**found, "manifest": hashlib.sha256(manifest).hexdigest(), "signed": signed, "url": f"{trusted['source']}/download/v{found['version']}/{found['name']}"}
+    return {**found, "manifest": hashlib.sha256(manifest).hexdigest(), "signed": signed, "url": f"{trusted['source']}/download/{tag or 'v' + found['version']}/{found['name']}"}
 
 
 def digest_of(path):
@@ -293,7 +355,7 @@ def _member(name):
         kind = None
     else:
         kind = "file"
-    bad = ("\\" in name or ":" in name or "\0" in name or name.startswith("/") or not parts or parts[0] != "Pathfinder"
+    bad = ("\\" in name or ":" in name or "\0" in name or name.startswith("/") or not parts or parts[0] != ZIP_ROOT
            or any(p in ("", ".", "..") or p != p.rstrip(". ") or p.split(".")[0].lower() in RESERVED or any(ord(c) < 32 or c in '<>"|?*' for c in p) for p in parts))
     if bad:
         raise Refused("The update's ZIP has a file name that isn't safe, so nothing was unpacked.")
@@ -319,7 +381,7 @@ def _contents(zipped):
         plan.append((info, inside))
     if any(str(parent).lower() in names for _, inside in plan for parent in inside.parents):
         raise Refused("The update's ZIP uses one name for a file and a folder, so nothing was unpacked.")
-    if not {"pathfinder.exe", "jobwatcher.exe"} <= names:
+    if not {APP.lower(), CONSOLE.lower()} <= names:
         raise Refused("The update's ZIP doesn't have the Pathfinder app in it.")
     return plan
 
@@ -374,9 +436,6 @@ def unpack(archive, target):
 # The previous version stays until the new one has opened its data once, been closed, and opened it again.
 MARKER, RECOVERY = "pathfinder-update.json", "Put Pathfinder back.cmd"
 ID = re.compile(r"[0-9a-f]{16}\Z")
-PROGRAMS = ("Pathfinder.exe", "jobwatcher.exe")
-
-
 def pending_path():
     return BASE / ".app_window" / "packaged-update.json"
 
@@ -507,7 +566,7 @@ def _recovery(plan, place):
         back = f'robocopy "%~dp0previous" "{app}" /E /R:5 /W:2 /NFL /NDL /NJH /NJS >nul & if errorlevel 8 (exit /b 1) else (ver >nul)'
         check = "rem"
     lines = ["@echo off", "setlocal DisableDelayedExpansion", "chcp 65001 >nul", f"rem Puts back Pathfinder {plan['from']} after an update that stopped partway.",
-             'if not exist "%~dp0previous\\Pathfinder.exe" goto nothing', check, "call :back", "if errorlevel 1 goto failed", f'start "" "{app}\\Pathfinder.exe"', "exit /b 0",
+             f'if not exist "%~dp0previous\\{APP}" goto nothing', check, "call :back", "if errorlevel 1 goto failed", f'start "" "{app}\\{APP}"', "exit /b 0",
              ":back", back, "exit /b %errorlevel%",
              ":there", f'echo Pathfinder is already in "{app}". Nothing was changed.', "goto end",
              ":nothing", "echo The previous version isn't here, so there is nothing to put back.", "goto end",
@@ -532,7 +591,7 @@ def _layout(app, how):
 def prepare(found, how, current, step=lambda text: None, cancelled=lambda: False, disk_usage=shutil.disk_usage):
     """Everything that can be done while the app is open: download, check, unpack or copy, back up the job database. Returns what
     finish(plan) needs once the app has closed. The app you have is not touched. The caller holds lock()."""
-    app = app_folder()
+    app, current = app_folder(), current_version(current)
     _layout(app, how)
     old = _journal()
     if old.get("stuck"):
@@ -602,7 +661,7 @@ def finish(plan, start=subprocess.Popen):
         helper = place / ("previous" if plan["kind"] == "installed" else "new")
         _is_exactly(helper, expected or load_json(work / "previous.json", {}))
         _save(plan, state="started")
-        _launch([str(helper / "jobwatcher.exe"), "finish-update", str(os.getpid())], str(helper), start)
+        _launch([str(helper / CONSOLE), "finish-update", str(os.getpid())], str(helper), start)
         return True
     except (OSError, ValueError, KeyError, TypeError, Refused, *DAMAGED) as exc:
         log.warning("The update to %s didn't start (%s).", plan.get("to"), exc)
@@ -663,13 +722,13 @@ class Helper:
                 log.warning("The update to %s couldn't be installed (%s: %s).", plan["to"], exc.__class__.__name__, exc)
                 self.undo(plan, app, work, place, "The new version couldn't be put in place")
                 done = False
-            if not (app / "Pathfinder.exe").is_file():
+            if not (app / APP).is_file():
                 return done
-            opened = _launch([str(app / "Pathfinder.exe")], str(app), self.start)
+            opened = _launch([str(app / APP)], str(app), self.start)
             if done and self.stopped_early(opened):
                 self.undo(plan, app, work, place, f"Version {plan['to']} closed with an error when it first opened")
-                if (app / "Pathfinder.exe").is_file():
-                    _launch([str(app / "Pathfinder.exe")], str(app), self.start)
+                if (app / APP).is_file():
+                    _launch([str(app / APP)], str(app), self.start)
                 return False
             return done
         finally:
@@ -705,7 +764,7 @@ class Helper:
         kept = f"{why}, so version {plan['from']} was kept."
         try:
             if plan["kind"] == "portable":
-                if (place / "previous" / "Pathfinder.exe").is_file():
+                if (place / "previous" / APP).is_file():
                     if os.path.lexists(app):
                         _rename(app, place / f"unused-{secrets.token_hex(3)}", self.seconds)
                     _rename(place / "previous", app, self.seconds)
@@ -774,7 +833,7 @@ def _helper_is_working():
 def after_start(current):
     """As the app opens, before anything else: what became of the last update? Returns a sentence for the Updates page when it
     didn't work. Removes nothing: only confirm_healthy does, once this version has shown that it works."""
-    plan = _journal()
+    plan, current = _journal(), current_version(current)
     if not plan:
         return None
     if current == plan["to"]:
@@ -790,7 +849,7 @@ def after_start(current):
             before = load_json(_places(plan)[0] / "previous.json", {})
             mixed = current != plan["from"] or _changed(app_folder(), before)
         if mixed:
-            what += " Some of Pathfinder's own files may be from the other version: download PathfinderSetup.exe from the release page and run it."
+            what += f" Some of Pathfinder's own files may be from the other version: download {FILES['installer']} from the release page and run it."
         _save(plan, state="failed", why=what, stuck=mixed)
     elif plan.get("stuck") and not (plan["kind"] == "installed" and current == plan["from"]
                                     and _changed(app_folder(), load_json(_places(plan)[0] / "previous.json", {}))):
@@ -803,7 +862,7 @@ def after_start(current):
 def confirm_healthy(current, answers=lambda: True):
     """Once the app's server is up: does this version work with your data? Only then is anything of an update removed. After an
     update that worked, the previous version is kept for one more start."""
-    plan = _journal()
+    plan, current = _journal(), current_version(current)
     if not plan or Path(plan["app"]) != app_folder():
         return False
     if not answers() or not _database_opens():
@@ -844,7 +903,7 @@ def clean_up(plan):
     """Remove what one update made: only its own two folders, only with its marker inside, and never while the app itself is
     missing from its place. Returns whether nothing is left. A failed update keeps its reason, for the Updates page."""
     app = Path(plan["app"])
-    if not (app / "Pathfinder.exe").is_file():
+    if not (app / APP).is_file():
         return False
     left = False
     for place in dict.fromkeys(_places(plan)):

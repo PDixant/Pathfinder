@@ -1,0 +1,121 @@
+"""Pathfinder Beta on the shared updater: its own names, its own trusted keys, signed beta prereleases only."""
+import base64
+import json
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("cryptography")
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+
+from jobwatcher import channel, packaged, updates  # noqa: E402
+from jobwatcher.packaged import Refused  # noqa: E402
+from test_packaged_updates import Release, portable, signer, spot  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+NAMES = ("Pathfinder Beta/Pathfinder Beta.exe", "Pathfinder Beta/pathfinder-beta.exe", "Pathfinder Beta/_internal/lib.dll")
+
+
+@pytest.fixture
+def beta(tmp_path, monkeypatch):
+    before = packaged.BETA
+    packaged.flavour(False)  # the shared harness makes a stable release first
+    made = Release(tmp_path, monkeypatch)
+    packaged.flavour(True)
+    (made.dir / "PathfinderBetaSetup-unsigned.exe").write_bytes(b"MZ beta setup" * 500)
+    (made.dir / "PathfinderBetaPortable.zip").write_bytes(portable(names=NAMES))
+    for name in ("Pathfinder Beta.exe", "pathfinder-beta.exe"):
+        (made.app / name).write_text("old " + name)
+    made.sign("2.0.0.7")
+    publish(made, ("beta-v2.0.0-7", {}))
+    yield made
+    packaged.flavour(before)
+    made.server.shutdown()
+    made.server.server_close()
+
+
+def publish(release, *releases):
+    assets = [{"name": "update.json"}, {"name": "update.json.sig"}]
+    listed = [{"tag_name": tag, "draft": False, "prerelease": True, "assets": assets, **changes} for tag, changes in releases]
+    (release.dir / "releases.json").write_text(json.dumps(listed))
+
+
+def test_the_newest_published_beta_prerelease_is_offered_and_nothing_else(beta):
+    publish(beta, ("v9.0.0", {"prerelease": False}), ("v9.0.0", {}), ("beta-v3.0.0-1", {"draft": True}), ("beta-v3.0.0-2", {"prerelease": False}),
+            ("beta-v3.0.0-3", {"assets": [{"name": "update.json"}]}), ("beta-v2.0.0-6", {}), ("beta-v2.0.0-7", {}))
+    found = packaged.offer("1.10.0.1", "portable")
+    assert found["version"] == "2.0.0.7" and found["name"] == "PathfinderBetaPortable.zip"
+    assert found["url"].endswith("/download/beta-v2.0.0-7/PathfinderBetaPortable.zip")
+    assert "/download/beta-v2.0.0-7/update.json" in beta.asked and not any("latest" in path for path in beta.asked)
+    assert packaged.download(found, spot(beta)).read_bytes() == (beta.dir / found["name"]).read_bytes()
+
+
+def test_the_signed_version_has_to_be_the_releases_own(beta):
+    publish(beta, ("beta-v2.0.0-8", {}))  # an old signed description put under a newer release
+    with pytest.raises(Refused, match="don't agree"):
+        packaged.offer("1.10.0.1", "installer")
+
+
+@pytest.mark.parametrize("installed", ["2.0.0.7", "2.0.0.8", "2.0.1.0"])
+def test_the_same_or_an_older_build_is_not_offered(beta, installed):
+    with pytest.raises(Refused):
+        packaged.offer(installed, "installer")
+
+
+def test_a_later_build_of_the_same_version_is_newer(beta):
+    assert packaged.offer("2.0.0.6", "installer")["version"] == "2.0.0.7"
+
+
+def test_the_build_number_is_written_by_the_installer_workflow(beta, monkeypatch, tmp_path):
+    assert packaged.current_version("1.10.0") == "1.10.0.0"  # not built by it
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "build.json").write_text('{"build": 57}')
+    monkeypatch.setattr(packaged, "__file__", str(tmp_path / "packaged.py"))
+    assert packaged.current_version("1.10.0") == "1.10.0.57" == packaged.current_version("1.10.0.57")
+    packaged.flavour(False)
+    assert packaged.current_version("1.10.0") == "1.10.0"
+    packaged.flavour(True)
+
+
+@pytest.mark.parametrize("made_for_beta, trust_channel", [(True, "stable"), (False, "beta")])
+def test_neither_copy_takes_the_others_trust_file(beta, tmp_path, monkeypatch, made_for_beta, trust_channel):
+    monkeypatch.undo()  # the real trust() again
+    public = signer.public_of(Ed25519PrivateKey.generate())
+    path = tmp_path / "t.json"
+    data = {"channel": trust_channel, "source": "https://github.com/PDixant/Pathfinder/releases",
+            "keys": {packaged.key_id(public): base64.b64encode(public).decode()}, "revoked": []}
+    path.write_text(json.dumps(data))
+    packaged.flavour(made_for_beta)
+    assert packaged.trust(path) is None
+    path.write_text(json.dumps({**data, "channel": "beta" if made_for_beta else "stable"}))
+    assert packaged.trust(path) is not None
+
+
+def test_this_repository_trusts_no_beta_key(beta, monkeypatch):
+    monkeypatch.undo()
+    data = json.loads((ROOT / "jobwatcher/assets/update_trust_beta.json").read_text())
+    assert data["keys"] == {} and data["channel"] == "beta"
+    assert packaged.trust() is None
+    found = updates._check_release("1.10.0.1", "installed")
+    assert found["problem"] == channel.NO_UPDATES and not found["newer"] and not found["can_update"]
+
+
+def test_a_stable_portable_zip_is_refused(beta):
+    (beta.dir / "PathfinderBetaPortable.zip").write_bytes(portable())  # Pathfinder/..., the stable layout
+    beta.sign("2.0.0.7")
+    found = packaged.offer("1.10.0.1", "portable")
+    archive = packaged.download(found, spot(beta))
+    with pytest.raises(Refused, match="isn't safe"):  # another app's folder name
+        packaged.unpack(archive, beta.home / "unpacked")
+    (beta.dir / "PathfinderBetaPortable.zip").write_bytes(portable(names=NAMES))
+    beta.sign("2.0.0.7")
+    packaged.unpack(packaged.download(packaged.offer("1.10.0.1", "portable"), spot(beta)), beta.home / "unpacked")
+    assert (beta.home / "unpacked" / "Pathfinder Beta.exe").is_file()
+
+
+def test_the_updates_page_offers_a_beta_only_from_beta_releases(beta):
+    info = updates._check_release("1.10.0.1", "installed")
+    assert info["newer"] and info["can_update"] and info["target"] == "2.0.0.7" and info["base_commit"] == "1.10.0.1"
+    publish(beta)
+    assert updates._check_release("1.10.0.1", "installed")["newer"] is False

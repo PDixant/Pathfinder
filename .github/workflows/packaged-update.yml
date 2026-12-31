@@ -13,6 +13,8 @@ on:
       - "jobwatcher/base.py"
       - "pyproject.toml"
       - "jobwatcher/assets/update_trust.json"
+      - "jobwatcher/assets/update_trust_beta.json"
+      - "jobwatcher/channel.py"
       - ".github/workflows/packaged-update.yml"
   workflow_dispatch:
 
@@ -47,14 +49,26 @@ jobs:
           python packaging/check_packaged_update.py key $work
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          # The beta branch builds and updates Pathfinder Beta: its own spec, installer, file names and trust file.
+          $beta = (python -c "from jobwatcher import channel; print(int(channel.BETA))") -eq '1'
+          if ($beta) { Set-Content jobwatcher/assets/build.json '{"build": 1}' -Encoding ascii }
           foreach ($v in '9.9.1', '9.9.2') {
             (Get-Content jobwatcher/__init__.py -Raw) -replace '__version__ = "[\d.]+"', "__version__ = `"$v`"" | Set-Content jobwatcher/__init__.py -NoNewline -Encoding utf8
-            python packaging/version_info.py $v
-            python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder.spec
-            & $iscc /Q "/DAppVersion=$v" packaging/pathfinder.iss
-            New-Item -ItemType Directory "$work\$v" | Out-Null
-            Copy-Item packaging\Output\PathfinderSetup.exe "$work\$v"
-            Compress-Archive dist\Pathfinder "$work\$v\PathfinderPortable.zip"
+            if ($beta) {
+              python packaging/version_info.py $v "Pathfinder Beta"
+              python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder-beta.spec
+              & $iscc /Q "/DAppVersion=$v" packaging/pathfinder-beta.iss
+              New-Item -ItemType Directory "$work\$v.1" | Out-Null
+              Copy-Item packaging\Output\PathfinderBetaSetup-unsigned.exe "$work\$v.1"
+              Compress-Archive "dist\Pathfinder Beta" "$work\$v.1\PathfinderBetaPortable.zip"
+            } else {
+              python packaging/version_info.py $v
+              python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder.spec
+              & $iscc /Q "/DAppVersion=$v" packaging/pathfinder.iss
+              New-Item -ItemType Directory "$work\$v" | Out-Null
+              Copy-Item packaging\Output\PathfinderSetup.exe "$work\$v"
+              Compress-Archive dist\Pathfinder "$work\$v\PathfinderPortable.zip"
+            }
           }
       - name: Update the installed app
         shell: pwsh
