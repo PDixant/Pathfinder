@@ -5,18 +5,24 @@ on:
   workflow_run:
     workflows: [tests]
     types: [completed]
+  workflow_dispatch:  # after a sync by the built-in token, whose runs start nothing, or when the target of a pull request changed
+    inputs:
+      pull:
+        description: Number of the pull request
+        required: true
+        type: number
 
 permissions: {}
 
 jobs:
   judge:
-    if: github.event.workflow_run.event != 'push'
+    if: github.ref == 'refs/heads/main' && github.event.workflow_run.event != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
-      checks: read
+      actions: read
       statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,4 +32,5 @@ jobs:
       - name: Judge the pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          PULL: ${{ inputs.pull }}
         run: python3 .github/scripts/trusted_gate.py
