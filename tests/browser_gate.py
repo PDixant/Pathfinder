@@ -2448,6 +2448,10 @@ def test_close_matches_load_with_the_table_skeleton(apps, pages):
     app.open(page)
     _tab(page, "Close matches").click()
     expect(page.locator(".loading").get_by_role("status")).to_contain_text("Loading close matches")
+    for _ in range(200):  # the page says so a moment before its request arrives here
+        if held:
+            break
+        page.wait_for_timeout(50)
     held[0].continue_()
     expect(page.locator(".loading")).to_have_count(0)
 
@@ -2757,6 +2761,75 @@ def test_jobs_posted_filter(apps, pages):
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
 
 
+@pytest.mark.parametrize("size,scheme", [((1366, 900), "light"), ((390, 844), "dark")])
+def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, size, scheme):
+    """#91: a job says who may apply in the posting's own words and never claims you can't when nothing was said. After you
+    list where you can work, a rule you meet is no longer a warning. Citizenship and clearance are separate choices."""
+    app = apps()
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    rules = [{"id": "citizens_only", "label": "Canadian citizens only", "countries": ["canada"], "quote": "Canadian citizenship is required.", "status": "unknown"}]
+
+    def handle(route):
+        jobs = route.fetch().json()
+        for job in jobs:
+            job["work_auth"] = rules if job["key"] == KEY else []
+        route.fulfill(json=jobs)
+    page.route(re.compile(r"/api/jobs$"), handle)
+    app.open(page)
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    expect(row.locator(".warn")).to_have_text("Canadian citizens only")
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    told = page.locator(".work-rules")
+    expect(told).to_contain_text("Check whether this is you.")
+    expect(told.locator("q")).to_have_text("Canadian citizenship is required.")
+    rules[0]["status"] = "meets"
+    page.reload()
+    expect(row).to_be_visible()
+    expect(row.locator(".warn")).to_have_count(0)
+    page.unroute(re.compile(r"/api/jobs$"))
+
+    page.goto(f"{app.origin}/#token=fixture-only&events=fixture-only")
+    page.evaluate("location.hash = '#/setup'")
+    page.locator("#order-extras > summary").click()
+    extras = page.locator("#order-extras")
+    expect(extras.get_by_role("heading", name="Citizenship and work permits")).to_be_visible()
+    expect(extras.get_by_role("combobox", name="Citizens-only jobs")).to_contain_text("show")
+    expect(extras.get_by_role("switch", name="Skip clearance jobs")).to_be_visible()
+    box = extras.locator("#f-citizen_of")
+    box.fill("Canada")
+    box.press("Enter")
+    page.get_by_role("button", name=re.compile("^Save")).first.click()
+    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
+      .then((s) => JSON.stringify(s).includes('"citizen_of"') && s.sections.find((x) => x.id === 'eligibility').fields[0].value.includes('Canada'))""")
+    saved = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+    assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False}
+
+
+def test_your_citizenship_answers_are_left_out_of_copied_settings_and_can_be_cleared(pages, apps):
+    app = apps(size=1)
+    page = pages(app)
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.copied = t; return Promise.resolve(); } } });""")
+    app.api("settings", "PUT", json={"changes": {"eligibility": {"citizen_of": ["Iceland"], "citizenship_complete": True}}})
+    page.goto(f"{app.origin}/#token=fixture-only&events=fixture-only")
+    page.evaluate("location.hash = '#/settings?tab=advanced'")
+    page.get_by_role("button", name="Copy TOML").click()
+    expect(page.get_by_text("without your citizenship and work permits")).to_be_visible()
+    copied = page.evaluate("window.copied")
+    assert "[jobs]" in copied and "Iceland" not in copied and "citizen_of" not in copied
+
+    page.evaluate("location.hash = '#/setup'")
+    page.locator("#order-extras > summary").click()
+    extras = page.locator("#order-extras")
+    expect(extras.get_by_role("switch", name="That's every country I'm a citizen or resident of")).to_be_checked()
+    extras.get_by_role("button", name="Remove Iceland").click()
+    extras.get_by_role("switch", name="That's every country I'm a citizen or resident of").click()
+    page.get_by_role("button", name=re.compile("^Save")).first.click()
+    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
+      .then((s) => !JSON.stringify(s).includes('Iceland'))""")
+    assert "Iceland" not in app.api("settings").text
+
+
 # points -> what is shown out of 100. 4.4 and 4.5 sit either side of a mark; None has no score at all.
 _SCORES = {"Lowest": (-5, 0), "Fair edge": (1.5, 40), "Almost good": (4.4, 59), "Good edge": (4.5, 60), "Strong edge": (7, 75),
            "Highest": (14, 100), "No score": (None, None)}
@@ -2901,3 +2974,31 @@ def test_focus_goes_back_one_layer_at_a_time(apps, pages, size, scheme):
     page.keyboard.press("Enter")
     expect(details).to_have_count(0)
     page.wait_for_function(in_the_list)
+
+
+def test_a_company_without_a_careers_link_shows_its_official_board(apps, pages):
+    """#44: the board stands in for the careers page only when there is none, and says that it does."""
+    app = apps(size=1)
+    page = pages(app, (1340, 880))
+    changes = [{"careers_url": "", "board": "greenhouse", "slug": "maple"}]
+
+    def companies(route):
+        body = route.fetch().json()
+        (body if isinstance(body, list) else body["companies"])[0].update(changes[0])
+        route.fulfill(json=body)
+    page.route("**/api/companies", companies)
+    app.open(page)
+
+    def careers():
+        page.evaluate("location.hash = '#/companies'")
+        page.reload()
+        page.locator("table.data tbody tr").first.click()
+        return page.locator(".details section[aria-label='Careers'] dl > div").filter(has=page.locator("dt", has_text=re.compile("^Careers page$")))
+    shown = careers()
+    expect(shown.get_by_role("link")).to_have_attribute("href", "https://job-boards.greenhouse.io/maple")
+    expect(shown).to_contain_text("this is its official board")
+    changes[0] = {"careers_url": "https://maple.example/careers", "board": "greenhouse", "slug": "maple"}
+    shown = careers()
+    expect(shown.get_by_role("link")).to_have_attribute("href", "https://maple.example/careers")
+    changes[0] = {"careers_url": "", "board": "greenhouse", "slug": "../evil"}
+    expect(careers()).to_have_count(0)

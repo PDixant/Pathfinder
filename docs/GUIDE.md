@@ -211,11 +211,29 @@ Read from each posting, on your computer. Pay has its own column in **Jobs**; th
 | **Pay** | The pay range, in CAD for Canadian jobs and USD otherwise |
 | **Remote / Hybrid / On-site** | From the title, location and description |
 | **7+ yrs** | Years of experience asked for (with a warning sign when it's more than yours) |
-| **No visa sponsorship**, **Security clearance**, **Citizens only** | Work permit limits |
+| **No visa sponsorship**, **Security clearance**, **Canadian citizens only** and similar | Work permit limits, with the country when the posting names one |
 | **Relocation help** | Relocation offered |
 | **Reposted**, **Open 60 days** | Posted before, or up for a long time |
 
 Filter by them in **Jobs** with **Fit**, and under **More** with **Where you work** and **Only**.
+
+**Citizenship and work permits (optional).** In **Search setup → More matching options** you can list the countries you're a citizen
+of, where you're a permanent resident, and where you may already work. A job's details then say whether you meet its rule, beside
+the posting's own words. **Citizens-only jobs** set to *skip* leaves out only jobs you clearly can't apply to:
+
+- A country you didn't list is unknown, and nothing is left out for it, until you say that list is complete. There are two of those
+  switches, because knowing every citizenship you have says nothing about where else you may work.
+- A posting that names no country, that asks only sometimes ("may be required for some projects"), that wants two citizenships, or that
+  mentions other ways in, always stays, marked for you to check.
+- Turn *skip* off, or change your answers, and those jobs come back as they were. Jobs you applied to or wrote notes on never leave.
+- Security clearance and visa sponsorship are separate switches. A job that won't sponsor a visa stays when it's in a country you listed.
+
+**Skip clearance jobs** used to hide citizens-only jobs as well, whoever you are. It no longer does: they are shown and marked until you
+choose *skip* for them.
+
+Pathfinder reads English wording and can miss or misread a rule. It isn't legal advice: check with the employer. Your answers stay in
+your settings file on this computer. They are not sent to an AI, and they are left out of alerts, problem reports and **Copy TOML**.
+If you copy or back up `my_settings.toml` yourself, they are in it. To take them back, empty the lists and save.
 
 ## People you know
 
