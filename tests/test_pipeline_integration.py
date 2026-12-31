@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import jobwatcher as jw
-from jobwatcher import discovery, openlists, runner, signals, website
+from jobwatcher import acquisition, discovery, openlists, runner, signals, website
 from jobwatcher.config import load_config
 from jobwatcher.evidence import posting_facts
 from jobwatcher.filters import Rules, decide_postings, review_inventory_page
@@ -230,6 +230,50 @@ def test_public_feeds_need_the_same_site_and_a_plain_jobs_path(monkeypatch):
         return bool(asked)
     assert all(tried(h) for h in ("/jobs.json", "/api/openings.jsonld", "/careers"))
     assert not any(tried(h) for h in ("https://elsewhere.test/jobs.json", "/jobs.json?token=1", "/jobsXjson", "/admin.json", "/jobs.xml"))
+
+
+def _small_web(monkeypatch, pages):
+    """website.get_page over a few pretend pages. Any other address is a 404, as on a real site without it."""
+    def get(url, *args, **kwargs):
+        if url in pages:
+            return url, pages[url]
+        acquisition.http_failure(404)
+        return None
+    monkeypatch.setattr(website, "get_page", get)
+    monkeypatch.setattr(website, "address_problem", lambda *args, **kwargs: None)
+    website._ROBOTS.clear()
+
+
+def test_an_ok_for_extra_requests_is_not_carried_to_another_site(monkeypatch):
+    """The careers page of a.test sends you to b.test for its jobs. The OK was for a.test."""
+    asked = []
+    monkeypatch.setattr(website, "_public_feed", lambda parsed, final: asked.append(final) or [])
+    page = '<a href="{}">Search jobs</a>'
+    for there, expected in (("https://b.test/jobs/search", ["https://a.test/careers"]),
+                            ("https://a.test/jobs/search", ["https://a.test/jobs/search", "https://a.test/careers"])):
+        asked.clear()
+        _small_web(monkeypatch, {"https://a.test/careers": page.format(there), there: "<p>Loading</p>"})
+        monkeypatch.setattr(website, "_site_of", lambda host: "one company")  # so that the link is followed at all
+        with acquisition.scan_context({}, allow_public=True):
+            website.fetch_website("https://a.test/careers")
+        assert asked == expected
+        website._ROBOTS.clear()
+
+
+def test_a_missing_sitemap_does_not_make_the_careers_page_missing(monkeypatch):
+    pages = {"https://a.test/careers": "<p>Loading</p>"}
+    _small_web(monkeypatch, pages)
+
+    def outcome():
+        with acquisition.scan_context({}) as scan:
+            packed = {"provider": "website", "res": website.fetch_website("https://a.test/careers")}
+            scan.attach(packed)
+        return packed["metrics"]["outcome"]
+    assert outcome() == "unsupported"
+    pages.clear()
+    website._ROBOTS.clear()
+    assert outcome() == "not_found"  # the page itself still says so
+    website._ROBOTS.clear()
 
 
 def test_consent_to_read_a_public_feed_belongs_to_one_address():
