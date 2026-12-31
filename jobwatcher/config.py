@@ -381,12 +381,26 @@ def make_my_copies(home=None):
     return made
 
 
+LINK_SET_BY = "link_set_by"  # "you" on a row whose board, slug or careers page you changed in the app
+
+
+def _link_is_yours(row, shared):
+    """Whether this company's link was changed on this computer, so the shared one must not replace it. Changing a link
+    clears its verified date, which also tells links changed before the mark existed, until a run dates them again."""
+    if (row.get(LINK_SET_BY) or "").strip() == "you":
+        return True
+    if (row.get("verified") or "").strip():
+        return False
+    mine, theirs = ([(r.get(k) or "").strip().lower() for k in ("board", "slug", "careers_url")] for r in (row, shared))
+    return bool(mine[1] or mine[2]) and mine != theirs
+
+
 def refresh_shared_companies(home=None):
     """Copy newer shared career-page fields into my_companies.csv.
 
     Companies you added yourself stay. Whether you watch a company, and your own
     priority or region, stay as they are. A row is updated only when the shared
-    list has a newer verified date.
+    list has a newer verified date, and never when you set its link yourself.
     """
     import csv
     home = Path(home or BASE)
@@ -414,7 +428,11 @@ def refresh_shared_companies(home=None):
         mine_verified = (row.get("verified") or "").strip()
         if not shared_verified or shared_verified <= mine_verified:
             continue
+        if _link_is_yours(row, other):
+            continue
         before = tuple((row.get(name) or "") for name in copy_fields)
+        if "allow_public" in fields and (row.get("careers_url") or "") != (other.get("careers_url") or ""):
+            row["allow_public"] = ""  # your OK was for the old address
         for name in copy_fields:
             row[name] = other.get(name) or ""
         if "domain" in fields and not (row.get("domain") or "").strip() and (other.get("domain") or "").strip():

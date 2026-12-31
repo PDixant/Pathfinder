@@ -103,3 +103,87 @@ def test_import_without_changes_does_not_claim_to_have_written_the_csv(cfg, monk
     monkeypatch.setattr(companies, "replace_file", lambda *args: pytest.fail("No write expected"))
     assert import_companies(cfg, [sheet]) == ([], [], 1)
     assert "No changes were needed" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------- the shared list and your own (#44)
+def _lists(home, shared, mine):
+    from jobwatcher.config import refresh_shared_companies
+    for name, rows in (("companies.csv", shared), ("my_companies.csv", mine)):
+        assert companies.save_company_rows({"companies_file": str(home / name)}, [dict(r) for r in rows])
+    changed = refresh_shared_companies(home)
+    return changed, {r["company"]: r for r in companies.load_company_rows({"companies_file": str(home / "my_companies.csv")})}
+
+
+def test_a_link_you_fixed_yourself_is_never_replaced_by_the_shared_list(tmp_path):
+    """#44: fixing a link clears its verified date, so the shared row always looked newer and took the fix away."""
+    old = {"company": "Maple", "board": "workable", "slug": "maple-3", "careers_url": "https://maple.example/careers",
+           "status": "ok", "verified": "2026-11-21", "notes": "mine", "enabled": "no"}
+    shared = {**old, "board": "website", "slug": "", "careers_url": "https://maple.example/jobs", "verified": "2026-12-30"}
+    fixed = dict(old)
+    tracked.apply_company_edit(fixed, {"board": "ashby", "slug": "maple-real"})
+    assert fixed["link_set_by"] == "you" and fixed["verified"] == ""
+    changed, got = _lists(tmp_path, [shared], [fixed])
+    assert changed == 0 and (got["Maple"]["board"], got["Maple"]["slug"]) == ("ashby", "maple-real")
+    # still yours after a run has read it and dated it, however new the shared row is
+    changed, got = _lists(tmp_path, [{**shared, "verified": "2027-06-01"}], [{**fixed, "status": "ok", "verified": "2027-01-02"}])
+    assert changed == 0 and got["Maple"]["slug"] == "maple-real"
+    # fixed before the mark existed: no date, but a link of its own
+    changed, got = _lists(tmp_path, [shared], [{k: v for k, v in fixed.items() if k != "link_set_by"}])
+    assert changed == 0 and got["Maple"]["slug"] == "maple-real"
+    # changing anything else does not claim the link
+    noted = dict(old)
+    tracked.apply_company_edit(noted, {"notes": "mine", "enabled": False})
+    assert "link_set_by" not in noted
+    changed, got = _lists(tmp_path, [shared], [noted])
+    assert changed == 1 and got["Maple"]["careers_url"] == "https://maple.example/jobs"
+    assert (got["Maple"]["enabled"], got["Maple"]["notes"]) == ("no", "mine")  # yours
+
+
+def test_consent_for_extra_requests_does_not_follow_a_corrected_address(tmp_path):
+    row = {"company": "Maple", "board": "website", "careers_url": "https://old.example/careers", "verified": "2026-11-21", "allow_public": "yes"}
+    _, got = _lists(tmp_path, [{**row, "careers_url": "https://new.example/careers", "verified": "2026-12-30", "allow_public": ""}], [row])
+    assert got["Maple"]["careers_url"] == "https://new.example/careers" and got["Maple"]["allow_public"] != "yes"
+    _, got = _lists(tmp_path, [{**row, "verified": "2026-12-30", "allow_public": ""}], [row])
+    assert got["Maple"]["allow_public"] == "yes"  # same address, same OK
+
+
+def _catalog():
+    from pathlib import Path
+    return companies.load_company_rows({"companies_file": str(Path(__file__).resolve().parent.parent / "companies.csv")})
+
+
+def test_the_shared_list_is_well_formed():
+    from urllib.parse import urlsplit
+
+    from jobwatcher.server import BOARD_CHOICES
+    rows = _catalog()
+    names = [r["company"].lower() for r in rows]
+    assert len(names) == len(set(names))
+    for r in rows:
+        assert r["board"] in BOARD_CHOICES and r["status"] in ("ok", "not_found") and r["enabled"] in ("yes", "no"), r["company"]
+        assert len(r["verified"]) == 10 and r["verified"] == str(tracked.dt.date.fromisoformat(r["verified"])), r["company"]
+        assert r["careers_url"] or r["slug"] or r["status"] == "not_found", r["company"]  # a page, or a board read directly
+        if r["careers_url"]:
+            link = urlsplit(r["careers_url"])
+            assert link.scheme == "https" and "." in link.netloc and not link.username, r["company"]
+
+
+def test_corrections_reach_an_existing_copy_and_keep_everything_yours(tmp_path):
+    """The real shared list over a copy from before this correction: links are corrected; notes, whether you watch a
+    company, companies you added and a link you set yourself all stay, and no company is removed."""
+    shared = _catalog()
+    mine = [dict(r) for r in shared]
+    by = {r["company"]: r for r in mine}
+    by["Aurora"].update(board="workable", slug="aurora-3", verified="2026-12-19", notes="my note", enabled="yes")
+    by["Globant"].update(board="auto", careers_url="https://www.globant.com/careers", status="not_found", verified="2026-12-19", enabled="no")
+    by["Clearwater Clinical"].update(enabled="yes")
+    by["Oscar Health"].update(verified="2026-12-19", careers_url="https://www.hioscar.com/careers", status="not_found")
+    tracked.apply_company_edit(by["Oscar Health"], {"careers_url": "https://mine.example/oscar"})
+    mine.append({"company": "Mine Co", "board": "website", "careers_url": "https://mine.example/jobs", "enabled": "yes"})
+    changed, got = _lists(tmp_path, shared, mine)
+    assert changed == 2 and len(got) == len(mine)
+    assert (got["Aurora"]["board"], got["Aurora"]["slug"], got["Aurora"]["notes"]) == ("website", "", "my note")
+    assert got["Globant"]["careers_url"] == "https://career.globant.com/" and got["Globant"]["enabled"] == "no"
+    assert got["Clearwater Clinical"]["enabled"] == "yes"  # turned off for new copies only
+    assert got["Oscar Health"]["careers_url"] == "https://mine.example/oscar"
+    assert got["Mine Co"]["careers_url"] == "https://mine.example/jobs"
