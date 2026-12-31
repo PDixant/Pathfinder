@@ -1,16 +1,33 @@
 # Opens pull requests when a GitHub Action, the interface's npm packages, or a
 # Python requirement has a newer release. Weekly, so a quiet week stays quiet.
+# Grouped, because each one runs the tests, again after every other one is merged, and again on main.
+# Security updates are not grouped and don't wait for the week: each one still comes alone, as soon as it is known.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /ui
     schedule:
       interval: weekly
+    groups:
+      interface:  # a new major version still comes alone
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # No update-types here: these are lower limits (>=) without a lock file, so Dependabot has no installed version to compare
+      # with and would leave every one of them out of the group. The tests always install the newest versions anyway.
+      python:
+        applies-to: version-updates
+        patterns: ["*"]
