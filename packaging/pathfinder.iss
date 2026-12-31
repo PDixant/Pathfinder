@@ -4,8 +4,8 @@
 ; adds Start menu and optional Desktop shortcuts, and can add the jobwatcher command to PATH.
 ; Uninstalling keeps your data in %APPDATA%\JobWatcher.
 ;
-; Updating from inside the app runs this installer with /SILENT once its SHA-256 matches the release's
-; SHA256SUMS.txt; it closes Pathfinder, installs the new version and opens it again.
+; Updating from inside the app runs this installer with /SILENT, after Pathfinder has closed and only if the file matches a
+; description signed by the owner's key (jobwatcher/packaged.py); it installs the new version and opens it again.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif

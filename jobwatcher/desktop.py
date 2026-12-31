@@ -155,6 +155,8 @@ def main(argv=None):
         import outreach
         sys.argv = ["jobwatcher outreach", *argv[1:]]
         return outreach.main()
+    if argv and argv[0] == "finish-update":  # started by the portable app's updater, never by hand
+        return finish_portable_update(argv[1:])
     if argv and argv[0] == "folder":
         from .base import BASE
         print(BASE)
@@ -167,6 +169,19 @@ def main(argv=None):
         logging.getLogger("job_watcher").exception("Pathfinder could not start.")
         return fail(f"Pathfinder could not start: {exc}\n\n"
                     "The details are at the end of job_watcher.log in the Pathfinder folder.")
+
+
+def finish_portable_update(argv):
+    from . import packaged
+    from .base import LOG_PATH
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%Y-%m-%d %H:%M",
+                        handlers=[logging.FileHandler(LOG_PATH, encoding="utf-8")])
+    if not getattr(sys, "frozen", False) or len(argv) != 1 or not argv[0].isdigit():
+        sys.exit("This is part of updating the portable app and does nothing on its own.")
+    try:
+        sys.exit(0 if packaged.finish_portable(int(argv[0])) else 1)
+    except packaged.Refused as exc:
+        sys.exit(str(exc))
 
 
 def open_in_browser(url):
@@ -299,7 +314,9 @@ def open_app(argv):
                 marker.unlink()
         except (OSError, ValueError):
             pass
-        if getattr(app.state, "restart_after_close", False):
+        if getattr(app.state, "finish_update", None):
+            app.state.finish_update()
+        elif getattr(app.state, "restart_after_close", False):
             relaunch()
     return None
 
