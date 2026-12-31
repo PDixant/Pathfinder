@@ -792,6 +792,21 @@ def test_a_pull_request_that_came_after_the_beta_is_no_origin(stacked, event):
     assert len(problems) == 2 and f"a beta branch had {stacked.shared[:12]} before #500" in why
 
 
+def test_in_the_same_second_is_not_before(stacked):
+    """GitHub's log has whole seconds, so nobody can tell which was first."""
+    stacked.pull["created_at"] = next(p["timestamp"] for p in stacked.records("activity")[::-1] if p["ref"] == "refs/heads/commercial/paid")
+    say(stacked, f"Built-on: {stacked.shared}")
+    assert len(beta(guard(stacked, "feat/shared"))[0]) == 2
+
+
+def test_a_beta_branchs_own_pull_request_into_main_is_none(stacked):
+    early = stacked.commit("commercial/early", {"early.py": "beta\n"}, start="origin/main")
+    stacked.opens("commercial/early")
+    take(stacked, early, text=f"Take it\n\nBuilt-on: {early}")
+    problems, why = beta(guard(stacked, "commercial/early"))
+    assert len(problems) == 2 and "no pull request into main has it" in why
+
+
 @pytest.mark.parametrize("home", ["commercial/early", "hold/early", "prod-beta"])
 def test_work_that_was_beta_first_cannot_get_a_clean_name(stacked, home):
     """Pushed under a beta name once. The branch is gone since, the same commit has an ordinary name and a pull request, and the dates in
