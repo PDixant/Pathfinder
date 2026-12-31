@@ -59,3 +59,6 @@
 /* Phase 2 UX completion: Applications count and order, one under the other */
 .jobs-count-stack { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
 .jobs-order-note { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
+/* who may apply (#91): each rule, then the posting's own words */
+.work-rules { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.work-rules q { display: block; margin-top: var(--s1); font: 400 13px/18px var(--font-sans); overflow-wrap: anywhere; }
