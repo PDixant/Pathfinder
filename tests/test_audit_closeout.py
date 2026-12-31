@@ -237,5 +237,5 @@ def test_the_readme_install_command_is_valid_powershell(tmp_path):
 
 def test_workflows_pin_actions_to_a_commit():
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
-        for used in re.findall(r"uses:\s*(\S+)", path.read_text(encoding="utf-8")):
+        for used in re.findall(r"\buses:\s*(\S+)", path.read_text(encoding="utf-8")):
             assert re.search(r"@[0-9a-f]{40}$", used), f"{path.name}: {used}"
