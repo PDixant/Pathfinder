@@ -6,6 +6,7 @@ import threading
 import time
 
 from .base import *  # noqa: F401,F403
+from .eligibility import blocked_by, can_work, place_names, profile
 from .signals import description_zones, work_auth, workplace, years_required
 from .skills import mentioned, patterns
 
@@ -132,8 +133,13 @@ class Rules:
         from .ranking import Ranker
         self.ranker = Ranker(cfg)
         # Only the settings a decision reads, so changing an alert or a schedule keeps saved decisions.
+        kept = {k: cfg.get(k) for k in POLICY_SETTINGS}
+        if cfg.get("reject_clearance"):  # it also left out citizens-only jobs once; those decisions are made again
+            kept["clearance"] = "only"
+        if cfg.get("citizenship_jobs") == "skip" or cfg.get("reject_no_sponsorship"):  # nobody else's decisions change
+            kept["citizenship"] = ["v2", cfg.get("citizenship_jobs"), cfg.get("eligibility")]
         self.policy_key = hashlib.sha256(json.dumps(
-            [POLICY_VERSION, {k: cfg.get(k) for k in POLICY_SETTINGS}], default=str, sort_keys=True).encode()).hexdigest()[:16]
+            [POLICY_VERSION, kept], default=str, sort_keys=True).encode()).hexdigest()[:16]
         self.office = Places(cfg["onsite_cities"]) if cfg.get("onsite_cities") else None
         self.remote = Places(cfg["remote_regions"]) if cfg.get("remote_regions") else None
         self.title_in = compile_titles(cfg["titles_include"])
@@ -154,6 +160,10 @@ class Rules:
         self.max_age = dt.timedelta(hours=hours if hours is not None else 48)
         self.reject_clearance = bool(cfg.get("reject_clearance"))
         self.reject_no_sponsorship = bool(cfg.get("reject_no_sponsorship"))
+        # show: never leave a job out for citizenship. skip: leave out clear mismatches with your own lists. Skipping clearance
+        # jobs used to hide citizens-only jobs too, whoever you are; now that is only ever your own choice.
+        self.citizenship_jobs = cfg.get("citizenship_jobs") or "show"
+        self.eligibility = profile(cfg)
         self.reject_on_site = bool(cfg.get("reject_on_site"))
         self.title_aliases = cfg.get("title_aliases", True)
 
@@ -264,10 +274,15 @@ def generic_bar_ok(rules, title, text):
 
 
 def _work_reject(rules, title, locations, text):
-    flags = {f["id"] for f in work_auth(text)}
-    if rules.reject_clearance and ("clearance" in flags or "citizens_only" in flags):
-        return "clearance", "Security clearance or citizenship is required"
-    if rules.reject_no_sponsorship and "no_sponsorship" in flags:
+    found = work_auth(text)
+    flags = {f["id"] for f in found}
+    if rules.reject_clearance and "clearance" in flags:
+        return "clearance", "Security clearance is required"
+    if rules.citizenship_jobs == "skip":
+        rule = blocked_by(found, rules.eligibility)
+        if rule:
+            return "citizenship", f"{rule['label']}, and you didn't list {place_names(rule['countries'])}"
+    if rules.reject_no_sponsorship and "no_sponsorship" in flags and not can_work(locations, rules.eligibility):
         return "no_sponsorship", "The posting says it will not sponsor a visa"
     if rules.reject_on_site and workplace(title, locations, text) == "on-site":
         return "on_site", "The posting is on-site"
@@ -345,7 +360,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if rules.reject_on_site and mode == "on-site" and not any(_REMOTE.search(p) for p in kept):
         return result("on_site", "The posting is on-site", hard=True)
     if not text and (review or rules.require_stack or rules.min_skills > 0 or
-                     rules.reject_clearance or rules.reject_no_sponsorship or rules.reject_on_site):
+                     rules.reject_clearance or rules.citizenship_jobs != "show" or rules.reject_no_sponsorship or rules.reject_on_site):
         missing.append("description")
         return result("no_text")
     if not review and misses:
@@ -414,7 +429,9 @@ def why_not(code, detail, rules, max_age):
     if code == "years":
         return f"Asks for {detail:g} years and you set {rules.my_years:g}"
     if code == "clearance":
-        return "It requires a security clearance or citizenship, and you asked to skip those"
+        return "It requires a security clearance, and you asked to skip those"
+    if code == "citizenship":
+        return f"{detail}"
     if code == "no_sponsorship":
         return "It says it will not sponsor a visa, and you asked to skip those"
     if code == "on_site":
@@ -713,6 +730,34 @@ def prune_unacted(store, jobs, rules, now, max_age):
             removed[key] = job
             del jobs[key]
     return removed
+
+
+SET_ASIDE = "citizenship_set_aside"  # meta: jobs taken off your list only because of your answers about yourself
+
+
+def set_aside(db, store, jobs, removed, rules, now):
+    """Jobs that your citizenship and work permit answers took off your list are kept whole, and come back by themselves when
+    those answers or that choice change. Returns how many came back. The caller has removed `removed` from the table already."""
+    from .tracked import get_meta, set_meta
+    try:
+        kept = json.loads(get_meta(db, SET_ASIDE, "") or "{}")
+    except ValueError:
+        kept = {}
+    rows = {r["key"]: r for r in store.open_postings()}
+
+    def code(key, job):
+        return check_posting(rows[key], store.text_of, rules, now, rules.max_age, catchup=bool(job.get("catchup")))[0]
+    before = dict(kept)
+    kept.update({k: j for k, j in removed.items() if k in rows and code(k, j) in ("citizenship", "no_sponsorship")})
+    kept = {k: j for k, j in kept.items() if k in rows}  # a job that closed has nothing to come back to
+    back = {k: j for k, j in kept.items() if k not in jobs and code(k, j) not in ("citizenship", "no_sponsorship")}
+    kept = {k: j for k, j in kept.items() if k not in back and k not in jobs}
+    if kept != before:
+        with db:
+            db.executemany("INSERT OR IGNORE INTO jobs (key, data) VALUES (?, ?)", [(k, json.dumps(j, default=str)) for k, j in back.items()])
+            set_meta(db, SET_ASIDE, json.dumps(kept, default=str))
+        jobs.update(back)
+    return len(back)
 
 
 def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):
