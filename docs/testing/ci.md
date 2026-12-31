@@ -39,14 +39,22 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 
 ## When you add something
 
-- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
+- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`, and add its name to `CHECKS` in `sync_prod_beta.py`, or no sync starts it. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
 - **A new folder or file at the top:** add a rule. Until then it starts everything, and `tests/test_ci_routing.py` fails to remind you.
 - **A job that uses another file:** the same test reads `tests.yml` and fails if a change to that file wouldn't start the job.
 - **A new job:** add it to `needs` and `runs_when` in `all-checks`. `tests/test_ci_gate.py` checks both.
 
-- **A dependency:** `pyproject.toml` counts. A test fails if the `requirements` files say something else.
+- **A dependency:** `pyproject.toml` counts. A test fails if one of the `requirements` files says something else. Dependabot changes both, as long as no marker has a `<`: write `python_version == "3.10"`, not `python_version < "3.11"`.
+
+  Two ways to have only one list were tried and left. `pyproject.toml` can't read the `requirements` files: the updater of every installed copy looks only at `pyproject.toml` to decide whether to install packages, so people would keep the old ones. And the files can't just say `-e .[app]`: that installs Pathfinder itself, with its commands, for people who only wanted what it needs, and means another folder when it is called from elsewhere.
 
 A wrong choice can't pass quietly. If Git can't compare the commits, `changes` fails and so does `all-checks`. A job that was needed and got skipped or cancelled fails it too.
+
+## Updates by Dependabot
+
+Dependabot raises versions, but can't build the interface. Its npm pull requests change only `ui/package.json` and the lock file, so `frontend` fails on them. That job then keeps the build it made to compare, and `rebuild-interface.yml` adds it to the pull request as one commit. After that, press **Approve workflows to run** on the pull request: GitHub doesn't start tests by itself for a commit that a workflow made. Look at the change before you merge: a font or an icon can look different and pass every test.
+
+The job that writes runs nothing it was given. It takes only files of a build, only for a branch of Dependabot, and only if nothing but those two files changed. `frontend` builds and compares all of it again.
 
 ## What a pull request tests
 
@@ -71,3 +79,9 @@ On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, whi
 - **For one branch, now:** **Actions**, **tests**, **Run workflow**, with the box on.
 - **For every pull request:** let `needs()` return `UNKNOWN` for every file. Nothing else has to change.
 - **The old workflow:** revert the commits. None of them changes a release, a version or a setting on GitHub.
+
+## The packaged update check
+
+`packaged-update / windows` builds three versions of the Windows app, the last broken on purpose, and updates between them, installed and portable. It runs when
+something in `SELF_UPDATE` (`.github/scripts/choose_jobs.py`) changes in a pull request into `main`. `all-checks` waits for it. It does not run
+for `prod-beta`, whose spec refuses the stable build. The update trust files are among the files that `trusted-gate` asks a person to read.

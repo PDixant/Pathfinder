@@ -9,7 +9,9 @@
     anything else                                  everything
 
 The last two do only what runs on Linux when exactly these files already passed everything a moment ago (proof.py). The Windows
-installer is built for pull requests into main only. Secrets, dependencies and beta-stays-out always run, and so do the Python
+installer is built for pull requests into main only. A change to what the packaged app's own update is made of (SELF_UPDATE)
+also builds two versions on Windows and updates one to the other, for pull requests into main only: prod-beta refuses that
+build. Secrets, dependencies and beta-stays-out always run, and so do the Python
 tests on Linux with Python 3.12.
 
 The first rule that matches a file counts. A file without a rule, or a pull request without files, gets everything. If Git can't
@@ -38,9 +40,10 @@ APP = LINUX | WINDOWS | UPGRADE_SAMPLE | {"browser"}
 UPDATER = APP | set(UPGRADES)
 PACKAGES = UPDATER | set(INSTALLS) | {"tray"}
 INSTALLER = {"package"}  # PathfinderSetup.exe and the portable ZIP, built and tried on Windows
+PACKAGED_UPDATE = {"update-windows"}  # .github/workflows/packaged-update.yml
 EVERYTHING = set(TESTS) | set(UPGRADES) | set(INSTALLS) | {"frontend", "browser", "tray"}
 LEAN = {name for name in EVERYTHING if "windows" not in name and "macos" not in name} - {"tray"}
-UNKNOWN = EVERYTHING | INSTALLER
+UNKNOWN = EVERYTHING | INSTALLER | PACKAGED_UPDATE  # both of these are only for pull requests into main
 
 RULES = (  # a folder ends with /
     # The checks. Only tests.yml and this file decide what a pull request runs. The others are read by tests that run on Linux.
@@ -111,10 +114,16 @@ RULES = (  # a folder ends with /
 )
 
 
+# What the packaged app's own update is made of, and what packaged-update.yml reads. Added to whatever a file's rule says.
+SELF_UPDATE = ("packaging/", "jobwatcher/__init__.py", "jobwatcher/packaged.py", "jobwatcher/updates.py", "jobwatcher/api_system.py",
+               "jobwatcher/desktop.py", "jobwatcher/maintenance.py", "jobwatcher/base.py", "jobwatcher/assets/update_trust", "pyproject.toml",
+               ".github/workflows/packaged-update.yml")
+
+
 def needs(path):
     for rule, wanted in RULES:
         if path == rule or (rule.endswith("/") and path.startswith(rule)):
-            return wanted
+            return wanted | PACKAGED_UPDATE if path.startswith(SELF_UPDATE) else wanted
     return UNKNOWN
 
 
@@ -126,7 +135,7 @@ def choose(event, ref="", full=False, files=(), target="", brings_main=False, pr
         if target == "prod-beta" and brings_main:
             return set(LEAN if proven else EVERYTHING)
         chosen = set().union(*map(needs, files)) if files else set(UNKNOWN)
-        return chosen if target == "main" else chosen - INSTALLER
+        return chosen if target == "main" else chosen - INSTALLER - PACKAGED_UPDATE
     if event == "push" and ref == "refs/heads/prod-beta" and proven:
         return set(LEAN)
     return set(EVERYTHING)
@@ -140,14 +149,15 @@ def names(chosen):
             *(f"source-install ({row['os']})" for name, row in INSTALLS.items() if name in chosen),
             *(f"tray-native ({system}-latest, {python})" for system in ("windows", "macos") for python in ("3.10", "3.12") if "tray" in chosen),
             *(name for name in ("frontend", "browser") if name in chosen),
-            *(["windows-candidate / candidate"] if "package" in chosen else [])]
+            *(["windows-candidate / candidate"] if "package" in chosen else []),
+            *(["packaged-update / windows"] if PACKAGED_UPDATE & chosen else [])]
 
 
 def outputs(chosen):
     """What tests.yml reads. The gate accepts a skipped job only where this says "false"."""
     pick = lambda table: [row for name, row in table.items() if name in chosen]  # noqa: E731
     said = {name: name in chosen for name in ("frontend", "browser", "tray", "package")}
-    said |= {"upgrade": bool(pick(UPGRADES)), "install": bool(pick(INSTALLS))}
+    said |= {"update": bool(PACKAGED_UPDATE & chosen), "upgrade": bool(pick(UPGRADES)), "install": bool(pick(INSTALLS))}
     return {**{name: json.dumps(value) for name, value in said.items()}, "test_matrix": json.dumps(pick(TESTS)),
             "upgrade_matrix": json.dumps(pick(UPGRADES)), "install_matrix": json.dumps(pick(INSTALLS))}
 

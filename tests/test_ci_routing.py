@@ -33,7 +33,7 @@ def pull(*files, target="main", **more):
     """What a pull request with these files starts, in a few words: systems for the Python tests, then the other jobs."""
     said = jobs.outputs(jobs.choose("pull_request", "refs/pull/1/merge", files=files, target=target, **more))
     rows = {name: json.loads(said[name]) for name in ("test_matrix", "upgrade_matrix", "install_matrix")}
-    words = [f"{row['os'][0]}{row['python']}" for row in rows["test_matrix"]] + [name for name in ("frontend", "browser", "tray", "package") if said[name] == "true"]
+    words = [f"{row['os'][0]}{row['python']}" for row in rows["test_matrix"]] + [name for name in ("frontend", "browser", "tray", "package", "update") if said[name] == "true"]
     for name in ("upgrade", "install"):
         count = len(rows[f"{name}_matrix"])
         assert said[name] == ("true" if count else "false")
@@ -42,7 +42,7 @@ def pull(*files, target="main", **more):
 
 
 LINUX, DESKTOP = "u3.10 u3.12", "u3.10 u3.12 w3.10 w3.12"
-FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray package upgrade:6 install:3"
+FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray package update upgrade:6 install:3"
 
 
 @pytest.mark.parametrize("files, expected", [
@@ -56,16 +56,18 @@ FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray package upgrade:6 install:3
     (["ui/src/App.tsx", "config.toml"], f"{DESKTOP} frontend browser upgrade:2"),  # used to skip the Python tests
     (["tests/test_units.py"], DESKTOP),
     (["tests/browser_gate.py"], f"{LINUX} browser"),
-    (["jobwatcher/base.py"], f"{DESKTOP} browser package upgrade:2"),
+    (["jobwatcher/base.py"], f"{DESKTOP} browser package update upgrade:2"),
     (["jobwatcher/tray/windows.py"], f"{DESKTOP} browser tray package upgrade:6 install:3"),
-    (["jobwatcher/updates.py"], f"{DESKTOP} browser upgrade:6"),
+    (["jobwatcher/updates.py"], f"{DESKTOP} browser update upgrade:6"),
     (["jobwatcher/store.py"], f"{DESKTOP} browser upgrade:6"),
     (["install/install.py"], f"{DESKTOP} browser tray upgrade:6 install:3"),
     (["Install Pathfinder.bat"], f"{DESKTOP} browser tray upgrade:6 install:3"),  # used to test only Linux, or nothing
     (["requirements-app.txt"], f"{DESKTOP} browser tray upgrade:6 install:3"),  # the Windows installer doesn't read it
-    (["pyproject.toml", "requirements-app.txt"], f"{DESKTOP} browser tray package upgrade:6 install:3"),
-    (["jobwatcher/__init__.py", "CHANGELOG.md"], f"{DESKTOP} browser tray package upgrade:6 install:3"),
-    (["packaging/pathfinder.iss"], f"{DESKTOP} package"),
+    (["pyproject.toml", "requirements-app.txt"], f"{DESKTOP} browser tray package update upgrade:6 install:3"),
+    (["jobwatcher/__init__.py", "CHANGELOG.md"], f"{DESKTOP} browser tray package update upgrade:6 install:3"),
+    (["packaging/pathfinder.iss"], f"{DESKTOP} package update"),
+    (["jobwatcher/assets/update_trust.json"], f"{DESKTOP} browser tray package update upgrade:6 install:3"),
+    ([".github/workflows/packaged-update.yml"], "u3.12 update"),
     ([".github/workflows/windows-candidates.yml"], "u3.12 package"),
     ([".github/workflows/release.yml"], "u3.12"),
     ([".github/workflows/something-new.yml"], "u3.12"),
@@ -84,9 +86,10 @@ def test_what_a_pull_request_starts(files, expected):
 
 @pytest.mark.parametrize("files", [["docs/GUIDE.md"], ["ui/src/App.tsx"], ["docs/GUIDE.md", "jobwatcher/ranking.py"], []])
 def test_a_sync_runs_everything_whatever_changed(files):
-    everything = FULL.replace(" package", "")  # never an installer from prod-beta
+    stable_only = " package update"  # never an installer or a stable build from prod-beta
+    everything = FULL.replace(stable_only, "")
     assert pull(*files, target="prod-beta", brings_main=True) == everything
-    assert pull(*files, target="prod-beta") == (pull(*files).replace(" package", ""))
+    assert pull(*files, target="prod-beta") == pull(*files).replace(" package", "").replace(" update", "")
     assert pull(*files, brings_main=True) == pull(*files), "main into main is no sync"
     assert jobs.choose("pull_request", files=files, target="prod-beta", brings_main=True, proven=True) == jobs.LEAN
 
@@ -103,6 +106,15 @@ def test_a_sync_runs_everything_whatever_changed(files):
 ])
 def test_what_other_runs_start(event, ref, full, expected):
     assert jobs.choose(event, ref, full) == expected
+
+
+def test_the_packaged_update_is_tried_only_where_a_stable_copy_can_be_built():
+    """prod-beta's spec refuses the stable build, so a run there would fail every sync."""
+    assert "update" in pull("jobwatcher/packaged.py").split()
+    for target in ("prod-beta", "commercial/account"):
+        assert "update" not in pull("jobwatcher/packaged.py", target=target).split()
+    for event, ref, full in (("push", "refs/heads/prod-beta", False), ("workflow_dispatch", "refs/heads/sync/main-to-prod-beta-auto", True)):
+        assert jobs.outputs(jobs.choose(event, ref, full))["update"] == "false"
 
 
 def test_lean_is_linux_and_everything_is_everything():
@@ -135,13 +147,15 @@ def blocks():
 def test_the_names_are_the_ones_that_github_shows():
     """proof.py looks for jobs by name. GitHub makes the names from the job, and the values of its matrix in this order."""
     text, names = blocks(), jobs.names(jobs.UNKNOWN)
-    assert {re.sub(r" [(/].*", "", name) for name in names} == set(text) and len(names) == len(set(names)) == 27
+    assert {re.sub(r" [(/].*", "", name) for name in names} == set(text) and len(names) == len(set(names)) == 28
     assert not re.search(r"^    name:", "".join(text.values()), re.M), "a job with its own name"
     assert "upgrade-from-published (windows-latest, git)" in names and list(jobs.UPGRADES["upgrade-windows-git"]) == ["os", "variant"]
     assert "test (macos-latest, 3.10)" in names and list(jobs.TESTS["macos-3.10"]) == ["os", "python"]
     assert '        os: [windows-latest, macos-latest]\n        python: ["3.10", "3.12"]\n' in text["tray-native"]
     called = (ROOT / ".github" / "workflows" / "windows-candidates.yml").read_text(encoding="utf-8").split("\njobs:\n")[1]
     assert re.findall(r"^  ([\w-]+):$", called, re.M) == ["candidate"]
+    called = (ROOT / ".github" / "workflows" / "packaged-update.yml").read_text(encoding="utf-8").split("\njobs:\n")[1]
+    assert re.findall(r"^  ([\w-]+):$", called, re.M) == ["windows"] and "packaged-update / windows" in names
 
 
 def test_the_name_of_a_run_starts_with_its_pull_request_and_target():
@@ -164,7 +178,7 @@ def test_a_change_to_a_file_that_a_job_uses_starts_that_job():
             for path in used:
                 assert jobs.outputs(jobs.needs(path))[key[1]] == "true", (job, path)
     assert {job: bool(used) for job, used in found.items()} == dict.fromkeys(
-        ("tray-native", "upgrade-from-published", "frontend", "browser", "source-install", "windows-candidate"), True)
+        ("tray-native", "upgrade-from-published", "frontend", "browser", "source-install", "windows-candidate", "packaged-update"), True)
 
 
 def test_what_the_native_tray_tests_use_starts_them():
@@ -198,8 +212,8 @@ def test_the_windows_candidate_packs_files_that_exist():
 
 
 def test_the_lists_of_packages_are_the_same():
-    """pyproject.toml is what the Windows installer and the source install read, and the tests install the other lists. A package
-    that is only in one of them would be there in every test and missing in the app."""
+    """pyproject.toml is what the Windows installer, the source install and the updater read, and the tests install the other lists.
+    A package that is only in one of them would be there in every test and missing in the app."""
     try:
         import tomllib
     except ImportError:
@@ -210,8 +224,18 @@ def test_the_lists_of_packages_are_the_same():
         lines = [line.split("#")[0].strip() for line in (ROOT / name).read_text(encoding="utf-8").splitlines()]
         return {same(line) for line in lines if line and not line.startswith("-r")}
     assert listed("requirements.txt") == set(map(same, project["dependencies"]))
+    groups = project["optional-dependencies"]
     for name in ("app", "extras"):
-        assert listed(f"requirements-{name}.txt") == set(map(same, project["optional-dependencies"][name])), name
+        assert listed(f"requirements-{name}.txt") == set(map(same, groups[name])), name
+    declared = [same(p) for packages in (project["dependencies"], *groups.values()) for p in packages]
+    # The tests may also need something that only one build of the app has. It is still declared, in that group.
+    assert set(map(same, groups["dev"])) <= listed("requirements-dev.txt") <= set(declared), "development"
+    limits = {}
+    for package in declared:
+        name = re.match(r"[\w-]+", package)[0]
+        assert limits.setdefault(name, package) == package, "one limit for a package, wherever it is listed"
+        # Dependabot leaves such a line alone in pyproject.toml, but not in requirements.txt, so its pull request could never pass.
+        assert "<" not in package.partition(";")[2], f"{package}: write the marker without <"
 
 
 # ---------------------------------------------------------------- asking Git what changed

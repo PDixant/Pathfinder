@@ -1,5 +1,5 @@
 # PyInstaller build of Pathfinder for Windows, for people without Python. From the main folder:
-#     pip install -e ".[app]" pyinstaller
+#     pip install -e ".[app,packaged]" pyinstaller
 #     pyinstaller --noconfirm packaging/pathfinder.spec
 # Makes dist/Pathfinder/ with two programs sharing one set of files:
 #     Pathfinder.exe   the app, no terminal window (what the shortcuts open)
