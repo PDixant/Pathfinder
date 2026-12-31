@@ -10,6 +10,8 @@ on:
   pull_request:
   push:
     branches: [main, prod-beta]
+  schedule:
+    - cron: "41 7 * * 3"  # Wednesdays, on main: a new install gets the newest packages, and those change without a commit here
   workflow_dispatch:
     inputs:
       full:

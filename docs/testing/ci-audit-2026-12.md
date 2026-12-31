@@ -59,7 +59,7 @@ The replay leaves out 27 runs whose commits are gone, and counts the jobs of tod
 | Less | Why that is safe enough | What still covers it |
 |---|---|---|
 | The second round of the suite, on five of six environments | It installs one extra package, `pypdf`, which is the same on every system | Both rounds on Linux 3.12, for every change |
-| Fewer rounds also mean fewer chances to catch a test that fails now and then. All 14 failures that only the second round had were of that kind | One full round on each system remains: 5 instead of 8 for app code, 7 instead of 12 on `main` | Windows on every change to the app |
+| Fewer rounds also mean fewer chances to catch a test that fails now and then. All 14 failures that only the second round had were of that kind. The two tests behind most of them were fixed on 18 and 19 December, the other two that failed at random on 21 December. None has done it since | One full round on each system remains: 5 instead of 8 for app code, 7 instead of 12 on `main` | Windows on every change to the app |
 | Native tray only for start-up, tray, icons and requirements | Its tests use only `desktop.py` and `tray/`. A test fails if that changes | All four on every push to `main` |
 | Two of six real upgrades for ordinary app code | In about 70 runs, the only failures came from work on the updater, which still runs all six | All six on `main`, before any release |
 | Windows for interface-only changes | The one interface change that failed on Windows alone hit a timing failure in `test_one_run_at_a_time` | `main` |
@@ -97,7 +97,6 @@ A problem with the tray, an upgrade or the interface on Windows can now reach `m
 | `trusted-gate.yml` | Kept. Judges by the jobs that ran. Can be started by hand |
 | `windows-candidates.yml` | Kept. `tests.yml` calls it. Also builds for start-up, tray and icons. Shorter storage |
 | `beta-installers.yml`, `extension.yml` | Not on `main`. Not changed |
-| `packaging/tests.yml`, `packaging/dependabot.yml` | Copies from version 1.0.0. GitHub never reads them there and nothing refers to them. Safe to delete, left for the owner |
 
 `release.yml` was removed on 25 November and came back on 17 December. No other workflow was ever removed.
 
