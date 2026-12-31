@@ -186,7 +186,20 @@ jobs:
           npm run typecheck
           npm run build -- --outDir "$RUNNER_TEMP/pathfinder-ui"
       - name: Verify the entire shipped asset tree
+        id: verify
         run: git diff --no-index --exit-code -- jobwatcher/ui_dist "$RUNNER_TEMP/pathfinder-ui"
+      # Dependabot can't build it, so rebuild-interface.yml adds this build to its pull request.
+      - name: Which interface this is
+        id: ui
+        if: failure() && steps.verify.outcome == 'failure' && github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+        run: echo "hash=$(git rev-parse HEAD:ui)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.ui.outputs.hash != ''
+        with:
+          name: interface-${{ steps.ui.outputs.hash }}
+          path: ${{ runner.temp }}/pathfinder-ui
+          if-no-files-found: error
+          retention-days: 1
 
   browser:
     needs: changes

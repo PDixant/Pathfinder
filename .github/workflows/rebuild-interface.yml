@@ -1,0 +1,52 @@
+# Dependabot raises the npm packages of the interface, but can't build it. When its tests fail for that, this adds the build that
+# they just made. It takes files and runs none of them. See .github/scripts/rebuild_interface.py
+name: rebuild the interface for Dependabot
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rebuild:
+    # The first run, by Dependabot itself. After the commit below, the tests are started by a person, so this can't go in circles.
+    if: >-
+      github.repository == 'PDixant/Pathfinder' && github.ref == 'refs/heads/main'
+      && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.actor.login == 'dependabot[bot]' && github.event.workflow_run.triggering_actor.login == 'dependabot[bot]'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/ui/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: rebuild-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    permissions:
+      contents: write  # one commit on Dependabot's branch
+      actions: read    # the files that its tests built
+    env:
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Is this only an update of packages?
+        id: ask
+        run: python3 .github/scripts/rebuild_interface.py --ask
+      # The name has the hash of the ui/ it was built from. If the branch has another one, there is no such file, and this fails.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.ask.outputs.ui != ''
+        with:
+          name: interface-${{ steps.ask.outputs.ui }}
+          path: ${{ runner.temp }}/built
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Add the build to the branch
+        if: steps.ask.outputs.ui != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/scripts/rebuild_interface.py "$RUNNER_TEMP/built"

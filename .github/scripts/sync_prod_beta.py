@@ -95,6 +95,16 @@ def built_interface(folder):
     return found
 
 
+def put_interface(where, folder):
+    """Replace jobwatcher/ui_dist with this build, ready to commit."""
+    names = built_interface(folder)
+    git("rm", "-rq", "--ignore-unmatch", "--", BUILT, cwd=where)
+    for name in names:
+        (Path(where) / BUILT / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(folder) / name, Path(where) / BUILT / name)
+    git("add", "-A", "--", BUILT, cwd=where)
+
+
 def right_interface(where, commits, built):
     """Make jobwatcher/ui_dist fit the merged ui/. `built` is (folder, the hash of the ui/ it was made from). Returns whether it does."""
     now = holds("HEAD", "ui", where)
@@ -103,14 +113,11 @@ def right_interface(where, commits, built):
         return True
     if not same and (not built or built[1] != now):
         return False
-    git("rm", "-rq", "--ignore-unmatch", "--", BUILT, cwd=where)
     if same:  # only one side changed ui/, and its own tests compared it with this build
+        git("rm", "-rq", "--ignore-unmatch", "--", BUILT, cwd=where)
         git("checkout", same[0], "--", BUILT, cwd=where)
     else:
-        for name in built_interface(built[0]):
-            (Path(where) / BUILT / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(built[0]) / name, Path(where) / BUILT / name)
-        git("add", "-A", "--", BUILT, cwd=where)
+        put_interface(where, built[0])
     if git("diff", "--cached", "--quiet", check=False, cwd=where).returncode:
         more = "" if same else f"\n\n{BUILT} was built again from the merged ui/."
         git("commit", "--quiet", "--amend", "-m", git("log", "-1", "--format=%B", cwd=where).stdout.strip() + more, cwd=where)
