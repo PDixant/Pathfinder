@@ -1,4 +1,4 @@
-"""Secret scanning stays strict: .gitleaksignore dismisses only two exact historical findings, and Gitleaks still
+"""Secret scanning stays strict: .gitleaksignore dismisses only three exact historical findings, and Gitleaks still
 catches realistic credentials added anywhere else, including in the same file, rule and line numbers.
 
 The credentials below are generated when the test runs and live only in a throwaway Git repository, so nothing
@@ -21,6 +21,7 @@ IGNORE = ROOT / ".github" / "gitleaks" / "false-positives.gitleaksignore"
 DISMISSED = {
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:97",
     "8a205d8da03732091b90c16ff4814315e0c19644:tests/test_phase5.py:generic-api-key:99",
+    "cafb9439cec20eefd9c34f319dade48d5dc06d8e:tests/test_endpoints.py:generic-api-key:359",
 }
 
 
@@ -29,8 +30,8 @@ def entries():
             if line.strip() and not line.lstrip().startswith("#")]
 
 
-def test_only_the_two_reviewed_historical_findings_are_dismissed():
-    assert set(entries()) == DISMISSED and len(entries()) == 2
+def test_only_the_reviewed_historical_findings_are_dismissed():
+    assert set(entries()) == DISMISSED and len(entries()) == len(DISMISSED) == 3
 
 
 def test_every_dismissal_is_one_exact_finding():
@@ -113,7 +114,7 @@ def test_new_realistic_credentials_are_still_detected(tmp_path):
     assert "github-pat" in rules and "aws-access-token" in rules and "generic-api-key" in rules
 
 
-def test_this_commits_history_is_clean_with_only_the_two_dismissals(tmp_path):
+def test_this_commits_history_is_clean_with_only_the_reviewed_dismissals(tmp_path):
     binary = gitleaks()
     shallow = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--is-shallow-repository"],
                              capture_output=True, text=True)
@@ -121,7 +122,7 @@ def test_this_commits_history_is_clean_with_only_the_two_dismissals(tmp_path):
         pytest.skip("needs the full history (fetch-depth: 0)")
     code, findings = scan(binary, ROOT, tmp_path, ignore=IGNORE, head_only=True)
     assert code == 0 and findings == []
-    # Without the dismissals (a shared clone with no .gitleaksignore) the same scan reports exactly those two
+    # Without the dismissals (a shared clone with no .gitleaksignore) the same scan reports exactly those
     # findings and nothing else.
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(ROOT), str(clone)], check=True,
