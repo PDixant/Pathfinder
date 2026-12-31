@@ -86,9 +86,10 @@ def test_what_a_pull_request_starts(files, expected):
 
 @pytest.mark.parametrize("files", [["docs/GUIDE.md"], ["ui/src/App.tsx"], ["docs/GUIDE.md", "jobwatcher/ranking.py"], []])
 def test_a_sync_runs_everything_whatever_changed(files):
-    everything = FULL.replace(" package", "")  # never an installer from prod-beta
+    stable_only = " package update"  # never an installer or a stable build from prod-beta
+    everything = FULL.replace(stable_only, "")
     assert pull(*files, target="prod-beta", brings_main=True) == everything
-    assert pull(*files, target="prod-beta") == (pull(*files).replace(" package", ""))
+    assert pull(*files, target="prod-beta") == pull(*files).replace(" package", "").replace(" update", "")
     assert pull(*files, brings_main=True) == pull(*files), "main into main is no sync"
     assert jobs.choose("pull_request", files=files, target="prod-beta", brings_main=True, proven=True) == jobs.LEAN
 
@@ -107,9 +108,13 @@ def test_what_other_runs_start(event, ref, full, expected):
     assert jobs.choose(event, ref, full) == expected
 
 
-def test_the_packaged_update_is_tried_for_both_targets_and_is_part_of_everything():
-    assert "update" in pull("jobwatcher/packaged.py", target="prod-beta").split() and "update-windows" in jobs.EVERYTHING
-    assert jobs.outputs(jobs.LEAN)["update"] == "false", "it needs Windows"
+def test_the_packaged_update_is_tried_only_where_a_stable_copy_can_be_built():
+    """prod-beta's spec refuses the stable build, so a run there would fail every sync."""
+    assert "update" in pull("jobwatcher/packaged.py").split()
+    for target in ("prod-beta", "commercial/account"):
+        assert "update" not in pull("jobwatcher/packaged.py", target=target).split()
+    for event, ref, full in (("push", "refs/heads/prod-beta", False), ("workflow_dispatch", "refs/heads/sync/main-to-prod-beta-auto", True)):
+        assert jobs.outputs(jobs.choose(event, ref, full))["update"] == "false"
 
 
 def test_lean_is_linux_and_everything_is_everything():

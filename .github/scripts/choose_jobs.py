@@ -9,7 +9,8 @@
 
 The last two do only what runs on Linux when exactly these files already passed everything a moment ago (proof.py). The Windows
 installer is built for pull requests into main only. A change to what the packaged app's own update is made of (SELF_UPDATE)
-also builds two versions on Windows and updates one to the other, for both targets. Secrets, dependencies and beta-stays-out always run, and so do the Python
+also builds two versions on Windows and updates one to the other, for pull requests into main only: prod-beta refuses that
+build. Secrets, dependencies and beta-stays-out always run, and so do the Python
 tests on Linux with Python 3.12.
 
 The first rule that matches a file counts. A file without a rule, or a pull request without files, gets everything. If Git can't
@@ -39,9 +40,9 @@ UPDATER = APP | set(UPGRADES)
 PACKAGES = UPDATER | set(INSTALLS) | {"tray"}
 INSTALLER = {"package"}  # PathfinderSetup.exe and the portable ZIP, built and tried on Windows
 PACKAGED_UPDATE = {"update-windows"}  # .github/workflows/packaged-update.yml
-EVERYTHING = set(TESTS) | set(UPGRADES) | set(INSTALLS) | {"frontend", "browser", "tray"} | PACKAGED_UPDATE
+EVERYTHING = set(TESTS) | set(UPGRADES) | set(INSTALLS) | {"frontend", "browser", "tray"}
 LEAN = {name for name in EVERYTHING if "windows" not in name and "macos" not in name} - {"tray"}
-UNKNOWN = EVERYTHING | INSTALLER
+UNKNOWN = EVERYTHING | INSTALLER | PACKAGED_UPDATE  # both of these are only for pull requests into main
 
 RULES = (  # a folder ends with /
     # The checks. Only tests.yml and this file decide what a pull request runs. The others are read by tests that run on Linux.
@@ -133,7 +134,7 @@ def choose(event, ref="", full=False, files=(), target="", brings_main=False, pr
         if target == "prod-beta" and brings_main:
             return set(LEAN if proven else EVERYTHING)
         chosen = set().union(*map(needs, files)) if files else set(UNKNOWN)
-        return chosen if target == "main" else chosen - INSTALLER
+        return chosen if target == "main" else chosen - INSTALLER - PACKAGED_UPDATE
     if event == "push" and ref == "refs/heads/prod-beta" and proven:
         return set(LEAN)
     return set(EVERYTHING)
