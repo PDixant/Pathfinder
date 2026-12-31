@@ -143,6 +143,10 @@ export type Summary = {
   edits_in: "app" | "excel";
 };
 
+/** A rule about who may apply, read from the posting. status compares it with "Citizenship and work permits" in Search setup, and
+ *  is unknown until that says enough. quote: the posting's own words. */
+export type WorkRule = { id: string; label: string; countries?: string[]; quote?: string; status?: "meets" | "mismatch" | "unknown" };
+
 export type Job = {
   /** open, closed, or unknown when its company could not be read last time */
   availability?: "open" | "closed" | "unknown";
@@ -173,7 +177,7 @@ export type Job = {
   applied: string | null;
   application_recorded?: boolean;
   pay: Pay | null;
-  work_auth: { id: string; label: string }[] | null;
+  work_auth: WorkRule[] | null;
   workplace: "remote" | "hybrid" | "on-site" | null;
   relocation: boolean | null;
   years: number | null;

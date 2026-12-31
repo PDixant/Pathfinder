@@ -10,6 +10,7 @@ import hashlib
 import math
 
 from .base import *  # noqa: F401,F403
+from .eligibility import annotate, can_work, profile
 from .signals import description_zones, norm_title, work_auth, workplace
 from .skills import mentioned, patterns
 
@@ -65,8 +66,9 @@ class Ranker:
         # What the description is checked for: when this changes, saved readings are read again.
         self.resume = patterns((cfg.get("resume") or {}).get("skills") or [], unique=True)
         self.idf = dict(cfg.get("skill_idf") or {})
-        self.signature = "|".join([t for t, _ in self.prefer] + ["resume", "zones-v2"] + [t for t, _ in self.resume])
+        self.signature = "|".join([t for t, _ in self.prefer] + ["resume", "zones-v2", "auth-v2"] + [t for t, _ in self.resume])
         self._prefer_skills = patterns(rk.get("prefer_words") or [], unique=True)
+        self.eligibility = profile(cfg)
         self.cfg = cfg
 
     def _weight(self, skill):
@@ -189,8 +191,12 @@ class Ranker:
             add("posted by a recruiting agency", POINTS["agency"])
         flags = sig.get("work_auth") or rank.get("work_auth") or []
         place = sig.get("workplace") or rank.get("workplace") or ""
-        if any(f.get("id") != "sponsorship" for f in flags) or place == "on-site":
-            add("work authorization or on-site limit", POINTS["work_auth"])
+        # Asking for a permit or citizenship lowers a job only when it clearly isn't yours. Not knowing isn't a no.
+        # The same for "no sponsorship": it matters only where you can't already work.
+        limits = [f for f in annotate(flags, self.eligibility) if f.get("id") == "clearance" or f["status"] == "mismatch"
+                  or (f.get("id") == "no_sponsorship" and can_work(job.get("locations"), self.eligibility) is False)]
+        if limits or place == "on-site":
+            add("work permit, clearance or on-site limit", POINTS["work_auth"])
         if sig.get("pay"):
             add("pay range listed", POINTS["pay"])
         if history and (history.get("reposted") or history.get("long_open")):

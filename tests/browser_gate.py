@@ -2761,6 +2761,82 @@ def test_jobs_posted_filter(apps, pages):
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
 
 
+def _saved_settings(page, app, ready):
+    """The work eligibility answers once the save has arrived. wait_for_function can't do this: it takes a promise for a yes."""
+    for _ in range(100):
+        answers = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+        if ready(answers):
+            return answers
+        page.wait_for_timeout(100)
+    raise AssertionError(f"The save never arrived: {answers}")
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 900), "light"), ((390, 844), "dark")])
+def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, size, scheme):
+    """#91: a job says who may apply in the posting's own words and never claims you can't when nothing was said. After you
+    list where you can work, a rule you meet is no longer a warning. Citizenship and clearance are separate choices."""
+    app = apps()
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    rules = [{"id": "citizens_only", "label": "Canadian citizens only", "countries": ["canada"], "quote": "Canadian citizenship is required.", "status": "unknown"}]
+
+    def handle(route):
+        jobs = route.fetch().json()
+        for job in jobs:
+            job["work_auth"] = rules if job["key"] == KEY else []
+        route.fulfill(json=jobs)
+    page.route(re.compile(r"/api/jobs$"), handle)
+    app.open(page)
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    expect(row.locator(".warn")).to_have_text("Canadian citizens only")
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    told = page.locator(".work-rules")
+    expect(told).to_contain_text("Check whether this is you.")
+    expect(told.locator("q")).to_have_text("Canadian citizenship is required.")
+    rules[0]["status"] = "meets"
+    page.reload()
+    expect(row).to_be_visible()
+    expect(row.locator(".warn")).to_have_count(0)
+    page.unroute(re.compile(r"/api/jobs$"))
+
+    page.goto(f"{app.origin}/#token=fixture-only&events=fixture-only")
+    page.evaluate("location.hash = '#/setup'")
+    page.locator("#order-extras > summary").click()
+    extras = page.locator("#order-extras")
+    expect(extras.get_by_role("heading", name="Citizenship and work permits")).to_be_visible()
+    expect(extras.get_by_role("combobox", name="Citizens-only jobs")).to_contain_text("show")
+    expect(extras.get_by_role("switch", name="Skip clearance jobs")).to_be_visible()
+    box = extras.locator("#f-citizen_of")
+    box.fill("Canada")
+    box.press("Enter")
+    page.get_by_role("button", name=re.compile("^Save")).first.click()
+    saved = _saved_settings(page, app, lambda answers: answers["citizen_of"])
+    assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False}
+
+
+def test_your_citizenship_answers_are_left_out_of_copied_settings_and_can_be_cleared(pages, apps):
+    app = apps(size=1)
+    page = pages(app)
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.copied = t; return Promise.resolve(); } } });""")
+    app.api("settings", "PUT", json={"changes": {"eligibility": {"citizen_of": ["Iceland"], "citizenship_complete": True}}})
+    page.goto(f"{app.origin}/#token=fixture-only&events=fixture-only")
+    page.evaluate("location.hash = '#/settings?tab=advanced'")
+    page.get_by_role("button", name="Copy TOML").click()
+    expect(page.get_by_text("without your citizenship and work permits")).to_be_visible()
+    copied = page.evaluate("window.copied")
+    assert "[jobs]" in copied and "Iceland" not in copied and "citizen_of" not in copied
+
+    page.evaluate("location.hash = '#/setup'")
+    page.locator("#order-extras > summary").click()
+    extras = page.locator("#order-extras")
+    expect(extras.get_by_role("switch", name="That's every country I'm a citizen or resident of")).to_be_checked()
+    extras.get_by_role("button", name="Remove Iceland").click()
+    extras.get_by_role("switch", name="That's every country I'm a citizen or resident of").click()
+    page.get_by_role("button", name=re.compile("^Save")).first.click()
+    _saved_settings(page, app, lambda answers: not answers["citizen_of"])
+    assert "Iceland" not in app.api("settings").text
+
+
 # points -> what is shown out of 100. 4.4 and 4.5 sit either side of a mark; None has no score at all.
 _SCORES = {"Lowest": (-5, 0), "Fair edge": (1.5, 40), "Almost good": (4.4, 59), "Good edge": (4.5, 60), "Strong edge": (7, 75),
            "Highest": (14, 100), "No score": (None, None)}
@@ -2874,6 +2950,37 @@ def test_match_range_works_with_analytics_links_and_the_board(apps, pages):
     _nav(page, "Applications").click()
     _apps_tab(page, "Board").click()
     expect(page.get_by_text(re.compile(r"\bMatch\b")).first).to_be_visible()
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 800), "dark"), ((390, 844), "light")])
+def test_focus_goes_back_one_layer_at_a_time(apps, pages, size, scheme):
+    """After #63: Escape closes the question, then the Message dialog, then the job's details, and each time the keyboard is
+    where it was before. Beside the list, closing the details used to leave the keyboard nowhere."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.route("**/api/jobs/recruiter?*", lambda r: r.fulfill(json={**r.fetch().json(), "writer": True}))
+    _ai_asks_first(page, [])
+    app.open(page)
+    dialog = _message_dialog(page)
+    write = dialog.get_by_role("button", name="Write with Claude")
+    write.click()
+    expect(page.get_by_role("alertdialog").get_by_role("button", name="Not now")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(write).to_be_focused()
+    page.keyboard.press("Escape")
+    details = page.locator(".quick-view")
+    expect(details.get_by_role("button", name="Message", exact=True)).to_be_focused()
+    in_the_list = "() => Boolean(document.activeElement.closest('table.data tbody tr'))"
+    page.keyboard.press("Escape")
+    expect(details).to_have_count(0)
+    page.wait_for_function(in_the_list)
+    page.get_by_role("table", name="To review").get_by_role("button", name=TITLE, exact=True).click()
+    details.get_by_role("button", name="Close details").focus()
+    page.keyboard.press("Enter")
+    expect(details).to_have_count(0)
+    page.wait_for_function(in_the_list)
 
 
 def test_a_company_without_a_careers_link_shows_its_official_board(apps, pages):

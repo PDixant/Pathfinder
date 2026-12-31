@@ -973,14 +973,16 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")
         if offline:
-            from .filters import prune_unacted
+            from .filters import prune_unacted, set_aside
             removed = prune_unacted(store, state["jobs"], rules, now, max_age)
-            if removed:
-                db = connect(cfg)
-                try:
+            db = connect(cfg)
+            try:
+                if removed:
                     set_meta(db, "refilter_prune", json.dumps(removed, default=str))
-                finally:
-                    db.close()
+                set_aside(db, store, state["jobs"], removed, rules, now)
+            finally:
+                db.close()
+            if removed:
                 log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))
                 summary["pruned"] = len(removed)
         track_new()

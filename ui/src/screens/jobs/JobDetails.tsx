@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Tailored } from "../../api";
+import { api, send, type AiStatus, type Fit, type Job, type JobDetailsData, type JobEdit, type Tailored, type WorkRule } from "../../api";
 import { ErrorNote, External, Icon, LineProgress } from "../../components/bits";
 import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
@@ -107,7 +107,7 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
           <div><dt>Posted</dt><dd>{job.posted ? `${when(job.posted)} (${ago(job.posted)})` : "No date on the posting"}</dd></div>
           {!job.open && <div><dt>Closed</dt><dd>{day(job.closed) || "Closed"}</dd></div>}
           {job.relocation != null && <div><dt>Relocation</dt><dd>{job.relocation ? "Help offered" : "Not offered"}</dd></div>}
-          <div><dt>Work permit</dt><dd>{(job.work_auth ?? []).length ? job.work_auth!.map((a) => a.label).join(", ") : "Not stated"}</dd></div>
+          <div><dt>Work permit</dt><dd>{(job.work_auth ?? []).length ? <WorkRules rules={job.work_auth!} /> : "Not stated"}</dd></div>
           {(job.reposted || job.long_open) && (
             <div><dt>History</dt><dd>{[job.reposted && "Posted here before under the same title",
               job.long_open && `Open for ${job.open_days} days`].filter(Boolean).join(". ")}</dd></div>
@@ -164,6 +164,29 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
       </section>
       </div>
     </div>
+  );
+}
+
+const RULE_NOTES = {
+  meets: "You meet this, going by what you listed.",
+  mismatch: "You didn't list this under Citizenship and work permits.",
+  unknown: "Check whether this is you.",
+} as const;
+/** Rules about who may apply; the others (clearance, sponsorship) are not compared with your lists. */
+const COMPARED = new Set(["citizens_only", "citizen_or_resident", "us_person", "authorized"]);
+
+/** Who may apply: each rule, how it compares with your own lists, and the words it was read from. */
+function WorkRules({ rules }: { rules: WorkRule[] }) {
+  return (
+    <ul className="work-rules">
+      {rules.map((r) => (
+        <li key={`${r.id}-${(r.countries ?? []).join()}`}>
+          {r.label}.
+          {COMPARED.has(r.id) && <span className="quiet"> {RULE_NOTES[r.status ?? "unknown"]}</span>}
+          {r.quote && <q className="quiet">{r.quote}</q>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
