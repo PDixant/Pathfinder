@@ -72,5 +72,5 @@ On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, whi
 
 ## The packaged update check
 
-`packaged-update / windows` builds two versions of the Windows app and updates one to the other, installed and portable. It runs when
+`packaged-update / windows` builds three versions of the Windows app, the last broken on purpose, and updates between them, installed and portable. It runs when
 something in `SELF_UPDATE` (`.github/scripts/choose_jobs.py`) changes, and on every full run. `all-checks` waits for it.
