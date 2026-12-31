@@ -276,7 +276,7 @@ def test_main_moved_on_to_a_commit_that_has_not_passed(world, capsys, event, end
 
 
 @pytest.mark.parametrize("other", [
-    {"event": "workflow_dispatch", "title": "Everything, started by hand"}, {"event": "pull_request"}, {"branch": "prod-beta"},
+    {"event": "workflow_dispatch", "title": "Everything, started by hand"}, {"event": "pull_request"}, {"event": "schedule"}, {"branch": "prod-beta"},
     {"head_repository": {"full_name": "someone/Pathfinder"}}, {"head_repository": None}, {"workflow": "fake.yml"},
     {"chosen": jobs.LEAN}, {"jobs": {}}, {"bad": ["all-checks"], "conclusion": "success", "jobs": {n: "success" for n in jobs.names(jobs.EVERYTHING) if n != "all-checks"}},
     {"jobs": {**dict.fromkeys(jobs.names(jobs.EVERYTHING), "success"), "test (macos-latest, 3.10)": "skipped"}}])

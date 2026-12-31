@@ -1,6 +1,7 @@
 """Choose which jobs of tests.yml a change needs, and on which systems.
 
     push to main, or started by hand with "full"   everything: every system and Python. A release needs this run
+    each week, on main                             everything. No release, no sync: those need a push
     started by hand without "full"                 everything that runs on Linux
     pull request                                   what RULES says for each changed file, added together
     pull request that brings main into prod-beta   everything, whatever changed, whoever opened it, and whatever its branch is called

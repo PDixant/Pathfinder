@@ -26,9 +26,10 @@ Secrets, dependencies and `beta-stays-out` always run.
 | Push to `main` | Everything. Only this can lead to a release |
 | Pull request that brings `main` into `prod-beta` | Everything, whatever changed. Known by its commits, not by its branch name |
 | Push to `prod-beta` | Everything |
+| Each Wednesday, on `main` | Everything. The requirements are lower limits, so a new version of a package can break new installs without any change here. It never leads to a release or a sync |
 | Started by hand | Everything, or only Linux with the box off |
 
-The last three rows have one exception. If exactly the same files already passed everything, for example in the sync that was just merged, only the Linux part runs again. "The same" means the same commit, already up to date with `prod-beta`, and every job by name.
+A push to `prod-beta`, its sync pull request and a run by hand have one exception. If exactly the same files already passed everything, for example in the sync that was just merged, only the Linux part runs again. "The same" means the same commit, already up to date with `prod-beta`, and every job by name.
 
 To see what a change would start:
 
