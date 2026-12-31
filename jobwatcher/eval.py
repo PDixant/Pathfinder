@@ -23,7 +23,7 @@ from .tracked import is_application
 
 
 CODES = ("title", "undated", "old", "region", "no_text", "stack", "resume", "years",
-         "clearance", "no_sponsorship", "on_site", "generic")
+         "clearance", "citizenship", "no_sponsorship", "on_site", "generic")
 
 
 def _open_readonly(path):

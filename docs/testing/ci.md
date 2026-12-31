@@ -38,6 +38,7 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 
 ## When you add something
 
+- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
 - **A new folder or file at the top:** add a rule. Until then it starts everything, and `tests/test_ci_routing.py` fails to remind you.
 - **A job that uses another file:** the same test reads `tests.yml` and fails if a change to that file wouldn't start the job.
 - **A new job:** add it to `needs` and `runs_when` in `all-checks`. `tests/test_ci_gate.py` checks both.
