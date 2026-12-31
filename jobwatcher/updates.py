@@ -11,8 +11,8 @@ How a copy updates depends on how it was set up:
   download   a folder from GitHub's "Download ZIP": the release's commit is compared with the one this
              folder has, and updating downloads that commit and copies its files over Pathfinder's own.
              Your files (settings, company list, data, keys) are never in a download.
-  installed  Windows release notifications only until the native update path is verified.
-  portable   Windows release notifications; replacement is manual when verified assets are available.
+  installed  Windows, from PathfinderSetup.exe: a signed update when this build trusts a key (packaged.py), else notifications.
+  portable   Windows, from PathfinderPortable.zip: the same, replacing the folder and keeping the previous one.
 When an update changes the packages Pathfinder needs, they're installed as the app starts again.
 
 Source ZIPs are compared with the reviewed commit's Git tree before installation. Individual file
@@ -26,7 +26,7 @@ import subprocess
 import tempfile
 
 from .base import *  # noqa: F401,F403
-from . import news, update_archive as archive
+from . import news, packaged, update_archive as archive
 from .config import find_git, make_my_copies
 
 OFFICIAL_REPO = APP_REPO_URL.removeprefix("https://github.com/")
@@ -306,7 +306,23 @@ def _local_version():
     return mine
 
 
+def _signed_offer(current, how, info):
+    """Turn a release notice into an update this copy can install, if its signed description checks out."""
+    if not packaged.ready():
+        return info
+    try:
+        found = packaged.offer(current, "installer" if how == "installed" else "portable")
+        if info.get("latest") not in (None, f"v{found['version']}"):
+            raise packaged.Refused("The signed update and the latest release don't agree. Try again later.")
+    except packaged.Refused as exc:
+        return {**info, "can_update": False, "problem": str(exc) if info.get("newer") or info.get("latest") is None else None}
+    return {**info, "latest": f"v{found['version']}", "newer": True, "can_update": True, "problem": None,
+            "target": found["version"], "tree": found["manifest"], "base_commit": current}
+
+
 def _check_release(current, how):
+    if (packaged.trust() or {}).get("local"):  # a test build asks its own test server and never GitHub
+        return _signed_offer(current, how, {"latest": None, "newer": False, "changes": [], "changelog": ""})
     body = _github(f"repos/{REPO}/releases/latest", required=True)
     latest = body.get("tag_name") or ""
     if not isinstance(latest, str) or not TAG.fullmatch(latest) or body.get("draft") or body.get("prerelease"):
@@ -320,9 +336,10 @@ def _check_release(current, how):
                            (c.get("commit") or {}).get("message")) for c in commits]
         behind = compare.get("ahead_by") or (len(changes) or None)
         changes = changes or [_change("", body.get("published_at"), body.get("name") or latest)]
-    return {"latest": latest, "newer": newer, "url": f"https://github.com/{REPO}/releases/tag/{latest}" if newer else None,
+    info = {"latest": latest, "newer": newer, "url": f"https://github.com/{REPO}/releases/tag/{latest}" if newer else None,
             "can_update": False, "problem": "Verified Windows update artifacts are not available." if newer else None,
             "behind": behind, "changes": changes, "changelog": changelog_at(latest) if newer else ""}
+    return _signed_offer(current, how, info) if newer else info
 
 
 def check(current, force=False):
@@ -361,6 +378,8 @@ def _check(current, force):
                 "current": current, "checked": dt.datetime.now(dt.timezone.utc).isoformat()}
         cache_path().parent.mkdir(parents=True, exist_ok=True)
         _atomic_cache(data)
+    if LAST_UPDATE["problem"] and how in ("installed", "portable"):
+        data = {**data, "problem": " ".join(x for x in (LAST_UPDATE["problem"], data.get("problem")) if x)}
     return {**data, "current": current, "installed": how in ("installed", "portable")}
 
 
@@ -416,10 +435,12 @@ def apply(save_changes=False, step=lambda text: None, *, reviewed=None, before_i
     yes to keeping copies of program files you edited, and updating anyway. step(text) is told what's
     happening, in words for the window."""
     how = kind()
-    if how in ("portable", "installed"):
+    if how in ("portable", "installed") and not packaged.ready():
         raise UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
     if not reviewed or not reviewed.get("can_update") or reviewed.get("kind") != how:
         raise UpdateProblem("Check for updates and review the version before applying it.")
+    if how in ("portable", "installed"):
+        return _apply_packaged(reviewed, how, step, before_install)
     try:
         with _source_lock(), RunLock():
             return _apply(reviewed, save_changes, step, before_install)
@@ -431,12 +452,45 @@ def apply(save_changes=False, step=lambda text: None, *, reviewed=None, before_i
         raise UpdateProblem(f"Pathfinder couldn't access an update file ({exc.__class__.__name__}).") from exc
 
 
+def _apply_packaged(reviewed, how, step, before_install):
+    """Prepare a signed update while the app is open. result["finish"] is run after it closes."""
+    try:
+        with packaged.lock(), RunLock():
+            step("Checking the update's signature")
+            found = packaged.offer(reviewed["current"], "installer" if how == "installed" else "portable")
+            if (found["version"], found["manifest"]) != (reviewed["target"], reviewed["tree"]):
+                raise UpdateProblem("The update changed since you reviewed it. Check again before applying.")
+            plan = packaged.prepare(found, how, reviewed["current"], step)
+            try:
+                before_install()
+            except BaseException:
+                packaged.clean_up(plan)
+                raise
+    except Busy:
+        raise UpdateBusy("A scan, company edit or update is in progress. Try again when it finishes.") from None
+    except packaged.Refused as exc:
+        raise UpdateProblem(str(exc)) from None
+    except OSError as exc:
+        raise UpdateProblem(f"Pathfinder couldn't prepare the update ({exc.__class__.__name__}). Nothing changed.") from exc
+    cache_path().unlink(missing_ok=True)
+    return {"from": reviewed["current"], "to": found["version"], "files": 1, "packages": False, "installer": True,
+            "finish": lambda: packaged.finish(plan)}
+
+
 def _source_lock():
     return RunLock(archive.regular_target(ROOT, ".jobwatcher-update.lock"))
 
 
+LAST_UPDATE = {"problem": None}  # the packaged app: why its last update didn't finish, for the Updates page
+
+
 def recover_before_launch():
     if kind() in ("installed", "portable"):
+        from . import __version__
+        with contextlib.suppress(OSError):
+            LAST_UPDATE["problem"] = packaged.after_start(__version__)
+            if LAST_UPDATE["problem"]:
+                log.warning("%s", LAST_UPDATE["problem"])
         return
     try:
         with _source_lock(), RunLock():
@@ -454,7 +508,8 @@ def running_target():
         return _out(git("rev-parse", "HEAD"))
     if kind() == "download":
         return _local_version().get("commit")
-    return None
+    from . import __version__
+    return __version__  # the packaged app: its version is its target
 
 
 def _apply(reviewed, save_changes, step, before_install):

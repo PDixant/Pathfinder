@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
 JOBS = re.findall(r"^  ([\w-]+):$", WORKFLOW.split("\njobs:\n", 1)[1], re.M)
 GATE = WORKFLOW.split("\n  all-checks:\n", 1)[1]
-ALL = {"frontend": "true", "browser": "true", "tray": "true", "upgrade": "true", "install": "true", "package": "true"}
+ALL = {"frontend": "true", "browser": "true", "tray": "true", "upgrade": "true", "install": "true", "package": "true", "update": "true"}
 OPTIONAL = {"tray_native": "tray", "upgrade_from_published": "upgrade", "frontend": "frontend", "browser": "browser", "source_install": "install",
-            "windows_candidate": "package"}
+            "windows_candidate": "package", "packaged_update": "update"}
 
 
 def run(said=ALL, leave_out=(), extra=None, **results):
@@ -38,7 +38,7 @@ def test_the_gate_and_the_jobs_agree_on_when_each_one_runs():
     assert said == known == {name.replace("_", "-"): key for name, key in OPTIONAL.items()}
 
 
-@pytest.mark.parametrize("name", ["test", "tray_native", "upgrade_from_published", "frontend", "browser", "source_install", "windows_candidate", "secrets", "dependencies",
+@pytest.mark.parametrize("name", ["test", "tray_native", "upgrade_from_published", "frontend", "browser", "source_install", "windows_candidate", "packaged_update", "secrets", "dependencies",
                                   "changes", "beta_stays_out"])
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
 def test_a_needed_job_that_did_not_succeed_fails_the_gate(name, result):

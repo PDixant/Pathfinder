@@ -1168,10 +1168,10 @@ def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
     assert "\non:\n  workflow_call:\n  workflow_dispatch:\n" in text and "if: github.ref_name != 'prod-beta'" in text
     for target in ("prod-beta", "commercial/account"):  # tests.yml calls it, and only for main
-        assert "package" not in jobs.choose("pull_request", files=["packaging/pathfinder.spec"], target=target)
-        assert "package" not in jobs.choose("pull_request", files=["something-new"], target=target)
+        for file in ("packaging/pathfinder.spec", "something-new"):
+            assert not {"package", "update-windows"} & jobs.choose("pull_request", files=[file], target=target)
     for event, ref, full in (("push", "refs/heads/main", False), ("push", "refs/heads/prod-beta", False), ("workflow_dispatch", f"refs/heads/{SYNC}", True)):
-        assert "package" not in jobs.choose(event, ref, full)
+        assert not {"package", "update-windows"} & jobs.choose(event, ref, full)
 
 
 def test_the_judge_runs_from_main_with_few_rights():
