@@ -159,7 +159,9 @@ a.menu-item:hover { text-decoration: none; }
 .notice > span { flex: 1; min-width: 0; }
 .notice > .icon-button { margin-left: auto; align-self: flex-start; }
 
-.toasts { position: fixed; left: var(--nav-w, 0px); right: 0; bottom: var(--s5); z-index: 50; display: flex; flex-direction: column; align-items: center; gap: var(--s3); pointer-events: none; }
+/* What sits on top of what: menus and popovers 50, every dialog (.scrim, ui/dialog, ui/alert-dialog) and first setup 60, so the last one opened is in front,
+   the update cover 70, notes 80, the skip link 90. A note is never hidden by the dialog it is about (#63). */
+.toasts { position: fixed; left: var(--nav-w, 0px); right: 0; bottom: var(--s5); z-index: 80; display: flex; flex-direction: column; align-items: center; gap: var(--s3); pointer-events: none; }
 .toast {
   display: flex; align-items: center; gap: var(--s4); max-width: min(560px, calc(100vw - var(--nav-w, 0px) - 2 * var(--margin))); padding: var(--s3) var(--s3) var(--s3) var(--s5);
   border-radius: var(--r-m); background: var(--text); color: var(--canvas); pointer-events: auto;
