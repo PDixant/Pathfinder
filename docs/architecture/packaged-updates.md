@@ -136,6 +136,8 @@ With a standard account, SmartScreen and antivirus on, for the installer and the
 2. Decide about Authenticode. Issue #123 asked for it before in-app installation is offered to everyone. This work doesn't include it.
 3. Make the key, and add its public half to `update_trust.json` in a pull request of its own.
 4. Release that version by hand. Copies from before it carry no key, so they are updated by hand once.
-5. Sign and upload `update.json` and `update.json.sig` with every packaged release after that.
+5. Sign and upload the two Windows files, `update.json` and `update.json.sig` with **every** release after that. The release workflow
+   publishes source only and adds none of them. Until they are on the newest release, installed copies are told that the update
+   couldn't be downloaded, and nothing changes.
 
 To turn it off again, release a version whose `keys` is empty. To stop offering one update, remove `update.json` from that release.
