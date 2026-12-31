@@ -1032,7 +1032,8 @@ def create_app(token, dev=False, schedule=False, events_token=None):
 
     ctx.ranked = ranked
 
-    from . import api_reading, api_settings, api_runs, api_outreach, api_system, api_telemetry, api_ui
+    from . import api_account, api_reading, api_settings, api_runs, api_outreach, api_system, api_telemetry, api_ui
+    api_account.register(app, ctx)
     api_reading.register(app, ctx)
     api_settings.register(app, ctx)
     api_runs.register(app, ctx)

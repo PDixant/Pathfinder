@@ -4,6 +4,7 @@ import { api, send, type AiStatus, type Fit, type Job, type JobDetailsData, type
 import { ErrorNote, External, Icon, LineProgress } from "../../components/bits";
 import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
+import { JobReminder } from "../../components/Account";
 import { RecruiterPanel } from "../../components/Recruiter";
 import { FitBadge, GapList, MatchReasons, payText, WORKPLACES, type GapBrief } from "../../components/Fit";
 import { isApplication } from "../../components/ApplicationStatus";
@@ -146,6 +147,7 @@ export function JobDetails({ job, applied = false, onEdit, onMessage, onTurnedOf
       <ResumePanel job={job} />
       <RecruiterPanel job={job} onMessage={onMessage} />
       <PeoplePanel job={job} />
+      <JobReminder job={job} />
       <section className="sheet-section" aria-labelledby="notes-title">
         <h3 id="notes-title">Your notes</h3>
         <textarea value={notes} rows={4} aria-labelledby="notes-title" placeholder="Add a note"

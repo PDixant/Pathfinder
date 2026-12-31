@@ -6,7 +6,8 @@ import logging
 import sys
 import time
 
-from .base import LOG_PATH, SETTINGS, Busy, RunLock, guard_logs, log
+from . import channel
+from .base import BASE, LOG_PATH, SETTINGS, Busy, RunLock, guard_logs, log
 from .companies import CompanySaveError, companies_path
 from .config import ConfigError, describe_config, load_config, load_env
 from .discovery import add_company, import_companies
@@ -41,6 +42,7 @@ def main():
     parser.add_argument("--import", dest="import_files", nargs="+", metavar="FILE",
                         help="add the companies in these .xlsx or .csv files to your company list")
     args = parser.parse_args()
+    channel.claim(BASE)
     if args.hours and not args.since_last_check:
         args.since_last_check = True
 

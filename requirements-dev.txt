@@ -1,10 +1,10 @@
 -r requirements.txt
-pytest>=8
+pytest>=9.2.0
 pyflakes
 tzdata
 # for the app's server tests
 fastapi>=0.162.5
-uvicorn>=0.29
+uvicorn>=0.54.0
 httpx
-tomlkit>=0.12
-pypdf>=5
+tomlkit>=0.15.3
+pypdf>=7.4.2

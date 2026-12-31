@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 
+from ..channel import APP_NAME
 from . import TrayMenu, icon_path
 
 _TARGET = None
@@ -105,7 +106,7 @@ class MacTray:
         if image is not None:
             button.setImage_(image)
         else:
-            button.setTitle_("Pathfinder")
+            button.setTitle_(APP_NAME)
         button.setToolTip_(menu.tooltip)
         self.target = _target_class().alloc().init()
         self.target.owner = self

@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import subprocess
 
+from . import channel
 from .base import *  # noqa: F401,F403
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-VALUE = "Pathfinder"
-OLD_VALUES = ("Job Watcher",)  # its name before; still counts, and goes when startup is set again
+VALUE = APP_NAME
+OLD_VALUES = OLD_APP_NAMES  # its name before; still counts, and goes when startup is set again
 
 
 def launch_command(*, at_login=False):
@@ -37,7 +38,7 @@ def startup_supported():
 
 
 def _autostart_file():
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "jobwatcher.desktop"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / channel.DESKTOP_FILE
 
 
 def startup_enabled():
@@ -97,7 +98,7 @@ def _powershell(script):
 
 def old_tasks():
     """Windows scheduled tasks that run job_watcher.py: the app's own schedule replaces them."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or channel.BETA:  # those tasks run the other Pathfinder
         return []
     r = _powershell(
         "Get-ScheduledTask | Where-Object { $t = $_; ($t.Actions | Where-Object { "
