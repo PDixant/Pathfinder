@@ -66,15 +66,15 @@ export function sharedActive(f: SharedFilters) {
 /** List filters that have no meaning on the Board, by their List names, when one is set. */
 const LIST_ONLY: Record<string, string> = {
   regions: "Region", level: "Level", status: "Stage", outreach: "Outreach", fit: "Fit", workplace: "Workplace",
-  only: "Only", company: "Company", score: "Match", opened: "Opened",
+  only: "Only", company: "Company", score: "Match", scoreMin: "Match", scoreMax: "Match", opened: "Opened",
 };
 
 export function listOnlyActive(): string[] {
   const saved = loadPrefs<Record<string, unknown>>(APPLICATION_FILTERS, {});
-  return Object.entries(LIST_ONLY).filter(([key]) => {
+  return [...new Set(Object.entries(LIST_ONLY).filter(([key]) => {
     const v = saved[key];
-    return Array.isArray(v) ? v.length > 0 : Boolean(v);
-  }).map(([, name]) => name);
+    return Array.isArray(v) ? v.length > 0 : typeof v === "number" || Boolean(v); // a match limit of 0 is set
+  }).map(([, name]) => name))];
 }
 
 /** The Board's copy of the shared filters, saved into the same entry as the List's without touching its other fields. */

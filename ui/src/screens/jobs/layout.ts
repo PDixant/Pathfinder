@@ -56,7 +56,7 @@ export const TITLE_MIN = 240;
 /** Decide shown as its compact stage menu instead of the Interested, Applied, Skip buttons. */
 export const DECIDE_COMPACT = 152;
 const WIDTHS: Record<string, number> = {
-  pick: 40, company: 160, match: 88, fit: 124, found: 120, pay: 148, decide: 320, do: 252, status: 188, outreach: 124,
+  pick: 40, company: 160, match: 89, fit: 124, found: 120, pay: 148, decide: 320, do: 252, status: 188, outreach: 124,
   board: 110, posted: 96,
 };
 
