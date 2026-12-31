@@ -424,26 +424,29 @@ def test_the_report_script_measures_before_and_after_on_a_local_site(tmp_path):
         b.pages["/none/careers"] = "<title>N</title><p>Sentinel text. There are no open positions at this time.</p>"
         b.pages["/js/careers"] = '<div id="root"></div><script src="/static/other.js"></script><script src="https://cdn.example/x.js"></script>'
         b.pages["/static/other.js"] = 'fetch("https://api.jobs.example/v1/jobs?token=sentinel-token")'
+        b.pages["/robots.txt"] = (200, "text/plain", "User-agent: *\nDisallow: /closed\n", {})
         listed = tmp_path / "list.csv"
         listed.write_text("company,board,slug,careers_url,enabled,status\n"
                           f"A,website,,{a.url}/careers?ref=secret,yes,ok\nB,website,,{b.url}/careers,yes,ok\n"
                           f"None,website,,{b.url}/none/careers,yes,ok\nJS,website,,{b.url}/js/careers,yes,ok\nGone,website,,{b.url}/gone,yes,not_found\n"
+                          f"Closed,website,,{b.url}/closed/careers,yes,ok\n"
                           f"Off,website,,{b.url}/off,no,ok\n"
                           f"C,auto,,{b.url}/careers?ref=secret,yes,not_found\nD,auto,,{b.url}/{key}/gone,yes,not_found\nE,auto,,,yes,not_found\n", encoding="utf-8")
         before = listed.read_bytes()
         done, text, report = run("report.txt")
         assert done.returncode == 0, done.stderr
         totals, by = report["totals"], {e["company"]: e for e in report["careers_websites"]}
-        assert totals["eligible_careers_websites"] == totals["finished"] == 5 and totals["stopped_by"].startswith("nothing")
+        assert totals["eligible_careers_websites"] == totals["finished"] == 6 and totals["stopped_by"].startswith("nothing")
         # what is found without the option is never counted as a gain, and a gain is checked with a read that has it off
         assert totals["without_the_option"]["companies_with_jobs"] == 1 and by["B"]["found"] == "only a few links, not confirmed" and "gained" not in by["B"]
         gain = totals["with_the_option"]
         assert (gain["companies_gained"], gain["jobs_gained"], gain["gains_that_the_plain_read_found_too"]) == (1, 3, 0)
         assert by["A"]["gained_by"] == "job list search: the site's own list" and by["A"]["without_the_option"]["jobs"] == by["A"]["jobs"] == 0
         assert gain["companies_it_was_tried_for"] == 3 and gain["extra_requests"] >= 3 and by["A"]["extra_requests"] >= 2
-        assert (by["None"]["why"], by["JS"]["why"], by["Gone"]["why"]) == ("page_says_no_openings", "list_on_another_site", "page_missing")
+        assert (by["None"]["why"], by["JS"]["why"], by["Gone"]["why"], by["Closed"]["why"]) == (
+            "page_says_no_openings", "list_on_another_site", "page_missing", "robots_says_no")
         assert by["JS"]["seen"]["list_hosts"] == ["api.jobs.example"] and by["JS"]["seen"]["scripts_elsewhere"] == 1
-        assert totals["no_jobs"]["companies"] == 3 and totals["no_jobs"]["could_not_be_read"] == 1 and totals["no_jobs"]["unresolved"] == 2
+        assert "/closed/careers" not in b.asked and totals["no_jobs"]["companies"] == 4 and totals["no_jobs"]["could_not_be_read"] == 2 and totals["no_jobs"]["unresolved"] == 2
         assert [e["company"] for e in report["marked_not_found"]] == ["C", "D"] and totals["marked_not_found"]["answered"] == 1
         assert report["marked_not_found"][0]["title"] == "Careers at B" and "secret" not in text and key not in text and "(left out)" in text
         assert totals["marked_not_found"]["without_any_link"] == ["E"] and totals["not_reached"] == totals["interrupted"] == []
@@ -454,12 +457,12 @@ def test_the_report_script_measures_before_and_after_on_a_local_site(tmp_path):
         done, text, report = run("short.txt", "--max-requests", "8")
         assert done.returncode == 3 and report["totals"]["stopped_by"] == "the request limit"
         first = [e["company"] for e in report["careers_websites"] if e["finished"]]
-        assert first and len(report["totals"]["interrupted"]) <= 1 and len(first) + len(report["totals"]["interrupted"]) + len(report["totals"]["not_reached"]) == 5
+        assert first and len(report["totals"]["interrupted"]) <= 1 and len(first) + len(report["totals"]["interrupted"]) + len(report["totals"]["not_reached"]) == 6
         # the rest can be read later, without asking the finished ones again
         a.asked.clear()
         b.asked.clear()
         done, text, report = run("rest.txt", "--continue-from", str(tmp_path / "short.txt"))
-        assert done.returncode == 0 and report["totals"]["finished"] == 5 and sorted(e["company"] for e in report["careers_websites"]) == sorted(by)
+        assert done.returncode == 0 and report["totals"]["finished"] == 6 and sorted(e["company"] for e in report["careers_websites"]) == sorted(by)
         assert [e["company"] for e in report["careers_websites"] if e.get("from_earlier_run")] == first
         listed.write_text(listed.read_text(encoding="utf-8") + "F,auto,,,yes,ok\n", encoding="utf-8")
         assert run("mixed.txt", "--continue-from", str(tmp_path / "short.txt"))[0].returncode == 2  # another list: never mixed

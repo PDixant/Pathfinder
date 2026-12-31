@@ -165,6 +165,7 @@ class Watch:
         import requests
         from jobwatcher import boards, endpoints, systems, website
         self.budget, self.website, self.endpoints, self.systems, self.boards = budget, website, endpoints, systems, boards
+        self.robots_read = set()  # websites whose robots.txt answered
         self.start("")
         ask, page, feed, find = requests.Session.request, website.get_page, website._public_feed, endpoints.discover
         script, listed, jobs_in = endpoints._Reader.script, endpoints._Reader.list, endpoints.jobs_in
@@ -177,6 +178,8 @@ class Watch:
                 self.answers[url] = (None, "dns" if "NameResolution" in said or "getaddrinfo" in said else type(exc).__name__)
                 raise
             self.answers[url] = (r.status_code, None)
+            if url.endswith("/robots.txt"):
+                self.robots_read.add(urlsplit(url).netloc)
             return r
 
         def got_page(url, *a, **k):
@@ -257,8 +260,11 @@ class Watch:
         """What was seen of a website that gave no jobs: counts, host names and names of job systems."""
         web, parsed = self.website, [(asked, final, text, self.website.parse_page(text)) for asked, final, text in self.pages]
         status, failure = self.answers.get(self.first or self.careers, (None, None))
+        robots = "robots.txt asks" in ((out or {}).get("note") or "")
+        if robots and urlsplit(self.careers).netloc not in self.robots_read:
+            robots, error = False, "BlockedAddress"  # Pathfinder also says that when it wasn't allowed to ask for robots.txt itself
         s = {"outcome": outcome, "error": error, "page_status": status, "page_error": None if self.pages else failure,
-             "robots": "robots.txt asks" in ((out or {}).get("note") or ""), "search": self.search, "graphql": self.graphql,
+             "robots": robots, "search": self.search, "graphql": self.graphql,
              "scripts_read": self.scripts_read, "script_refusals": dict(self.script_refusals), "list_refusals": dict(self.list_refusals),
              "lists_read": self.lists_read, "lists_not_understood": self.lists_not_understood, "addresses_left_alone": self.left_alone,
              "list_hosts": [h for h, _ in self.list_hosts.most_common(4)]}
@@ -524,7 +530,7 @@ def report(args):
                         else:
                             entry["why"] = explain(watch.notes(None, "unresolved", None))[0]
                     else:
-                        entry["why"] = "robots_says_no"
+                        entry["why"] = "robots_says_no" if urlsplit(r["careers_url"]).netloc in watch.robots_read else "stopped_here"
                 except Stopped:
                     raise
                 except website.RateLimited:
