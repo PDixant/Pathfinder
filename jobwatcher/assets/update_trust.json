@@ -1,0 +1,7 @@
+{
+  "about": "Which update keys this packaged Windows app trusts. No keys: it never updates itself. See docs/architecture/packaged-updates.md",
+  "channel": "stable",
+  "source": "https://github.com/PDixant/Pathfinder/releases",
+  "keys": {},
+  "revoked": []
+}
