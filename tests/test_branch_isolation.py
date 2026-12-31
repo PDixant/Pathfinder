@@ -431,6 +431,14 @@ def test_every_set_of_checks_that_beta_has_is_started(world):
     assert world.started == ["tests.yml", "extension.yml"]
 
 
+def test_the_beta_installers_are_checked_once_prod_beta_has_them(world):
+    """It builds only what a sync changes, and says so by itself. A sync without it could never be merged where it is required."""
+    world.commit("prod-beta", {".github/workflows/extension.yml": "name: extension\n", ".github/workflows/beta-installers.yml": "name: Beta installers\n"})
+    world.commit("main", {"shared.py": "2\n"})
+    world.run()
+    assert world.started == ["tests.yml", "extension.yml", "beta-installers.yml"]
+
+
 def test_a_branch_without_checks_is_a_failure(world):
     git(world.dev, "checkout", "-q", "main"), git(world.dev, "rm", "-q", ".github/workflows/tests.yml"), git(world.dev, "commit", "-qm", "gone")
     git(world.dev, "push", "-q", "origin", "main")
