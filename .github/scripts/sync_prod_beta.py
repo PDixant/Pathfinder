@@ -32,7 +32,7 @@ import proof  # noqa: E402
 SOURCE, TARGET = "main", "prod-beta"
 BRANCH = "sync/main-to-prod-beta-auto"
 ISSUE_TITLE = "main does not merge cleanly into prod-beta"
-CHECKS = (proof.TESTS, "extension.yml")  # whichever of these prod-beta has
+CHECKS = (proof.TESTS, "extension.yml", "beta-installers.yml")  # whichever of these prod-beta has
 FULL = "Everything, started by hand"  # run-name in tests.yml, for a run that isn't finished
 BUILT = "jobwatcher/ui_dist/"  # made from ui/, so a conflict there is rebuilt, not edited
 BUILT_FILE = re.compile(r"(assets/)?[A-Za-z0-9][A-Za-z0-9@._-]*")

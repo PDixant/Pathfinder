@@ -38,7 +38,7 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 
 ## When you add something
 
-- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
+- **Something only `prod-beta` needs:** give it a workflow of its own, like `extension.yml`, and add its name to `CHECKS` in `sync_prod_beta.py`, or no sync starts it. Keep `tests.yml` and every other workflow that both branches have the same on both. A sync can then push them with GitHub's built-in token, which may not push a version of a workflow that no branch has yet. That is why `tests.yml` sets `PATHFINDER_TEST_AS_STABLE` on `main` too, where nothing reads it.
 - **A new folder or file at the top:** add a rule. Until then it starts everything, and `tests/test_ci_routing.py` fails to remind you.
 - **A job that uses another file:** the same test reads `tests.yml` and fails if a change to that file wouldn't start the job.
 - **A new job:** add it to `needs` and `runs_when` in `all-checks`. `tests/test_ci_gate.py` checks both.
@@ -76,3 +76,9 @@ On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, whi
 - **For one branch, now:** **Actions**, **tests**, **Run workflow**, with the box on.
 - **For every pull request:** let `needs()` return `UNKNOWN` for every file. Nothing else has to change.
 - **The old workflow:** revert the commits. None of them changes a release, a version or a setting on GitHub.
+
+## The packaged update check
+
+`packaged-update / windows` builds three versions of the Windows app, the last broken on purpose, and updates between them, installed and portable. It runs when
+something in `SELF_UPDATE` (`.github/scripts/choose_jobs.py`) changes in a pull request into `main`. `all-checks` waits for it. It does not run
+for `prod-beta`, whose spec refuses the stable build. The update trust files are among the files that `trusted-gate` asks a person to read.

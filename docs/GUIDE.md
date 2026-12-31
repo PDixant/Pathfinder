@@ -163,7 +163,7 @@ After an update, Pathfinder opens with a short note on what's new. Versions are 
 |---|---|
 | `git clone` | Fast-forwards to the reviewed commit. If you changed code yourself, it stops and tells you which files. Staged changes and deleted files are left for Git. |
 | Download ZIP | Downloads that reviewed commit, checks every file against GitHub's manifest, and can restore the folder if replacement is interrupted. |
-| Windows installer or portable app | Shows the release notes only. In-app installation stays unavailable until signed, verifiable installer and portable files are published; until then install the new version yourself, or use the source install. |
+| Windows installer or portable app | Shows the release notes only. In-app installation stays off until a release is signed with a key this app trusts, and no key is trusted yet ([how that works](architecture/packaged-updates.md)). Until then install the new version yourself, or use the source install. |
 
 **What happens when you click Update now (source installs, Windows and macOS).** You never need to reinstall,
 install packages yourself or open a terminal. Pathfinder:
@@ -396,12 +396,12 @@ Moved or renamed the folder? Double-click **Install Pathfinder** again so the sh
 Pathfinder is shared as source: **Install Pathfinder** sets it up, installing Python if needed, and nothing is downloaded as an `.exe`. For anyone who wants a standalone build anyway, `packaging/` can make one on Windows (no Python needed to run it):
 
 ```bash
-pip install -e ".[app]" pyinstaller
+pip install -e ".[app,packaged]" pyinstaller
 pyinstaller --noconfirm packaging/pathfinder.spec   # dist/Pathfinder/Pathfinder.exe
 iscc packaging\pathfinder.iss                       # optional installer, with Inno Setup 6
 ```
 
-These builds aren't code-signed, so Windows SmartScreen warns about them. GitHub releases contain the source and its notes. `.github/workflows/windows-candidates.yml` can build an installer and portable ZIP as a CI candidate; that workflow cannot publish a release, and Pathfinder does not install either file automatically.
+These builds aren't code-signed, so Windows SmartScreen warns about them. GitHub releases contain the source and its notes. `.github/workflows/windows-candidates.yml` can build an installer and portable ZIP as a CI candidate; that workflow cannot publish a release, and Pathfinder does not install either file automatically. `.github/workflows/packaged-update.yml` checks signed updates between two such builds, with a key made for that run only.
 
 **Smart App Control** (Windows 11) can also block unsigned helper `.exe` files under `.venv\\Scripts`. The Start menu and Desktop shortcuts therefore open `pythonw.exe` with `app.py` instead of `jobwatcher-app.exe`. A `git pull` alone does **not** rewrite those shortcuts — double-click **Install Pathfinder** again after updating so the Start menu, Desktop, and folder shortcuts are replaced and checked.
 

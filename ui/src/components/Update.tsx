@@ -286,7 +286,9 @@ function UpdateStatus() {
       <p className="hint" style={{ marginTop: 24 }}>
         {u.kind === "git" ? "This folder is a Git clone, so updating fast-forwards to the revision shown here."
           : u.kind === "download" ? "Updating verifies the reviewed revision against GitHub's file manifest and keeps recoverable backups while replacing files."
-          : "Verified Windows update artifacts are not available. Check the release notes for source installation options."}{" "}
+          : u.can_update ? "The download is checked against a signed description before anything is installed. Pathfinder closes and opens on the new version."
+          : u.newer ? "Verified Windows update artifacts are not available. Check the release notes for source installation options."
+          : "Updates install from here only when they pass a signature check."}{" "}
         Your settings, company list, jobs and keys are never touched. Checked {checkedLabel}.
       </p>
       <UpdatingNote apply={apply} />
