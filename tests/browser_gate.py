@@ -2870,3 +2870,34 @@ def test_match_range_works_with_analytics_links_and_the_board(apps, pages):
     _nav(page, "Applications").click()
     _apps_tab(page, "Board").click()
     expect(page.get_by_text(re.compile(r"\bMatch\b")).first).to_be_visible()
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 800), "dark"), ((390, 844), "light")])
+def test_focus_goes_back_one_layer_at_a_time(apps, pages, size, scheme):
+    """After #63: Escape closes the question, then the Message dialog, then the job's details, and each time the keyboard is
+    where it was before. Beside the list, closing the details used to leave the keyboard nowhere."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.route("**/api/jobs/recruiter?*", lambda r: r.fulfill(json={**r.fetch().json(), "writer": True}))
+    _ai_asks_first(page, [])
+    app.open(page)
+    dialog = _message_dialog(page)
+    write = dialog.get_by_role("button", name="Write with Claude")
+    write.click()
+    expect(page.get_by_role("alertdialog").get_by_role("button", name="Not now")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(write).to_be_focused()
+    page.keyboard.press("Escape")
+    details = page.locator(".quick-view")
+    expect(details.get_by_role("button", name="Message", exact=True)).to_be_focused()
+    in_the_list = "() => Boolean(document.activeElement.closest('table.data tbody tr'))"
+    page.keyboard.press("Escape")
+    expect(details).to_have_count(0)
+    page.wait_for_function(in_the_list)
+    page.get_by_role("table", name="To review").get_by_role("button", name=TITLE, exact=True).click()
+    details.get_by_role("button", name="Close details").focus()
+    page.keyboard.press("Enter")
+    expect(details).to_have_count(0)
+    page.wait_for_function(in_the_list)
