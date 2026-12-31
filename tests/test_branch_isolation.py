@@ -489,6 +489,83 @@ def test_commercial_branches_that_are_not_merged_yet_count_as_well(world):
     assert len(guard(world, "fix/from-open")) == 2 and guard(world, "fix/copy-open")
 
 
+# --- a commercial branch that is built on a pull request into main
+PLUGIN = "".join(f"shared_step_{n} = something_that_main_will_have(step={n})\n" for n in range(5))
+
+
+@pytest.fixture
+def stacked(world):
+    """feat/shared goes to main. commercial/paid starts from prod-beta, merges it, and adds its own work, also to the same file."""
+    world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    world.shared = world.commit("feat/shared", {"plugin.py": PLUGIN}, start="origin/main")
+    git(world.dev, "checkout", "-q", "-B", "commercial/paid", "origin/prod-beta"), git(world.dev, "merge", "-q", "--no-ff", "-m", "use it", world.shared)
+    git(world.dev, "push", "-q", "origin", "commercial/paid")
+    world.commit("commercial/paid", {"paid.py": "paid\n", "plugin.py": PLUGIN + CODE})
+    return world
+
+
+def say(world, text, branch="commercial/paid"):
+    git(world.dev, "fetch", "-q", "origin"), git(world.dev, "checkout", "-q", "-B", branch, f"origin/{branch}")
+    git(world.dev, "commit", "-q", "--allow-empty", "-m", text), git(world.dev, "push", "-q", "origin", branch)
+
+
+def test_work_that_a_commercial_branch_is_built_on_can_go_to_main(stacked):
+    assert len(guard(stacked, "feat/shared")) == 2, "not without a word"
+    say(stacked, f"Notes\n\nBuilt-on: {stacked.shared}")
+    assert guard(stacked, "feat/shared") == []
+    stacked.commit("feat/shared", {"plugin.py": PLUGIN + "more = 1\n"}, "goes on after the merge")
+    assert guard(stacked, "feat/shared") == []
+
+
+def test_what_the_commercial_branch_adds_itself_stays_out(stacked):
+    say(stacked, f"Built-on: {stacked.shared}")
+    assert len(guard(stacked, "commercial/paid")) == 2, "the branch itself"
+    stacked.commit("fix/on-top", {"x.py": "x\n"}, start="origin/commercial/paid")
+    assert guard(stacked, "fix/on-top")
+    stacked.commit("fix/copy", {"paid.py": "copied\n"}, start="origin/main")
+    assert guard(stacked, "fix/copy") == ["file(s) that exist only on the beta branches: paid.py"]
+    stacked.commit("feat/shared", {"plugin.py": PLUGIN + CODE})
+    assert ["Shared-with-beta" in p for p in guard(stacked, "feat/shared")] == [True], "its lines, brought back into the shared file"
+
+
+@pytest.mark.parametrize("where", ["feat/shared", "main", "prod-beta"])
+def test_only_the_commercial_branch_can_say_what_it_is_built_on(stacked, where):
+    say(stacked, f"Built-on: {stacked.shared}", where)
+    assert guard(stacked, "feat/shared"), "the pull request can't excuse itself, and nobody else can do it for the branch"
+
+
+def test_on_prod_beta_the_word_counts_for_nothing(stacked):
+    """The work goes to main first, then prod-beta gets it from there."""
+    say(stacked, f"Built-on: {stacked.shared}")
+    git(stacked.dev, "push", "-q", "origin", "commercial/paid:prod-beta"), git(stacked.dev, "push", "-q", "origin", "--delete", "commercial/paid")
+    assert len(guard(stacked, "feat/shared")) == 2
+
+
+@pytest.mark.parametrize("text", ["Built-on: {short}", "Built-on: feat/shared", "It is Built-on: {full}", "Built-on: {full} or so", "Built-on: " + "0" * 40, "built-on: {full}"])
+def test_a_half_said_word_counts_for_nothing(stacked, text):
+    say(stacked, text.format(full=stacked.shared, short=stacked.shared[:12]))
+    assert guard(stacked, "feat/shared")
+
+
+def test_commits_made_on_the_commercial_branch_cannot_be_named(world):
+    """Also not on one that started from main, where nothing of prod-beta gives it away."""
+    own = world.commit("commercial/early", {"paid.py": "paid\n"}, start="origin/main")
+    world.commit("fix/leak", {"x.py": "x\n"}, start=own)
+    say(world, f"Built-on: {own}", "commercial/early")
+    assert len(guard(world, "fix/leak")) == 2
+
+
+def test_beta_work_that_was_merged_in_cannot_be_excused(stacked):
+    """Named on one branch, but another beta branch has it too, so it is that one's."""
+    other = stacked.commit("commercial/other", {"other.py": "beta\n"}, start="origin/main")
+    git(stacked.dev, "checkout", "-q", "commercial/paid"), git(stacked.dev, "merge", "-q", "--no-ff", "-m", f"Take it\n\nBuilt-on: {other}", other)
+    git(stacked.dev, "push", "-q", "origin", "commercial/paid")
+    stacked.commit("fix/leak", {"x.py": "x\n"}, start=other)
+    assert len(guard(stacked, "fix/leak")) == 2
+    git(stacked.dev, "push", "-q", "origin", f"{other}:prod-beta", "--force"), git(stacked.dev, "push", "-q", "origin", "--delete", "commercial/other")
+    assert len(guard(stacked, "fix/leak")) == 2, "nor if it is on prod-beta by then"
+
+
 def test_a_few_equal_lines_are_a_coincidence(world):
     world.commit("prod-beta", {"app.py": "one\ntwo\nthree\n" + CODE})
     world.commit("fix/chance", {"app.py": "one\ntwo\nthree\n" + "".join(CODE.splitlines(True)[:2])}, start="origin/main")

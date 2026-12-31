@@ -80,6 +80,7 @@ git fetch origin && git merge-base --is-ancestor origin/main origin/prod-beta &&
 
 - Updates and releases follow `main` only. A release needs passing tests for a push to `main`.
 - `beta-stays-out` fails a pull request into `main` that carries a commit, a file, or several lines first written on `prod-beta` or on any `commercial/*` branch, merged or not. If `main` needs the same fix, add `Shared-with-beta: why` to the commit message.
+- **A `commercial/*` branch that is built on an open pull request into `main`** has that pull request's commits, so `beta-stays-out` would take them for beta work. Merge that pull request's branch into the commercial one, and name the commit you merged in a commit message there: `Built-on: ` and its full 40 characters. If the merge is already made, `git commit --allow-empty` works too. It counts for that branch only, and not for commits made on it. Nobody can say it in the pull request into `main`.
 - `all-checks` knows which jobs a change needs. It fails if one of them failed, was cancelled, was skipped, or is missing.
 - `trusted-gate` judges each pull request from `main`, where the pull request can't change the rules. It wants every job that `main`'s own rules ask for, passed on this commit, for this pull request and this target. A Linux-only run by hand doesn't count. A new commit starts without a status, and `prod-beta` has its own: `trusted-gate (prod-beta)`.
 - `prod-beta` gets no tag, release or installer. That needs its own decision, and a separate app name, data folder and update channel.
