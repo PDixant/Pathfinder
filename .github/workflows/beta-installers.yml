@@ -87,7 +87,10 @@ jobs:
           if (Test-Path $usual) { throw 'the update went to the usual folder, not the chosen one' }
           # What the app's own Update button runs: silent, in the chosen folder, and it opens the app again.
           if (!(Test-Path "$there\_internal\cryptography")) { throw 'the build cannot check an update signature' }
-          $setup = Start-Process packaging\Output\PathfinderBetaSetup-unsigned.exe -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RELAUNCH=1', "/DIR=`"$there`"" -Wait -PassThru
+          $setup = Start-Process packaging\Output\PathfinderBetaSetup-unsigned.exe -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RELAUNCH=1', "/DIR=`"$there`"" -PassThru
+          # Not -Wait: that also waits for the app the installer opens, which stays open.
+          $null = $setup.Handle
+          if (!$setup.WaitForExit(300000)) { throw 'the update did not finish' }
           if ($setup.ExitCode) { throw "the update ended with $($setup.ExitCode)" }
           $opened = $null
           for ($i = 0; !$opened -and $i -lt 30; $i++) { Start-Sleep 1; $opened = Get-Process 'Pathfinder Beta' -ErrorAction SilentlyContinue }
