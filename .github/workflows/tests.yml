@@ -1,7 +1,11 @@
-# Lean checks on pull requests (only jobs touched by the diff).
-# Python/test PRs also run Windows so main-only flakes are caught before merge.
-# Full matrix on main and prod-beta, workflow changes, and manual workflow_dispatch (which the prod-beta sync uses).
+# A pull request runs the jobs that its files need. main runs everything, and only that can lead to a release.
+# prod-beta runs everything too, unless exactly the same files just did.
+# What needs what: .github/scripts/choose_jobs.py. Why it is set up like this: docs/testing/ci.md
 name: tests
+# The start is read by .github/scripts/proof.py: which pull request and which target this run was for.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('#{0} into {1}: {2}', github.event.pull_request.number, github.base_ref, github.event.pull_request.title)
+  || github.event_name == 'workflow_dispatch' && (inputs.full && 'Everything, started by hand' || 'Only Linux, started by hand') || '' }}
 on:
   pull_request:
   push:
@@ -9,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: "Run the full OS × Python matrix (else lean Ubuntu)"
+        description: "Every system and Python (off: only what runs on Linux)"
         type: boolean
         default: true
 
@@ -20,112 +24,51 @@ env:
   PATHFINDER_TEST_AS_STABLE: "1"  # prod-beta only: see jobwatcher/channel.py. tests/test_beta_identity.py tests the beta.
 
 concurrency:
-  group: tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # By event too: a run started by hand on main must not cancel the one that a release waits for, and a short one not a full one.
+  group: tests-${{ github.event_name }}-${{ inputs.full }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # to see whether the same files already passed
     outputs:
-      python: ${{ steps.filter.outputs.python }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      browser: ${{ steps.filter.outputs.browser }}
-      install: ${{ steps.filter.outputs.install }}
-      test_matrix: ${{ steps.filter.outputs.test_matrix }}
-      install_matrix: ${{ steps.filter.outputs.install_matrix }}
+      frontend: ${{ steps.choose.outputs.frontend }}
+      browser: ${{ steps.choose.outputs.browser }}
+      tray: ${{ steps.choose.outputs.tray }}
+      upgrade: ${{ steps.choose.outputs.upgrade }}
+      install: ${{ steps.choose.outputs.install }}
+      package: ${{ steps.choose.outputs.package }}
+      test_matrix: ${{ steps.choose.outputs.test_matrix }}
+      upgrade_matrix: ${{ steps.choose.outputs.upgrade_matrix }}
+      install_matrix: ${{ steps.choose.outputs.install_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: filter
-        shell: bash
-        run: |
-          set -euo pipefail
-          full=false
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            full=true
-          fi
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.full }}" == "true" ]]; then
-            full=true
-          fi
-
-          files=()
-          if [[ "$full" != true ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            head="${{ github.event.pull_request.head.sha }}"
-            if [[ -z "$base" || -z "$head" ]]; then
-              # No PR diff (e.g. workflow_dispatch on a branch). Keep lean unless full was requested.
-              if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
-                full=true
-              fi
-            else
-              mapfile -t files < <(git diff --name-only "$base"..."$head")
-              printf 'Changed files (%s):\n' "${#files[@]}"
-              printf '  %s\n' "${files[@]}"
-              for f in "${files[@]}"; do
-                case "$f" in
-                  .github/workflows/*) full=true ;;
-                esac
-              done
-            fi
-          fi
-
-          python=false frontend=false browser=false install=false
-          if [[ "$full" == true ]]; then
-            python=true frontend=true browser=true install=true
-          else
-            for f in "${files[@]}"; do
-              if [[ "$f" == ui/* || "$f" == jobwatcher/ui_dist/* ]]; then
-                frontend=true
-                browser=true
-              fi
-              if [[ "$f" == tests/browser_gate.py ]]; then
-                browser=true
-              fi
-              if [[ "$f" == install/* ]]; then
-                install=true
-              fi
-              if [[ "$f" == packaging/* ]]; then
-                install=true
-                python=true
-              fi
-              if [[ "$f" =~ \.py$ || "$f" == tests/* || "$f" == jobwatcher/* || "$f" == requirements*.txt || "$f" == pyproject.toml ]]; then
-                python=true
-              fi
-            done
-            # Nothing matched → lean python smoke so the PR (or manual run) still has a real gate.
-            if [[ "$python$frontend$browser$install" == "falsefalsefalsefalse" ]]; then
-              python=true
-            fi
-          fi
-
-          if [[ "$full" == true ]]; then
-            test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"},{"os":"windows-latest","python":"3.10"},{"os":"windows-latest","python":"3.12"},{"os":"macos-latest","python":"3.10"},{"os":"macos-latest","python":"3.12"}]'
-            install_matrix='[{"os":"ubuntu-latest"},{"os":"windows-latest"},{"os":"macos-latest"}]'
-          elif [[ "$python" == true ]]; then
-            # Ubuntu + Windows: catches the Windows-only run races that used to break main.
-            test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"},{"os":"windows-latest","python":"3.10"},{"os":"windows-latest","python":"3.12"}]'
-            install_matrix='[{"os":"ubuntu-latest"}]'
-          else
-            test_matrix='[{"os":"ubuntu-latest","python":"3.10"},{"os":"ubuntu-latest","python":"3.12"}]'
-            install_matrix='[{"os":"ubuntu-latest"}]'
-          fi
-
-          {
-            echo "python=$python"
-            echo "frontend=$frontend"
-            echo "browser=$browser"
-            echo "install=$install"
-            echo "test_matrix=$test_matrix"
-            echo "install_matrix=$install_matrix"
-          } | tee -a "$GITHUB_OUTPUT"
+      - id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          FULL: ${{ inputs.full }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TARGET: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/choose_jobs.py
+      # Takes seconds, and used to fail in every Python job at once, after all the others had started too.
+      - name: Unused names and code that can't run
+        run: pipx run pyflakes outreach.py app.py tests .github/scripts
 
   test:
+    # Always: every kind of file has Python tests that read it.
     needs: changes
-    if: needs.changes.outputs.python == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 20
     env:
       PYTHONUNBUFFERED: "1"
     strategy:
@@ -139,10 +82,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install requests openpyxl pytest pyflakes tzdata "tomli; python_version < '3.11'" "fastapi>=0.110" "uvicorn>=0.29" httpx tomlkit
-      - run: python -m pyflakes outreach.py tests
+      # Without pypdf, the one package that only the desktop app brings. That makes the same difference on every system, to
+      # two tests, so the second round of the whole suite runs once.
       - name: Tests (core dependencies)
-        run: python -m pytest -v --tb=short --durations=30 tests
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          pip install requests openpyxl pytest tzdata "fastapi>=0.110" "uvicorn>=0.29" httpx tomlkit
+          python -c "import importlib.util, sys; sys.exit('pypdf is installed, so this would test nothing new' if importlib.util.find_spec('pypdf') else 0)"
+          python -m pytest -v --tb=short --durations=30 tests
       - run: pip install -r requirements-dev.txt
       - run: python -m pyflakes outreach.py app.py tests
       - name: Tests (full dev dependencies)
@@ -153,9 +100,9 @@ jobs:
     # PyObjC + AppKit, both installed by pywebview from requirements-app.txt. Also proves the app's own requirements
     # pull in neither Pillow nor pystray on either system.
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: needs.changes.outputs.tray == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       PYTHONUNBUFFERED: "1"
       PATHFINDER_REQUIRE_NATIVE_TRAY: "1"
@@ -186,17 +133,18 @@ jobs:
     # A real upgrade, no mocks: a disposable v1.10.0 install (its own installer, so pystray and Pillow), updated to this
     # commit by v1.10.0's own Update and restart code while it has Pillow loaded and postings.db open, then finished by
     # this version's start-up maintenance. Synthetic data only. See install/validation/upgrade_from_published.py.
+    # It updates to the pull request's own commit, not to the merge with its target that the other jobs test: the updater
+    # only takes a commit that is on a branch on GitHub.
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: needs.changes.outputs.upgrade == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       PYTHONUNBUFFERED: "1"
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-        variant: [git, download]
+        include: ${{ fromJSON(needs.changes.outputs.upgrade_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,11 +153,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Upgrade v1.10.0 to this commit with v1.10.0's own Update
+        shell: pwsh  # on every system, and the branch name stays a value: anyone who opens a pull request picks it
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: python install/validation/upgrade_from_published.py --candidate "${{ env.CANDIDATE }}" --branch "${{ env.BRANCH }}" --variant ${{ matrix.variant }} --work "${{ runner.temp }}/upgrade" --report "${{ runner.temp }}/upgrade-report.json"
+        run: python install/validation/upgrade_from_published.py --candidate "$env:CANDIDATE" --branch "$env:BRANCH" --variant ${{ matrix.variant }} --work "${{ runner.temp }}/upgrade" --report "${{ runner.temp }}/upgrade-report.json"
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -217,11 +166,13 @@ jobs:
           name: upgrade-report-${{ matrix.os }}-${{ matrix.variant }}
           path: ${{ runner.temp }}/upgrade-report.json
           if-no-files-found: ignore
+          retention-days: 14
 
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -244,7 +195,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       PYTHONUNBUFFERED: "1"
     steps:
@@ -325,12 +276,20 @@ jobs:
           cmp "$temp/settings-before-uninstall.toml" "$temp/pathfinder-data/my_settings.toml"
           python -c "import json, os; from pathlib import Path; m = json.loads((Path(os.environ['RUNNER_TEMP']) / 'pathfinder-install.json').read_text(encoding='utf-8')); assert not any(Path(p).exists() or Path(p).is_symlink() for p in m['commands'] + m['shortcuts'])"
 
+  windows-candidate:
+    # Here, and not started by itself, so that all-checks waits for it and fails with it. Only for pull requests into main.
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/windows-candidates.yml
+
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       # The reviewed false positives live under .github/ because a tracked root file outside the published
       # updater's allow-list would make every older copy refuse the update (tests/test_published_updater.py).
       # Gitleaks reads .gitleaksignore from the repository root, so the job copies it there; the copy is not tracked.
@@ -345,6 +304,7 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"  # findings are in the log and the summary; this kept an empty file for every run
       - name: Remove the temporary root copy
         if: always()
         run: rm -f .gitleaksignore
@@ -365,6 +325,7 @@ jobs:
 
   dependencies:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -390,6 +351,7 @@ jobs:
   # Beta work reaches main only by a decision, never by an ordinary pull request. See docs/BRANCHING_AND_RELEASE_STRATEGY.md
   beta-stays-out:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -410,9 +372,10 @@ jobs:
   # a job that isn't needed for a change is skipped before its matrix names exist, and GitHub would wait for them forever.
   # tests/test_ci_gate.py checks that every job is listed here.
   all-checks:
-    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, secrets, dependencies, beta-stays-out]
+    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, windows-candidate, secrets, dependencies, beta-stays-out]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every job that this change needs has passed
         env:
@@ -423,9 +386,9 @@ jobs:
           needs = json.loads(os.environ["NEEDS"])
           results = {name: job["result"] for name, job in needs.items()}
           # When each job runs: always, or when `changes` says so. A skipped job is fine only if `changes` said it is not needed.
-          runs_when = {"changes": None, "secrets": None, "dependencies": None, "beta-stays-out": None,
-                       "test": "python", "tray-native": "python", "upgrade-from-published": "python",
-                       "frontend": "frontend", "browser": "browser", "source-install": "install"}
+          runs_when = {"changes": None, "test": None, "secrets": None, "dependencies": None, "beta-stays-out": None,
+                       "tray-native": "tray", "upgrade-from-published": "upgrade",
+                       "frontend": "frontend", "browser": "browser", "source-install": "install", "windows-candidate": "package"}
           said = needs.get("changes", {}).get("outputs", {})
           problems = [f"{name} is not known to this gate" for name in results.keys() - runs_when.keys()]
           for name, key in runs_when.items():
@@ -434,6 +397,5 @@ jobs:
               print(f"{result:10} {name}{' (not needed)' if unneeded else ''}")
               if not (result == "success" or (result == "skipped" and unneeded)):
                   problems.append(f"{name}: {result}")
-          if not any(said.get(key) == "true" for key in ("python", "frontend", "browser", "install")):
-              problems.append("nothing was chosen to run")
+          problems += [f"changes did not say whether {key} is needed" for key in filter(None, runs_when.values()) if said.get(key) not in ("true", "false")]
           sys.exit("Not passed. " + "; ".join(problems) if problems else 0)
