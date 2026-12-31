@@ -40,6 +40,8 @@ class World:
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.hub)], check=True)
         subprocess.run(["git", "clone", "-q", str(self.hub), str(self.dev)], check=True, capture_output=True)
         self.identity(self.dev)
+        (self.hub / "hooks" / "post-receive").write_text("#!/bin/sh\ncat >> pushes\n"), (self.hub / "hooks" / "post-receive").chmod(0o755)
+        self.towards = []  # pull requests as GitHub's records have them
         self.commit("main", {"app.py": "one\ntwo\nthree\n", "shared.py": "x\n", ".github/workflows/tests.yml": "name: tests\n"})
         git(self.dev, "push", "-q", "origin", "main:prod-beta")
         self.pulls, self.issues, self.dispatched, self.calls, self.checks_start, self.during, self.started = [], [], [], [], True, None, []
@@ -84,13 +86,18 @@ class World:
         git(self.dev, "merge", "-q", "--no-ff", "-m", "Merge sync", f"origin/{pull['head']}"), git(self.dev, "push", "-q", "origin", "prod-beta")
         pull["state"] = "closed"
 
-    def run(self, **kw):
+    def run(self, what="sync", *args, **kw):
+        """One job of the workflow, in a fresh copy. Returns what it tells the next jobs."""
         self.monkeypatch.chdir(self.hub)
         shutil.rmtree(self.runner, ignore_errors=True)
         subprocess.run(["git", "clone", "-q", str(self.hub), str(self.runner)], check=True, capture_output=True)
         self.identity(self.runner)
         self.monkeypatch.chdir(self.runner)
-        self.sync.sync(**kw)
+        told = self.runner / ".git" / "told"
+        told.write_text("")
+        self.monkeypatch.setenv("GITHUB_OUTPUT", str(told))
+        getattr(self.sync, what)(*args, **kw)
+        return dict(line.split("=", 1) for line in told.read_text().splitlines())
 
     def ran(self, sha, event="push", branch="main", title="", chosen=jobs.EVERYTHING, conclusion="success", bad=(), workflow="tests.yml", **more):
         """A run of a workflow. `bad` jobs end like the run did, or didn't run at all if the run is green."""
@@ -100,6 +107,31 @@ class World:
                           "conclusion": conclusion, "display_title": title, "path": f".github/workflows/{workflow}", "head_repository": {"full_name": "PDixant/Pathfinder"},
                           "run_started_at": f"2027-01-01T00:{len(self.runs):02}:00Z", "html_url": f"https://example.invalid/run/{len(self.runs) + 100}", "jobs": ended, **more})
         return self.runs[-1]
+
+    def clock(self, after=0):
+        """GitHub's time: every push is one step, and `after` is a moment behind the last one."""
+        n = 2 * len((self.hub / "pushes").read_text().splitlines()) + after
+        return f"2027-01-01T{n // 3600:02}:{n // 60 % 60:02}:{n % 60:02}Z"
+
+    def opens(self, branch, base="main", **more):
+        """A pull request, opened now."""
+        self.towards.append({"number": len(self.towards) + 500, "state": "open", "merged_at": None, "created_at": self.clock(1), "base": {"ref": base, "repo": {"id": 1}},
+                             "head": {"ref": branch, "repo": {"id": 1}}, "events": [], **more})
+        return self.towards[-1]
+
+    def records(self, path):
+        """What keep_beta_out.py asks GitHub: the log of pushes, a commit's pull requests, and what happened to one of them."""
+        if path.startswith("activity"):
+            log = []
+            for n, line in enumerate((self.hub / "pushes").read_text().splitlines(), 1):
+                before, after, ref = line.split(" ", 2)
+                kind = "branch_creation" if not before.strip("0") else "push" if after.strip("0") else "branch_deletion"
+                log.append({"timestamp": f"2027-01-01T{2 * n // 3600:02}:{2 * n // 60 % 60:02}:{2 * n % 60:02}Z", "activity_type": kind, "ref": ref, "before": before, "after": after})
+            return log[::-1]
+        if path.startswith("commits/"):
+            pulls = [{**p, "head": {"sha": p.get("last") or self.head(p["head"]["ref"]), **p["head"]}} for p in self.towards]
+            return [p for p in pulls if self.has(p["head"]["sha"], path.split("/")[1])]
+        return next(p["events"] for p in self.towards if path.startswith(f"issues/{p['number']}/events"))
 
     def gh(self, method, path, body=None):
         self.calls.append((method, path))
@@ -428,12 +460,167 @@ def test_a_conflict_in_the_built_interface_says_to_rebuild_it(world):
     assert "npm run build" in world.sync.describe("a" * 40, "b" * 40, ["jobwatcher/ui_dist/assets/app.js"])
 
 
+# ---------------------------------------------------------------- the built interface
+DIST = "jobwatcher/ui_dist"
+
+
+def interface(source, name="1"):
+    """ui/ and what a build makes of it, with a file whose name depends on what is in it, like the fonts."""
+    return {"ui/src/app.tsx": source, **made_from(source, name)}
+
+
+def made_from(source, name):
+    return {f"{DIST}/index.html": "<app>", f"{DIST}/assets/app.js": f"built({source!r})", f"{DIST}/assets/app.css": "css", f"{DIST}/assets/font-{name}.woff2": name}
+
+
+LINES = "".join(f"line {n}\n" for n in range(9))
+
+
+@pytest.fixture
+def both(world):
+    """main and prod-beta each changed ui/ in another place, and each has its own build of it."""
+    world.commit("main", interface(LINES))
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.beta = world.commit("prod-beta", interface(LINES.replace("line 1", "BETA"), "beta"))
+    git(world.dev, "rm", "-q", f"{DIST}/assets/font-1.woff2"), git(world.dev, "commit", "-qm", "old font"), git(world.dev, "push", "-q", "origin", "prod-beta")
+    world.commit("main", interface(LINES.replace("line 7", "MAIN"), "main"))
+    git(world.dev, "rm", "-q", f"{DIST}/assets/font-1.woff2"), git(world.dev, "commit", "-qm", "old font"), git(world.dev, "push", "-q", "origin", "main")
+    return world
+
+
+def build(world, tmp_path, **changed):
+    """The job without rights: takes the merged ui/ and builds it."""
+    said = world.run("interface", str(tmp_path / "merged"))
+    source = (tmp_path / "merged" / "ui" / "src" / "app.tsx").read_text()
+    for name, text in {**made_from(source, "both"), **changed}.items():
+        file = tmp_path / "built" / name.removeprefix(DIST + "/")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+    return source, (str(tmp_path / "built"), said["ui"])
+
+
+def files(world, branch):
+    return git(world.hub, "ls-tree", "-r", "--name-only", branch, f"{DIST}/").splitlines()
+
+
+def test_an_interface_that_both_changed_is_built_again_and_not_merged(both, tmp_path):
+    main, beta, refs = both.head("main"), both.head("prod-beta"), git(both.hub, "for-each-ref")
+    assert both.run() == {"build": "true"}
+    assert git(both.hub, "for-each-ref") == refs and both.pulls == both.issues == both.dispatched == [], "it waits for the build"
+    source, built = build(both, tmp_path)
+    assert source == LINES.replace("line 1", "BETA").replace("line 7", "MAIN") and git(both.hub, "for-each-ref") == refs
+    assert both.run(built=built) == {"pull": "1"}
+    assert both.show(SYNC, f"{DIST}/assets/app.js") == f"built({source!r})" and both.show(SYNC, "ui/src/app.tsx") == source.strip()
+    assert files(both, SYNC) == [f"{DIST}/assets/app.css", f"{DIST}/assets/app.js", f"{DIST}/assets/font-both.woff2", f"{DIST}/index.html"], "no leftovers of either build"
+    assert both.has(SYNC, main) and both.has(SYNC, beta) and len(git(both.hub, "rev-list", "--parents", "-n1", SYNC).split()) == 3, "one real merge commit"
+    said = git(both.hub, "log", "-1", "--format=%B", SYNC)
+    assert "built again" in said and "Conflicts" not in said and both.dispatched == [(SYNC, both.head(SYNC))]
+    assert both.run() == {"pull": "1"} and len(both.dispatched) == 1, "and once is enough"
+
+
+def test_two_builds_that_git_can_merge_are_not_trusted_either(world):
+    """Minified lines that merge without a conflict are still not what a build makes."""
+    world.commit("main", {**interface(LINES), f"{DIST}/assets/app.js": LINES})
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {"ui/src/app.tsx": LINES.replace("line 1", "BETA"), f"{DIST}/assets/app.js": LINES.replace("line 1", "BETA")})
+    world.commit("main", {"ui/src/app.tsx": LINES.replace("line 7", "MAIN"), f"{DIST}/assets/app.js": LINES.replace("line 7", "MAIN")})
+    assert world.run() == {"build": "true"} and quiet(world)
+
+
+def test_a_change_on_one_side_needs_no_build(world):
+    world.commit("main", interface(LINES))
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    world.commit("main", interface(LINES.replace("line 7", "MAIN")))
+    assert "build" not in world.run() and world.show(SYNC, f"{DIST}/assets/app.js") == world.show("main", f"{DIST}/assets/app.js")
+
+
+def test_the_side_that_changed_the_source_brings_its_whole_build(world):
+    """prod-beta's build has a line that no source explains. Merged, it would be in neither one's build."""
+    world.commit("main", {**interface(LINES), f"{DIST}/assets/app.js": LINES})
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {f"{DIST}/assets/app.js": LINES.replace("line 1", "STRAY")})
+    world.commit("main", {"ui/src/app.tsx": LINES.replace("line 7", "MAIN"), f"{DIST}/assets/app.js": LINES.replace("line 7", "MAIN")})
+    assert "build" not in world.run() and world.show(SYNC, f"{DIST}/assets/app.js") == world.show("main", f"{DIST}/assets/app.js")
+
+
+def test_later_changes_outside_the_interface_need_no_new_build(both, tmp_path):
+    both.run(built=build(both, tmp_path)[1])
+    before = both.show(SYNC, f"{DIST}/assets/app.js")
+    later = both.commit("main", {"shared.py": "later\n"})
+    assert "build" not in both.run() and both.has(SYNC, later) and both.show(SYNC, f"{DIST}/assets/app.js") == before
+    both.commit("main", interface(LINES.replace("line 7", "MAIN").replace("line 4", "MORE"), "main"))
+    assert both.run() == {"build": "true"}, "but a new one in it does"
+
+
+def test_a_conflict_in_the_source_is_still_for_a_person(both):
+    both.commit("main", interface(LINES.replace("line 1", "MAIN TOO"), "main"))
+    refs = git(both.hub, "for-each-ref")
+    with pytest.raises(both.sync.Stop, match="conflict"):
+        both.run()
+    assert git(both.hub, "for-each-ref") == refs and both.pulls == [] and "`ui/src/app.tsx`" in both.issues[0]["body"]
+
+
+def test_a_build_of_something_else_is_not_used(both, tmp_path):
+    built = build(both, tmp_path)[1]
+    both.commit("main", interface(LINES.replace("line 7", "MAIN").replace("line 4", "MEANWHILE"), "main"))
+    with pytest.raises(both.sync.Stop, match="while it was built"):
+        both.run(built=built)
+    assert quiet(both)
+    world_moved_back = both.commit("main", interface(LINES.replace("line 7", "MAIN"), "main"))
+    both.run(built=built)
+    assert both.has(SYNC, world_moved_back), "the same interface again, so the build fits, whichever commit it is"
+
+
+@pytest.mark.parametrize("bad", ["link", "folder link", "strange name", "hidden", "deeper", "missing", "too large"])
+def test_a_strange_build_is_refused(both, tmp_path, bad):
+    built = build(both, tmp_path)[1]
+    assets = tmp_path / "built" / "assets"
+    if bad == "link":
+        (assets / "app.js").unlink(), (assets / "app.js").symlink_to("/etc/passwd")
+    if bad == "folder link":
+        (tmp_path / "built" / "more").symlink_to(assets)
+    if bad == "strange name":
+        (assets / "a b.js").write_text("x")
+    if bad == "hidden":
+        (tmp_path / "built" / ".gitattributes").write_text("x")
+    if bad == "deeper":
+        (assets / "more").mkdir(), (assets / "more" / "x.js").write_text("x")
+    if bad == "missing":
+        (assets / "app.css").unlink()
+    if bad == "too large":
+        with (assets / "font.woff2").open("wb") as f:
+            f.truncate(20_000_001)
+    with pytest.raises(both.sync.Stop, match="doesn't belong there|not complete, or far too large"):
+        both.run(built=built)
+    assert quiet(both)
+
+
+def test_a_dry_run_and_the_job_without_rights_change_nothing(both, tmp_path, capsys):
+    refs = git(both.hub, "for-each-ref")
+    assert both.run(dry_run=True) == {} and "built again" in capsys.readouterr().out
+    build(both, tmp_path)
+    assert git(both.hub, "for-each-ref") == refs and both.calls == [], "GitHub isn't even asked"
+
+
+def test_a_refused_workflow_is_named(world):
+    """What GitHub says to the built-in token when a merge makes a version of a workflow that no branch has."""
+    world.commit("main", {".github/workflows/tests.yml": "name: tests\n" + LINES})
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {".github/workflows/tests.yml": "name: tests\n" + LINES.replace("line 1", "BETA"), ".github/workflows/extension.yml": "name: extension\n"})
+    world.commit("main", {".github/workflows/tests.yml": "name: tests\n" + LINES.replace("line 7", "MAIN")})
+    hook = world.hub / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho refusing to allow a GitHub App to create or update workflow >&2\nexit 1\n"), hook.chmod(0o755)
+    with pytest.raises(world.sync.Stop, match=r"a version of tests\.yml that neither branch has.*Sync by hand"):
+        world.run()
+
+
 # ---------------------------------------------------------------- the way back is closed
 def guard(world, head, base="main"):
     git(world.dev, "fetch", "-q", "origin")
     world.monkeypatch.chdir(world.dev)
     git(world.dev, "fetch", "-q", "--prune", "origin")
-    return load("keep_beta_out").check(git(world.hub, "rev-parse", base), git(world.hub, "rev-parse", head))
+    return load("keep_beta_out").check(git(world.hub, "rev-parse", base), git(world.hub, "rev-parse", head), ask=world.records)
 
 
 def test_a_stable_feature_goes_forward_and_beta_does_not_come_back(world):
@@ -487,6 +674,257 @@ def test_commercial_branches_that_are_not_merged_yet_count_as_well(world):
     world.commit("fix/from-open", {"x.py": "x\n"}, start="origin/commercial/open")
     world.commit("fix/copy-open", {"unmerged.py": "copied\n"}, start="origin/main")
     assert len(guard(world, "fix/from-open")) == 2 and guard(world, "fix/copy-open")
+
+
+# --- a commercial branch that is built on a pull request into main
+PLUGIN = "".join(f"shared_step_{n} = something_that_main_will_have(step={n})\n" for n in range(5))
+
+
+def take(world, commit, branch="commercial/paid", text="use it"):
+    """That branch merges the commit. A new branch starts from prod-beta."""
+    git(world.dev, "fetch", "-q", "origin")
+    known = git(world.dev, "ls-remote", "--heads", "origin", branch)
+    git(world.dev, "checkout", "-q", "-B", branch, f"origin/{branch if known else 'prod-beta'}"), git(world.dev, "merge", "-q", "--no-ff", "-m", text, commit)
+    git(world.dev, "push", "-q", "origin", branch)
+    return git(world.dev, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def stacked(world):
+    """feat/shared goes to main. commercial/paid starts from prod-beta, merges it, and adds its own work, also to the same file."""
+    world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    world.shared = world.commit("feat/shared", {"plugin.py": PLUGIN}, start="origin/main")
+    world.pull = world.opens("feat/shared")
+    take(world, world.shared)
+    world.commit("commercial/paid", {"paid.py": "paid\n", "plugin.py": PLUGIN + CODE})
+    return world
+
+
+def say(world, text, branch="commercial/paid"):
+    git(world.dev, "fetch", "-q", "origin"), git(world.dev, "checkout", "-q", "-B", branch, f"origin/{branch}")
+    git(world.dev, "commit", "-q", "--allow-empty", "-m", text), git(world.dev, "push", "-q", "origin", branch)
+
+
+def beta(problems):
+    """What is wrong, and why a claim didn't count."""
+    return [p for p in problems if "says it is built on" not in p], " ".join(p for p in problems if "says it is built on" in p)
+
+
+def test_work_that_a_commercial_branch_is_built_on_can_go_to_main(stacked):
+    assert len(guard(stacked, "feat/shared")) == 2, "not without a word"
+    say(stacked, f"Notes\n\nBuilt-on: {stacked.shared}")
+    assert guard(stacked, "feat/shared") == []
+    stacked.commit("feat/shared", {"plugin.py": PLUGIN + "more = 1\n"}, "goes on after the merge")
+    assert guard(stacked, "feat/shared") == []
+
+
+def test_a_newer_commit_of_the_same_pull_request_can_be_taken_later(stacked):
+    newer = stacked.commit("feat/shared", {"later.py": "shared\n"})
+    take(stacked, newer, text=f"Again\n\nBuilt-on: {newer}")
+    assert guard(stacked, "feat/shared") == []
+
+
+def test_what_the_commercial_branch_adds_itself_stays_out(stacked):
+    say(stacked, f"Built-on: {stacked.shared}")
+    assert len(guard(stacked, "commercial/paid")) == 2, "the branch itself"
+    stacked.commit("fix/on-top", {"x.py": "x\n"}, start="origin/commercial/paid")
+    assert guard(stacked, "fix/on-top")
+    stacked.commit("fix/copy", {"paid.py": "copied\n"}, start="origin/main")
+    assert guard(stacked, "fix/copy") == ["file(s) that exist only on the beta branches: paid.py"]
+    stacked.commit("feat/shared", {"plugin.py": PLUGIN + CODE})
+    assert ["Shared-with-beta" in p for p in guard(stacked, "feat/shared")] == [True], "its lines, brought back into the shared file"
+
+
+@pytest.mark.parametrize("where", ["feat/shared", "main", "prod-beta"])
+def test_only_the_commercial_branch_can_say_what_it_is_built_on(stacked, where):
+    say(stacked, f"Built-on: {stacked.shared}", where)
+    assert guard(stacked, "feat/shared"), "the pull request can't excuse itself, and nobody else can do it for the branch"
+
+
+def test_a_word_that_came_with_the_merged_work_is_not_the_branchs_own(stacked):
+    say(stacked, f"Built-on: {stacked.shared}", "feat/shared")
+    take(stacked, stacked.head("feat/shared"))
+    assert len(guard(stacked, "feat/shared")) == 2
+
+
+def test_on_prod_beta_the_word_counts_for_nothing(stacked):
+    """The work goes to main first, then prod-beta gets it from there."""
+    say(stacked, f"Built-on: {stacked.shared}")
+    git(stacked.dev, "push", "-q", "origin", "commercial/paid:prod-beta"), git(stacked.dev, "push", "-q", "origin", "--delete", "commercial/paid")
+    assert len(guard(stacked, "feat/shared")) == 2
+
+
+@pytest.mark.parametrize("text", ["Built-on: {short}", "Built-on: feat/shared", "It is Built-on: {full}", "Built-on: {full} or so", "Built-on: " + "0" * 40, "built-on: {full}"])
+def test_a_half_said_word_counts_for_nothing(stacked, text):
+    say(stacked, text.format(full=stacked.shared, short=stacked.shared[:12]))
+    assert guard(stacked, "feat/shared")
+
+
+# What GitHub's records have to show. Being merged in is no proof: a beta side branch is merged in as well.
+@pytest.mark.parametrize("pull", [None, {"base": {"ref": "prod-beta", "repo": {"id": 1}}}, {"base": {"ref": "commercial/paid", "repo": {"id": 1}}}, {"state": "closed"},
+                                  {"head": {"ref": "feat/shared", "repo": {"id": 2}}}, {"head": {"ref": "feat/shared", "repo": None}}],
+                         ids=["none", "into beta", "into commercial", "closed", "from a fork", "from a deleted fork"])
+def test_without_a_real_pull_request_into_main_the_word_proves_nothing(stacked, pull):
+    stacked.pull.update(pull) if pull else stacked.towards.clear()
+    say(stacked, f"Built-on: {stacked.shared}")
+    problems, why = beta(guard(stacked, "feat/shared"))
+    assert len(problems) == 2 and "no pull request into main has it" in why
+
+
+def test_a_merged_pull_request_is_proof_too(stacked):
+    """Squashed, so main has the work and not the commits, and the branch is gone. Only what is left of them counts as beta work."""
+    say(stacked, f"Built-on: {stacked.shared}")
+    stacked.commit("feat/next", {"next.py": "x\n"}, start=stacked.shared)
+    stacked.pull.update(state="closed", merged_at=stacked.clock(1), last=stacked.shared)
+    git(stacked.dev, "push", "-q", "origin", "--delete", "feat/shared")
+    assert guard(stacked, "feat/next") == []
+
+
+@pytest.mark.parametrize("event", [None, "base_ref_changed", "automatic_base_change_succeeded", "reopened"])
+def test_a_pull_request_that_came_after_the_beta_is_no_origin(stacked, event):
+    """A side branch with an ordinary name, made for the beta. Someone points it at main later, or by accident."""
+    if event:
+        stacked.pull["events"] = [{"event": "labeled", "created_at": stacked.clock(-3)}, {"event": event, "created_at": stacked.clock(1)}]
+    else:
+        stacked.pull["created_at"] = stacked.clock(1)
+    say(stacked, f"Built-on: {stacked.shared}")
+    problems, why = beta(guard(stacked, "feat/shared"))
+    assert len(problems) == 2 and f"a beta branch had {stacked.shared[:12]} before #500" in why
+
+
+def test_in_the_same_second_is_not_before(stacked):
+    """GitHub's log has whole seconds, so nobody can tell which was first."""
+    stacked.pull["created_at"] = next(p["timestamp"] for p in stacked.records("activity")[::-1] if p["ref"] == "refs/heads/commercial/paid")
+    say(stacked, f"Built-on: {stacked.shared}")
+    assert len(beta(guard(stacked, "feat/shared"))[0]) == 2
+
+
+def test_a_beta_branchs_own_pull_request_into_main_is_none(stacked):
+    early = stacked.commit("commercial/early", {"early.py": "beta\n"}, start="origin/main")
+    stacked.opens("commercial/early")
+    take(stacked, early, text=f"Take it\n\nBuilt-on: {early}")
+    problems, why = beta(guard(stacked, "commercial/early"))
+    assert len(problems) == 2 and "no pull request into main has it" in why
+
+
+@pytest.mark.parametrize("home", ["commercial/early", "hold/early", "prod-beta"])
+def test_work_that_was_beta_first_cannot_get_a_clean_name(stacked, home):
+    """Pushed under a beta name once. The branch is gone since, the same commit has an ordinary name and a pull request, and the dates in
+    a commit say what its author wants."""
+    git(stacked.dev, "checkout", "-q", "--detach", "origin/main"), (stacked.dev / "secret.py").write_text("beta\n"), git(stacked.dev, "add", "-A")
+    git(stacked.dev, "-c", "user.name=T", "commit", "-qm", "early", "--date=2020-01-01T00:00:00Z")
+    early, before = git(stacked.dev, "rev-parse", "HEAD"), stacked.head("prod-beta")
+    git(stacked.dev, "push", "-q", "-f", "origin", f"{early}:refs/heads/{home}")
+    git(stacked.dev, "push", "-q", "-f", "origin", f"{before if home == 'prod-beta' else ''}:refs/heads/{home}")
+    git(stacked.dev, "push", "-q", "origin", f"{early}:refs/heads/feat/clean"), stacked.opens("feat/clean")
+    take(stacked, early, text=f"Take it\n\nBuilt-on: {early}")
+    problems, why = beta(guard(stacked, "feat/clean"))
+    assert len(problems) == 2 and "a beta branch had" in why
+
+
+def test_beta_work_inside_the_named_commit_is_found(stacked):
+    """The pull request is real and was there first, but it had merged another beta branch by mistake."""
+    other = stacked.commit("commercial/other", {"other.py": "beta\n"}, start="origin/main")
+    leak = take(stacked, other, "feat/shared")
+    git(stacked.dev, "push", "-q", "origin", "--delete", "commercial/other")
+    take(stacked, leak, text=f"Take it\n\nBuilt-on: {leak}")
+    problems, why = beta(guard(stacked, "feat/shared"))
+    assert problems and f"a beta branch had {other[:12]}" in why
+
+
+def test_commits_made_on_the_commercial_branch_cannot_be_named(world):
+    """Also not on one that started from main, where nothing of prod-beta gives it away."""
+    own = world.commit("commercial/early", {"paid.py": "paid\n"}, start="origin/main")
+    world.commit("fix/leak", {"x.py": "x\n"}, start=own), world.opens("fix/leak")
+    say(world, f"Built-on: {own}", "commercial/early")
+    problems, why = beta(guard(world, "fix/leak"))
+    assert len(problems) == 2 and "not merged into this branch" in why
+
+
+def test_beta_work_that_was_merged_in_cannot_be_excused(stacked):
+    """Named on one branch, but another beta branch has it too, so it is that one's."""
+    other = stacked.commit("commercial/other", {"other.py": "beta\n"}, start="origin/main")
+    take(stacked, other, text=f"Take it\n\nBuilt-on: {other}")
+    stacked.commit("fix/leak", {"x.py": "x\n"}, start=other), stacked.opens("fix/leak")
+    assert len(beta(guard(stacked, "fix/leak"))[0]) == 2
+    git(stacked.dev, "push", "-q", "origin", "--delete", "commercial/other")
+    assert len(beta(guard(stacked, "fix/leak"))[0]) == 2, "the branch is gone, and what GitHub logged is not"
+    git(stacked.dev, "push", "-q", "origin", f"{other}:prod-beta", "--force")
+    assert len(beta(guard(stacked, "fix/leak"))[0]) == 2, "nor if it is on prod-beta by then"
+
+
+def test_every_commercial_branch_speaks_for_itself(stacked):
+    """commercial/more is built on commercial/paid."""
+    say(stacked, f"Built-on: {stacked.shared}")
+    paid = stacked.head("commercial/paid")
+    take(stacked, paid, "commercial/more")
+    assert len(guard(stacked, "feat/shared")) == 2, "it has the work too, and says nothing"
+    say(stacked, f"Built-on: {stacked.shared}", "commercial/more")
+    assert guard(stacked, "feat/shared") == []
+    say(stacked, f"Built-on: {paid}", "commercial/more")
+    stacked.commit("fix/leak", {"x.py": "x\n"}, start=paid), stacked.opens("fix/leak")
+    problems, why = beta(guard(stacked, "fix/leak"))
+    assert len(problems) == 2 and paid[:12] in why, "what the other commercial branch made is not main's"
+
+
+def test_a_copy_is_not_excused_because_the_pull_request_was_merged_back(stacked):
+    """Written on the commercial branch, copied into the pull request as a new commit, and that merged and named: a real origin, for a copy."""
+    copy = stacked.commit("feat/shared", {"paid.py": "paid\n", "plugin.py": PLUGIN + CODE})
+    take(stacked, copy, text=f"Again\n\nBuilt-on: {copy}")
+    assert guard(stacked, "feat/shared") == ["file(s) that exist only on the beta branches: paid.py"]
+    git(stacked.dev, "checkout", "-q", "-B", "feat/shared", "origin/feat/shared"), git(stacked.dev, "rm", "-q", "paid.py"), git(stacked.dev, "commit", "-qm", "only the lines")
+    git(stacked.dev, "push", "-q", "origin", "feat/shared")
+    take(stacked, stacked.head("feat/shared"), text=f"Again\n\nBuilt-on: {stacked.head('feat/shared')}")
+    assert ["lines first written on the beta branches" in p for p in guard(stacked, "feat/shared")] == [True]
+
+
+def test_moving_shared_lines_around_doesnt_make_them_beta_work(stacked):
+    stacked.commit("commercial/paid", {"plugin.py": CODE, "moved.py": PLUGIN}, "another file for it")
+    say(stacked, f"Built-on: {stacked.shared}")
+    assert guard(stacked, "feat/shared") == []
+
+
+@pytest.mark.parametrize("ask, word", [
+    (lambda w, path: (_ for _ in ()).throw(subprocess.CalledProcessError(1, "gh")), "CalledProcessError"),
+    (lambda w, path: (_ for _ in ()).throw(subprocess.TimeoutExpired("gh", 120)), "TimeoutExpired"),
+    (lambda w, path: (_ for _ in ()).throw(FileNotFoundError("gh")), "FileNotFoundError"),
+    (lambda w, path: [{"message": "something new"}], "KeyError"),
+    (lambda w, path: [], "doesn't go back to the start"),
+    (lambda w, path: w.records(path)[:-1] if path.startswith("activity") else w.records(path), "doesn't go back to the start"),
+    (lambda w, path: [e for e in w.records(path) if not str(e.get("ref")).startswith("refs/heads/commercial/")], "a beta branch had"),
+    (lambda w, path: [e for e in w.records(path) if e.get("ref") != "refs/heads/feat/shared"], "a beta branch had"),
+], ids=["error", "no answer", "no gh", "another shape", "empty", "cut off", "beta push not logged yet", "own push not logged yet"])
+def test_when_github_cannot_tell_nothing_is_excused(stacked, monkeypatch, ask, word):
+    say(stacked, f"Built-on: {stacked.shared}")
+    assert guard(stacked, "feat/shared") == []
+    monkeypatch.setattr(stacked, "records", lambda path, w=stacked, real=stacked.records: ask(type("W", (), {"records": staticmethod(real)}), path))
+    problems, why = beta(guard(stacked, "feat/shared"))
+    assert len(problems) == 2 and word in why
+    stacked.commit("feat/other", {"other.py": "x\n"}, start="origin/main")
+    assert guard(stacked, "feat/other") == [], "and nobody else has to wait for it"
+
+
+def test_a_beta_commit_that_is_gone_leaves_the_question_open(stacked, tmp_path):
+    """Rewritten since, so nobody can look what it had. A fresh copy, because the maintainer's still has it."""
+    lost = stacked.commit("commercial/redone", {"lost.py": "beta\n"}, start="origin/prod-beta")
+    git(stacked.dev, "push", "-q", "origin", "--delete", "commercial/redone")
+    newer = stacked.commit("feat/shared", {"later.py": "shared\n"})
+    take(stacked, newer, text=f"Again\n\nBuilt-on: {newer}")
+    assert guard(stacked, "feat/shared") == []
+    git(stacked.hub, "config", "uploadpack.allowAnySHA1InWant", "true")
+    for cleaned in (False, True):  # at first GitHub still gives it on request
+        stacked.monkeypatch.chdir(tmp_path), shutil.rmtree(tmp_path / "fresh", ignore_errors=True)
+        subprocess.run(["git", "clone", "-q", f"file://{stacked.hub}", str(tmp_path / "fresh")], check=True, capture_output=True)
+        stacked.monkeypatch.chdir(tmp_path / "fresh")
+        problems, why = beta(load("keep_beta_out").check(stacked.head("main"), stacked.head("feat/shared"), ask=stacked.records))
+        assert len(problems) == (2 if cleaned else 0) and ("commercial/redone once had " + lost[:12] + ", which is gone" in why) is cleaned
+        git(stacked.hub, "gc", "-q", "--prune=now")
+
+
+def test_the_guard_asks_github_with_a_key_that_can_only_read():
+    job = re.search(r"^  beta-stays-out:\n(?:    .*\n|\n)+", workflow("tests.yml"), re.M)[0]
+    assert re.search(r"^    permissions:.*\n((?:      .*\n)+)", job, re.M)[1].split() == ["contents:", "read", "pull-requests:", "read"]
+    assert "GH_TOKEN: ${{ github.token }}" in job and "persist-credentials: false" in job
 
 
 def test_a_few_equal_lines_are_a_coincidence(world):
@@ -627,6 +1065,36 @@ def test_a_conflict_is_not_a_pass(world, judge):
     assert judge(number) == ("failure", "It conflicts with its target")
 
 
+@pytest.mark.parametrize("ends, says", [("success", "success"), ("failure", "failure"), (None, "pending")])
+def test_a_sync_is_judged_when_its_tests_are_done(world, judge, ends, says):
+    world.commit("main", {"shared.py": "2\n"})
+    assert world.run() == {"pull": "1"}
+    gate, clock, asked = load("trusted_gate"), iter(range(0, 100_000, 30)), []
+    world.monkeypatch.setattr(gate.proof, "gh", world.gh)
+    world.monkeypatch.setattr(gate.time, "monotonic", lambda: next(clock))
+
+    def later(seconds):
+        asked.append(seconds)
+        if len(asked) == 5 and ends:
+            world.runs[-1].update({"status": "completed", "conclusion": ends})
+    world.monkeypatch.setattr(gate.time, "sleep", later)
+    gate.wait("1", 40)
+    assert len(asked) == (5 if ends else 79), "not longer than it takes, and not forever"
+    assert world.statuses == {}, "waiting decides nothing"
+    assert judge(1)[0] == says
+
+
+def test_with_the_sync_app_nothing_has_to_wait(world):
+    world.monkeypatch.setenv("SYNC_APP", "true")
+    world.commit("main", {"shared.py": "2\n"})
+    clock = iter(range(0, 100_000, 30))
+    world.monkeypatch.setattr(world.sync.time, "monotonic", lambda: next(clock))
+    with pytest.raises(world.sync.Stop):
+        world.run()
+    world.ran(world.head(SYNC), "pull_request", SYNC, "#1 into prod-beta: Sync", conclusion=None)
+    assert "pull" not in world.run(), "trusted-gate.yml hears of those tests by itself"
+
+
 def test_the_verdict_says_no_to_everything_but_a_clean_pass():
     verdict = load("trusted_gate").verdict
     green = ("success", "url")
@@ -687,6 +1155,15 @@ def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
     assert "\n  group: tests-${{ github.event_name }}-${{ inputs.full }}-" in workflow("tests.yml")
 
 
+def test_the_workflow_of_the_tests_can_be_the_same_on_both_branches():
+    """prod-beta runs the tests as the normal app. With that line only there, every sync of a changed tests.yml would be a version
+    that no branch has, and GitHub refuses to let the built-in token push one. So main has the line too, word for word."""
+    assert ('\nenv:\n  PATHFINDER_TEST_AS_STABLE: "1"  # prod-beta only: see jobwatcher/channel.py. '
+            "tests/test_beta_identity.py tests the beta.\n\nconcurrency:\n") in workflow("tests.yml")
+    readers = [p.name for p in (ROOT / "jobwatcher").glob("*.py") if "PATHFINDER_TEST_AS_STABLE" in p.read_text(encoding="utf-8")]
+    assert readers in ([], ["channel.py"]), "and on main nothing reads it"
+
+
 def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
     assert "\non:\n  workflow_call:\n  workflow_dispatch:\n" in text and "if: github.ref_name != 'prod-beta'" in text
@@ -702,6 +1179,20 @@ def test_the_judge_runs_from_main_with_few_rights():
     assert "workflow_run:" in text and "\npermissions: {}\n" in text and "ref: main" in text and "contents: read" in text
     assert "github.ref == 'refs/heads/main'" in text, "also when it is started by hand"
     assert "head_sha" not in text and "head_ref" not in text and "secrets." not in text
+
+
+def test_the_interface_is_built_where_nothing_can_be_written():
+    sync = workflow("sync-prod-beta.yml")
+    part = {name: text for name, text in re.findall(r"^  (\w+):\n((?:    .*\n|\n|  #.*\n)+)", sync.split("\njobs:\n")[1], re.M)}
+    assert list(part) == ["sync", "build", "finish", "judge"]
+    rights = {name: re.findall(r"^      ([\w-]+): (read|write)", text.split("permissions:\n")[1].split("steps:")[0], re.M) for name, text in part.items()}
+    assert rights["build"] == [("contents", "read")] and "contents: write" not in part["judge"]
+    assert rights["finish"] == rights["sync"] and [n for n, text in part.items() if "npm" in re.sub("#.*", "", text)] == ["build"]
+    assert "persist-credentials: false" in part["build"] and "secrets." not in part["build"] and "package-manager-cache: false" in part["build"]
+    assert "npm ci --ignore-scripts" in part["build"] and "cache:" not in part["build"].replace("package-manager-cache:", "")
+    for name in ("sync", "finish"):  # the app's token gets no more than the work needs, and can't push a new version of a workflow
+        assert re.findall(r"permission-([\w-]+): (\w+)", part[name]) == [("contents", "write"), ("pull-requests", "write"), ("issues", "write"), ("actions", "read")]
+        assert "      group: sync-prod-beta\n      cancel-in-progress: false" in part[name]
 
 
 def test_the_sync_can_only_go_one_way():

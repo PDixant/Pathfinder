@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PATHFINDER_TEST_AS_STABLE: "1"  # prod-beta only: see jobwatcher/channel.py. tests/test_beta_identity.py tests the beta.
+
 concurrency:
   # By event too: a run started by hand on main must not cancel the one that a release waits for, and a short one not a full one.
   group: tests-${{ github.event_name }}-${{ inputs.full }}-${{ github.event.pull_request.number || github.ref }}
@@ -356,6 +359,9 @@ jobs:
   beta-stays-out:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:  # reading only: a commercial/ branch may say what it is built on, and GitHub's own records have to confirm it
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -367,6 +373,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # main's own copy, once it has one, so a pull request cannot soften the guard it is judged by.
           git show "$BASE:.github/scripts/keep_beta_out.py" > "$RUNNER_TEMP/keep_beta_out.py" || cp .github/scripts/keep_beta_out.py "$RUNNER_TEMP/"

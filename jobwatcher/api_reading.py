@@ -17,6 +17,7 @@ from .openlists import progress as explore_progress
 from .runstate import CLOCKS, clocks
 from .filters import Rules
 from .found import found_on_google
+from .eligibility import annotate
 from .ranking import Ranker, same_job_groups
 from .counts import FAILED_RESULTS, issue_count, match_counts, needs_you_count, new_since, your_matches_count
 from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
@@ -331,6 +332,7 @@ def register(app, ctx):
             sig = found.get(j["key"]) or {}
             fit = j.get("fit") or {}
             out.append({**{k: sig.get(k) for k in ("pay", "work_auth", "workplace", "relocation", "years")},
+                "work_auth": annotate(sig.get("work_auth"), years_rules.eligibility),
                 "years_over": years_rules.too_many_years(sig.get("years")),
                 "title_word": years_rules.title_word(j.get("title", "")),
                 "nominated": j.get("nominated") or "",

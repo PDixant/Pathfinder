@@ -14,13 +14,14 @@ date before merging" is for, and it belongs together with this check.
 Someone who can push to this repository can still set a status by hand; this protects against mistakes and against pull requests
 from outside, not against its own maintainers.
 
-GitHub starts nothing after runs that its built-in token started. For a sync made that way: Actions, trusted gate, Run workflow,
-with the number of the pull request.
+GitHub starts nothing after runs that its built-in token started. For a sync made that way, sync-prod-beta.yml waits for the tests
+and then runs this. By hand: Actions, trusted gate, Run workflow, with the number of the pull request.
 """
 import json
 import os
 import subprocess
 import sys
+import time
 from urllib.parse import quote
 
 import choose_jobs
@@ -87,8 +88,21 @@ def judge(number):
     proof.gh("POST", f"statuses/{head}", {"state": state, "context": context(target), "description": why[:140], "target_url": page})
 
 
+def wait(number, minutes):
+    """Until the tests of the pull request's newest commit have ended, as far as judge() would look at them, or the time is over.
+    It decides nothing: judge() asks everything again."""
+    pull, end = proof.gh("GET", f"pulls/{int(number)}"), time.monotonic() + minutes * 60
+    while time.monotonic() < end:
+        # Only whether they ended, so no jobs to compare. "exact" counts the run that the sync started by hand.
+        if proof.tested(proof.gh, pull["head"]["sha"], set(), pull["base"]["ref"], number, exact=True)[0] != "pending":
+            break
+        time.sleep(30)
+
+
 def main():
     if os.environ.get("PULL"):
+        if os.environ.get("WAIT"):
+            wait(os.environ["PULL"], int(os.environ["WAIT"]))
         return judge(os.environ["PULL"])
     run = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))["workflow_run"]
     branch = quote(f"{run['head_repository']['owner']['login']}:{run['head_branch']}", safe=":")
