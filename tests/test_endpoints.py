@@ -2,6 +2,7 @@
 import contextlib
 import datetime as dt
 import gzip
+import importlib.util
 import json
 import os
 import socket
@@ -349,6 +350,56 @@ def test_a_long_wait_the_site_asked_for_is_not_waited_out(site):
     assert site.asked == []
 
 
+def _report_module():
+    path = Path(__file__).resolve().parent.parent / "install/validation/careers_report.py"
+    spec = importlib.util.spec_from_file_location("careers_report", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("seen, expected", [
+    ({"robots": True, "page_status": 200}, "robots_says_no"),
+    ({"page_status": 403}, "refused"),
+    ({"page_status": 429}, "asked_to_slow_down"),
+    ({"page_status": 404}, "page_missing"),
+    ({"page_status": 503}, "server_error"),
+    ({"page_error": "dns"}, "name_not_found"),
+    ({"page_error": "ConnectTimeout"}, "no_answer"),
+    ({"error": "KeyError"}, "reader_failed"),
+    ({"error": "BlockedAddress"}, "stopped_here"),
+    ({"outcome": "empty_verified", "says_none": True}, "no_openings_confirmed"),
+    ({"page_status": 200, "boards": ["lever"]}, "board_not_read"),
+    ({"page_status": 200, "system": "ADP", "system_has_reader": True, "system_in": "page"}, "system_not_read"),
+    ({"page_status": 200, "system": "Avature", "system_in": "page"}, "system_without_reader"),
+    ({"page_status": 200, "sent_to": "home", "says_none": True}, "sent_to_home_page"),
+    ({"page_status": 200, "sent_to": "elsewhere"}, "moved_to_another_site"),
+    ({"page_status": 200, "job_data_in_page": True, "scripts_read": 3}, "in_page_not_understood"),
+    ({"page_status": 200, "jobs_elsewhere": ["hr.example"]}, "jobs_on_another_site"),
+    ({"page_status": 200, "says_none": True, "scripts_read": 3}, "page_says_no_openings"),
+    ({"page_status": 200, "scripts_read": 2, "lists_not_understood": 1}, "list_not_understood"),
+    ({"page_status": 200, "scripts_read": 2, "list_refusals": {"answered 401": 1}}, "list_refused"),
+    ({"page_status": 200, "scripts_read": 2, "list_hosts": ["api.example"]}, "list_on_another_site"),
+    ({"page_status": 200, "scripts_read": 2, "addresses_left_alone": 1}, "list_against_the_rules"),
+    ({"page_status": 200, "scripts_elsewhere": 4}, "scripts_on_another_site"),
+    ({"page_status": 200, "scripts_elsewhere": 4, "scripts_read": 1}, "no_list_address"),
+    ({"page_status": 200, "script_refusals": {"no answer": 2}}, "scripts_not_read"),
+    ({"page_status": 200}, "unknown"),
+])
+def test_the_report_says_why_a_site_gave_no_jobs(seen, expected):
+    module = _report_module()
+    why, sure = module.explain({"outcome": "unsupported", **seen})
+    assert why == expected and why in module.REASONS and sure in ("seen", "likely")
+
+
+def test_only_a_plain_sentence_counts_as_no_openings():
+    said = _report_module().NONE_OPEN
+    for yes in ("There are no open positions at this time.", "We are not currently hiring", "No current openings", "We do not have any vacancies at the moment"):
+        assert said.search(yes), yes
+    for no in ("No experience needed", "See our open positions", "There is no better job", "We have no dress code, and many open roles"):
+        assert not said.search(no), no
+
+
 def test_the_report_script_measures_before_and_after_on_a_local_site(tmp_path):
     """install/validation/careers_report.py, run as a person would, against two small sites on this computer."""
     root, home, temp = Path(__file__).resolve().parent.parent, tmp_path / "me", tmp_path / "temp"
@@ -370,25 +421,48 @@ def test_the_report_script_measures_before_and_after_on_a_local_site(tmp_path):
     try:
         a.pages.update({"/careers": SHELL, "/static/app.js": 'fetch("/api/jobs")', "/api/jobs": {"jobs": rows(1, 3)}})
         b.pages["/careers"] = '<title>Careers at B</title><a href="/careers/jobs/1001-software-engineer">Software Engineer</a>'
+        b.pages["/none/careers"] = "<title>N</title><p>Sentinel text. There are no open positions at this time.</p>"
+        b.pages["/js/careers"] = '<div id="root"></div><script src="/static/other.js"></script><script src="https://cdn.example/x.js"></script>'
+        b.pages["/static/other.js"] = 'fetch("https://api.jobs.example/v1/jobs?token=sentinel-token")'
         listed = tmp_path / "list.csv"
         listed.write_text("company,board,slug,careers_url,enabled,status\n"
                           f"A,website,,{a.url}/careers?ref=secret,yes,ok\nB,website,,{b.url}/careers,yes,ok\n"
+                          f"None,website,,{b.url}/none/careers,yes,ok\nJS,website,,{b.url}/js/careers,yes,ok\nGone,website,,{b.url}/gone,yes,not_found\n"
+                          f"Off,website,,{b.url}/off,no,ok\n"
                           f"C,auto,,{b.url}/careers?ref=secret,yes,not_found\nD,auto,,{b.url}/{key}/gone,yes,not_found\nE,auto,,,yes,not_found\n", encoding="utf-8")
         before = listed.read_bytes()
         done, text, report = run("report.txt")
         assert done.returncode == 0, done.stderr
-        totals = report["totals"]
-        assert (totals["read"], totals["companies_with_jobs_today"], totals["companies_recovered"], totals["jobs_recovered"]) == (2, 1, 1, 3)
-        assert totals["not_found_links_checked"] == 2 and totals["not_found_links_that_answered"] == 1
+        totals, by = report["totals"], {e["company"]: e for e in report["careers_websites"]}
+        assert totals["eligible_careers_websites"] == totals["finished"] == 5 and totals["stopped_by"].startswith("nothing")
+        # what is found without the option is never counted as a gain, and a gain is checked with a read that has it off
+        assert totals["without_the_option"]["companies_with_jobs"] == 1 and by["B"]["found"] == "only a few links, not confirmed" and "gained" not in by["B"]
+        gain = totals["with_the_option"]
+        assert (gain["companies_gained"], gain["jobs_gained"], gain["gains_that_the_plain_read_found_too"]) == (1, 3, 0)
+        assert by["A"]["gained_by"] == "job list search: the site's own list" and by["A"]["without_the_option"]["jobs"] == by["A"]["jobs"] == 0
+        assert gain["companies_it_was_tried_for"] == 3 and gain["extra_requests"] >= 3 and by["A"]["extra_requests"] >= 2
+        assert (by["None"]["why"], by["JS"]["why"], by["Gone"]["why"]) == ("page_says_no_openings", "list_on_another_site", "page_missing")
+        assert by["JS"]["seen"]["list_hosts"] == ["api.jobs.example"] and by["JS"]["seen"]["scripts_elsewhere"] == 1
+        assert totals["no_jobs"]["companies"] == 3 and totals["no_jobs"]["could_not_be_read"] == 1 and totals["no_jobs"]["unresolved"] == 2
+        assert [e["company"] for e in report["marked_not_found"]] == ["C", "D"] and totals["marked_not_found"]["answered"] == 1
         assert report["marked_not_found"][0]["title"] == "Careers at B" and "secret" not in text and key not in text and "(left out)" in text
-        assert report["marked_not_found_without_any_link"] == ["E"] and totals["not_reached"] == totals["interrupted"] == []
+        assert totals["marked_not_found"]["without_any_link"] == ["E"] and totals["not_reached"] == totals["interrupted"] == []
         assert not any("Authorization" in h or "Cookie" in h for h in a.headers + b.headers)  # the login in .netrc is never used
-        assert listed.read_bytes() == before
+        assert listed.read_bytes() == before and not list(tmp_path.glob("*.part"))
         # the same name again is never written over, and a run that ends early still says what it did
         assert run("report.txt")[0].returncode == 2 and (tmp_path / "report.txt").read_text(encoding="utf-8") == text
-        done, text, report = run("short.txt", "--max-requests", "2")
+        done, text, report = run("short.txt", "--max-requests", "8")
         assert done.returncode == 3 and report["totals"]["stopped_by"] == "the request limit"
-        assert len(report["totals"]["interrupted"]) == 1 and len(report["totals"]["not_reached"]) <= 1
+        first = [e["company"] for e in report["careers_websites"] if e["finished"]]
+        assert first and len(report["totals"]["interrupted"]) <= 1 and len(first) + len(report["totals"]["interrupted"]) + len(report["totals"]["not_reached"]) == 5
+        # the rest can be read later, without asking the finished ones again
+        a.asked.clear()
+        b.asked.clear()
+        done, text, report = run("rest.txt", "--continue-from", str(tmp_path / "short.txt"))
+        assert done.returncode == 0 and report["totals"]["finished"] == 5 and sorted(e["company"] for e in report["careers_websites"]) == sorted(by)
+        assert [e["company"] for e in report["careers_websites"] if e.get("from_earlier_run")] == first
+        listed.write_text(listed.read_text(encoding="utf-8") + "F,auto,,,yes,ok\n", encoding="utf-8")
+        assert run("mixed.txt", "--continue-from", str(tmp_path / "short.txt"))[0].returncode == 2  # another list: never mixed
         for wrong in (("--sample", "0"), ("--interval", "0"), ("--max-requests", "99999")):
             assert run("never.txt", *wrong)[0].returncode == 2
     finally:
