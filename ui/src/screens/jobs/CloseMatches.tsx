@@ -6,6 +6,7 @@ import { toast } from "../../live";
 import { day, n } from "../../format";
 import { loadPrefs, savePrefs } from "../../queries";
 import { TableSkeleton } from "../../components/Table";
+import { outOf100 } from "../../components/Fit";
 import { tidy } from "./text";
 import { turnOffCompany } from "./JobDetails";
 
@@ -181,7 +182,7 @@ function CandidateDetails({ job, busy, decide }: {
           <div><dt>Source</dt><dd>{job.provider}</dd></div>
           <div><dt>First seen</dt><dd>{day(job.first_seen)}</dd></div>
           {job.confidence && <div><dt>Confidence</dt><dd>{job.confidence}</dd></div>}
-          {job.score != null && <div><dt>Match score</dt><dd>{job.score}</dd></div>}
+          {job.score != null && <div><dt>Match score</dt><dd>{outOf100(job.score)} out of 100</dd></div>}
         </dl>
       </section>
       <section className="sheet-section">
