@@ -7,7 +7,8 @@ import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, 
 import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell } from "../../components/Recruiter";
-import { FitBadge, flagText, Flags, MatchCell, WORKPLACES } from "../../components/Fit";
+import { FitBadge, flagText, Flags, MatchCell, matchScore, WORKPLACES } from "../../components/Fit";
+import { cleanRange, inRange, rangeLabel, ScoreRange } from "./ScoreRange";
 import { toast, useLatestRun } from "../../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
@@ -40,12 +41,14 @@ const ORDER_NOTES: Record<"match" | "found" | "fit" | "next", string> = {
 export type Filters = {
   text: string; regions: string[]; level: string; status: string; outreach: string; fit: string; workplace: string;
   only: string; closed: boolean; found: string; repeats: boolean; company: string; score: string; opened: boolean;
+  /** Match score out of 100, both ends included. null: no limit. Both apply together with `score` (its word). */
+  scoreMin: number | null; scoreMax: number | null;
   /** When the employer posted it (not when Pathfinder found it): a run weeks apart can still find old postings. */
   posted: string;
 };
 export const NO_FILTERS: Filters = {
   text: "", regions: [], level: "", status: "", outreach: "", fit: "", workplace: "", only: "", closed: false, found: "",
-  repeats: false, company: "", score: "", opened: false, posted: "",
+  repeats: false, company: "", score: "", scoreMin: null, scoreMax: null, opened: false, posted: "",
 };
 
 function matchQuality(score: number | null | undefined) {
@@ -224,6 +227,8 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   if (filters.level !== defaults.level) add("level", `Level: ${filters.level}`, { level: defaults.level });
   if (filters.company !== defaults.company) add("company", `Company: ${filters.company}`, { company: defaults.company });
   if (filters.score !== defaults.score) add("score", `Match score: ${filters.score}`, { score: defaults.score });
+  const range = rangeLabel(filters.scoreMin, filters.scoreMax);
+  if (range) add("range", range, { scoreMin: null, scoreMax: null });
   if (filters.opened !== defaults.opened) add("opened", "Opened from Pathfinder", { opened: defaults.opened });
   if (filters.workplace !== defaults.workplace) {
     add("where", `Where: ${WORKPLACES[filters.workplace] ?? filters.workplace}`, { workplace: defaults.workplace });
@@ -256,7 +261,7 @@ export function Matches({ applied, view = "review", since }: {
     if (fromHash) return fromHash;
     const saved = loadPrefs(preferences, applied ? defaults : { ...loadPrefs("jobFilters", defaults), found: "recent",
       status: "", outreach: "", only: "" });
-    return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : { ...defaults, ...saved };
+    return foundParam && foundParam in FOUND_CHOICES ? { ...defaults, found: foundParam } : { ...defaults, ...saved, ...cleanRange(saved) };
   });
   const [selected, setSelected] = useState<string | null>(picked);
   useEffect(() => { if (picked) setSelected(picked); }, [picked]);
@@ -309,6 +314,7 @@ export function Matches({ applied, view = "review", since }: {
       if (filters.level && (j.level || "Unlabelled") !== filters.level) return hide("filters");
       if (filters.company && j.company !== filters.company) return hide("filters");
       if (filters.score && matchQuality(j.rank?.score) !== filters.score) return hide("filters");
+      if (!inRange(matchScore(j), filters.scoreMin, filters.scoreMax)) return hide("filters");
       if (filters.opened && !j.opened) return hide("filters");
       if (filters.posted && !postedWithin(j.posted, filters.posted)) return hide("filters");
       if (filters.status && j.status !== filters.status) return hide("status");
@@ -696,6 +702,7 @@ function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
               {Object.entries(FIT_CHOICES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </label>
+          <ScoreRange min={filters.scoreMin} max={filters.scoreMax} onChange={(scoreMin, scoreMax) => set({ scoreMin, scoreMax })} />
           <label className="field-stack">Status
             <select aria-label="Status" value={filters.status} onChange={(e) => set({ status: e.target.value })}>
               <option value="">Any</option>
@@ -868,7 +875,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       ),
     },
     {
-      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 88, sortDescFirst: true,
+      id: "match", header: "Match", accessorFn: (j) => j.rank?.score ?? -99, size: 89, sortDescFirst: true,
       cell: (c) => <MatchCell job={c.row.original} />,
     },
     ...(withFit ? [{

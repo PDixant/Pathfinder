@@ -1377,6 +1377,116 @@ def test_ai_consent_question_is_contained_and_never_agrees_by_itself(apps, pages
     assert sent == []
 
 
+_NOTE_ON_TOP = """() => { const t = document.querySelector('.toast'); const r = t.getBoundingClientRect();
+  return [0.1, 0.5, 0.9].every((x) => t.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)))
+    && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"""
+
+
+def _message_dialog(page):
+    """The Message dialog on the first fixture job, with one person added, as #63 was reported."""
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    page.locator(".quick-view").get_by_role("button", name="Message", exact=True).click()
+    dialog = page.get_by_role("dialog", name=re.compile("^Message "))
+    expect(dialog.get_by_text("Pat Lee")).to_be_visible()
+    return dialog
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 800), "light"), ((390, 844), "dark")])
+def test_message_dialog_shows_its_own_failures_and_notes_stay_on_top(apps, pages, size, scheme):
+    """#63: a failure in the Message dialog is shown beside the button, once, and what you typed stays. A note that
+    does appear while a dialog is open sits above it, can be dismissed, and leaves the dialog and its focus alone."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } });""")
+    reason = "No Anthropic key yet. Add one in Settings, Connections."
+    page.route("**/api/outreach/draft", lambda r: r.fulfill(status=400, json={"detail": reason}))
+    page.route("**/api/jobs/recruiter/person", lambda r: r.fulfill(status=400, json={"detail": "That address is not valid."}))
+    app.open(page)
+    dialog = _message_dialog(page)
+
+    # the failure is inside the dialog, under the button, announced once, and the button can be pressed again
+    write = dialog.get_by_role("button", name="Write it myself")
+    write.click()
+    alert = dialog.get_by_role("alert")
+    expect(alert).to_have_text(reason)
+    expect(page.locator(".toast")).to_have_count(0)
+    assert page.get_by_role("alert").count() == 1
+    gap = alert.bounding_box()["y"] - (write.bounding_box()["y"] + write.bounding_box()["height"])
+    assert 0 <= gap < 60, f"the reason is {gap}px from its button"
+    expect(write).to_be_enabled()
+    inside = """() => document.querySelector('.modal.message').contains(document.activeElement)"""
+    for key in ["Tab"] * 12 + ["Shift+Tab"] * 12:
+        page.keyboard.press(key)
+        assert page.evaluate(inside), f"{key} left the Message dialog"
+
+    # a failed add keeps the name you typed, and replaces the first reason instead of adding to it
+    dialog.get_by_role("button", name="Work out their email from their name").click()
+    dialog.get_by_label("Name", exact=True).fill("Sam Roe")
+    dialog.get_by_label("Email", exact=True).fill("sam@example.invalid")
+    dialog.get_by_role("button", name="Add Sam").click()
+    expect(dialog.get_by_role("alert")).to_have_text("That address is not valid.")
+    expect(dialog.get_by_label("Name", exact=True)).to_have_value("Sam Roe")
+
+    # a note about something else, over the dialog
+    dialog.get_by_role("button", name="Copy Pat Lee's email").click()
+    note = page.locator(".toast").filter(has_text="Copying didn't work")
+    expect(note).to_be_visible()
+    assert page.evaluate(_NOTE_ON_TOP), "the note is behind the dialog"
+    note.get_by_role("button", name="Dismiss").click()
+    expect(note).to_be_hidden()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Tab")
+    assert page.evaluate(inside)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator(".quick-view")).to_be_visible()  # Escape closed the top layer only
+
+
+def test_notes_stay_above_nested_and_library_dialogs(apps, pages):
+    """#63: the same for a question on top of the Message dialog, and for the ui/ dialogs, which open in a portal of their own."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, (1340, 880))
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } });""")
+    page.route("**/api/jobs/recruiter?*", lambda r: r.fulfill(json={**r.fetch().json(), "writer": True}))
+    page.route("**/api/outreach/drafts/*/open", lambda r: r.fulfill(json={"ok": True}))
+    sent = []
+    _ai_asks_first(page, sent)
+    app.open(page)
+    dialog = _message_dialog(page)
+    dialog.get_by_role("button", name="Copy Pat Lee's email").click()
+    note = page.locator(".toast")
+    expect(note).to_be_visible()
+    dialog.get_by_role("button", name="Write with Claude").click()
+    question = page.get_by_role("alertdialog", name=re.compile("Before anything goes to"))
+    expect(question).to_be_visible()
+    assert page.evaluate(_NOTE_ON_TOP), "the note is behind the nested question"
+    note.get_by_role("button", name="Dismiss").click()
+    expect(question).to_be_visible()
+    question.get_by_role("button", name="Not now").click()
+    expect(question).to_be_hidden()
+    expect(dialog).to_be_visible()
+    assert sent == []
+
+    # "Did you send it?" is a ui/ dialog, and "Opened in your mail app" shows at the same moment
+    page.unroute("**/api/**")
+    page.route("**/api/outreach/drafts/*/open", lambda r: r.fulfill(json={"ok": True}))
+    dialog.get_by_role("button", name="Write it myself").click()
+    dialog.get_by_role("button", name="Open in mail app").click()
+    asked = page.get_by_role("dialog", name="Did you send it?")
+    expect(asked).to_be_visible()
+    expect(note).to_contain_text("Opened in your mail app")
+    assert page.evaluate(_NOTE_ON_TOP), "the note is behind the ui/ dialog"
+    note.get_by_role("button", name="Dismiss").click()
+    expect(asked).to_be_visible()
+    asked.get_by_role("button", name="Not yet").click()
+    expect(asked).to_be_hidden()
+    expect(dialog).to_be_visible()
+
+
 def test_reduced_motion_jumps_without_animation(apps, pages):
     """P0-2: with reduced motion, a programmatic jump has no in-between scroll positions; without it, it may glide."""
     app = apps()
@@ -2645,3 +2755,118 @@ def test_jobs_posted_filter(apps, pages):
     expect(rows.filter(has_text=OLDER)).to_have_count(1)
     page.get_by_role("button", name="Remove Posted: Last 7 days").click()
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
+
+
+# points -> what is shown out of 100. 4.4 and 4.5 sit either side of a mark; None has no score at all.
+_SCORES = {"Lowest": (-5, 0), "Fair edge": (1.5, 40), "Almost good": (4.4, 59), "Good edge": (4.5, 60), "Strong edge": (7, 75),
+           "Highest": (14, 100), "No score": (None, None)}
+
+
+def _scored_jobs(page):
+    """The first fixture job, once for each score above."""
+    def handle(route):
+        base = next(j for j in route.fetch().json() if j["key"] == KEY)
+        route.fulfill(json=[
+            {**base, "key": f"fixture:score-{i}", "title": f"Score: {name}", "same_as": None, "copies": 0,
+             "rank": None if points is None else {"score": points, "reasons": [["fixture", points]], "top": "fixture"}}
+            for i, (name, (points, _)) in enumerate(_SCORES.items())])
+    page.route(re.compile(r"/api/jobs$"), handle)
+
+
+@pytest.mark.parametrize("size,scheme", [((1600, 900), "light"), ((390, 844), "dark")])
+def test_jobs_match_range(apps, pages, size, scheme):
+    """#64: the score shown out of 100 is the one the range uses. Both ends count, a job with no score is left out
+    while a limit is set, a range that can't work says so and changes nothing, and the range is remembered."""
+    app = apps()
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    _scored_jobs(page)
+    app.open(page)
+    rows = page.get_by_role("table", name="To review").get_by_role("row")
+
+    def shows(*names):
+        expect(rows.filter(has_text="Score: ")).to_have_count(len(names))
+        for name in names:
+            expect(rows.filter(has_text=f"Score: {name}")).to_have_count(1)
+        expect(page.locator(".jobs-count")).to_contain_text(f"Showing {len(names)} of {len(_SCORES)}")
+        gone = len(_SCORES) - len(names)
+        hidden = page.get_by_role("group", name="Hidden jobs")
+        expect(hidden).to_contain_text(f"{gone} by other filters") if gone else expect(hidden).to_have_count(0)
+
+    shows(*_SCORES)
+    for name, (points, shown) in _SCORES.items():
+        cell = rows.filter(has_text=f"Score: {name}").locator(".match-cell")
+        if shown is None:
+            expect(cell).to_have_count(0)
+        else:
+            expect(cell.locator(".num")).to_have_text(str(shown))
+            assert cell.get_attribute("title").startswith(f"{shown} out of 100, ")
+
+    page.get_by_role("button", name=re.compile("^(More filters|Filters)")).click()
+    low, high = page.get_by_label("Lowest match score"), page.get_by_label("Highest match score")
+    low.fill("60")
+    shows("Good edge", "Strong edge", "Highest")
+    low.fill("59")
+    shows("Almost good", "Good edge", "Strong edge", "Highest")
+    high.fill("75")
+    shows("Almost good", "Good edge", "Strong edge")
+    low.fill("")
+    shows("Lowest", "Fair edge", "Almost good", "Good edge", "Strong edge")
+    low.fill("75")
+    shows("Strong edge")  # equal ends are one score
+    for bad, why in (("80", "Lowest is above highest"), ("abc", "whole numbers from 0 to 100"), ("101", "whole numbers"), ("5.5", "whole numbers")):
+        low.fill(bad[:3])
+        expect(page.locator(".score-range [role=status]")).to_contain_text(why)
+        expect(low).to_have_attribute("aria-invalid", "true")
+        shows("Strong edge")
+    low.fill("0")
+    high.fill("")
+    shows(*[name for name, (points, _) in _SCORES.items() if points is not None])  # 0 is a limit: only the unscored job goes
+    high.fill("0")
+    shows("Lowest")
+    high.fill("100")
+    low.fill("100")
+    shows("Highest")
+    assert low.bounding_box()["width"] >= 60 and high.bounding_box()["width"] >= 60
+
+    # remembered after a reload, and its chip takes off the range but not the level
+    page.get_by_label("Level", exact=True).select_option(label="Mid")
+    page.keyboard.press("Escape")
+    page.reload()
+    shows("Highest")
+    page.get_by_role("button", name="Remove Match: 100").click()
+    shows(*_SCORES)
+    expect(page.get_by_role("button", name="Remove Level: Mid")).to_be_visible()
+    page.get_by_role("button", name=re.compile("^(More filters|Filters)")).click()
+    expect(low).to_have_value("")
+
+
+def test_match_range_works_with_analytics_links_and_the_board(apps, pages):
+    """#64: a word from Analytics and a range both apply, clearing one keeps the other, saved entries that make no sense
+    are ignored, and the Board says a match limit is not applied there."""
+    app = apps()
+    page = pages(app, (1600, 900))
+    _scored_jobs(page)
+    app.open(page)
+    rows = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text="Score: ")
+    expect(rows).to_have_count(len(_SCORES))
+    page.evaluate("location.hash = '#/jobs?score=Good&found=any'")
+    expect(rows).to_have_count(1)
+    page.evaluate("location.hash = '#/jobs?score=Strong&found=any'")
+    expect(rows).to_have_count(2)
+    page.get_by_role("button", name="More filters").click()
+    page.get_by_label("Highest match score").fill("80")
+    expect(rows).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Remove Match score: Strong").click()
+    expect(rows).to_have_count(5)
+    expect(page.get_by_role("button", name="Remove Match: 80 or less")).to_be_visible()
+
+    page.evaluate("""() => localStorage.setItem('jw.jobFiltersV2', JSON.stringify({ found: '', scoreMin: 90, scoreMax: '10' }))""")
+    page.goto("about:blank")
+    app.open(page)
+    expect(rows).to_have_count(1)  # the usable limit stays, the text one is dropped
+    page.evaluate("""() => localStorage.setItem('jw.appliedFilters', JSON.stringify({ closed: true, repeats: true, scoreMin: 0 }))""")
+    _nav(page, "Applications").click()
+    _apps_tab(page, "Board").click()
+    expect(page.get_by_text(re.compile(r"\bMatch\b")).first).to_be_visible()

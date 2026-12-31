@@ -1,8 +1,13 @@
-# Every change on main is offered to prod-beta as a pull request. One direction only. It never merges, tags, releases or deploys.
+# Every change on main is offered to prod-beta as a pull request, once main's own tests have passed. One direction only. It never
+# merges, tags, releases or deploys.
 # The work is in .github/scripts/sync_prod_beta.py. How to do it by hand: docs/BRANCHING_AND_RELEASE_STRATEGY.md
 name: sync main into prod-beta
 on:
-  push:
+  # Not on the push itself: each sync starts every test again on the merged result, and several merges in a row would do that for
+  # commits that were already replaced or that fail on main.
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
     branches: [main]
   schedule:
     - cron: "17 9 * * 1"  # Mondays, in case a run was lost
@@ -10,15 +15,20 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: sync-prod-beta
-  cancel-in-progress: false  # a waiting run reads the newest branches when its turn comes
-
 jobs:
   sync:
-    if: github.repository == 'PDixant/Pathfinder' && github.ref == 'refs/heads/main'
+    # The second half only saves runs that would do nothing: main's own passing tests, never a pull request from a branch that is
+    # also called main. main can have moved on by now, so the script asks about its newest commit itself, however this started.
+    if: >-
+      github.repository == 'PDixant/Pathfinder' && github.ref == 'refs/heads/main'
+      && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: sync-prod-beta
+      cancel-in-progress: false  # a waiting run reads the newest branches when its turn comes
     permissions:
       contents: write        # the sync branch
       pull-requests: write   # the pull request
