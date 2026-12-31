@@ -86,6 +86,7 @@ that uninstall removes the program and shortcuts but leaves personal settings un
 - One change per pull request, with a test when it fixes a bug.
 - Plain words in anything a user reads: say what happens, not how it's built.
 - Never commit keys, personal files or your own settings.
+- Start from `main`, unless your change belongs to the larger work on `prod-beta`. [Branches and releases](docs/BRANCHING_AND_RELEASE_STRATEGY.md) explains both.
 
 ## Say what changed
 
