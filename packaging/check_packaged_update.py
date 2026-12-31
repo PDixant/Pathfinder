@@ -270,6 +270,7 @@ def portable(work, site):
         z.extractall(parent)
     folder = parent / "Pathfinder"
     app = App(folder / "Pathfinder.exe", home)
+    publish(work, site)  # the app looks as it opens: after the broken version of the check before, it would rightly refuse this one
     assert app.open()["current"] == OLD
     seed(app)
     say("portable: a changed ZIP is refused and the app carries on")
