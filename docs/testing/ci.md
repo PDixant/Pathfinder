@@ -47,6 +47,12 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 
 A wrong choice can't pass quietly. If Git can't compare the commits, `changes` fails and so does `all-checks`. A job that was needed and got skipped or cancelled fails it too.
 
+## Updates by Dependabot
+
+Dependabot raises versions, but can't build the interface. Its npm pull requests change only `ui/package.json` and the lock file, so `frontend` fails on them. That job then keeps the build it made to compare, and `rebuild-interface.yml` adds it to the pull request as one commit. After that, press **Approve workflows to run** on the pull request: GitHub doesn't start tests by itself for a commit that a workflow made. Look at the change before you merge: a font or an icon can look different and pass every test.
+
+The job that writes runs nothing it was given. It takes only files of a build, only for a branch of Dependabot, and only if nothing but those two files changed. `frontend` builds and compares all of it again.
+
 ## What a pull request tests
 
 Most jobs test the pull request merged with its target, as GitHub prepared it. The real upgrades test the pull request's own commit, because the updater only takes a commit that is on a branch.
