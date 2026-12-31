@@ -84,13 +84,18 @@ class World:
         git(self.dev, "merge", "-q", "--no-ff", "-m", "Merge sync", f"origin/{pull['head']}"), git(self.dev, "push", "-q", "origin", "prod-beta")
         pull["state"] = "closed"
 
-    def run(self, **kw):
+    def run(self, what="sync", *args, **kw):
+        """One job of the workflow, in a fresh copy. Returns what it tells the next jobs."""
         self.monkeypatch.chdir(self.hub)
         shutil.rmtree(self.runner, ignore_errors=True)
         subprocess.run(["git", "clone", "-q", str(self.hub), str(self.runner)], check=True, capture_output=True)
         self.identity(self.runner)
         self.monkeypatch.chdir(self.runner)
-        self.sync.sync(**kw)
+        told = self.runner / ".git" / "told"
+        told.write_text("")
+        self.monkeypatch.setenv("GITHUB_OUTPUT", str(told))
+        getattr(self.sync, what)(*args, **kw)
+        return dict(line.split("=", 1) for line in told.read_text().splitlines())
 
     def ran(self, sha, event="push", branch="main", title="", chosen=jobs.EVERYTHING, conclusion="success", bad=(), workflow="tests.yml", **more):
         """A run of a workflow. `bad` jobs end like the run did, or didn't run at all if the run is green."""
@@ -428,6 +433,161 @@ def test_a_conflict_in_the_built_interface_says_to_rebuild_it(world):
     assert "npm run build" in world.sync.describe("a" * 40, "b" * 40, ["jobwatcher/ui_dist/assets/app.js"])
 
 
+# ---------------------------------------------------------------- the built interface
+DIST = "jobwatcher/ui_dist"
+
+
+def interface(source, name="1"):
+    """ui/ and what a build makes of it, with a file whose name depends on what is in it, like the fonts."""
+    return {"ui/src/app.tsx": source, **made_from(source, name)}
+
+
+def made_from(source, name):
+    return {f"{DIST}/index.html": "<app>", f"{DIST}/assets/app.js": f"built({source!r})", f"{DIST}/assets/app.css": "css", f"{DIST}/assets/font-{name}.woff2": name}
+
+
+LINES = "".join(f"line {n}\n" for n in range(9))
+
+
+@pytest.fixture
+def both(world):
+    """main and prod-beta each changed ui/ in another place, and each has its own build of it."""
+    world.commit("main", interface(LINES))
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.beta = world.commit("prod-beta", interface(LINES.replace("line 1", "BETA"), "beta"))
+    git(world.dev, "rm", "-q", f"{DIST}/assets/font-1.woff2"), git(world.dev, "commit", "-qm", "old font"), git(world.dev, "push", "-q", "origin", "prod-beta")
+    world.commit("main", interface(LINES.replace("line 7", "MAIN"), "main"))
+    git(world.dev, "rm", "-q", f"{DIST}/assets/font-1.woff2"), git(world.dev, "commit", "-qm", "old font"), git(world.dev, "push", "-q", "origin", "main")
+    return world
+
+
+def build(world, tmp_path, **changed):
+    """The job without rights: takes the merged ui/ and builds it."""
+    said = world.run("interface", str(tmp_path / "merged"))
+    source = (tmp_path / "merged" / "ui" / "src" / "app.tsx").read_text()
+    for name, text in {**made_from(source, "both"), **changed}.items():
+        file = tmp_path / "built" / name.removeprefix(DIST + "/")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+    return source, (str(tmp_path / "built"), said["ui"])
+
+
+def files(world, branch):
+    return git(world.hub, "ls-tree", "-r", "--name-only", branch, f"{DIST}/").splitlines()
+
+
+def test_an_interface_that_both_changed_is_built_again_and_not_merged(both, tmp_path):
+    main, beta, refs = both.head("main"), both.head("prod-beta"), git(both.hub, "for-each-ref")
+    assert both.run() == {"build": "true"}
+    assert git(both.hub, "for-each-ref") == refs and both.pulls == both.issues == both.dispatched == [], "it waits for the build"
+    source, built = build(both, tmp_path)
+    assert source == LINES.replace("line 1", "BETA").replace("line 7", "MAIN") and git(both.hub, "for-each-ref") == refs
+    assert both.run(built=built) == {"pull": "1"}
+    assert both.show(SYNC, f"{DIST}/assets/app.js") == f"built({source!r})" and both.show(SYNC, "ui/src/app.tsx") == source.strip()
+    assert files(both, SYNC) == [f"{DIST}/assets/app.css", f"{DIST}/assets/app.js", f"{DIST}/assets/font-both.woff2", f"{DIST}/index.html"], "no leftovers of either build"
+    assert both.has(SYNC, main) and both.has(SYNC, beta) and len(git(both.hub, "rev-list", "--parents", "-n1", SYNC).split()) == 3, "one real merge commit"
+    said = git(both.hub, "log", "-1", "--format=%B", SYNC)
+    assert "built again" in said and "Conflicts" not in said and both.dispatched == [(SYNC, both.head(SYNC))]
+    assert both.run() == {"pull": "1"} and len(both.dispatched) == 1, "and once is enough"
+
+
+def test_two_builds_that_git_can_merge_are_not_trusted_either(world):
+    """Minified lines that merge without a conflict are still not what a build makes."""
+    world.commit("main", {**interface(LINES), f"{DIST}/assets/app.js": LINES})
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {"ui/src/app.tsx": LINES.replace("line 1", "BETA"), f"{DIST}/assets/app.js": LINES.replace("line 1", "BETA")})
+    world.commit("main", {"ui/src/app.tsx": LINES.replace("line 7", "MAIN"), f"{DIST}/assets/app.js": LINES.replace("line 7", "MAIN")})
+    assert world.run() == {"build": "true"} and quiet(world)
+
+
+def test_a_change_on_one_side_needs_no_build(world):
+    world.commit("main", interface(LINES))
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    world.commit("main", interface(LINES.replace("line 7", "MAIN")))
+    assert "build" not in world.run() and world.show(SYNC, f"{DIST}/assets/app.js") == world.show("main", f"{DIST}/assets/app.js")
+
+
+def test_the_side_that_changed_the_source_brings_its_whole_build(world):
+    """prod-beta's build has a line that no source explains. Merged, it would be in neither one's build."""
+    world.commit("main", {**interface(LINES), f"{DIST}/assets/app.js": LINES})
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {f"{DIST}/assets/app.js": LINES.replace("line 1", "STRAY")})
+    world.commit("main", {"ui/src/app.tsx": LINES.replace("line 7", "MAIN"), f"{DIST}/assets/app.js": LINES.replace("line 7", "MAIN")})
+    assert "build" not in world.run() and world.show(SYNC, f"{DIST}/assets/app.js") == world.show("main", f"{DIST}/assets/app.js")
+
+
+def test_later_changes_outside_the_interface_need_no_new_build(both, tmp_path):
+    both.run(built=build(both, tmp_path)[1])
+    before = both.show(SYNC, f"{DIST}/assets/app.js")
+    later = both.commit("main", {"shared.py": "later\n"})
+    assert "build" not in both.run() and both.has(SYNC, later) and both.show(SYNC, f"{DIST}/assets/app.js") == before
+    both.commit("main", interface(LINES.replace("line 7", "MAIN").replace("line 4", "MORE"), "main"))
+    assert both.run() == {"build": "true"}, "but a new one in it does"
+
+
+def test_a_conflict_in_the_source_is_still_for_a_person(both):
+    both.commit("main", interface(LINES.replace("line 1", "MAIN TOO"), "main"))
+    refs = git(both.hub, "for-each-ref")
+    with pytest.raises(both.sync.Stop, match="conflict"):
+        both.run()
+    assert git(both.hub, "for-each-ref") == refs and both.pulls == [] and "`ui/src/app.tsx`" in both.issues[0]["body"]
+
+
+def test_a_build_of_something_else_is_not_used(both, tmp_path):
+    built = build(both, tmp_path)[1]
+    both.commit("main", interface(LINES.replace("line 7", "MAIN").replace("line 4", "MEANWHILE"), "main"))
+    with pytest.raises(both.sync.Stop, match="while it was built"):
+        both.run(built=built)
+    assert quiet(both)
+    world_moved_back = both.commit("main", interface(LINES.replace("line 7", "MAIN"), "main"))
+    both.run(built=built)
+    assert both.has(SYNC, world_moved_back), "the same interface again, so the build fits, whichever commit it is"
+
+
+@pytest.mark.parametrize("bad", ["link", "folder link", "strange name", "hidden", "deeper", "missing", "too large"])
+def test_a_strange_build_is_refused(both, tmp_path, bad):
+    built = build(both, tmp_path)[1]
+    assets = tmp_path / "built" / "assets"
+    if bad == "link":
+        (assets / "app.js").unlink(), (assets / "app.js").symlink_to("/etc/passwd")
+    if bad == "folder link":
+        (tmp_path / "built" / "more").symlink_to(assets)
+    if bad == "strange name":
+        (assets / "a b.js").write_text("x")
+    if bad == "hidden":
+        (tmp_path / "built" / ".gitattributes").write_text("x")
+    if bad == "deeper":
+        (assets / "more").mkdir(), (assets / "more" / "x.js").write_text("x")
+    if bad == "missing":
+        (assets / "app.css").unlink()
+    if bad == "too large":
+        with (assets / "font.woff2").open("wb") as f:
+            f.truncate(20_000_001)
+    with pytest.raises(both.sync.Stop, match="doesn't belong there|not complete, or far too large"):
+        both.run(built=built)
+    assert quiet(both)
+
+
+def test_a_dry_run_and_the_job_without_rights_change_nothing(both, tmp_path, capsys):
+    refs = git(both.hub, "for-each-ref")
+    assert both.run(dry_run=True) == {} and "built again" in capsys.readouterr().out
+    build(both, tmp_path)
+    assert git(both.hub, "for-each-ref") == refs and both.calls == [], "GitHub isn't even asked"
+
+
+def test_a_refused_workflow_is_named(world):
+    """What GitHub says to the built-in token when a merge makes a version of a workflow that no branch has."""
+    world.commit("main", {".github/workflows/tests.yml": "name: tests\n" + LINES})
+    git(world.dev, "push", "-q", "origin", "origin/main:prod-beta")
+    world.commit("prod-beta", {".github/workflows/tests.yml": "name: tests\n" + LINES.replace("line 1", "BETA"), ".github/workflows/extension.yml": "name: extension\n"})
+    world.commit("main", {".github/workflows/tests.yml": "name: tests\n" + LINES.replace("line 7", "MAIN")})
+    hook = world.hub / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho refusing to allow a GitHub App to create or update workflow >&2\nexit 1\n"), hook.chmod(0o755)
+    with pytest.raises(world.sync.Stop, match=r"a version of tests\.yml that neither branch has.*Sync by hand"):
+        world.run()
+
+
 # ---------------------------------------------------------------- the way back is closed
 def guard(world, head, base="main"):
     git(world.dev, "fetch", "-q", "origin")
@@ -627,6 +787,36 @@ def test_a_conflict_is_not_a_pass(world, judge):
     assert judge(number) == ("failure", "It conflicts with its target")
 
 
+@pytest.mark.parametrize("ends, says", [("success", "success"), ("failure", "failure"), (None, "pending")])
+def test_a_sync_is_judged_when_its_tests_are_done(world, judge, ends, says):
+    world.commit("main", {"shared.py": "2\n"})
+    assert world.run() == {"pull": "1"}
+    gate, clock, asked = load("trusted_gate"), iter(range(0, 100_000, 30)), []
+    world.monkeypatch.setattr(gate.proof, "gh", world.gh)
+    world.monkeypatch.setattr(gate.time, "monotonic", lambda: next(clock))
+
+    def later(seconds):
+        asked.append(seconds)
+        if len(asked) == 5 and ends:
+            world.runs[-1].update({"status": "completed", "conclusion": ends})
+    world.monkeypatch.setattr(gate.time, "sleep", later)
+    gate.wait("1", 40)
+    assert len(asked) == (5 if ends else 79), "not longer than it takes, and not forever"
+    assert world.statuses == {}, "waiting decides nothing"
+    assert judge(1)[0] == says
+
+
+def test_with_the_sync_app_nothing_has_to_wait(world):
+    world.monkeypatch.setenv("SYNC_APP", "true")
+    world.commit("main", {"shared.py": "2\n"})
+    clock = iter(range(0, 100_000, 30))
+    world.monkeypatch.setattr(world.sync.time, "monotonic", lambda: next(clock))
+    with pytest.raises(world.sync.Stop):
+        world.run()
+    world.ran(world.head(SYNC), "pull_request", SYNC, "#1 into prod-beta: Sync", conclusion=None)
+    assert "pull" not in world.run(), "trusted-gate.yml hears of those tests by itself"
+
+
 def test_the_verdict_says_no_to_everything_but_a_clean_pass():
     verdict = load("trusted_gate").verdict
     green = ("success", "url")
@@ -687,6 +877,15 @@ def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
     assert "\n  group: tests-${{ github.event_name }}-${{ inputs.full }}-" in workflow("tests.yml")
 
 
+def test_the_workflow_of_the_tests_can_be_the_same_on_both_branches():
+    """prod-beta runs the tests as the normal app. With that line only there, every sync of a changed tests.yml would be a version
+    that no branch has, and GitHub refuses to let the built-in token push one. So main has the line too, word for word."""
+    assert ('\nenv:\n  PATHFINDER_TEST_AS_STABLE: "1"  # prod-beta only: see jobwatcher/channel.py. '
+            "tests/test_beta_identity.py tests the beta.\n\nconcurrency:\n") in workflow("tests.yml")
+    readers = [p.name for p in (ROOT / "jobwatcher").glob("*.py") if "PATHFINDER_TEST_AS_STABLE" in p.read_text(encoding="utf-8")]
+    assert readers in ([], ["channel.py"]), "and on main nothing reads it"
+
+
 def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
     assert "\non:\n  workflow_call:\n  workflow_dispatch:\n" in text and "if: github.ref_name != 'prod-beta'" in text
@@ -702,6 +901,20 @@ def test_the_judge_runs_from_main_with_few_rights():
     assert "workflow_run:" in text and "\npermissions: {}\n" in text and "ref: main" in text and "contents: read" in text
     assert "github.ref == 'refs/heads/main'" in text, "also when it is started by hand"
     assert "head_sha" not in text and "head_ref" not in text and "secrets." not in text
+
+
+def test_the_interface_is_built_where_nothing_can_be_written():
+    sync = workflow("sync-prod-beta.yml")
+    part = {name: text for name, text in re.findall(r"^  (\w+):\n((?:    .*\n|\n|  #.*\n)+)", sync.split("\njobs:\n")[1], re.M)}
+    assert list(part) == ["sync", "build", "finish", "judge"]
+    rights = {name: re.findall(r"^      ([\w-]+): (read|write)", text.split("permissions:\n")[1].split("steps:")[0], re.M) for name, text in part.items()}
+    assert rights["build"] == [("contents", "read")] and "contents: write" not in part["judge"]
+    assert rights["finish"] == rights["sync"] and [n for n, text in part.items() if "npm" in re.sub("#.*", "", text)] == ["build"]
+    assert "persist-credentials: false" in part["build"] and "secrets." not in part["build"] and "package-manager-cache: false" in part["build"]
+    assert "npm ci --ignore-scripts" in part["build"] and "cache:" not in part["build"].replace("package-manager-cache:", "")
+    for name in ("sync", "finish"):  # the app's token gets no more than the work needs, and can't push a new version of a workflow
+        assert re.findall(r"permission-([\w-]+): (\w+)", part[name]) == [("contents", "write"), ("pull-requests", "write"), ("issues", "write"), ("actions", "read")]
+        assert "      group: sync-prod-beta\n      cancel-in-progress: false" in part[name]
 
 
 def test_the_sync_can_only_go_one_way():
