@@ -131,7 +131,10 @@ def register(app, ctx):
         saved_cfg = None
         try:
             if updates.kind() in ("installed", "portable"):
-                raise updates.UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
+                if not updates.packaged.ready():
+                    raise updates.UpdateProblem("Verified Windows update artifacts are unavailable. This copy cannot update in-app.")
+                if not getattr(app.state, "close_for_restart", None):  # opened in a browser: nothing here can close it
+                    raise updates.UpdateProblem("Open Pathfinder in its own window to update it, not in a browser.")
             reviewed = reviewed_update.target(body.get("review_id"))
             then_run = str(body.get("then_run") or "")
 
@@ -162,8 +165,9 @@ def register(app, ctx):
                     log.warning("Couldn't clear the run requested after a failed update.")
             raise HTTPException(400, str(exc)) from None
         close = getattr(app.state, "close_for_restart", None)
+        app.state.finish_update = result.pop("finish", None)  # the packaged app: run once it has closed
         if close:
-            # The installer reopens the app itself once the new version is in; anything else reopens here.
+            # The installer, or the new portable copy, reopens the app itself; anything else reopens here.
             app.state.restart_after_close = not result.get("installer")
             threading.Timer(1.5, close).start()  # after this answer reaches the window
         hub.publish("updated", {"to": result["to"]})
