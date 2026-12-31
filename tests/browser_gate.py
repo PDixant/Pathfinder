@@ -1377,6 +1377,116 @@ def test_ai_consent_question_is_contained_and_never_agrees_by_itself(apps, pages
     assert sent == []
 
 
+_NOTE_ON_TOP = """() => { const t = document.querySelector('.toast'); const r = t.getBoundingClientRect();
+  return [0.1, 0.5, 0.9].every((x) => t.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)))
+    && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"""
+
+
+def _message_dialog(page):
+    """The Message dialog on the first fixture job, with one person added, as #63 was reported."""
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    page.locator(".quick-view").get_by_role("button", name="Message", exact=True).click()
+    dialog = page.get_by_role("dialog", name=re.compile("^Message "))
+    expect(dialog.get_by_text("Pat Lee")).to_be_visible()
+    return dialog
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 800), "light"), ((390, 844), "dark")])
+def test_message_dialog_shows_its_own_failures_and_notes_stay_on_top(apps, pages, size, scheme):
+    """#63: a failure in the Message dialog is shown beside the button, once, and what you typed stays. A note that
+    does appear while a dialog is open sits above it, can be dismissed, and leaves the dialog and its focus alone."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } });""")
+    reason = "No Anthropic key yet. Add one in Settings, Connections."
+    page.route("**/api/outreach/draft", lambda r: r.fulfill(status=400, json={"detail": reason}))
+    page.route("**/api/jobs/recruiter/person", lambda r: r.fulfill(status=400, json={"detail": "That address is not valid."}))
+    app.open(page)
+    dialog = _message_dialog(page)
+
+    # the failure is inside the dialog, under the button, announced once, and the button can be pressed again
+    write = dialog.get_by_role("button", name="Write it myself")
+    write.click()
+    alert = dialog.get_by_role("alert")
+    expect(alert).to_have_text(reason)
+    expect(page.locator(".toast")).to_have_count(0)
+    assert page.get_by_role("alert").count() == 1
+    gap = alert.bounding_box()["y"] - (write.bounding_box()["y"] + write.bounding_box()["height"])
+    assert 0 <= gap < 60, f"the reason is {gap}px from its button"
+    expect(write).to_be_enabled()
+    inside = """() => document.querySelector('.modal.message').contains(document.activeElement)"""
+    for key in ["Tab"] * 12 + ["Shift+Tab"] * 12:
+        page.keyboard.press(key)
+        assert page.evaluate(inside), f"{key} left the Message dialog"
+
+    # a failed add keeps the name you typed, and replaces the first reason instead of adding to it
+    dialog.get_by_role("button", name="Work out their email from their name").click()
+    dialog.get_by_label("Name", exact=True).fill("Sam Roe")
+    dialog.get_by_label("Email", exact=True).fill("sam@example.invalid")
+    dialog.get_by_role("button", name="Add Sam").click()
+    expect(dialog.get_by_role("alert")).to_have_text("That address is not valid.")
+    expect(dialog.get_by_label("Name", exact=True)).to_have_value("Sam Roe")
+
+    # a note about something else, over the dialog
+    dialog.get_by_role("button", name="Copy Pat Lee's email").click()
+    note = page.locator(".toast").filter(has_text="Copying didn't work")
+    expect(note).to_be_visible()
+    assert page.evaluate(_NOTE_ON_TOP), "the note is behind the dialog"
+    note.get_by_role("button", name="Dismiss").click()
+    expect(note).to_be_hidden()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Tab")
+    assert page.evaluate(inside)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator(".quick-view")).to_be_visible()  # Escape closed the top layer only
+
+
+def test_notes_stay_above_nested_and_library_dialogs(apps, pages):
+    """#63: the same for a question on top of the Message dialog, and for the ui/ dialogs, which open in a portal of their own."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, (1340, 880))
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } });""")
+    page.route("**/api/jobs/recruiter?*", lambda r: r.fulfill(json={**r.fetch().json(), "writer": True}))
+    page.route("**/api/outreach/drafts/*/open", lambda r: r.fulfill(json={"ok": True}))
+    sent = []
+    _ai_asks_first(page, sent)
+    app.open(page)
+    dialog = _message_dialog(page)
+    dialog.get_by_role("button", name="Copy Pat Lee's email").click()
+    note = page.locator(".toast")
+    expect(note).to_be_visible()
+    dialog.get_by_role("button", name="Write with Claude").click()
+    question = page.get_by_role("alertdialog", name=re.compile("Before anything goes to"))
+    expect(question).to_be_visible()
+    assert page.evaluate(_NOTE_ON_TOP), "the note is behind the nested question"
+    note.get_by_role("button", name="Dismiss").click()
+    expect(question).to_be_visible()
+    question.get_by_role("button", name="Not now").click()
+    expect(question).to_be_hidden()
+    expect(dialog).to_be_visible()
+    assert sent == []
+
+    # "Did you send it?" is a ui/ dialog, and "Opened in your mail app" shows at the same moment
+    page.unroute("**/api/**")
+    page.route("**/api/outreach/drafts/*/open", lambda r: r.fulfill(json={"ok": True}))
+    dialog.get_by_role("button", name="Write it myself").click()
+    dialog.get_by_role("button", name="Open in mail app").click()
+    asked = page.get_by_role("dialog", name="Did you send it?")
+    expect(asked).to_be_visible()
+    expect(note).to_contain_text("Opened in your mail app")
+    assert page.evaluate(_NOTE_ON_TOP), "the note is behind the ui/ dialog"
+    note.get_by_role("button", name="Dismiss").click()
+    expect(asked).to_be_visible()
+    asked.get_by_role("button", name="Not yet").click()
+    expect(asked).to_be_hidden()
+    expect(dialog).to_be_visible()
+
+
 def test_reduced_motion_jumps_without_animation(apps, pages):
     """P0-2: with reduced motion, a programmatic jump has no in-between scroll positions; without it, it may glide."""
     app = apps()
