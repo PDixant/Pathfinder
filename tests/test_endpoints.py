@@ -280,7 +280,7 @@ def test_plain_job_lists_on_the_same_site_are_usable(link):
     "https://user:pw@acme.example/api/jobs", "https://127.0.0.1/api/jobs", "https://[::1]/api/jobs", "https://acme.example/api/jobs?api_key=1",
     "https://acme.example/api/jobs?accessToken=1", "https://acme.example/api/login/jobs", "https://acme.example/api/jobs/apply",
     "https://acme.example/graphql/jobs", "https://acme.example/api/jobs/../../admin", "https://acme.example/static/jobs.js", "https://acme.example/api/teams",
-    "https://acme.example/api/admin/jobs", "https://acme.example/api/9f8e7d6c5b4a39281706f5e4d3c2b1a0/jobs", "https://acme.example/api/jobs?board=eyJhbGciOi",
+    "https://acme.example/api/admin/jobs", f"https://acme.example/api/{'a1b2' * 8}/jobs", "https://acme.example/api/jobs?board=eyJhbGciOi",
     "https://acme.example/api/jobs?c=3f2b8c1d-77aa-4c1e-9e55-0a1b2c3d4e5f", "https://acme.example/api/jobs%2f..%2fusers", "file:///etc/jobs", "https://acme.example/api/jobs#x",
 ])
 def test_other_addresses_are_never_asked_for(link):
@@ -356,7 +356,7 @@ def test_the_report_script_measures_before_and_after_on_a_local_site(tmp_path):
     temp.mkdir()
     (home / ".netrc").write_text("machine 127.0.0.1 login me password sentinel-login\n")
     a, b = Site(), Site()
-    key = "9f8e7d6c5b4a39281706f5e4d3c2b1a0"
+    key = "a1b2" * 8  # looks like a key, so it has to be left out
 
     def run(name, *more):
         out = tmp_path / name
