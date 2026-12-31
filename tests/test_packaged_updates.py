@@ -623,6 +623,38 @@ def test_links_are_neither_followed_nor_removed(release, monkeypatch, tmp_path):
     assert packaged.clean_up(plan) is False and (keep / "mine.txt").exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows thing")
+def test_junctions_are_neither_followed_nor_removed_on_windows(release, monkeypatch, tmp_path):
+    """Unlike links, any Windows account can make these."""
+    keep = tmp_path / "Documents"
+    keep.mkdir()
+    (keep / "mine.txt").write_text("mine")
+
+    def junction(at):
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(keep)], check=True, capture_output=True)
+        assert packaged._linked(at) and not at.is_symlink()
+    pc = Computer(release, monkeypatch, "portable")
+    junction(pc.place / "new" / "_internal" / "docs")
+    assert pc.close() is False and pc.commands == []
+    pc.start("1.0.0")
+    assert (keep / "mine.txt").read_text() == "mine" and pc.old()
+    junction(release.app.parent / f".pathfinder-update-{'0' * 16}")
+    (keep / packaged.MARKER).write_text(json.dumps({"id": "0" * 16}))
+    assert packaged.clean_up({**pc.plan, "id": "0" * 16, "state": "healthy"}) is False and (keep / "mine.txt").exists()
+
+
+def test_undoing_twice_changes_nothing_more(release, monkeypatch):
+    for how in ("portable", "installed"):
+        pc = Computer(release, monkeypatch, how, opens=lambda: Program(code=1))
+        pc.close()
+        pc.help()
+        said = packaged._journal()["why"]
+        packaged.Helper(pc.begin, lambda pid: None, 0).undo(packaged._journal(), release.app, pc.work, pc.place, "Again")
+        assert pc.old() and "version 1.0.0 was kept" in packaged._journal()["why"] and said
+        pc.start("1.0.0")
+        assert pc.nothing_left()
+
+
 def test_your_own_files_in_the_apps_folder_stop_the_update(release, monkeypatch):
     (release.app / "resume.docx").write_text("mine")
     with pytest.raises(Refused, match="resume.docx"):

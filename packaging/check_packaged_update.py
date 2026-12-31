@@ -3,7 +3,8 @@ address, and a release server on this computer. Windows only, on a throwaway com
 Run by .github/workflows/packaged-update.yml.
 
     python packaging/check_packaged_update.py key WORK      before building: a key for this check only, and an app that trusts it
-    python packaging/check_packaged_update.py run WORK      WORK/9.9.1 and WORK/9.9.2 each have PathfinderSetup.exe and
+    python packaging/check_packaged_update.py break         before building the last version: make the app end with an error
+    python packaging/check_packaged_update.py run WORK      WORK/9.9.1, 9.9.2 and 9.9.3 each have PathfinderSetup.exe and
                                                             PathfinderPortable.zip
 
 The key is made here, used once and never published. The app trusts it only because this check rewrites update_trust.json
@@ -26,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "packaging")]
-OLD, NEW, PORT = "9.9.1", "9.9.2", 8977
+OLD, NEW, BROKEN, PORT = "9.9.1", "9.9.2", "9.9.3", 8977  # 9.9.3 closes with an error when it opens
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
 
@@ -154,7 +155,7 @@ def data_is_intact(app, backup=True):
 
 def serve(work):
     site = work / "site"
-    for folder in (site / "latest/download", site / f"download/v{NEW}"):
+    for folder in (site / "latest/download", *(site / f"download/v{v}" for v in (NEW, BROKEN))):
         folder.mkdir(parents=True, exist_ok=True)
 
     class Handler(SimpleHTTPRequestHandler):
@@ -165,14 +166,14 @@ def serve(work):
     return site
 
 
-def publish(work, site, tamper=False):
+def publish(work, site, tamper=False, version=NEW):
     import sign_update
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     key = Ed25519PrivateKey.from_private_bytes((work / "test-key").read_bytes())
-    files = site / f"download/v{NEW}"
+    files = site / f"download/v{version}"
     for name in ("PathfinderSetup.exe", "PathfinderPortable.zip"):
-        shutil.copy2(work / NEW / name, files / name)
-    manifest = sign_update.describe(files, NEW, "test")
+        shutil.copy2(work / version / name, files / name)
+    manifest = sign_update.describe(files, version, "test")
     (site / "latest/download/update.json").write_bytes(manifest)
     (site / "latest/download/update.json.sig").write_bytes(sign_update.sign(manifest, key))
     if tamper:
@@ -204,6 +205,19 @@ def refuses_tampering(app, work, site, folder):
     assert status == 400 and "doesn't match its signed description" in got["detail"], (status, got)
     assert app.call("ping")[0] == 200 and sorted(p.name for p in folder.parent.iterdir()) == before
     publish(work, site)
+
+
+def comes_back_from_a_broken_version(app, work, site, folder):
+    """A genuine, signed update whose app ends with an error as soon as it opens."""
+    ours = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file() and not p.name.startswith("unins")}
+    publish(work, site, version=BROKEN)
+    pid = app.info()["pid"]
+    status, got = app.update(app.review())
+    assert status == 200 and got["restart"], (status, got)
+    now = app.wait_open(NEW, 600, not_pid=pid)
+    assert "closed with an error when it first opened" in (now.get("problem") or ""), now
+    assert all((folder / name).read_bytes() == data for name, data in ours.items()), "a file of the version before is different"
+    data_is_intact(app)
 
 
 def installed(work, site):
@@ -239,6 +253,8 @@ def installed(work, site):
     assert not (Path(os.environ["LOCALAPPDATA"]) / "Programs/Pathfinder").exists(), "it was installed somewhere else"
     app.close()
     assert app.open()["current"] == NEW
+    say("installed: a new version that ends with an error is taken out again")
+    comes_back_from_a_broken_version(app, work, site, folder)
     app.close()
     gone = subprocess.run([str(folder / "unins000.exe"), *QUIET], timeout=300)
     assert gone.returncode == 0
@@ -300,6 +316,8 @@ def portable(work, site):
     while (left := sorted(p.name for p in parent.iterdir())) != ["Pathfinder"] and time.monotonic() < ends:
         time.sleep(2)
     assert left == ["Pathfinder"], f"left behind: {left}"
+    say("portable: a new version that ends with an error is taken out again")
+    comes_back_from_a_broken_version(app, work, site, folder)
     app.close()
     say("portable: failed safely, then updated from 9.9.1 to 9.9.2, reopened, data intact, nothing left behind")
 
@@ -307,6 +325,10 @@ def portable(work, site):
 def main():
     if sys.platform != "win32":
         raise SystemExit("This check needs Windows.")
+    if sys.argv[1] == "break":  # not for the update's own helper, which has to do its work first
+        launch = ROOT / "packaging" / "launch.py"
+        launch.write_text(launch.read_text(encoding="utf-8").replace("    main()", '    import sys\n    sys.exit(1) if sys.argv[1:2] != ["finish-update"] else main()'), encoding="utf-8")
+        return
     todo, work = sys.argv[1], Path(sys.argv[2]).resolve()
     work.mkdir(parents=True, exist_ok=True)
     if todo == "key":
