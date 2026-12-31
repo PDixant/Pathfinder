@@ -170,15 +170,18 @@ def test_the_shared_list_is_well_formed():
 
 def test_the_shared_list_adds_up():
     """The numbers in docs/research/career-links-2026-12-30.md. A change to the list changes them on purpose."""
+    from jobwatcher.runner import same_board
     rows = {r["company"]: r for r in _catalog()}
     off = {name for name, r in rows.items() if r["enabled"] == "no"}
     assert len(rows) == 974 and sum(bool(r["careers_url"]) for r in rows.values()) == 967
     assert sum(r["status"] == "not_found" for r in rows.values()) == 20
-    assert off == {"Aurora Innovation", "Chard / Nanotech Security", "Clearwater Clinical", "Ecoation", "Lighthouse Labs", "Prodigy", "Timbre Games",
-                   "Twilio SendGrid", "Untether AI"}
-    for name in ("Aurora", "Shoebox", "Prodigy Education", "Twilio", "Twilio Segment", "Iugo Mobile Entertainment", "Damon Motors"):
+    assert off == {"Aurora Innovation", "Chard / Nanotech Security", "Clearwater Clinical", "D-Wave Quantum", "Ecoation", "Hotjar",
+                   "Iugo Mobile Entertainment", "Lighthouse Labs", "Prodigy", "Timbre Games", "Twilio SendGrid", "Untether AI"}
+    for name in ("Aurora", "Shoebox", "Prodigy Education", "Twilio", "Twilio Segment", "D-Wave", "Heap / Contentsquare", "Damon Motors"):
         assert rows[name]["enabled"] == "yes"  # the employer behind a turned-off row, or not proven closed
     assert (rows["Prodigy Education"]["board"], rows["Prodigy Education"]["slug"]) == ("ashby", "prodigy-education")
+    for one, other in (("D-Wave", "D-Wave Quantum"), ("Heap / Contentsquare", "Hotjar")):  # someone watching both still reads one board
+        assert same_board(rows[one]["board"], rows[one]["slug"]) == same_board(rows[other]["board"], rows[other]["slug"])
 
 
 def test_corrections_reach_an_existing_copy_and_keep_everything_yours(tmp_path):
