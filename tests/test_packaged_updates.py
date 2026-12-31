@@ -478,7 +478,7 @@ def test_nothing_is_run_when_a_prepared_file_changed(release, monkeypatch, how, 
     elif change == "gone":
         (root / "_internal" / "lib.dll").unlink()
     elif change == "archive":
-        next(pc.work.glob("Pathfinder*.*")).write_bytes(b"swapped")
+        (pc.work / packaged.FILES["installer" if how == "installed" else "portable"]).write_bytes(b"swapped")
     else:
         pc.plan["signed"]["signature"] = base64.b64encode(signer.sign(base64.b64decode(pc.plan["signed"]["manifest"]), Ed25519PrivateKey.generate())).decode()
     assert pc.close() is False and pc.commands == [] and pc.old()
