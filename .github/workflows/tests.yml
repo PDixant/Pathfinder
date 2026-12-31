@@ -39,6 +39,7 @@ jobs:
       upgrade: ${{ steps.choose.outputs.upgrade }}
       install: ${{ steps.choose.outputs.install }}
       package: ${{ steps.choose.outputs.package }}
+      update: ${{ steps.choose.outputs.update }}
       test_matrix: ${{ steps.choose.outputs.test_matrix }}
       upgrade_matrix: ${{ steps.choose.outputs.upgrade_matrix }}
       install_matrix: ${{ steps.choose.outputs.install_matrix }}
@@ -279,6 +280,12 @@ jobs:
     if: needs.changes.outputs.package == 'true'
     uses: ./.github/workflows/windows-candidates.yml
 
+  packaged-update:
+    # A built Windows copy really updating itself. Here, and not started by itself, so that all-checks waits for it and fails with it.
+    needs: changes
+    if: needs.changes.outputs.update == 'true'
+    uses: ./.github/workflows/packaged-update.yml
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -369,7 +376,7 @@ jobs:
   # a job that isn't needed for a change is skipped before its matrix names exist, and GitHub would wait for them forever.
   # tests/test_ci_gate.py checks that every job is listed here.
   all-checks:
-    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, windows-candidate, secrets, dependencies, beta-stays-out]
+    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, windows-candidate, packaged-update, secrets, dependencies, beta-stays-out]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -385,7 +392,8 @@ jobs:
           # When each job runs: always, or when `changes` says so. A skipped job is fine only if `changes` said it is not needed.
           runs_when = {"changes": None, "test": None, "secrets": None, "dependencies": None, "beta-stays-out": None,
                        "tray-native": "tray", "upgrade-from-published": "upgrade",
-                       "frontend": "frontend", "browser": "browser", "source-install": "install", "windows-candidate": "package"}
+                       "frontend": "frontend", "browser": "browser", "source-install": "install", "windows-candidate": "package",
+                       "packaged-update": "update"}
           said = needs.get("changes", {}).get("outputs", {})
           problems = [f"{name} is not known to this gate" for name in results.keys() - runs_when.keys()]
           for name, key in runs_when.items():
