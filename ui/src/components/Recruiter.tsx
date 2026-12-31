@@ -4,7 +4,7 @@ import { api, send, type Draft, type Job, type HunterCredits, type ContactPerson
 import { ago, day, n, plural } from "../format";
 import { toast } from "../live";
 import { go } from "../router";
-import { attempt, DraftForm, ExecutiveNote, useRefresh } from "../screens/Outreach";
+import { ActionError, attempt, DraftForm, ExecutiveNote, useRefresh } from "../screens/Outreach";
 import { ErrorNote, External, Icon, Skeleton, Spinner } from "./bits";
 import { BlockedAction } from "./BlockedAction";
 import { useClaudeConsent } from "./ClaudeConsent";
@@ -246,6 +246,8 @@ export function MessageDialog({ job, onClose }: { job: Job; onClose: () => void 
   );
 }
 
+/** Where in the dialog something was pressed, so a failure is shown beside it. */
+type Place = "people" | "write" | "find" | "website" | "person";
 type Busy = "" | "find" | "write" | "start" | "change";
 
 function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: () => Promise<boolean> }) {
@@ -255,14 +257,19 @@ function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: ()
   const [picked, setPicked] = useState("");
   const chosen = people.find((p) => p.email === picked) ?? people.find((p) => p.verification !== "invalid");
 
-  async function step(what: Busy, path: string, body: object) {
+  const [failed, setFailed] = useState<{ place: Place; text: string } | null>(null);
+  const failedAt = (place: Place) => <ActionError text={failed?.place === place ? failed.text : null} />;
+
+  async function step(what: Busy, place: Place, path: string, body: object): Promise<boolean> {
     setBusy(what);
-    await attempt(() => send<Draft | Draft[] | { ok: boolean }>(path, "POST", body));
+    setFailed(null);
+    const out = await attempt(() => send<Draft | Draft[] | { ok: boolean }>(path, "POST", body), undefined, (text) => setFailed({ place, text }));
     await refresh();
     setBusy("");
+    return out !== undefined;
   }
   async function write() {
-    if (chosen && (await ensure())) await step("write", "outreach/write", { company: data.company, key: job.key, emails: [chosen.email] });
+    if (chosen && (await ensure())) await step("write", "write", "outreach/write", { company: data.company, key: job.key, emails: [chosen.email] });
   }
 
   if (data.drafts.length) {
@@ -282,10 +289,11 @@ function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: ()
             <legend>Who to write to</legend>
             {people.slice(0, 8).map((p) => (
               <PersonChoice key={p.email} p={p} on={p === chosen} onPick={() => setPicked(p.email)} busy={busy !== ""}
-                onCheck={data.hunter.key_set && left >= 0.5 ? () => step("change", "jobs/recruiter/check", { key: job.key, email: p.email }) : undefined}
-                onRemove={() => step("change", "jobs/recruiter/remove", { key: job.key, email: p.email })} />
+                onCheck={data.hunter.key_set && left >= 0.5 ? () => step("change", "people", "jobs/recruiter/check", { key: job.key, email: p.email }) : undefined}
+                onRemove={() => step("change", "people", "jobs/recruiter/remove", { key: job.key, email: p.email })} />
             ))}
           </fieldset>
+          {failedAt("people")}
           {data.contacts && people.some((p) => p.source === "hunter") && (
             <p className="hint">
               {data.contacts.by_name
@@ -295,13 +303,14 @@ function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: ()
           )}
           <div className="write-row">
             <button className={data.writer ? "button" : "button primary"} disabled={busy !== "" || !chosen}
-              onClick={() => step("start", "outreach/draft", { key: job.key, email: chosen!.email })}>
+              onClick={() => step("start", "write", "outreach/draft", { key: job.key, email: chosen!.email })}>
               {busy === "start" ? "Starting" : "Write it myself"}
             </button>
             {data.writer && (
               <button className="button primary" onClick={write} disabled={busy !== "" || !chosen}>{busy === "write" ? "Claude is writing, about 20 seconds" : "Write with Claude"}</button>
             )}
           </div>
+          {failedAt("write")}
         </>
       )}
       <section className="message-more" aria-label="Find someone else">
@@ -314,7 +323,7 @@ function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: ()
             {!people.length && <p>Nobody is known at {data.company} yet.</p>}
             {data.hunter.key_set ? (
               <div className="write-row">
-                <button className={people.length ? "button" : "button primary"} disabled={busy !== "" || left < 1} onClick={() => step("find", "outreach/contacts", { company: data.company })}>
+                <button className={people.length ? "button" : "button primary"} disabled={busy !== "" || left < 1} onClick={() => step("find", "find", "outreach/contacts", { company: data.company })}>
                   {people.length ? "Look for a recruiter too" : "Find a recruiter"}
                 </button>
                 <span className="hint">{left < 1 ? "This month's Hunter credits are used up." : `Uses 1 of your ${n(left)} Hunter credits left this month. Free if nobody is found.`}</span>
@@ -324,10 +333,17 @@ function Steps({ job, data, ensure }: { job: Job; data: JobRecruiter; ensure: ()
             )}
           </>
         )}
-        <Website key={data.domain ?? ""} data={data} busy={busy !== ""} onSave={(website) => step("change", "jobs/recruiter/website", { key: job.key, website })}
+        {failedAt("find")}
+        <Website key={data.domain ?? ""} data={data} busy={busy !== ""} onSave={(website) => step("change", "website", "jobs/recruiter/website", { key: job.key, website })}
           onAgain={data.contacts && data.hunter.key_set && left >= 1 && data.domain !== data.contacts.domain
-            ? () => step("find", "outreach/contacts", { company: data.company }) : undefined} />
-        <AddPerson job={job} data={data} busy={busy !== ""} onAdd={async (body) => { await step("change", "jobs/recruiter/person", { key: job.key, ...body }); setPicked(body.email); }} />
+            ? () => step("find", "website", "outreach/contacts", { company: data.company }) : undefined} />
+        {failedAt("website")}
+        <AddPerson job={job} data={data} busy={busy !== ""} onAdd={async (body) => {
+          const added = await step("change", "person", "jobs/recruiter/person", { key: job.key, ...body });
+          if (added) setPicked(body.email);
+          return added;
+        }} />
+        {failedAt("person")}
       </section>
       <p className="linkedin-links">
         {data.linkedin.map((url, i) => <External key={url} href={url}>{i ? "Engineering managers on LinkedIn" : "Recruiters on LinkedIn"}</External>)}
@@ -363,7 +379,7 @@ function Website({ data, busy, onSave, onAgain }: { data: JobRecruiter; busy: bo
 
 /** You found someone on LinkedIn: type their name and Pathfinder works out the likely address, free. */
 function AddPerson({ job, data, busy, onAdd }: {
-  job: Job; data: JobRecruiter; busy: boolean; onAdd: (body: { name: string; position: string; email: string }) => Promise<void>;
+  job: Job; data: JobRecruiter; busy: boolean; onAdd: (body: { name: string; position: string; email: string }) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -385,7 +401,7 @@ function AddPerson({ job, data, busy, onAdd }: {
   return (
     <form className="add-person" onSubmit={(e) => {
       e.preventDefault();
-      onAdd({ name, position, email: address }).then(() => { setOpen(false); setName(""); setPosition(""); setEmail(""); });
+      onAdd({ name, position, email: address }).then((added) => { if (added) { setOpen(false); setName(""); setPosition(""); setEmail(""); } }); // a failed add keeps what you typed
     }}>
       <h3>Someone you found</h3>
       <div className="add-person-fields">
