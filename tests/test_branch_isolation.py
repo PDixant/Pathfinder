@@ -397,6 +397,12 @@ def test_only_main_can_publish_a_release():
         assert "pull_request_target" not in text, path.name
 
 
+def test_a_release_is_never_stopped_halfway():
+    """Stopped between the tag and its release, it would need repair by hand. A run without anything to publish isn't in the queue."""
+    head, job = workflow("release.yml").split("\njobs:\n")
+    assert "concurrency:" not in head and "    concurrency:\n      group: release\n      cancel-in-progress: false\n" in job
+
+
 def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
     assert "\n  group: tests-${{ github.event_name }}-" in workflow("tests.yml")
 
@@ -415,6 +421,10 @@ def test_the_judge_runs_from_main_with_few_rights():
 def test_the_sync_can_only_go_one_way():
     sync, script = workflow("sync-prod-beta.yml"), (SCRIPTS / "sync_prod_beta.py").read_text(encoding="utf-8")
     assert "github.ref == 'refs/heads/main'" in sync and "cancel-in-progress: false" in sync and "\npermissions: {}\n" in sync
+    # It can write, so it starts only after main's own push passed: not for a pull request, a fork's main, or a failed run
+    assert "    workflows: [tests]\n    types: [completed]\n    branches: [main]\n" in sync and "\n  push:" not in sync
+    for condition in ("conclusion == 'success'", "event == 'push'", "head_branch == 'main'", "head_repository.full_name == github.repository"):
+        assert f"github.event.workflow_run.{condition}" in sync, condition
     assert 'SOURCE, TARGET = "main", "prod-beta"' in script
     assert re.findall(r'git\("push"[^)]*\)', script) == ['git("push", "origin", f"{commit}:refs/heads/{BRANCH}", check=False)']
     assert not re.search(r"--force\b(?!\", tree)|force-with-lease|/merge\"|auto.?merge\(|release create|git tag", script)
