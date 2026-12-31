@@ -318,12 +318,22 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
       }
     };
   }, [modal]);
+  // Docked beside the list, the panel is part of the page and the effect above doesn't run. Closing it with focus inside
+  // would leave focus nowhere, so it goes to the row whose details these were.
+  function leave() {
+    const row = !modal && !takeFocus && panel.current?.contains(document.activeElement)
+      ? document.querySelector<HTMLElement>("table.data tbody tr.is-selected[tabindex]") : null;
+    close.current();
+    if (row) requestAnimationFrame(() => { if (row.isConnected && document.activeElement === document.body) row.focus({ preventScroll: true }); });
+  }
+  const leaving = useRef(leave);
+  useLayoutEffect(() => { leaving.current = leave; });
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector(".application-status-popover, .popover")) return;
-      close.current();
+      leaving.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -362,7 +372,7 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
         </div>
         <span className="quick-view-actions">
           {actions}
-          <button type="button" className="button small quick-view-close" onClick={onClose} aria-label="Close details">Close</button>
+          <button type="button" className="button small quick-view-close" onClick={leave} aria-label="Close details">Close</button>
         </span>
       </header>
       <div className="sheet-body">{children}</div>
