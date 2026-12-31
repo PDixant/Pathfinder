@@ -40,7 +40,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python -m pip install -e ".[app]" pyinstaller
+          python -m pip install -e ".[app,packaged]" pyinstaller
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python packaging/version_info.py $env:VERSION
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

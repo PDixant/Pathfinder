@@ -1,0 +1,69 @@
+# The packaged Windows app updating itself, for real, with a key made for this run only. Builds two versions, installs and
+# unpacks the older one, and updates it through the app. Nothing is published, and no secret is used.
+name: Packaged update check
+on:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "jobwatcher/packaged.py"
+      - "jobwatcher/updates.py"
+      - "jobwatcher/api_system.py"
+      - "jobwatcher/desktop.py"
+      - "jobwatcher/maintenance.py"
+      - "jobwatcher/base.py"
+      - "pyproject.toml"
+      - "jobwatcher/assets/update_trust.json"
+      - ".github/workflows/packaged-update.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaged-update-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Build two versions that trust a key made for this run
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = 'Stop'
+          $work = "$env:RUNNER_TEMP\packaged-update"
+          python -m pip install -q -e ".[app,packaged]" pyinstaller
+          python packaging/check_packaged_update.py key $work
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          foreach ($v in '9.9.1', '9.9.2') {
+            (Get-Content jobwatcher/__init__.py -Raw) -replace '__version__ = "[\d.]+"', "__version__ = `"$v`"" | Set-Content jobwatcher/__init__.py -NoNewline -Encoding utf8
+            python packaging/version_info.py $v
+            python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder.spec
+            & $iscc /Q "/DAppVersion=$v" packaging/pathfinder.iss
+            New-Item -ItemType Directory "$work\$v" | Out-Null
+            Copy-Item packaging\Output\PathfinderSetup.exe "$work\$v"
+            Compress-Archive dist\Pathfinder "$work\$v\PathfinderPortable.zip"
+          }
+      - name: Update the installed app
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: python packaging/check_packaged_update.py run "$env:RUNNER_TEMP\packaged-update" installed
+      - name: Update the portable app, after one update that can't finish
+        if: always()
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: python packaging/check_packaged_update.py run "$env:RUNNER_TEMP\packaged-update" portable
