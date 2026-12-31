@@ -13,6 +13,7 @@ import pytest
 import jobwatcher as jw
 from jobwatcher.base import all_matches
 from jobwatcher.config import load_config
+from jobwatcher.eligibility import requirements
 from jobwatcher.ranking import Ranker
 from jobwatcher.signals import AUTH_RULES, RELOCATION_NO, RELOCATION_YES, read, work_auth, years_required
 from jobwatcher.store import PostingStore
@@ -43,7 +44,7 @@ TEXTS = [
 
 
 def _direct_auth(text):
-    return [{"id": key, "label": label} for key, label, _needles, rx in AUTH_RULES if text and rx.search(text)]
+    return requirements(text) + [{"id": key, "label": label} for key, label, _needles, rx in AUTH_RULES if text and rx.search(text)]
 
 
 def _direct_relocation(text):

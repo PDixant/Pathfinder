@@ -1311,3 +1311,32 @@ def test_test_now_reads_one_board_and_saves_nothing(client):
     assert (HOME / "companies.csv").read_text(encoding="utf-8-sig") == before
     after = (HOME / "state.json").read_text(encoding="utf-8") if (HOME / "state.json").exists() else None
     assert after == state_before
+
+
+def test_nothing_the_app_offers_to_share_has_your_answers():
+    """Through the real app: save made-up answers, then read everything that is meant to be copied, sent or attached."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from jobwatcher import base
+    from jobwatcher.server import create_app
+    saved = base.CONFIG_PATH.read_bytes() if base.CONFIG_PATH.exists() else None
+    said = {"citizen_of": ["Iceland"], "resident_of": ["Portugal"], "authorized_in": ["Japan"], "citizenship_complete": True, "authorized_complete": True}
+    with TestClient(create_app("t"), base_url="http://127.0.0.1", headers={"X-Token": "t"}) as app:
+        answer = app.put("/api/settings", json={"changes": {"eligibility": said, "jobs": {"citizenship_jobs": "skip"}}})
+        assert answer.status_code == 200, answer.text
+        try:
+            shown = {f["key"]: f["value"] for s in app.get("/api/settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+            assert shown == said  # you can still see and change them
+            shared = [app.post("/api/settings/preview", json={"changes": changes}).json() for changes in ({}, {"eligibility": {"citizen_of": ["Iceland", "Fiji"]}})]
+            assert all(s["left_out"] and "citizenship_jobs" in s["toml"] for s in shared)
+            shared += [app.get(path).json() for path in ("/api/feedback", "/api/telemetry/export")]
+            shared.append(base.LOG_PATH.read_text(encoding="utf-8") if base.LOG_PATH.exists() else "")
+            for text in map(json.dumps, shared):
+                for word in ("iceland", "portugal", "japan", "fiji", "citizen_of", "authorized_in"):
+                    assert word not in text.lower(), word
+        finally:
+            app.put("/api/settings", json={"changes": {"eligibility": {k: [] for k in ("citizen_of", "resident_of", "authorized_in")}}})
+            if saved is None:
+                base.CONFIG_PATH.unlink(missing_ok=True)
+            else:
+                base.CONFIG_PATH.write_bytes(saved)

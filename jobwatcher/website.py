@@ -483,12 +483,15 @@ def sitemap_job_links(careers_url, robots, max_files=3, max_urls=5000):
         if url in visited or not robots.can_fetch(USER_AGENT, url):
             continue
         visited.add(url)
+        before = evidence.failure if evidence else None
         try:
             got = get_page(url, accept="application/xml,text/xml,*/*", max_bytes=10_000_000)
         except BlockedAddress as exc:
             log.info("Sitemap skipped: %s", exc)
             continue
         read += 1
+        if evidence and evidence.failure == "not_found":
+            evidence.failure = before  # many sites have no sitemap; that isn't the careers page missing
         if not got:
             continue
         entries = sitemap_entries(got[1])
@@ -640,7 +643,7 @@ def _public_feed(parsed, final):
     return []
 
 
-def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
+def fetch_website(url, host=None, auto=False, _hop=0, _seen=None, _agreed=None):
     """A company's own careers site. If the page is really a Greenhouse, Lever, Ashby,
     Workable, SmartRecruiters or Workday board, that board is read instead (and the company is
     switched to it). Otherwise job pages that publish standard job details are read, a few new
@@ -650,6 +653,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         careers = "https://" + careers
     seen = set() if _seen is None else _seen
     marker = clean_url(careers)
+    _agreed = _agreed or careers  # the address you allowed extra requests for: never carried to another site
     if marker in seen or _hop > 2:
         return None
     seen.add(marker)
@@ -727,7 +731,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         # Nothing to read here: follow the page's "Search jobs" link (one step) and read that instead.
         nxt = job_search_link(parsed, final)
         if nxt and robots_allow(nxt):
-            r = fetch_website(nxt, host, auto, _hop=_hop + 1, _seen=seen)
+            r = fetch_website(nxt, host, auto, _hop=_hop + 1, _seen=seen, _agreed=_agreed)
             hop_note = (r or {}).get("note") or ""
             if r is not None and (r.get("jobs") or r.get("switch_to") or hop_note.startswith("Read through")):
                 r["note"] = ("Jobs read from another page linked from the careers page. " + hop_note).strip()
@@ -740,7 +744,7 @@ def fetch_website(url, host=None, auto=False, _hop=0, _seen=None):
         for link, mod in sitemap_job_links(final, robots_for(final)).items():
             candidates.setdefault(link, ("", mod))
 
-    if not jobs and not candidates and evidence and evidence.allow_public and _same_origin(final, careers):
+    if not jobs and not candidates and evidence and evidence.allow_public and _same_origin(final, _agreed):
         for job in _public_feed(parsed, final):
             key = key_for(job["url"])
             jobs[key] = {**job, "key": key}
