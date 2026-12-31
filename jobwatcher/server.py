@@ -40,7 +40,7 @@ from .filters import Rules
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups, skill_idf_table
 from .counts import match_counts, your_matches_count
-from .filters import find_close_matches, prune_unacted, level_for, inspect_posting, posting_facts_of, why_not
+from .filters import find_close_matches, prune_unacted, set_aside, level_for, inspect_posting, posting_facts_of, why_not
 from .spreadsheet import csv_text
 from . import analytics
 from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
@@ -326,14 +326,15 @@ def _prune_after_settings(cfg):
     store = PostingStore(path, cfg.get("keep_postings_days", 5))
     try:
         jobs = load_jobs(cfg)
-        removed = prune_unacted(store, jobs, Rules(cfg), dt.datetime.now(dt.timezone.utc), Rules(cfg).max_age)
-        if not removed:
-            return 0
+        rules, now = Rules(cfg), dt.datetime.now(dt.timezone.utc)
+        removed = prune_unacted(store, jobs, rules, now, rules.max_age)
         db = connect(cfg)
         try:
-            with db:
-                db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in removed])
-            set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+            if removed:
+                with db:
+                    db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in removed])
+                set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+            set_aside(db, store, jobs, removed, rules, now)
         finally:
             db.close()
         return len(removed)

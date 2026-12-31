@@ -472,7 +472,7 @@ def apply_company_edit(row, fields):
         else:
             row[k] = str(v if v is not None else "").strip()
     if (row.get("board"), row.get("slug"), row.get("careers_url")) != before:
-        row.update(status="", verified="")
+        row.update(status="", verified="", link_set_by="you")  # an update of the shared list leaves it alone (config.py)
         # Consent belongs to one specific site and must never follow a changed URL. It stays only
         # when you gave it for the new address in the same save.
         if not (row.get("careers_url") != before[2] and "careers_url" in fields and "allow_public" in fields):

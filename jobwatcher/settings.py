@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
+from .eligibility import known_countries
 from .destinations import ntfy_topic, service_base, settings_path
 
 # The fields the Settings screen shows, in config.toml's own section and key names.
@@ -27,9 +28,23 @@ FIELDS = {
         ("too_many_years", "choice:skip,flag", "skip = leave those jobs out; flag = keep them, marked with the "
                                                "years they ask for"),
         ("title_aliases", "bool", "Count SWE, SDE, Web Engineer, UI Developer and Front-End as the matching job title"),
-        ("reject_clearance", "bool", "Leave out jobs that require a security clearance or citizenship"),
-        ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa"),
+        ("reject_clearance", "bool", "Leave out jobs that require a security clearance"),
+        ("citizenship_jobs", "choice:show,skip", "Jobs only for citizens or permanent residents. show = keep them all, marked with who can "
+                                                 "apply; skip = leave out the ones you clearly can't apply to, going by Citizenship and work permits "
+                                                 "below. Jobs that don't name a country, or that aren't clear, always stay"),
+        ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa. Jobs in a country you listed under Citizenship "
+                                          "and work permits stay"),
         ("reject_on_site", "bool", "Leave out jobs that are on-site"),
+    ],
+    "eligibility": [
+        ("citizen_of", "list", "Countries you are a citizen of, like Canada. Optional, and empty means you haven't said. Kept in your settings "
+                               "file on this computer: never sent to an AI, and left out of alerts, problem reports and copied settings"),
+        ("resident_of", "list", "Countries where you are a permanent resident but not a citizen"),
+        ("authorized_in", "list", "Other countries where you may already work, on a permit or visa"),
+        ("citizenship_complete", "bool", "I've listed every country I'm a citizen or permanent resident of. Off: a country you didn't list "
+                                         "is unknown, so no job is left out because of it"),
+        ("authorized_complete", "bool", "I've also listed every other country I may work in. Being a citizen of one country doesn't say "
+                                        "where else you may work, so this is its own answer"),
     ],
     "advanced": [
         ("open_text_budget_mib", "number", "Compressed descriptions for untracked open roles in MiB. Zero means unlimited. Tracked roles are exempt."),
@@ -141,7 +156,7 @@ FIELDS = {
         ("ntfy_server", "text", "The ntfy server (leave as https://ntfy.sh unless you run your own)"),
     ],
 }
-SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
+SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs": "Which jobs", "eligibility": "Citizenship and work permits", "places": "Where", "search": "Finding new companies",
                   "explore": "Open company lists", "ranking": "Best matches first",
                   "career_sites": "Careers websites", "tracker": "Runs and alerts", "outreach": "Recruiter emails",
                   "schedule": "Automatic runs", "ai": "AI help", "alerts": "Phone alerts"}
@@ -149,6 +164,8 @@ SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs"
 
 def _value(cfg, section, key):
     target = CONFIG_LAYOUT[section][key]
+    if key == "citizenship_jobs":
+        return cfg.get(key) or "show"
     if isinstance(target, tuple):
         return cfg[target[0]][target[1]]
     if target == "regions":
@@ -156,10 +173,34 @@ def _value(cfg, section, key):
     return cfg[target]
 
 
+def shareable(text):
+    """Settings text that is safe to paste somewhere: without what you said about your citizenship and work permits.
+    Returns (text, whether anything was left out)."""
+    import tomlkit
+    doc = tomlkit.parse(text) if text.strip() else tomlkit.document()
+    mine = doc.get("eligibility")
+    if mine is None:
+        return text, False
+    if isinstance(mine, dict) and not any(mine.values()):
+        return text, False  # as shipped: nothing said
+    del doc["eligibility"]
+    out = tomlkit.dumps(doc)
+    if "eligibility" in tomlkit.parse(out):
+        raise ConfigError("Couldn't leave your citizenship answers out, so nothing was copied.")
+    return out, True
+
+
+def _help(cfg, key, text):
+    if key == "citizenship_jobs" and cfg.get("reject_clearance") and not cfg.get(key):
+        return (text + ". Changed: Skip clearance jobs used to leave these out too, whoever you are. They are shown now, marked, until you "
+                "choose skip here")
+    return text
+
+
 def current(cfg):
     return {"sections": [
         {"id": section, "title": SECTION_TITLES[section],
-         "fields": [{"key": key, "kind": kind, "help": help_, "value": _value(cfg, section, key)}
+         "fields": [{"key": key, "kind": kind, "help": _help(cfg, key, help_), "value": _value(cfg, section, key)}
                     for key, kind, help_ in fields]}
         for section, fields in FIELDS.items()]}
 
@@ -228,6 +269,11 @@ _PATH_SETTINGS = {
 
 
 def _secure_setting(section, key, value):
+    if section == "eligibility" and isinstance(value, list):
+        try:
+            return known_countries(value, "Citizenship and work permits")
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
     if (section, key) in _PATH_SETTINGS:
         return settings_path(value, what=f"{key} in [{section}]", confine=_PATH_SETTINGS[(section, key)])
     if (section, key) == ("ai", "ollama_base"):
