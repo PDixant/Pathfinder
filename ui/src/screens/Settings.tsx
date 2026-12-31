@@ -228,10 +228,10 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
     if (copying) return;
     setCopying(true);
     try {
-      const data = await send<SettingsPreview & { toml?: string }>("settings/preview", "POST", { changes });
+      const data = await send<SettingsPreview & { toml?: string; left_out?: boolean }>("settings/preview", "POST", { changes });
       if (!data.toml) throw new Error("Couldn't copy settings.");
       await copyText(data.toml);
-      toast("Copied settings as TOML.", "good");
+      toast(data.left_out ? "Copied settings as TOML, without your citizenship and work permits." : "Copied settings as TOML.", "good");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't copy settings.", "bad");
     } finally {
@@ -324,7 +324,7 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
   const fieldShown = (s: SettingsData["sections"][number], f: SettingField) => {
     if (hidden(s, f)) return false;
     if (!querying && tab === "jobs") {
-      if (s.id === "ranking") return false;
+      if (s.id === "ranking" || s.id === "eligibility") return false;
       if (s.id === "resume" && f.key !== "skills") return false;
       if (s.id === "jobs" && !JOB_DAILY.has(f.key)) return false;
     }
@@ -361,8 +361,8 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
   }, [linkedKey, settings.data, querying]);
   useEffect(() => { if (!linkedSection) jumpedFor.current = null; }, [linkedSection]);
   const order = (sid: string) => (tab === "jobs" ? ["jobs", "places", "resume", "ranking"].indexOf(sid) : 0);
-  const extrasChanged = ["resume", "jobs", "ranking"].reduce((sum, sid) => sum + Object.keys(changes[sid] ?? {})
-    .filter((k) => sid === "ranking" || (sid === "resume" && k !== "skills") || (sid === "jobs" && !JOB_DAILY.has(k))).length, 0);
+  const extrasChanged = ["resume", "jobs", "eligibility", "ranking"].reduce((sum, sid) => sum + Object.keys(changes[sid] ?? {})
+    .filter((k) => sid === "ranking" || sid === "eligibility" || (sid === "resume" && k !== "skills") || (sid === "jobs" && !JOB_DAILY.has(k))).length, 0);
 
   return (
     <>
@@ -446,12 +446,13 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             <section className="card settings-section" aria-labelledby="sec-settings-file">
               <h2 id="sec-settings-file">Settings file</h2>
               <p className="hint section-lead">Everything in Search setup and Settings is saved in my_settings.toml in your Pathfinder folder.
-                It is yours alone: updates never change it. Copy it to keep a backup or to move to another computer.</p>
+                It is yours alone: updates never change it. The copy leaves out your citizenship and work permits. For a full backup,
+                or to move to another computer, copy the file itself from the folder and keep it private.</p>
               <SettingsTools onCopy={copyToml} copying={copying} />
             </section>
           )}
           {tab === "connections" && panelShown("claude_help") && <ClaudeHelp />}
-          {visibleSections.filter((s) => querying || tab !== "jobs" || s.id !== "ranking")
+          {visibleSections.filter((s) => querying || tab !== "jobs" || (s.id !== "ranking" && s.id !== "eligibility"))
             .sort((a, b) => order(a.id) - order(b.id)).map((s) => (
             <section key={s.id} className="card settings-section" aria-labelledby={`sec-${s.id}`}>
               <h2 id={`sec-${s.id}`}>
@@ -532,12 +533,12 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
                 More matching options <span className="need-tag">Optional</span>
                 {extrasChanged > 0 && <span className="num changed-count">{n(extrasChanged)} changed</span>}
               </summary>
-              <p className="hint">Years of experience, words that move a job up or down, and rules for clearance, sponsorship and
-                on-site jobs. Most people never need these; the choices above decide which jobs you see.</p>
-              {settings.data.sections.filter((s) => ["resume", "jobs", "ranking"].includes(s.id)).map((s) => (
+              <p className="hint">Years of experience, words that move a job up or down, your citizenship and work permits, and rules for clearance,
+                citizenship, sponsorship and on-site jobs. Most people never need these; the choices above decide which jobs you see.</p>
+              {settings.data.sections.filter((s) => ["resume", "jobs", "eligibility", "ranking"].includes(s.id)).map((s) => (
                 <Fragment key={`extra-${s.id}`}>
-                  {s.id === "ranking" && <h2>{s.title}</h2>}
-                  {s.fields.filter((f) => !hidden(s, f) && (s.id === "ranking" || (s.id === "resume" && f.key !== "skills") || (s.id === "jobs" && !JOB_DAILY.has(f.key)))).map((f) => (
+                  {(s.id === "ranking" || s.id === "eligibility") && <h2>{s.title}</h2>}
+                  {s.fields.filter((f) => !hidden(s, f) && (s.id === "ranking" || s.id === "eligibility" || (s.id === "resume" && f.key !== "skills") || (s.id === "jobs" && !JOB_DAILY.has(f.key)))).map((f) => (
                     <Field key={f.key} field={f} value={value(s.id, f)} changed={Boolean(changes[s.id] && f.key in changes[s.id])}
                       onChange={(v) => set(s.id, f.key, v)} />
                   ))}
@@ -584,7 +585,7 @@ const SETUP_LEAD: Record<string, string> = {
 };
 
 /** Saving these sections re-filters saved postings against the new settings (R2 07 "Save and re-filter"). */
-const REFILTER_SECTIONS = ["resume", "jobs", "places", "ranking"];
+const REFILTER_SECTIONS = ["resume", "jobs", "eligibility", "places", "ranking"];
 function refilters(changes: Record<string, unknown>): boolean {
   return REFILTER_SECTIONS.some((section) => Boolean(changes[section]));
 }

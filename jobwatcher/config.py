@@ -22,6 +22,9 @@ DEFAULTS = {
     "max_posted_age_hours": 48,
     "title_aliases": True,
     "reject_clearance": False, "reject_no_sponsorship": False, "reject_on_site": False,
+    "citizenship_jobs": "",  # "show" or "skip"; empty: never chosen, the same as "show"
+    # What you say about yourself. Empty means not said, never "no" (eligibility.py).
+    "eligibility": {"citizen_of": [], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False},
     "years_experience": 0, "years_over_ok": 1, "too_many_years": "skip",
     # 2. Where
     "locations_exclude": ["India", "Bengaluru", "Bangalore", "Hyderabad", "Pune", "Chennai",
@@ -126,12 +129,13 @@ CONFIG_LAYOUT = {
              "must_mention": "stack_keywords", "max_age_hours": "max_posted_age_hours",
              "years_experience": "years_experience", "years_over_ok": "years_over_ok",
              "too_many_years": "too_many_years", "title_aliases": "title_aliases",
-             "reject_clearance": "reject_clearance", "reject_no_sponsorship": "reject_no_sponsorship",
+             "citizenship_jobs": "citizenship_jobs", "reject_clearance": "reject_clearance", "reject_no_sponsorship": "reject_no_sponsorship",
              "reject_on_site": "reject_on_site"},
     "places": {"onsite_cities": "onsite_cities", "remote_regions": "remote_regions", "skip": "locations_exclude", "region": "regions"},
     "search": {k: ("search", k) for k in DEFAULTS["search"]},
     "explore": {k: ("explore", k) for k in DEFAULTS["explore"]},
     "resume": {k: ("resume", k) for k in DEFAULTS["resume"]},
+    "eligibility": {k: ("eligibility", k) for k in DEFAULTS["eligibility"]},
     "ranking": {k: ("ranking", k) for k in DEFAULTS["ranking"]},
     "career_sites": {"enabled": ("career_sites", "enabled"),
                      "new_pages_per_site_per_run": ("career_sites", "max_new_pages_per_site")},
