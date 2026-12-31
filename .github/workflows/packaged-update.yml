@@ -1,4 +1,4 @@
-# The packaged Windows app updating itself, for real, with a key made for this run only. Builds two versions, installs and
+# The packaged Windows app updating itself, for real, with a key made for this run only. Builds three versions, installs and
 # unpacks the older one, and updates it through the app. Nothing is published, and no secret is used.
 name: Packaged update check
 on:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.12"
           architecture: x64
-      - name: Build two versions that trust a key made for this run
+      - name: Build three versions that trust a key made for this run, the last one broken on purpose
         shell: pwsh
         env:
           PYTHONUTF8: "1"
@@ -32,7 +32,8 @@ jobs:
           python packaging/check_packaged_update.py key $work
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          foreach ($v in '9.9.1', '9.9.2') {
+          foreach ($v in '9.9.1', '9.9.2', '9.9.3') {
+            if ($v -eq '9.9.3') { python packaging/check_packaged_update.py break }
             (Get-Content jobwatcher/__init__.py -Raw) -replace '__version__ = "[\d.]+"', "__version__ = `"$v`"" | Set-Content jobwatcher/__init__.py -NoNewline -Encoding utf8
             python packaging/version_info.py $v
             python -m PyInstaller --noconfirm --log-level WARN packaging/pathfinder.spec
