@@ -1,18 +1,10 @@
 # Build downloadable CI candidates. This workflow has no release write permission.
-# On pull requests that change how the app is packaged, starts, or shows itself in Windows. By hand for any branch but prod-beta.
-# The file is kept for a week from a pull request, and for a month when someone asked for it. Nothing here is a release.
+# tests.yml calls it for pull requests into main that change how the app is packaged or starts (choose_jobs.py says which). By hand
+# for any branch but prod-beta, whose own packaging file refuses this build. The file is kept for a week from a pull request, and
+# for a month when someone asked for it. Nothing here is a release.
 name: Windows packaging candidates
 on:
-  pull_request:
-    branches: [main]  # never an installer from prod-beta
-    paths:
-      - "packaging/**"
-      - "pyproject.toml"
-      - "jobwatcher/__init__.py"
-      - "jobwatcher/desktop.py"
-      - "jobwatcher/tray/**"
-      - "jobwatcher/assets/**"
-      - ".github/workflows/windows-candidates.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:

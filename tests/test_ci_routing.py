@@ -16,7 +16,7 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="ut
 SPEC = importlib.util.spec_from_file_location("choose_jobs", SCRIPT)
 jobs = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(jobs)
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="this only runs on GitHub's Linux machines")
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="this only runs on GitHub's Linux machines")
 
 
 def git(where, *args):
@@ -29,11 +29,11 @@ def tracked():
     return [path for path in git(ROOT, "ls-files", "-z").split("\0") if path]
 
 
-def pull(*files):
+def pull(*files, target="main"):
     """What a pull request with these files starts, in a few words: systems for the Python tests, then the other jobs."""
-    said = jobs.outputs(jobs.choose("pull_request", "refs/pull/1/merge", files=files))
+    said = jobs.outputs(jobs.choose("pull_request", "refs/pull/1/merge", files=files, target=target))
     rows = {name: json.loads(said[name]) for name in ("test_matrix", "upgrade_matrix", "install_matrix")}
-    words = [f"{row['os'][0]}{row['python']}" for row in rows["test_matrix"]] + [name for name in ("frontend", "browser", "tray") if said[name] == "true"]
+    words = [f"{row['os'][0]}{row['python']}" for row in rows["test_matrix"]] + [name for name in ("frontend", "browser", "tray", "package") if said[name] == "true"]
     for name in ("upgrade", "install"):
         count = len(rows[f"{name}_matrix"])
         assert said[name] == ("true" if count else "false")
@@ -42,7 +42,7 @@ def pull(*files):
 
 
 LINUX, DESKTOP = "u3.10 u3.12", "u3.10 u3.12 w3.10 w3.12"
-FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray upgrade:6 install:3"
+FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray package upgrade:6 install:3"
 
 
 @pytest.mark.parametrize("files, expected", [
@@ -56,14 +56,17 @@ FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray upgrade:6 install:3"
     (["ui/src/App.tsx", "config.toml"], f"{DESKTOP} frontend browser upgrade:2"),  # used to skip the Python tests
     (["tests/test_units.py"], DESKTOP),
     (["tests/browser_gate.py"], f"{LINUX} browser"),
-    (["jobwatcher/tray/windows.py"], f"{DESKTOP} browser tray upgrade:6 install:3"),
+    (["jobwatcher/base.py"], f"{DESKTOP} browser package upgrade:2"),
+    (["jobwatcher/tray/windows.py"], f"{DESKTOP} browser tray package upgrade:6 install:3"),
     (["jobwatcher/updates.py"], f"{DESKTOP} browser upgrade:6"),
     (["jobwatcher/store.py"], f"{DESKTOP} browser upgrade:6"),
     (["install/install.py"], f"{DESKTOP} browser tray upgrade:6 install:3"),
     (["Install Pathfinder.bat"], f"{DESKTOP} browser tray upgrade:6 install:3"),  # used to test only Linux, or nothing
-    (["pyproject.toml", "requirements-app.txt"], f"{DESKTOP} browser tray upgrade:6 install:3"),
-    (["jobwatcher/__init__.py", "CHANGELOG.md"], f"{DESKTOP} browser tray upgrade:6 install:3"),
-    (["packaging/pathfinder.iss"], DESKTOP),
+    (["requirements-app.txt"], f"{DESKTOP} browser tray upgrade:6 install:3"),  # the Windows installer doesn't read it
+    (["pyproject.toml", "requirements-app.txt"], f"{DESKTOP} browser tray package upgrade:6 install:3"),
+    (["jobwatcher/__init__.py", "CHANGELOG.md"], f"{DESKTOP} browser tray package upgrade:6 install:3"),
+    (["packaging/pathfinder.iss"], f"{DESKTOP} package"),
+    ([".github/workflows/windows-candidates.yml"], "u3.12 package"),
     ([".github/workflows/release.yml"], "u3.12"),
     ([".github/workflows/something-new.yml"], "u3.12"),
     ([".github/dependabot.yml"], "u3.12"),
@@ -105,14 +108,14 @@ def test_lean_is_linux_and_everything_is_everything():
 # ---------------------------------------------------------------- the rules and the repository
 def test_every_file_has_a_rule_and_every_rule_has_a_file():
     files = tracked()
-    assert [path for path in files if jobs.needs(path) == jobs.EVERYTHING] == [".github/scripts/choose_jobs.py", ".github/workflows/tests.yml"]
+    assert [path for path in files if jobs.needs(path) == jobs.UNKNOWN] == [".github/scripts/choose_jobs.py", ".github/workflows/tests.yml"]
     first = {next(rule for rule, _ in jobs.RULES if path == rule or (rule.endswith("/") and path.startswith(rule))) for path in files}
     assert [rule for rule, _ in jobs.RULES if rule not in first] == [], "a rule that never applies, or that an earlier one hides"
 
 
 def test_every_rule_runs_the_python_tests_and_names_real_jobs():
     for rule, wanted in jobs.RULES:
-        assert "ubuntu-3.12" in wanted and wanted <= jobs.EVERYTHING, rule
+        assert "ubuntu-3.12" in wanted and wanted <= jobs.UNKNOWN, rule
 
 
 def blocks():
@@ -126,13 +129,15 @@ def test_a_change_to_a_file_that_a_job_uses_starts_that_job():
     for job, text in blocks().items():
         key = re.search(r"if: needs\.changes\.outputs\.(\w+) == 'true'", text)
         if key:
+            for called in re.findall(r"^    uses: \./(\S+)$", text, re.M):  # the steps are in that file
+                text += f" {called}\n" + (ROOT / called).read_text(encoding="utf-8")
             text = re.sub(r"^\s*#.*$", "", text, flags=re.M)
             used = [path for path in files if re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w/-])", text)]
             found[job] = used
             for path in used:
                 assert jobs.outputs(jobs.needs(path))[key[1]] == "true", (job, path)
     assert {job: bool(used) for job, used in found.items()} == dict.fromkeys(
-        ("tray-native", "upgrade-from-published", "frontend", "browser", "source-install"), True)
+        ("tray-native", "upgrade-from-published", "frontend", "browser", "source-install", "windows-candidate"), True)
 
 
 def test_what_the_native_tray_tests_use_starts_them():
@@ -158,6 +163,28 @@ def test_the_windows_candidate_packs_files_that_exist():
     names = re.search(r'for name in \(([^)]+)\)', spec)[1]
     packed = re.findall(r'"([^"]+)"', names)
     assert len(packed) == 6 and all((ROOT / name).is_file() for name in packed)
+    loose = [path for path in tracked() if path.startswith("jobwatcher/") and not path.endswith(".py") and not path.startswith(("jobwatcher/ui_dist/", "jobwatcher/assets/"))]
+    assert loose == [], "the spec packs only these two folders and the Python files"
+    for module in re.findall(r'"(outreach|job_watcher)"', spec):
+        assert "package" in jobs.needs(f"{module}.py")
+    assert "from jobwatcher.desktop import main" in (ROOT / "packaging" / "launch.py").read_text(encoding="utf-8") and "package" in jobs.needs("jobwatcher/desktop.py")
+
+
+def test_the_lists_of_packages_are_the_same():
+    """pyproject.toml is what the Windows installer and the source install read, and the tests install the other lists. A package
+    that is only in one of them would be there in every test and missing in the app."""
+    try:
+        import tomllib
+    except ImportError:
+        pytest.skip("Python 3.12 checks this")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    same = lambda line: re.sub(r"[\s'\"]", "", line).lower()  # noqa: E731
+    def listed(name):
+        lines = [line.split("#")[0].strip() for line in (ROOT / name).read_text(encoding="utf-8").splitlines()]
+        return {same(line) for line in lines if line and not line.startswith("-r")}
+    assert listed("requirements.txt") == set(map(same, project["dependencies"]))
+    for name in ("app", "extras"):
+        assert listed(f"requirements-{name}.txt") == set(map(same, project["optional-dependencies"][name])), name
 
 
 # ---------------------------------------------------------------- asking Git what changed
@@ -182,7 +209,7 @@ def ask(repo, base="main", head="HEAD", **env):
     out.unlink(missing_ok=True)
     sha = lambda name: git(repo, "rev-parse", name).strip() if name in ("main", "HEAD") else name  # noqa: E731
     done = subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, capture_output=True, text=True, encoding="utf-8", env={
-        **os.environ, "EVENT": "pull_request", "REF": "refs/pull/1/merge", "FULL": "", "BASE": sha(base), "HEAD": sha(head), "GITHUB_OUTPUT": str(out), **env})
+        **os.environ, "EVENT": "pull_request", "TARGET": "main", "REF": "refs/pull/1/merge", "FULL": "", "BASE": sha(base), "HEAD": sha(head), "GITHUB_OUTPUT": str(out), **env})
     return done, dict(line.split("=", 1) for line in out.read_text().splitlines()) if out.exists() else {}
 
 

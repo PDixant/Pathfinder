@@ -409,7 +409,13 @@ def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
 
 def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
-    assert "pull_request:\n    branches: [main]" in text and "if: github.ref_name != 'prod-beta'" in text
+    assert "\non:\n  workflow_call:\n  workflow_dispatch:\n" in text and "if: github.ref_name != 'prod-beta'" in text
+    jobs = load("choose_jobs")
+    for target in ("prod-beta", "commercial/account"):  # tests.yml calls it, and only for main
+        assert "package" not in jobs.choose("pull_request", files=["packaging/pathfinder.spec"], target=target)
+        assert "package" not in jobs.choose("pull_request", files=["something-new"], target=target)
+    for event, ref, full in (("push", "refs/heads/main", False), ("push", "refs/heads/prod-beta", False), ("workflow_dispatch", f"refs/heads/{SYNC}", True)):
+        assert "package" not in jobs.choose(event, ref, full)
 
 
 def test_the_judge_runs_from_main_with_few_rights():
@@ -432,7 +438,7 @@ def test_the_sync_can_only_go_one_way():
 
 def test_actions_are_pinned():
     for path in WORKFLOWS.glob("*.yml"):
-        for use in re.findall(r"\buses: (\S+)", path.read_text(encoding="utf-8")):
+        for use in re.findall(r"\buses: (?!\./)(\S+)", path.read_text(encoding="utf-8")):  # ./ is this repository, at the same commit
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", use), (path.name, use)
 
 

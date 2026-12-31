@@ -31,6 +31,7 @@ jobs:
       tray: ${{ steps.choose.outputs.tray }}
       upgrade: ${{ steps.choose.outputs.upgrade }}
       install: ${{ steps.choose.outputs.install }}
+      package: ${{ steps.choose.outputs.package }}
       test_matrix: ${{ steps.choose.outputs.test_matrix }}
       upgrade_matrix: ${{ steps.choose.outputs.upgrade_matrix }}
       install_matrix: ${{ steps.choose.outputs.install_matrix }}
@@ -46,6 +47,7 @@ jobs:
           FULL: ${{ inputs.full }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          TARGET: ${{ github.base_ref }}
         run: python3 .github/scripts/choose_jobs.py
       # Takes seconds, and used to fail in every Python job at once, after all the others had started too.
       - name: Unused names and code that can't run
@@ -263,6 +265,12 @@ jobs:
           cmp "$temp/settings-before-uninstall.toml" "$temp/pathfinder-data/my_settings.toml"
           python -c "import json, os; from pathlib import Path; m = json.loads((Path(os.environ['RUNNER_TEMP']) / 'pathfinder-install.json').read_text(encoding='utf-8')); assert not any(Path(p).exists() or Path(p).is_symlink() for p in m['commands'] + m['shortcuts'])"
 
+  windows-candidate:
+    # Here, and not started by itself, so that all-checks waits for it and fails with it. Only for pull requests into main.
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/windows-candidates.yml
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -353,7 +361,7 @@ jobs:
   # a job that isn't needed for a change is skipped before its matrix names exist, and GitHub would wait for them forever.
   # tests/test_ci_gate.py checks that every job is listed here.
   all-checks:
-    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, secrets, dependencies, beta-stays-out]
+    needs: [changes, test, tray-native, upgrade-from-published, frontend, browser, source-install, windows-candidate, secrets, dependencies, beta-stays-out]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -369,7 +377,7 @@ jobs:
           # When each job runs: always, or when `changes` says so. A skipped job is fine only if `changes` said it is not needed.
           runs_when = {"changes": None, "test": None, "secrets": None, "dependencies": None, "beta-stays-out": None,
                        "tray-native": "tray", "upgrade-from-published": "upgrade",
-                       "frontend": "frontend", "browser": "browser", "source-install": "install"}
+                       "frontend": "frontend", "browser": "browser", "source-install": "install", "windows-candidate": "package"}
           said = needs.get("changes", {}).get("outputs", {})
           problems = [f"{name} is not known to this gate" for name in results.keys() - runs_when.keys()]
           for name, key in runs_when.items():
