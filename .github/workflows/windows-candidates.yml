@@ -1,5 +1,6 @@
 # Build downloadable CI candidates. This workflow has no release write permission.
-# PRs only when packaging / version surfaces change; full discretionary runs via workflow_dispatch.
+# On pull requests that change how the app is packaged, starts, or shows itself in Windows. By hand for any branch but prod-beta.
+# The file is kept for a week from a pull request, and for a month when someone asked for it. Nothing here is a release.
 name: Windows packaging candidates
 on:
   pull_request:
@@ -8,6 +9,9 @@ on:
       - "packaging/**"
       - "pyproject.toml"
       - "jobwatcher/__init__.py"
+      - "jobwatcher/desktop.py"
+      - "jobwatcher/tray/**"
+      - "jobwatcher/assets/**"
       - ".github/workflows/windows-candidates.yml"
   workflow_dispatch:
 
@@ -88,4 +92,5 @@ jobs:
         with:
           name: pathfinder-windows-${{ steps.version.outputs.version }}-candidate
           path: ${{ runner.temp }}/pathfinder-candidate/
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 30 || 7 }}
           if-no-files-found: error

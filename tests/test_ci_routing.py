@@ -152,6 +152,14 @@ def test_a_skipped_pypdf_test_is_run_somewhere():
     assert "python -m pytest" in full and "if:" not in full and "pypdf" in (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
 
 
+def test_the_windows_candidate_packs_files_that_exist():
+    """The installer is not built for every change to these, so a moved one has to be noticed here."""
+    spec = (ROOT / "packaging" / "pathfinder.spec").read_text(encoding="utf-8")
+    names = re.search(r'for name in \(([^)]+)\)', spec)[1]
+    packed = re.findall(r'"([^"]+)"', names)
+    assert len(packed) == 6 and all((ROOT / name).is_file() for name in packed)
+
+
 # ---------------------------------------------------------------- asking Git what changed
 @pytest.fixture
 def repo(tmp_path):
