@@ -125,8 +125,12 @@ def register(app, ctx):
             new_text, cfg = settings_module.apply_changes(text, changes)
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from None
+        try:
+            shared, left_out = settings_module.shareable(text if not changes else new_text)
+        except ConfigError as exc:
+            raise HTTPException(400, str(exc)) from None
         return {"explain": describe_config(cfg), "summary": summarize_config(cfg), "searches": search_queries(cfg, include_removed=True, retired=files.state().get("search", {}).get("retired")),
-                "toml": text if not changes else new_text,
+                "toml": shared, "left_out": left_out,  # for Copy settings, so never your citizenship answers
                 "counts": _preview_counts(cfg) if body.get("counts") else None,
                 **_search_cost(cfg)}
 

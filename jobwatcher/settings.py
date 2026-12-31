@@ -31,18 +31,20 @@ FIELDS = {
         ("reject_clearance", "bool", "Leave out jobs that require a security clearance"),
         ("citizenship_jobs", "choice:show,skip", "Jobs only for citizens or permanent residents. show = keep them all, marked with who can "
                                                  "apply; skip = leave out the ones you clearly can't apply to, going by Citizenship and work permits "
-                                                 "below. Jobs that don't name a country always stay. before = your older setting: "
-                                                 "citizens-only jobs are left out together with clearance jobs"),
-        ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa"),
+                                                 "below. Jobs that don't name a country, or that aren't clear, always stay"),
+        ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa. Jobs in a country you listed under Citizenship "
+                                          "and work permits stay"),
         ("reject_on_site", "bool", "Leave out jobs that are on-site"),
     ],
     "eligibility": [
-        ("citizen_of", "list", "Countries you are a citizen of, like Canada. Optional, and kept in your settings file on this computer: "
-                               "never sent to an AI, in alerts or in problem reports"),
+        ("citizen_of", "list", "Countries you are a citizen of, like Canada. Optional, and empty means you haven't said. Kept in your settings "
+                               "file on this computer: never sent to an AI, and left out of alerts, problem reports and copied settings"),
         ("resident_of", "list", "Countries where you are a permanent resident but not a citizen"),
         ("authorized_in", "list", "Other countries where you may already work, on a permit or visa"),
-        ("complete", "bool", "These lists are complete. Off: a country you didn't list counts as unknown, so nothing is left out "
-                             "because of it. On: it counts as a place you can't work"),
+        ("citizenship_complete", "bool", "I've listed every country I'm a citizen or permanent resident of. Off: a country you didn't list "
+                                         "is unknown, so no job is left out because of it"),
+        ("authorized_complete", "bool", "I've also listed every other country I may work in. Being a citizen of one country doesn't say "
+                                        "where else you may work, so this is its own answer"),
     ],
     "advanced": [
         ("open_text_budget_mib", "number", "Compressed descriptions for untracked open roles in MiB. Zero means unlimited. Tracked roles are exempt."),
@@ -163,7 +165,7 @@ SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs"
 def _value(cfg, section, key):
     target = CONFIG_LAYOUT[section][key]
     if key == "citizenship_jobs":
-        return cfg.get(key) or ("before" if cfg.get("reject_clearance") else "show")
+        return cfg.get(key) or "show"
     if isinstance(target, tuple):
         return cfg[target[0]][target[1]]
     if target == "regions":
@@ -171,10 +173,34 @@ def _value(cfg, section, key):
     return cfg[target]
 
 
+def shareable(text):
+    """Settings text that is safe to paste somewhere: without what you said about your citizenship and work permits.
+    Returns (text, whether anything was left out)."""
+    import tomlkit
+    doc = tomlkit.parse(text) if text.strip() else tomlkit.document()
+    mine = doc.get("eligibility")
+    if mine is None:
+        return text, False
+    if isinstance(mine, dict) and not any(mine.values()):
+        return text, False  # as shipped: nothing said
+    del doc["eligibility"]
+    out = tomlkit.dumps(doc)
+    if "eligibility" in tomlkit.parse(out):
+        raise ConfigError("Couldn't leave your citizenship answers out, so nothing was copied.")
+    return out, True
+
+
+def _help(cfg, key, text):
+    if key == "citizenship_jobs" and cfg.get("reject_clearance") and not cfg.get(key):
+        return (text + ". Changed: Skip clearance jobs used to leave these out too, whoever you are. They are shown now, marked, until you "
+                "choose skip here")
+    return text
+
+
 def current(cfg):
     return {"sections": [
         {"id": section, "title": SECTION_TITLES[section],
-         "fields": [{"key": key, "kind": kind, "help": help_, "value": _value(cfg, section, key)}
+         "fields": [{"key": key, "kind": kind, "help": _help(cfg, key, help_), "value": _value(cfg, section, key)}
                     for key, kind, help_ in fields]}
         for section, fields in FIELDS.items()]}
 
@@ -279,8 +305,6 @@ def apply_changes(text, changes):
                 raise ConfigError(f"Unknown setting {key} in [{section}]")
             value = _clean(kind, value, f"{key} in [{section}]")
             value = _secure_setting(section, key, value)
-            if section == "jobs" and key == "reject_clearance" and value and not table.get(key) and "citizenship_jobs" not in table:
-                table["citizenship_jobs"] = "show"  # turned on now, so it means clearance only
             if kind == "regions":
                 _set_regions(table, key, value)
             elif isinstance(value, list):

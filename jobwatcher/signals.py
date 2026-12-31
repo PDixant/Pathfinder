@@ -28,6 +28,9 @@ AUTH_RULES = [
         r"(visa\s+|immigration\s+|work permit\s+)?sponsor|without (the need for |requiring )?(current or future )?"
         r"(visa |employer )?sponsorship|sponsorship (is )?not (available|offered|provided)", re.I)),
 ]
+CAN_GET = re.compile(r"\b(?:able|ability|eligib\w+|willing\w*|qualif\w+)\s+(?:to|for)\b[^.;\n]{0,60}\bclearance", re.I)
+HAS_ONE = re.compile(r"\b(?:active|current|existing|hold(?:s|ing)?|possess\w*|have|with)\s+(?:an?\s+|valid\s+|active\s+|current\s+|existing\s+){0,3}"
+                     r"(?:(?:us|u\.s\.|secret|top secret|ts/sci|dod|nato|government|security)\s+){0,3}(?:security\s+)?clearance", re.I)
 REMOTE = re.compile(r"\bremote\b|work from (home|anywhere)|distributed team|remote-first", re.I)
 HYBRID = re.compile(r"\bhybrid\b|\d days? (a|per) week in (the )?office|in (the )?office \d days", re.I)
 ONSITE = re.compile(r"\bon-?site\b|\bin-office\b|in office (five|5) days|fully in (the )?office", re.I)
@@ -119,6 +122,8 @@ def work_auth(text, low=None):
                 if re.match(r"[\s,:()-]*(?:(?:is|are|will be)\s+)?(?:not\s+(?:needed|required|necessary)|"
                             r"optional|preferred|a plus|nice to have)\b", after, re.I):
                     continue
+            if key == "clearance" and CAN_GET.search(text) and not HAS_ONE.search(text):
+                label = "Able to get a security clearance"  # not the same as already having one
             out.append({"id": key, "label": label})
             break
     return out

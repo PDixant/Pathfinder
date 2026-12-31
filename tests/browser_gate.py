@@ -2799,7 +2799,31 @@ def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, si
     page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
       .then((s) => JSON.stringify(s).includes('"citizen_of"') && s.sections.find((x) => x.id === 'eligibility').fields[0].value.includes('Canada'))""")
     saved = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
-    assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "complete": False}
+    assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False}
+
+
+def test_your_citizenship_answers_are_left_out_of_copied_settings_and_can_be_cleared(pages, apps):
+    app = apps(size=1)
+    page = pages(app)
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.copied = t; return Promise.resolve(); } } });""")
+    app.api("settings", "PUT", json={"changes": {"eligibility": {"citizen_of": ["Iceland"], "citizenship_complete": True}}})
+    page.goto(f"{app.origin}/#token=fixture-only&events=fixture-only")
+    page.evaluate("location.hash = '#/settings?tab=advanced'")
+    page.get_by_role("button", name="Copy TOML").click()
+    expect(page.get_by_text("without your citizenship and work permits")).to_be_visible()
+    copied = page.evaluate("window.copied")
+    assert "[jobs]" in copied and "Iceland" not in copied and "citizen_of" not in copied
+
+    page.evaluate("location.hash = '#/setup'")
+    page.locator("#order-extras > summary").click()
+    extras = page.locator("#order-extras")
+    expect(extras.get_by_role("switch", name="That's every country I'm a citizen or resident of")).to_be_checked()
+    extras.get_by_role("button", name="Remove Iceland").click()
+    extras.get_by_role("switch", name="That's every country I'm a citizen or resident of").click()
+    page.get_by_role("button", name=re.compile("^Save")).first.click()
+    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
+      .then((s) => !JSON.stringify(s).includes('Iceland'))""")
+    assert "Iceland" not in app.api("settings").text
 
 
 # points -> what is shown out of 100. 4.4 and 4.5 sit either side of a mark; None has no score at all.

@@ -10,7 +10,7 @@ import hashlib
 import math
 
 from .base import *  # noqa: F401,F403
-from .eligibility import annotate, profile
+from .eligibility import annotate, can_work, profile
 from .signals import description_zones, norm_title, work_auth, workplace
 from .skills import mentioned, patterns
 
@@ -192,7 +192,9 @@ class Ranker:
         flags = sig.get("work_auth") or rank.get("work_auth") or []
         place = sig.get("workplace") or rank.get("workplace") or ""
         # Asking for a permit or citizenship lowers a job only when it clearly isn't yours. Not knowing isn't a no.
-        limits = [f for f in annotate(flags, self.eligibility) if f.get("id") in ("clearance", "no_sponsorship") or f["status"] == "mismatch"]
+        # The same for "no sponsorship": it matters only where you can't already work.
+        limits = [f for f in annotate(flags, self.eligibility) if f.get("id") == "clearance" or f["status"] == "mismatch"
+                  or (f.get("id") == "no_sponsorship" and can_work(job.get("locations"), self.eligibility) is False)]
         if limits or place == "on-site":
             add("work permit, clearance or on-site limit", POINTS["work_auth"])
         if sig.get("pay"):

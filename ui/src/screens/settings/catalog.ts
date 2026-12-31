@@ -25,7 +25,7 @@ export const LABELS: Record<string, string> = {
   skills: "Your skills", min_skills: "Skills a job must mention", gap_list_beta: "Resume gap list (beta)",
   years_experience: "Your years of experience", years_over_ok: "Stretch allowance (years)", too_many_years: "Jobs asking for more",
   title_aliases: "Title aliases", reject_clearance: "Skip clearance jobs", citizenship_jobs: "Citizens-only jobs", citizen_of: "Citizen of", resident_of: "Permanent resident of",
-  authorized_in: "Allowed to work in", complete: "These lists are complete", reject_no_sponsorship: "Skip no-sponsorship jobs",
+  authorized_in: "Allowed to work in", citizenship_complete: "That's every country I'm a citizen or resident of", authorized_complete: "That's everywhere else I may work", reject_no_sponsorship: "Skip no-sponsorship jobs",
   reject_on_site: "Skip on-site jobs",
 };
 export const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];

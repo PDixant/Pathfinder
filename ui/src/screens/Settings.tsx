@@ -228,10 +228,10 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
     if (copying) return;
     setCopying(true);
     try {
-      const data = await send<SettingsPreview & { toml?: string }>("settings/preview", "POST", { changes });
+      const data = await send<SettingsPreview & { toml?: string; left_out?: boolean }>("settings/preview", "POST", { changes });
       if (!data.toml) throw new Error("Couldn't copy settings.");
       await copyText(data.toml);
-      toast("Copied settings as TOML.", "good");
+      toast(data.left_out ? "Copied settings as TOML, without your citizenship and work permits." : "Copied settings as TOML.", "good");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't copy settings.", "bad");
     } finally {
@@ -446,7 +446,8 @@ export function Settings({ place = "settings" }: { place?: "setup" | "settings" 
             <section className="card settings-section" aria-labelledby="sec-settings-file">
               <h2 id="sec-settings-file">Settings file</h2>
               <p className="hint section-lead">Everything in Search setup and Settings is saved in my_settings.toml in your Pathfinder folder.
-                It is yours alone: updates never change it. Copy it to keep a backup or to move to another computer.</p>
+                It is yours alone: updates never change it. The copy leaves out your citizenship and work permits. For a full backup,
+                or to move to another computer, copy the file itself from the folder and keep it private.</p>
               <SettingsTools onCopy={copyToml} copying={copying} />
             </section>
           )}

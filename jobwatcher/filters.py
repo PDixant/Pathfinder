@@ -6,7 +6,7 @@ import threading
 import time
 
 from .base import *  # noqa: F401,F403
-from .eligibility import BEFORE, blocked_by, compare, place_names, profile
+from .eligibility import blocked_by, can_work, place_names, profile
 from .signals import description_zones, work_auth, workplace, years_required
 from .skills import mentioned, patterns
 
@@ -134,8 +134,10 @@ class Rules:
         self.ranker = Ranker(cfg)
         # Only the settings a decision reads, so changing an alert or a schedule keeps saved decisions.
         kept = {k: cfg.get(k) for k in POLICY_SETTINGS}
-        if cfg.get("reject_clearance") or cfg.get("citizenship_jobs") == "skip":  # nobody else's decisions change
-            kept["citizenship"] = ["v1", cfg.get("citizenship_jobs"), cfg.get("eligibility")]
+        if cfg.get("reject_clearance"):  # it also left out citizens-only jobs once; those decisions are made again
+            kept["clearance"] = "only"
+        if cfg.get("citizenship_jobs") == "skip" or cfg.get("reject_no_sponsorship"):  # nobody else's decisions change
+            kept["citizenship"] = ["v2", cfg.get("citizenship_jobs"), cfg.get("eligibility")]
         self.policy_key = hashlib.sha256(json.dumps(
             [POLICY_VERSION, kept], default=str, sort_keys=True).encode()).hexdigest()[:16]
         self.office = Places(cfg["onsite_cities"]) if cfg.get("onsite_cities") else None
@@ -158,9 +160,9 @@ class Rules:
         self.max_age = dt.timedelta(hours=hours if hours is not None else 48)
         self.reject_clearance = bool(cfg.get("reject_clearance"))
         self.reject_no_sponsorship = bool(cfg.get("reject_no_sponsorship"))
-        # show: never leave a job out for citizenship. skip: leave out clear mismatches with your own lists. before: this
-        # was one switch with clearance, turned on before they were split, and it goes on hiding what it hid.
-        self.citizenship_jobs = cfg.get("citizenship_jobs") or ("before" if self.reject_clearance else "show")
+        # show: never leave a job out for citizenship. skip: leave out clear mismatches with your own lists. Skipping clearance
+        # jobs used to hide citizens-only jobs too, whoever you are; now that is only ever your own choice.
+        self.citizenship_jobs = cfg.get("citizenship_jobs") or "show"
         self.eligibility = profile(cfg)
         self.reject_on_site = bool(cfg.get("reject_on_site"))
         self.title_aliases = cfg.get("title_aliases", True)
@@ -280,11 +282,7 @@ def _work_reject(rules, title, locations, text):
         rule = blocked_by(found, rules.eligibility)
         if rule:
             return "citizenship", f"{rule['label']}, and you didn't list {place_names(rule['countries'])}"
-    elif rules.citizenship_jobs == "before":
-        only = [f for f in found if f["id"] == "citizens_only"]
-        if only and BEFORE.search(text) and not any(compare(f, rules.eligibility) == "meets" for f in only):
-            return "citizenship", f"{only[0]['label']}, and jobs that ask for citizenship are left out with clearance jobs"
-    if rules.reject_no_sponsorship and "no_sponsorship" in flags:
+    if rules.reject_no_sponsorship and "no_sponsorship" in flags and not can_work(locations, rules.eligibility):
         return "no_sponsorship", "The posting says it will not sponsor a visa"
     if rules.reject_on_site and workplace(title, locations, text) == "on-site":
         return "on_site", "The posting is on-site"
@@ -732,6 +730,34 @@ def prune_unacted(store, jobs, rules, now, max_age):
             removed[key] = job
             del jobs[key]
     return removed
+
+
+SET_ASIDE = "citizenship_set_aside"  # meta: jobs taken off your list only because of your answers about yourself
+
+
+def set_aside(db, store, jobs, removed, rules, now):
+    """Jobs that your citizenship and work permit answers took off your list are kept whole, and come back by themselves when
+    those answers or that choice change. Returns how many came back. The caller has removed `removed` from the table already."""
+    from .tracked import get_meta, set_meta
+    try:
+        kept = json.loads(get_meta(db, SET_ASIDE, "") or "{}")
+    except ValueError:
+        kept = {}
+    rows = {r["key"]: r for r in store.open_postings()}
+
+    def code(key, job):
+        return check_posting(rows[key], store.text_of, rules, now, rules.max_age, catchup=bool(job.get("catchup")))[0]
+    before = dict(kept)
+    kept.update({k: j for k, j in removed.items() if k in rows and code(k, j) in ("citizenship", "no_sponsorship")})
+    kept = {k: j for k, j in kept.items() if k in rows}  # a job that closed has nothing to come back to
+    back = {k: j for k, j in kept.items() if k not in jobs and code(k, j) not in ("citizenship", "no_sponsorship")}
+    kept = {k: j for k, j in kept.items() if k not in back and k not in jobs}
+    if kept != before:
+        with db:
+            db.executemany("INSERT OR IGNORE INTO jobs (key, data) VALUES (?, ?)", [(k, json.dumps(j, default=str)) for k, j in back.items()])
+            set_meta(db, SET_ASIDE, json.dumps(kept, default=str))
+        jobs.update(back)
+    return len(back)
 
 
 def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):

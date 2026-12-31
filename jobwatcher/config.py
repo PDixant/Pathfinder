@@ -22,9 +22,9 @@ DEFAULTS = {
     "max_posted_age_hours": 48,
     "title_aliases": True,
     "reject_clearance": False, "reject_no_sponsorship": False, "reject_on_site": False,
-    "citizenship_jobs": "",  # "show" or "skip"; empty: settings from before this existed (filters.Rules)
+    "citizenship_jobs": "",  # "show" or "skip"; empty: never chosen, the same as "show"
     # What you say about yourself. Empty means not said, never "no" (eligibility.py).
-    "eligibility": {"citizen_of": [], "resident_of": [], "authorized_in": [], "complete": False},
+    "eligibility": {"citizen_of": [], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False},
     "years_experience": 0, "years_over_ok": 1, "too_many_years": "skip",
     # 2. Where
     "locations_exclude": ["India", "Bengaluru", "Bangalore", "Hyderabad", "Pune", "Chennai",

@@ -221,12 +221,19 @@ Filter by them in **Jobs** with **Fit**, and under **More** with **Where you wor
 of, where you're a permanent resident, and where you may already work. A job's details then say whether you meet its rule, beside
 the posting's own words. **Citizens-only jobs** set to *skip* leaves out only jobs you clearly can't apply to:
 
-- A country you didn't list is unknown, and nothing is left out for it, until you turn on **These lists are complete**.
-- A posting that names no country, or that mentions other ways in, always stays, marked for you to check.
-- Security clearance and visa sponsorship are separate switches.
+- A country you didn't list is unknown, and nothing is left out for it, until you say that list is complete. There are two of those
+  switches, because knowing every citizenship you have says nothing about where else you may work.
+- A posting that names no country, that asks only sometimes ("may be required for some projects"), that wants two citizenships, or that
+  mentions other ways in, always stays, marked for you to check.
+- Turn *skip* off, or change your answers, and those jobs come back as they were. Jobs you applied to or wrote notes on never leave.
+- Security clearance and visa sponsorship are separate switches. A job that won't sponsor a visa stays when it's in a country you listed.
 
-Pathfinder reads English wording and can miss or misread a rule. It isn't legal advice: check with the employer. Your lists stay in
-your settings file on this computer. They are not sent to an AI, in alerts or in problem reports.
+**Skip clearance jobs** used to hide citizens-only jobs as well, whoever you are. It no longer does: they are shown and marked until you
+choose *skip* for them.
+
+Pathfinder reads English wording and can miss or misread a rule. It isn't legal advice: check with the employer. Your answers stay in
+your settings file on this computer. They are not sent to an AI, and they are left out of alerts, problem reports and **Copy TOML**.
+If you copy or back up `my_settings.toml` yourself, they are in it. To take them back, empty the lists and save.
 
 ## People you know
 

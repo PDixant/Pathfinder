@@ -4,16 +4,17 @@ what you wrote about yourself in Search setup.
 Three separate steps, so a guess never hides a job:
   1. requirements(text) reads what the posting says, with the country it names (or none) and the words it came from;
   2. compare(flag, yours) says meets, mismatch or unknown, from your own settings only. Nothing is guessed from your name,
-     place, resume or language, and a country you didn't list is unknown unless you said the lists are complete;
+     place, resume or language, and a country you didn't list is unknown unless you said that list is complete;
   3. filters.py leaves a job out only when you asked for that and the answer is a clear mismatch.
 
-This is a reading aid, not legal advice. It reads English only. Your answers stay in my_settings.toml: they are not put in
-AI prompts, alerts, problem reports or the usage log."""
+Citizenship, permanent residence, permission to work, sponsorship and clearance are five different things, and none is worked out
+from another. This is a reading aid, not legal advice. It reads English only. Your answers stay in my_settings.toml: they are not
+put in AI prompts, alerts, problem reports, copied settings, exports or the usage log (tests/test_eligibility.py)."""
 from __future__ import annotations
 
 import re
 
-from .countries import CANADA, COUNTRIES, US, country_of
+from .countries import CANADA, COUNTRIES, PLACES, US, country_of
 
 CITIZENSHIP = ("citizens_only", "citizen_or_resident", "us_person")  # rules about who you are, not about a permit
 SHORT = {US: "US", CANADA: "Canadian", "united kingdom": "British", "australia": "Australian", "new zealand": "New Zealand",
@@ -41,8 +42,13 @@ AUTHORIZED = re.compile(r"\b(?:must|need to|are required to) (?:already )?(?:be 
 SELF = re.compile(r"\bcitizenship\b|\b(?:be|are|is|hold|being)\s+(?:an?\s+)?(?:full\s+)?citizens?\b|\bcitizens only\b|\bonly citizens\b|"
                   r"\bcitizens? or (?:lawful |legal )?permanent", re.I)
 # Other ways in, beside the ones above: then not meeting those is not a clear no.
-OTHERS = re.compile(r"\b(?:refugees?|asyle\w+|asylum|protected (?:persons?|individuals?)|equivalent|otherwise|exceptions?|waivers?|"
+OTHERS = re.compile(r"\b(?:refugees?|asyle\w+|asylum|protected (?:persons?|individuals?)|equivalent|otherwise|(?<!no )exceptions?|waivers?|"
                     r"dual (?:citizens?|nationals?))\b", re.I)
+# Only sometimes: "may be required for some projects", "if assigned to". A person has to read those.
+SOMETIMES = re.compile(r"\b(?:(?:may|might|could|can) (?:also )?(?:be (?:required|needed|asked|necessary)|need|require)|if|unless|when|where|in case|depending|"
+                       r"(?:some|certain|specific|select(?:ed)?|particular) (?:\w+ )?(?:roles?|positions?|projects?|teams?|programs?|contracts?|clients?|customers?|jobs?|work))\b", re.I)
+# Every country named, not any one of them. "US and Canadian citizens" can mean either, so it is also not a clear no.
+EVERY = re.compile(r"\b(?:both|dual)\b", re.I)
 WELCOME = re.compile(r"\b(?:may|can|also|welcome\w*|eligible|encouraged|considered|accept\w*|apply)\b", re.I)
 # The clause has to ask for it. "We welcome Canadian citizens" does not.
 ASKS = re.compile(r"\b(?:must|required?|requires|requirements?|requiring|mandatory|only|need(?:s|ed)? to|have to|shall|restricted to|limited to)\b", re.I)
@@ -54,9 +60,6 @@ NOT_BEFORE = re.compile(r"\b(?:no|not|never|without|cannot|don't|doesn't|needn't
 NOT_AFTER = re.compile(r"^[^;,]{0,45}?\b(?:(?:is|are)?n[o']t (?:be )?(?:needed|required|necessary|mandatory|a (?:requirement|must))|preferred|"
                        r"optional|desir(?:ed|able)|a plus|an asset|nice to have|given (?:preference|priority))\b", re.I)
 NEEDLES = ("citizen", "permanent resident", "green card", "landed immigrant", "us person", "u.s. person", "u.s person")
-# How citizenship was recognised before these rules. Only people who had already turned on "Skip clearance jobs" keep it.
-BEFORE = re.compile(r"\b(must|need to|required to) (be|hold) (a )?(u\.?s\.?|united states|us|canadian) citizen|"
-                    r"\b(u\.?s\.?|united states) citizenship (is )?required|\bcitizens only\b", re.I)
 
 
 def _flat(text):
@@ -173,7 +176,9 @@ def requirements(text, low=None):
                 add("authorized", countries or _place(_after_in(clause)), clause)  # a permit is enough
             else:
                 add("citizen_or_resident" if residents else "citizens_only", countries, clause)
-                if OTHERS.search(clause):
+                if len(countries) > 1 and (EVERY.search(clause) or re.search(rf"\b{_ADJ}\s+(?:and|&)\s+(?:a\s+)?{_ADJ}\b", clause, re.I)):
+                    out[-1]["every"] = True
+                if OTHERS.search(clause) or SOMETIMES.search(clause):
                     out[-1]["more"] = True
             continue
         if asked and WELCOME.search(clause):
@@ -199,8 +204,29 @@ def profile(cfg):
     """Your lists as countries, or None when you wrote nothing."""
     mine = cfg.get("eligibility") or {}
     out = {k: {c for c in (country_of(x) for x in mine.get(k) or []) if c} for k in ("citizen_of", "resident_of", "authorized_in")}
-    out["complete"] = bool(mine.get("complete"))
+    # Two separate answers: naming every citizenship says nothing about where else you may work.
+    out["citizenship_complete"], out["authorized_complete"] = bool(mine.get("citizenship_complete")), bool(mine.get("authorized_complete"))
     return out if any(out.values()) else None
+
+
+def _countries_of(locations):
+    """The countries a job's places can be in, or an empty set when none is known. "CA" is California or Canada: both."""
+    out = set()
+    for place in locations or []:
+        parts = [p for p in re.split(r"[,;/|()]|\s-\s", str(place)) if p.strip()]
+        named = {c for c in map(country_of, parts) if c}
+        out |= named or set().union(*(PLACES.get(" ".join(p.lower().split()), set()) for p in parts))
+    return out
+
+
+def can_work(locations, yours):
+    """Whether you may already work where this job is: True, False, or None when that isn't known."""
+    places = _countries_of(locations)
+    if not yours or not places:
+        return None
+    if places & (yours["citizen_of"] | yours["resident_of"] | yours["authorized_in"]):
+        return True
+    return False if yours["citizenship_complete"] and yours["authorized_complete"] else None
 
 
 def compare(flag, yours):
@@ -216,11 +242,16 @@ def compare(flag, yours):
             answers.add("mismatch" if kind == "citizens_only" else "meets")
         elif c in yours["authorized_in"]:
             # US persons include refugees and people granted asylum, who may have listed only permission to work.
-            answers.add("meets" if kind == "authorized" else "unknown" if kind == "us_person" else "mismatch")
+            sure = yours["citizenship_complete"] and kind != "us_person"
+            answers.add("meets" if kind == "authorized" else "mismatch" if sure else "unknown")
         else:
-            answers.add("mismatch" if yours["complete"] else "unknown")
+            sure = yours["citizenship_complete"] and (kind != "authorized" or yours["authorized_complete"])
+            answers.add("mismatch" if sure else "unknown")
     if flag.get("more"):
-        answers.discard("mismatch")  # the posting names other ways in
+        answers.discard("mismatch")  # the posting names other ways in, or asks only sometimes
+        answers = answers or {"unknown"}
+    if flag.get("every") and len(answers) > 1:
+        return "unknown"  # you have one of the two, and the posting may want both
     return "meets" if "meets" in answers else "mismatch" if answers == {"mismatch"} else "unknown"
 
 
@@ -254,5 +285,5 @@ def known_countries(values, where):
     return out
 
 
-__all__ = ["CITIZENSHIP", "COUNTRIES", "BEFORE", "requirements", "profile", "compare", "annotate", "blocked_by", "known_countries",
+__all__ = ["CITIZENSHIP", "COUNTRIES", "can_work", "requirements", "profile", "compare", "annotate", "blocked_by", "known_countries",
            "place_names"]

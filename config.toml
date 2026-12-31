@@ -103,8 +103,10 @@ citizen_of = []
 resident_of = []
 authorized_in = []
 
-# true = the lists above are complete, so any other country is one you can't work in.
-complete = false
+# true = citizen_of and resident_of name every country. Any other is one you are neither in.
+citizenship_complete = false
+# true = authorized_in names every other country you may work in.
+authorized_complete = false
 
 
 # ---------------------------------------------------------------------
