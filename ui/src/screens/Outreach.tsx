@@ -147,15 +147,24 @@ export function useRefresh() {
   };
 }
 
-export async function attempt<T>(fn: () => Promise<T>, done?: string): Promise<T | undefined> {
+/** onError: show the reason yourself, beside the button that failed. Then no note repeats it (inside a dialog a note
+ *  can't be reached with the keyboard, and saying it in both places reads it out twice). */
+export async function attempt<T>(fn: () => Promise<T>, done?: string, onError?: (reason: string) => void): Promise<T | undefined> {
   try {
     const out = await fn();
     if (done) toast(done, "good");
     return out;
   } catch (e) {
-    toast(e instanceof Error ? e.message : "That didn't go through. Try again.", "bad");
+    const reason = e instanceof Error ? e.message : "That didn't go through. Try again.";
+    if (onError) onError(reason);
+    else toast(reason, "bad");
     return undefined;
   }
+}
+
+/** Why the button above didn't work. It stays until the next try, and is read out once. */
+export function ActionError({ text }: { text: string | null | undefined }) {
+  return text ? <p className="error-note" role="alert"><Icon name="alert" /><span>{text}</span></p> : null;
 }
 
 /** Quiet role note. Executives stay readable without a caution badge. */
@@ -493,6 +502,7 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
   type DraftText = Pick<Draft, "subject" | "body">;
   const [edit, setEdit] = useState<Partial<Record<keyof DraftText, { value: string }>>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [actError, setActError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [askSent, setAskSent] = useState(false);
   const acting = useRef(false);
@@ -540,9 +550,10 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
     if (acting.current) return;
     acting.current = true;
     setBusy(true);
+    setActError(null);
     try {
       await save();
-      if (await attempt(() => send(`outreach/drafts/${d.id}/${path}`, "POST"), done)) {
+      if (await attempt(() => send(`outreach/drafts/${d.id}/${path}`, "POST"), done, setActError)) {
         refresh();
         if (path === "open" || path === "gmail") setAskSent(true);
       }
@@ -585,8 +596,9 @@ export function DraftForm({ d, gmail, first }: { d: Draft; gmail: boolean; first
         <button className="button" disabled={busy} data-draft-handoff={d.id}
           onClick={() => act("sent", "Marked sent. A follow-up is suggested if there's no reply.")}>I sent it</button>
         <Confirm label="Delete" disabled={busy} question={`Delete this draft to ${d.to_name || d.to_email}? You can't undo this.`} yes="Delete draft"
-          onYes={() => attempt(() => send(`outreach/drafts/${d.id}`, "DELETE"), "Draft deleted.").then(refresh)} />
+          onYes={() => { setActError(null); void attempt(() => send(`outreach/drafts/${d.id}`, "DELETE"), "Draft deleted.", setActError).then(refresh); }} />
       </div>
+      <ActionError text={actError} />
       <Dialog open={askSent} onOpenChange={setAskSent}>
         <DialogPopup>
           <DialogHeader>
