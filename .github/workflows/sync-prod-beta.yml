@@ -17,7 +17,8 @@ permissions: {}
 
 jobs:
   sync:
-    # The second half: only main's own passing tests, never a pull request from a branch that is also called main
+    # The second half only saves runs that would do nothing: main's own passing tests, never a pull request from a branch that is
+    # also called main. main can have moved on by now, so the script asks about its newest commit itself, however this started.
     if: >-
       github.repository == 'PDixant/Pathfinder' && github.ref == 'refs/heads/main'
       && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success'

@@ -12,14 +12,21 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS, WORKFLOWS = ROOT / ".github" / "scripts", ROOT / ".github" / "workflows"
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="these scripts only run on GitHub's Linux machines")
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="these scripts only run on GitHub's Linux machines")
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    sys.path.insert(0, str(SCRIPTS))  # they import each other
+    try:
+        spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.path.remove(str(SCRIPTS))
+
+
+jobs, proof = load("choose_jobs"), load("proof")
 
 
 def git(where, *args):
@@ -36,9 +43,12 @@ class World:
         self.commit("main", {"app.py": "one\ntwo\nthree\n", "shared.py": "x\n", ".github/workflows/tests.yml": "name: tests\n"})
         git(self.dev, "push", "-q", "origin", "main:prod-beta")
         self.pulls, self.issues, self.dispatched, self.calls, self.checks_start, self.during, self.started = [], [], [], [], True, None, []
+        self.runs, self.main_passes = [], True  # every push to main passes, unless a test says otherwise
+        self.statuses = {}
         self.sync = load("sync_prod_beta")
         monkeypatch.setenv("GITHUB_REPOSITORY", "PDixant/Pathfinder")
-        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        for name in ("GITHUB_STEP_SUMMARY", "GITHUB_EVENT_NAME", "SYNC_APP"):
+            monkeypatch.delenv(name, raising=False)
         monkeypatch.setattr(self.sync, "gh", self.gh)
         monkeypatch.setattr(self.sync.time, "sleep", lambda s: None)
         self.monkeypatch = monkeypatch
@@ -82,6 +92,15 @@ class World:
         self.monkeypatch.chdir(self.runner)
         self.sync.sync(**kw)
 
+    def ran(self, sha, event="push", branch="main", title="", chosen=jobs.EVERYTHING, conclusion="success", bad=(), workflow="tests.yml", **more):
+        """A run of a workflow. `bad` jobs end like the run did, or didn't run at all if the run is green."""
+        left = set(jobs.names(jobs.EVERYTHING)) - set(jobs.names(chosen))
+        ended = {**dict.fromkeys(jobs.names(chosen), "success"), **dict.fromkeys(left, "skipped"), **dict.fromkeys(bad, conclusion)}
+        self.runs.append({"id": len(self.runs) + 100, "event": event, "head_sha": sha, "head_branch": branch, "status": "completed" if conclusion else "in_progress",
+                          "conclusion": conclusion, "display_title": title, "path": f".github/workflows/{workflow}", "head_repository": {"full_name": "PDixant/Pathfinder"},
+                          "run_started_at": f"2027-01-01T00:{len(self.runs):02}:00Z", "html_url": f"https://example.invalid/run/{len(self.runs) + 100}", "jobs": ended, **more})
+        return self.runs[-1]
+
     def gh(self, method, path, body=None):
         self.calls.append((method, path))
         if self.during and path.startswith("pulls?"):  # someone pushes while the workflow is working
@@ -92,8 +111,14 @@ class World:
         if (method, path) == ("POST", "pulls"):
             self.pulls.append({"number": len(self.pulls) + 1, "state": "open", "html_url": "https://example.invalid/pull", **body})
             return self.pulls[-1]
+        if path.startswith("pulls/") and method == "GET":
+            pull = self.pulls[int(path.split("/")[1]) - 1]
+            git(self.hub, "update-ref", f"refs/pull/{pull['number']}/head", self.head(pull["head"]))
+            return {**pull, "head": {"sha": self.head(pull["head"])}, "base": {"ref": pull["base"]}}
         if path.startswith("pulls/"):
             self.pulls[int(path.split("/")[1]) - 1].update(body)
+        if path.startswith("statuses/"):
+            self.statuses[(path.split("/")[1], body["context"])] = body["state"], body["description"]
         if path.startswith("issues?"):
             return [i for i in self.issues if i["state"] == "open"]
         if (method, path) == ("POST", "issues"):
@@ -104,9 +129,17 @@ class World:
         if path.endswith("/dispatches"):
             self.dispatched.append((body["ref"], self.head(body["ref"])))
             self.started.append(path.split("/")[2])
+            if self.checks_start:
+                title = "Everything, started by hand" if (body.get("inputs") or {}).get("full") == "true" else "Only Linux, started by hand"
+                self.ran(self.head(body["ref"]), "workflow_dispatch", body["ref"], title, conclusion=None, workflow=path.split("/")[2])
         if "/runs?" in path:
-            sha = path.split("head_sha=")[1]
-            return {"workflow_runs": [{"html_url": "https://example.invalid/run"}] if self.checks_start and any(s == sha for _, s in self.dispatched) else []}
+            sha, name = re.search(r"head_sha=(\w+)", path)[1], path.split("/")[2]
+            if name == "tests.yml" and self.main_passes and self.has("main", sha) and not any(r["head_sha"] == sha for r in self.runs):
+                self.ran(sha)
+            return {"workflow_runs": [r for r in self.runs if r["head_sha"] == sha and r["path"].endswith("/" + name)]}
+        if "/jobs?" in path:
+            run = next(r for r in self.runs if r["id"] == int(path.split("/")[2]))
+            return {"jobs": [{"name": name, "conclusion": ended} for name, ended in run["jobs"].items()]}
         return None
 
 
@@ -210,6 +243,153 @@ def test_missing_checks_are_a_failure_not_a_pass(world):
     world.monkeypatch.setattr(world.sync.time, "monotonic", lambda: next(clock))
     with pytest.raises(world.sync.Stop, match="did not start"):
         world.run()
+
+
+# ---------------------------------------------------------------- only a commit of main that passed
+def quiet(world):
+    """Nothing was written anywhere."""
+    return world.pulls == [] and world.dispatched == [] and git(world.hub, "for-each-ref", "refs/heads/sync") == ""
+
+
+@pytest.mark.parametrize("event, ended, words", [
+    ("workflow_run", {"conclusion": None}, "still running"), ("workflow_run", {"conclusion": "failure"}, "ended with failure"), ("workflow_run", None, "never started"),
+    ("schedule", {"conclusion": None}, "still running"), ("schedule", {"conclusion": "failure"}, "ended with failure"), ("schedule", {"conclusion": "cancelled"}, "cancelled"),
+    ("workflow_dispatch", {"conclusion": "failure"}, "ended with failure"), ("workflow_dispatch", None, "never started")])
+def test_main_moved_on_to_a_commit_that_has_not_passed(world, capsys, event, ended, words):
+    """A passed, and that started this. main is at B by now: A's result says nothing about B, and an old A isn't offered either."""
+    world.monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    world.main_passes = False
+    world.ran(world.commit("main", {"shared.py": "A\n"}))
+    b = world.commit("main", {"shared.py": "B\n"})
+    if ended:
+        world.ran(b, **ended)
+    if event != "workflow_run" and words in ("cancelled", "never started"):  # nothing will start it later, so someone has to
+        with pytest.raises(world.sync.Stop, match="re-run it"):
+            world.run()
+    else:
+        world.run()
+        assert words in capsys.readouterr().out
+    assert quiet(world)
+    world.ran(b)  # its own run, or a re-run, passes
+    world.run()
+    assert world.show(SYNC, "shared.py") == "B" and len(world.pulls) == 1
+
+
+@pytest.mark.parametrize("other", [
+    {"event": "workflow_dispatch", "title": "Everything, started by hand"}, {"event": "pull_request"}, {"branch": "prod-beta"},
+    {"head_repository": {"full_name": "someone/Pathfinder"}}, {"head_repository": None}, {"workflow": "fake.yml"},
+    {"chosen": jobs.LEAN}, {"jobs": {}}, {"bad": ["all-checks"], "conclusion": "success", "jobs": {n: "success" for n in jobs.names(jobs.EVERYTHING) if n != "all-checks"}},
+    {"jobs": {**dict.fromkeys(jobs.names(jobs.EVERYTHING), "success"), "test (macos-latest, 3.10)": "skipped"}}])
+def test_no_other_run_stands_in_for_the_push_to_main(world, other):
+    world.main_passes = False
+    world.ran(world.commit("main", {"shared.py": "2\n"}), **other)
+    world.monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    world.run()
+    assert quiet(world)
+
+
+def test_the_newest_attempt_decides(world):
+    world.main_passes = False
+    sha = world.commit("main", {"shared.py": "2\n"})
+    world.ran(sha), world.ran(sha, conclusion="failure")
+    world.run()
+    assert quiet(world)
+
+
+def test_main_moves_on_while_the_sync_works(world, capsys):
+    """Passed when it was asked about, replaced before the push."""
+    world.main_passes = False
+    world.ran(world.commit("main", {"shared.py": "2\n"}))
+    world.during = lambda: world.commit("main", {"shared.py": "not tested\n"})
+    world.monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    world.run()
+    assert quiet(world) and "never started" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the sync's own checks
+def synced(world, **run):
+    """A sync that is there already, and how its tests ended. Then the sync runs again, with nothing new on main."""
+    world.commit("main", {"shared.py": "2\n"})
+    world.run()
+    world.runs[-1].update({"status": "completed", **run})
+    return world.head(SYNC)
+
+
+def test_a_started_run_is_not_called_a_pass(world, capsys):
+    world.commit("main", {"shared.py": "2\n"})
+    world.run()
+    out = capsys.readouterr().out
+    assert "started, not finished" in out and "passed" not in out
+    world.run()
+    assert "running, not finished" in capsys.readouterr().out and len(world.dispatched) == 1
+
+
+@pytest.mark.parametrize("run, says", [({"conclusion": "success"}, "passed."), ({"conclusion": "failure"}, "FAILED, and not started again")])
+def test_finished_checks_of_an_unchanged_sync_are_reported_and_not_repeated(world, capsys, run, says):
+    synced(world, **run)
+    world.run()
+    assert says in capsys.readouterr().out and len(world.dispatched) == 1
+
+
+@pytest.mark.parametrize("run", [{"conclusion": "cancelled"}, None,
+                                 {"conclusion": "success", "jobs": dict.fromkeys(jobs.names(jobs.LEAN), "success")}])
+def test_missing_checks_of_an_unchanged_sync_are_started_again_but_not_forever(world, run):
+    synced(world, **(run or {}))
+    if run is None:
+        world.runs.pop()
+    for n in range(2, 4):
+        world.run()
+        assert len(world.dispatched) == n and len(world.pulls) == 1
+        world.runs[-1].update({"status": "completed", **(run or {"conclusion": "cancelled"})})
+    if run:
+        with pytest.raises(world.sync.Stop, match="already started 3 times"):
+            world.run()
+        assert len(world.dispatched) == 3
+
+
+def test_an_older_run_is_not_taken_for_the_new_one(world):
+    synced(world, conclusion="cancelled")
+    world.checks_start = False
+    clock = iter(range(0, 10_000, 30))
+    world.monkeypatch.setattr(world.sync.time, "monotonic", lambda: next(clock))
+    with pytest.raises(world.sync.Stop, match="did not start"):
+        world.run()
+
+
+def test_only_the_linux_part_is_no_check_of_a_sync(world):
+    sha = synced(world, conclusion="cancelled")
+    world.ran(sha, "workflow_dispatch", SYNC, "Only Linux, started by hand", conclusion=None)
+    world.run()
+    assert len(world.dispatched) == 2
+
+
+@pytest.mark.parametrize("conclusion", ["action_required", "failure"])  # GitHub calls it a failure if nobody ever approved it
+def test_a_run_that_waits_for_approval_is_no_check(world, conclusion):
+    sha = synced(world, conclusion="cancelled")
+    world.ran(sha, "pull_request", SYNC, "#1 into prod-beta: Sync", conclusion=conclusion, jobs={})
+    world.run()
+    assert len(world.dispatched) == 2
+
+
+def test_a_persons_push_to_the_sync_has_its_own_tests(world, capsys):
+    synced(world, conclusion="cancelled")
+    git(world.dev, "fetch", "-q", "origin")
+    world.ran(world.commit(SYNC, {"fixed.py": "by hand\n"}), "pull_request", SYNC, "#1 into prod-beta: Sync")
+    world.run()
+    assert "passed." in capsys.readouterr().out.split("merge")[-1] and len(world.dispatched) == 1
+
+
+def test_with_the_sync_app_the_pull_request_starts_the_tests(world, capsys):
+    world.monkeypatch.setenv("SYNC_APP", "true")
+    world.commit("main", {"shared.py": "2\n"})
+    clock = iter(range(0, 100_000, 30))
+    world.monkeypatch.setattr(world.sync.time, "monotonic", lambda: next(clock))
+    with pytest.raises(world.sync.Stop, match="did not start"):
+        world.run()  # and it is not taken on trust that they do
+    assert "Approve" not in world.pulls[0]["body"]
+    world.ran(world.head(SYNC), "pull_request", SYNC, "#1 into prod-beta: Sync", conclusion=None)
+    world.run()
+    assert world.dispatched == [] and "running, not finished" in capsys.readouterr().out
 
 
 def test_every_set_of_checks_that_beta_has_is_started(world):
@@ -330,35 +510,135 @@ def test_a_file_removed_from_main_is_not_beta_work(world):
 
 
 # ---------------------------------------------------------------- the judge that a pull request cannot change
-def judged(run=None, check=None, gate=(), beta=(), pull="a"):
-    sys.path.insert(0, str(SCRIPTS))
-    try:
-        gate_script = load("trusted_gate")
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    run = {"head_sha": "a", "path": ".github/workflows/tests.yml", "conclusion": "success", "check_suite_id": 7, **(run or {})}
-    good = {"name": "all-checks", "conclusion": "success", "app": {"slug": "github-actions"}, "check_suite": {"id": 7}}
-    checks = [good] if check is None else [{**good, **c} for c in check]
-    out = gate_script.verdict(run, {"head": {"sha": pull}}, checks, list(gate), list(beta))
-    return out and out[0]
+@pytest.fixture
+def judge(world):
+    """Opens pull requests and asks the real script, with real Git, what it thinks. Returns the status for that target."""
+    gate = load("trusted_gate")
+    world.monkeypatch.setattr(gate.proof, "gh", world.gh)
+    for name, value in {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_RUN_ID": "1"}.items():
+        world.monkeypatch.setenv(name, value)
+
+    def ask(number):
+        git(world.dev, "fetch", "-q", "--prune", "origin"), world.monkeypatch.chdir(world.dev)
+        world.statuses.clear()
+        gate.judge(number)
+        pull = world.pulls[number - 1]
+        assert set(world.statuses) == {(world.head(pull["head"]), gate.context(pull["base"]))}
+        return world.statuses[(world.head(pull["head"]), gate.context(pull["base"]))]
+    return ask
 
 
-def test_the_judge():
-    assert judged() == "success"
-    assert judged(pull="b") is None, "an older commit is not judged"
-    assert judged(run={"conclusion": "cancelled"}) == judged(run={"conclusion": "failure"}) == judged(run={"conclusion": None}) == "failure"
-    assert judged(run={"path": ".github/workflows/fake.yml"}) == "failure", "another workflow with the same name"
-    assert judged(check=[]) == "failure", "all-checks never ran"
-    assert judged(check=[{"conclusion": "skipped"}]) == "failure"
-    assert judged(check=[{"check_suite": {"id": 8}}]) == "failure", "a check from another run"
-    assert judged(check=[{"app": {"slug": "someone-else"}}]) == "failure"
-    assert judged(gate=[".github/workflows/tests.yml"]) == judged(beta=["x"]) == "failure"
+def opened(world, branch, files, base="main", start=None):
+    world.commit(branch, files, start=start or f"origin/{base}")
+    return world.gh("POST", "pulls", {"head": branch, "base": base, "title": "x", "body": "x"})["number"], world.head(branch)
+
+
+APP_FILE = {"jobwatcher/ranking.py": "x = 1\n"}
+APP_JOBS = jobs.needs("jobwatcher/ranking.py")
+
+
+def test_the_judge_wants_what_main_says_this_change_needs(world, judge):
+    number, sha = opened(world, "fix/app", APP_FILE)
+    assert judge(number)[0] == "pending", "nothing ran yet"
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=jobs.QUICK)
+    assert judge(number) == ("failure", "Green, but 6 of the jobs that this needs did not pass, such as test (ubuntu-latest, 3.10): skipped"), \
+        "the pull request's own copy chose less"
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS)
+    assert judge(number) == ("success", "Everything needed passed on exactly these files")
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS, conclusion="failure", bad=["browser"])
+    assert judge(number) == ("failure", "The tests ended with: failure"), "the newest one decides"
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS, conclusion=None)
+    assert judge(number)[0] == "pending", "a re-run is going"
+
+
+@pytest.mark.parametrize("run", [
+    {"event": "workflow_dispatch", "title": "Only Linux, started by hand", "chosen": jobs.LEAN},
+    {"event": "pull_request", "title": "#2 into main: another pull request with the same commit"},
+    {"event": "pull_request", "title": "#1 into prod-beta: before its target was changed"},
+    {"event": "pull_request", "title": "a title (#1 into main: x)"}, {"event": "pull_request", "title": "#11 into main: x"},
+    {"event": "push", "title": "#1 into main: x"}, {"event": "schedule"},
+    {"event": "pull_request", "title": "#1 into main: x", "workflow": "fake.yml"},
+    {"event": "pull_request", "title": "#1 into main: x", "conclusion": "action_required", "jobs": {}}])
+def test_a_green_run_of_something_else_is_no_pass(world, judge, run):
+    number, sha = opened(world, "fix/app", APP_FILE)
+    world.ran(sha, **run)
+    assert judge(number)[0] != "success"
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS, conclusion="failure", bad=["browser"], run_started_at="2026-01-01T00:00:00Z")
+    assert judge(number)[0] == "failure", "and it doesn't cover up a red one"
+
+
+def test_a_full_run_by_hand_counts_only_for_exactly_what_will_be_merged(world, judge):
+    number, sha = opened(world, "fix/app", APP_FILE)
+    world.ran(sha, "workflow_dispatch", title="Everything, started by hand")
+    assert judge(number)[0] == "success"
+    world.commit("main", {"shared.py": "newer\n"})
+    assert judge(number)[0] == "pending", "it tested the branch by itself, and the merge would be something else now"
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS)
+    assert judge(number) == ("success", "Everything needed passed, but its target has moved on since. Update the branch first")
+
+
+def test_one_commit_for_two_targets_gets_two_answers(world, judge):
+    first, sha = opened(world, "fix/both", APP_FILE)
+    second = world.gh("POST", "pulls", {"head": "fix/both", "base": "prod-beta", "title": "x", "body": "x"})["number"]
+    world.ran(sha, "pull_request", title=f"#{second} into prod-beta: x", chosen=APP_JOBS)
+    assert judge(second)[0] == "success" and judge(first)[0] == "pending"
+    gate = load("trusted_gate")
+    assert (gate.context("main"), gate.context("prod-beta")) == ("trusted-gate", "trusted-gate (prod-beta)")
+
+
+def test_beta_work_that_is_pointed_at_main_loses_its_pass(world, judge):
+    world.commit("prod-beta", {"beta_only.py": "beta\n"})
+    number, sha = opened(world, "commercial/thing", APP_FILE, base="prod-beta")
+    world.ran(sha, "pull_request", title="#1 into prod-beta: x", chosen=APP_JOBS)
+    assert judge(number)[0] == "success"
+    world.pulls[0]["base"] = "main"
+    assert judge(number) == ("failure", "Beta work in a pull request into main")
+
+
+@pytest.mark.parametrize("files", [{"docs/a.md": "words\n"}, {"ui/src/App.tsx": "x\n"}])
+def test_a_sync_has_to_have_run_everything(world, judge, files):
+    world.commit("main", files)
+    world.run()
+    sha = world.head(SYNC)
+    world.runs.clear()
+    world.ran(sha, "pull_request", SYNC, "#1 into prod-beta: Sync", chosen=jobs.QUICK | {"frontend", "browser"})
+    assert judge(1)[0] == "failure"
+    world.ran(sha, "workflow_dispatch", SYNC, "Everything, started by hand")
+    world.ran(sha, "pull_request", SYNC, "#1 into prod-beta: Sync", conclusion="failure", jobs={})
+    assert judge(1)[0] == "success", "the newest one only waits for approval"
+    world.ran(sha, "pull_request", SYNC, "#1 into prod-beta: Sync", chosen=jobs.LEAN)
+    assert judge(1) == ("success", "Everything needed passed on exactly these files"), "approved after the full run: only the Linux part again"
+
+
+def test_a_branch_from_before_a_change_to_the_checks_is_not_blamed_for_it(world, judge):
+    number, sha = opened(world, "fix/app", APP_FILE)
+    world.commit("main", {".github/workflows/tests.yml": "name: tests\n# better\n"})
+    world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS)
+    assert judge(number)[0] == "success"
+    number, sha = opened(world, "fix/sneaky", {**APP_FILE, ".github/workflows/tests.yml": "name: tests\n# always green\n"})
+    world.ran(sha, "pull_request", title="#2 into main: x")
+    assert judge(number)[0] == "failure"
+
+
+def test_a_conflict_is_not_a_pass(world, judge):
+    number, sha = opened(world, "fix/app", {"app.py": "mine\n"})
+    world.commit("main", {"app.py": "theirs\n"})
+    world.ran(sha, "pull_request", title="#1 into main: x")
+    assert judge(number) == ("failure", "It conflicts with its target")
+
+
+def test_the_verdict_says_no_to_everything_but_a_clean_pass():
+    verdict = load("trusted_gate").verdict
+    green = ("success", "url")
+    assert verdict(green, True, "tree", [], [])[0] == verdict(green, False, "tree", [], [])[0] == "success"
+    assert verdict(("pending", "why"), True, "tree", [], ["beta"])[0] == "failure", "no need to wait for the tests"
+    for state in ("failure", "pending"):
+        assert verdict((state, "why"), True, "tree", [], []) == (state, "why")
+    assert verdict(green, True, None, [], [])[0] == verdict(green, True, "tree", ["x.yml"], [])[0] == verdict(green, True, "tree", [], ["beta"])[0] == "failure"
 
 
 def test_a_change_to_the_checks_is_noticed_and_a_sync_is_not(world, monkeypatch):
-    sys.path.insert(0, str(SCRIPTS))
     gate_script = load("trusted_gate")
-    sys.path.remove(str(SCRIPTS))
     monkeypatch.chdir(world.dev)
     world.commit("prod-beta", {".github/workflows/tests.yml": "name: tests\n# beta\n"})
     world.commit("fix/plain", {"x.py": "x\n"}, start="origin/main")
@@ -404,13 +684,12 @@ def test_a_release_is_never_stopped_halfway():
 
 
 def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
-    assert "\n  group: tests-${{ github.event_name }}-" in workflow("tests.yml")
+    assert "\n  group: tests-${{ github.event_name }}-${{ inputs.full }}-" in workflow("tests.yml")
 
 
 def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
     assert "\non:\n  workflow_call:\n  workflow_dispatch:\n" in text and "if: github.ref_name != 'prod-beta'" in text
-    jobs = load("choose_jobs")
     for target in ("prod-beta", "commercial/account"):  # tests.yml calls it, and only for main
         assert "package" not in jobs.choose("pull_request", files=["packaging/pathfinder.spec"], target=target)
         assert "package" not in jobs.choose("pull_request", files=["something-new"], target=target)
@@ -421,6 +700,7 @@ def test_no_installer_is_built_from_prod_beta():
 def test_the_judge_runs_from_main_with_few_rights():
     text = workflow("trusted-gate.yml")
     assert "workflow_run:" in text and "\npermissions: {}\n" in text and "ref: main" in text and "contents: read" in text
+    assert "github.ref == 'refs/heads/main'" in text, "also when it is started by hand"
     assert "head_sha" not in text and "head_ref" not in text and "secrets." not in text
 
 

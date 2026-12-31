@@ -1,7 +1,11 @@
 # A pull request runs the jobs that its files need. main runs everything, and only that can lead to a release.
-# prod-beta runs what works on Linux: the sync pull request that feeds it already ran everything.
+# prod-beta runs everything too, unless exactly the same files just did.
 # What needs what: .github/scripts/choose_jobs.py. Why it is set up like this: docs/testing/ci.md
 name: tests
+# The start is read by .github/scripts/proof.py: which pull request and which target this run was for.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('#{0} into {1}: {2}', github.event.pull_request.number, github.base_ref, github.event.pull_request.title)
+  || github.event_name == 'workflow_dispatch' && (inputs.full && 'Everything, started by hand' || 'Only Linux, started by hand') || '' }}
 on:
   pull_request:
   push:
@@ -17,14 +21,17 @@ permissions:
   contents: read
 
 concurrency:
-  # By event too: a run started by hand on main must not cancel the one that a release waits for.
-  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # By event too: a run started by hand on main must not cancel the one that a release waits for, and a short one not a full one.
+  group: tests-${{ github.event_name }}-${{ inputs.full }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # to see whether the same files already passed
     outputs:
       frontend: ${{ steps.choose.outputs.frontend }}
       browser: ${{ steps.choose.outputs.browser }}
@@ -48,6 +55,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           TARGET: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/choose_jobs.py
       # Takes seconds, and used to fail in every Python job at once, after all the others had started too.
       - name: Unused names and code that can't run

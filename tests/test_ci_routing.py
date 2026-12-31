@@ -29,9 +29,9 @@ def tracked():
     return [path for path in git(ROOT, "ls-files", "-z").split("\0") if path]
 
 
-def pull(*files, target="main"):
+def pull(*files, target="main", **more):
     """What a pull request with these files starts, in a few words: systems for the Python tests, then the other jobs."""
-    said = jobs.outputs(jobs.choose("pull_request", "refs/pull/1/merge", files=files, target=target))
+    said = jobs.outputs(jobs.choose("pull_request", "refs/pull/1/merge", files=files, target=target, **more))
     rows = {name: json.loads(said[name]) for name in ("test_matrix", "upgrade_matrix", "install_matrix")}
     words = [f"{row['os'][0]}{row['python']}" for row in rows["test_matrix"]] + [name for name in ("frontend", "browser", "tray", "package") if said[name] == "true"]
     for name in ("upgrade", "install"):
@@ -82,9 +82,18 @@ def test_what_a_pull_request_starts(files, expected):
     assert pull(*files) == expected
 
 
+@pytest.mark.parametrize("files", [["docs/GUIDE.md"], ["ui/src/App.tsx"], ["docs/GUIDE.md", "jobwatcher/ranking.py"], []])
+def test_a_sync_runs_everything_whatever_changed(files):
+    everything = FULL.replace(" package", "")  # never an installer from prod-beta
+    assert pull(*files, target="prod-beta", brings_main=True) == everything
+    assert pull(*files, target="prod-beta") == (pull(*files).replace(" package", ""))
+    assert pull(*files, brings_main=True) == pull(*files), "main into main is no sync"
+    assert jobs.choose("pull_request", files=files, target="prod-beta", brings_main=True, proven=True) == jobs.LEAN
+
+
 @pytest.mark.parametrize("event, ref, full, expected", [
     ("push", "refs/heads/main", False, jobs.EVERYTHING),
-    ("push", "refs/heads/prod-beta", False, jobs.LEAN),
+    ("push", "refs/heads/prod-beta", False, jobs.EVERYTHING),
     ("workflow_dispatch", "refs/heads/sync/main-to-prod-beta-auto", True, jobs.EVERYTHING),  # what the sync asks for
     ("workflow_dispatch", "refs/heads/prod-beta", True, jobs.EVERYTHING),
     ("workflow_dispatch", "refs/heads/main", False, jobs.LEAN),
@@ -121,6 +130,24 @@ def test_every_rule_runs_the_python_tests_and_names_real_jobs():
 def blocks():
     parts = re.split(r"^  ([\w-]+):$", WORKFLOW.split("\njobs:\n", 1)[1], flags=re.M)
     return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test_the_names_are_the_ones_that_github_shows():
+    """proof.py looks for jobs by name. GitHub makes the names from the job, and the values of its matrix in this order."""
+    text, names = blocks(), jobs.names(jobs.UNKNOWN)
+    assert {re.sub(r" [(/].*", "", name) for name in names} == set(text) and len(names) == len(set(names)) == 27
+    assert not re.search(r"^    name:", "".join(text.values()), re.M), "a job with its own name"
+    assert "upgrade-from-published (windows-latest, git)" in names and list(jobs.UPGRADES["upgrade-windows-git"]) == ["os", "variant"]
+    assert "test (macos-latest, 3.10)" in names and list(jobs.TESTS["macos-3.10"]) == ["os", "python"]
+    assert '        os: [windows-latest, macos-latest]\n        python: ["3.10", "3.12"]\n' in text["tray-native"]
+    called = (ROOT / ".github" / "workflows" / "windows-candidates.yml").read_text(encoding="utf-8").split("\njobs:\n")[1]
+    assert re.findall(r"^  ([\w-]+):$", called, re.M) == ["candidate"]
+
+
+def test_the_name_of_a_run_starts_with_its_pull_request_and_target():
+    """proof.py reads it from the start, because the end is a title that anyone can write."""
+    assert "format('#{0} into {1}: {2}', github.event.pull_request.number, github.base_ref, github.event.pull_request.title)" in WORKFLOW
+    assert "(inputs.full && 'Everything, started by hand' || 'Only Linux, started by hand')" in WORKFLOW
 
 
 def test_a_change_to_a_file_that_a_job_uses_starts_that_job():
@@ -202,6 +229,93 @@ def repo(tmp_path):
 
 def commit(repo):
     git(repo, "add", "-A"), git(repo, "commit", "-qm", "change", "--allow-empty")
+
+
+@pytest.fixture
+def beta(repo):
+    """prod-beta with work of its own, and main that has moved on. origin/ is what the checkout in tests.yml has."""
+    git(repo, "switch", "-qc", "prod-beta", "main"), (repo / "beta.md").write_text("beta\n"), commit(repo)
+    git(repo, "switch", "-q", "main"), (repo / "docs" / "a.md").write_text("new words\n"), commit(repo)
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    return repo
+
+
+def for_beta(repo, monkeypatch, proven=False):
+    monkeypatch.chdir(repo)
+    sha = lambda name: git(repo, "rev-parse", name).strip()  # noqa: E731
+    return jobs.for_pull("prod-beta", sha("prod-beta"), sha("HEAD"), lambda: proven)[0]
+
+
+@pytest.mark.parametrize("name", ["sync/main-to-prod-beta-auto", "someone/any-name"])
+def test_a_sync_is_known_by_its_commits(beta, monkeypatch, name):
+    git(beta, "switch", "-qc", name, "prod-beta"), git(beta, "merge", "-q", "--no-ff", "-m", "sync", "main")
+    assert git(beta, "diff", "--name-only", "prod-beta", "HEAD").split() == ["docs/a.md"], "only words, and still everything"
+    assert for_beta(beta, monkeypatch) == jobs.EVERYTHING
+    assert for_beta(beta, monkeypatch, proven=True) == jobs.LEAN
+    (beta / "ui" / "src" / "App.tsx").write_text("beta\n"), commit(beta)
+    git(beta, "switch", "-q", "prod-beta"), (beta / "beta.md").write_text("more\n"), commit(beta), git(beta, "switch", "-q", name)
+    assert for_beta(beta, monkeypatch, proven=True) == jobs.EVERYTHING, "prod-beta moved on: what passed isn't what would be merged"
+
+
+def test_a_branch_that_is_only_called_sync_is_not_one(beta, monkeypatch):
+    git(beta, "switch", "-qc", "sync/main-to-prod-beta-auto", "prod-beta"), (beta / "docs" / "a.md").write_text("x\n"), commit(beta)
+    assert for_beta(beta, monkeypatch, proven=True) == jobs.QUICK
+
+
+def test_beta_work_that_took_main_along_runs_everything_too(beta, monkeypatch):
+    git(beta, "switch", "-qc", "commercial/x", "prod-beta"), (beta / "docs" / "b.md").write_text("x\n"), commit(beta)
+    assert for_beta(beta, monkeypatch) == jobs.QUICK
+    git(beta, "merge", "-q", "--no-ff", "-m", "main", "main")
+    assert for_beta(beta, monkeypatch) == jobs.EVERYTHING
+
+
+def test_without_main_to_compare_with_nothing_is_chosen(beta, monkeypatch):
+    git(beta, "switch", "-qc", "sync/x", "prod-beta"), git(beta, "merge", "-q", "--no-ff", "-m", "sync", "main")
+    git(beta, "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(SystemExit, match="can't be chosen"):
+        for_beta(beta, monkeypatch)
+
+
+def test_a_merge_into_beta_is_only_repeated_work_when_it_changed_nothing(beta, monkeypatch):
+    monkeypatch.chdir(beta)
+    sha = lambda name: git(beta, "rev-parse", name).strip()  # noqa: E731
+    git(beta, "switch", "-qc", "sync/x", "prod-beta"), git(beta, "merge", "-q", "--no-ff", "-m", "sync", "main")
+    git(beta, "switch", "-q", "prod-beta"), git(beta, "merge", "-q", "--no-ff", "-m", "Merge", "sync/x")
+    assert jobs.merged_unchanged("HEAD") == sha("sync/x")
+    git(beta, "switch", "-qc", "commercial/a"), (beta / "a.md").write_text("a\n"), commit(beta)
+    git(beta, "switch", "-q", "prod-beta"), (beta / "b.md").write_text("b\n"), commit(beta)
+    assert jobs.merged_unchanged("HEAD") is None, "a commit straight on the branch, or a squash"
+    git(beta, "merge", "-q", "--no-ff", "-m", "Merge", "commercial/a")
+    assert jobs.merged_unchanged("HEAD") is None, "prod-beta had moved on, so nobody tested this mix"
+    git(beta, "switch", "-qc", "commercial/c"), (beta / "c.md").write_text("c\n"), commit(beta)
+    git(beta, "switch", "-q", "prod-beta"), (beta / "c.md").write_text("c\n"), commit(beta), git(beta, "commit", "-q", "--amend", "-m", "the same by hand")
+    git(beta, "merge", "-q", "--no-ff", "-m", "Merge", "commercial/c")
+    assert len(git(beta, "rev-list", "--parents", "-n1", "HEAD").split()) == 3 and git(beta, "diff", "HEAD", "commercial/c") == ""
+    assert jobs.merged_unchanged("HEAD") is None, "the same files, but its tests ran before they were"
+
+
+@pytest.mark.parametrize("answer, expected", [(("success", "url"), "false"), (("failure", "why"), "true"), (("pending", "why"), "true"), (OSError("GitHub is down"), "true")])
+def test_a_push_to_beta_runs_everything_without_proof(beta, monkeypatch, tmp_path, answer, expected):
+    git(beta, "switch", "-qc", "sync/x", "prod-beta"), git(beta, "merge", "-q", "--no-ff", "-m", "sync", "main")
+    git(beta, "switch", "-q", "prod-beta"), git(beta, "merge", "-q", "--no-ff", "-m", "Merge", "sync/x")
+    asked, out = [], tmp_path / "said"
+
+    class Proof:
+        gh = None
+
+        @staticmethod
+        def tested(gh, sha, chosen, target, exact):
+            asked.append((sha, chosen, target, exact))
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+    monkeypatch.setitem(sys.modules, "proof", Proof)
+    monkeypatch.chdir(beta)
+    for name, value in {"EVENT": "push", "REF": "refs/heads/prod-beta", "FULL": "", "GITHUB_OUTPUT": str(out)}.items():
+        monkeypatch.setenv(name, value)
+    jobs.main([])
+    assert dict(line.split("=", 1) for line in out.read_text().splitlines())["tray"] == expected
+    assert asked == [(git(beta, "rev-parse", "sync/x").strip(), jobs.EVERYTHING, "prod-beta", True)]
 
 
 def ask(repo, base="main", head="HEAD", **env):
