@@ -4,8 +4,8 @@
 ; adds Start menu and optional Desktop shortcuts, and can add the jobwatcher command to PATH.
 ; Uninstalling keeps your data in %APPDATA%\JobWatcher.
 ;
-; Updating from inside the app runs this installer with /SILENT once its SHA-256 matches the release's
-; SHA256SUMS.txt; it closes Pathfinder, installs the new version and opens it again.
+; Updating from inside the app runs this installer with /SILENT, after Pathfinder has closed and only if the file matches a
+; description signed by the owner's key (jobwatcher/packaged.py); it installs the new version and opens it again.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
@@ -66,11 +66,16 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
   Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
-; Installed by hand: offer to open it. Installed by the in-app update (silent): open it again.
+; Installed by hand: offer to open it. Silent: open it, unless the in-app update is waiting to do that and watch how it goes.
 Filename: "{app}\Pathfinder.exe"; Description: "Open Pathfinder"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\Pathfinder.exe"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\Pathfinder.exe"; Flags: nowait; Check: OpenAfterSilent
 
 [Code]
+function OpenAfterSilent: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:pathfinderupdate|no}') = 'no');
+end;
+
 function NeedsAddPath(Dir: string): Boolean;
 var
   Path: string;
