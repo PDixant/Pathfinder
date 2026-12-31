@@ -302,7 +302,7 @@ table.nominations .row-actions { display: flex; flex-wrap: wrap; align-items: ce
 
 /* best match first: the score, the tier, and a two-word tag. The full reasons live in the inspector. */
 .match-word { font: 500 14px/20px var(--font-sans); color: var(--text-secondary); white-space: nowrap; }
-.match-word .num { margin-right: var(--s1); font: 500 14px/20px var(--font-mono); font-variant-numeric: tabular-nums; color: inherit; }
+.match-word .num { margin-right: 3px; font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
 .match-word.positive { color: var(--positive); }
 .match-word.info { color: var(--info); }
 .match-word.quiet { color: var(--text-tertiary); }

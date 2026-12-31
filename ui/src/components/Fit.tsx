@@ -86,15 +86,22 @@ export const WORKPLACES = WORKPLACE;
 // even marks: 75 and up is strong, 60 good, 40 fair.
 const SCALE: [points: number, shown: number][] = [[-5, 0], [1.5, 40], [4.5, 60], [7, 75], [14, 100]];
 
-/** The match score out of 100. Higher points never show as a lower score. */
+/** The match score out of 100, a whole number. Higher points never show as a lower score. This is the one conversion:
+ *  what is shown, and what the match range filters on (#64). */
 export function outOf100(points: number): number {
   if (points <= SCALE[0][0]) return 0;
   for (let i = 1; i < SCALE.length; i++) {
     const [from, a] = SCALE[i - 1], [to, b] = SCALE[i];
     // rounded down, so a score just short of a mark doesn't show as having reached it
-    if (points < to) return Math.floor(a + ((points - from) / (to - from)) * (b - a));
+    if (points < to) return Math.floor(a + ((points - from) / (to - from)) * (b - a) + 1e-9);
   }
   return 100;
+}
+
+/** The job's score as shown, or null when it has none. No score is not a zero. */
+export function matchScore(job: Pick<Job, "rank">): number | null {
+  const points = job.rank?.score;
+  return typeof points === "number" && Number.isFinite(points) ? outOf100(points) : null;
 }
 
 /** How well a job fits: strong, good, fair or weak, from its points. */
@@ -105,14 +112,16 @@ export function matchWord(score: number): { label: string; tone: string } {
   return { label: "Weak", tone: "quiet" };
 }
 
-/** The match column: tier and the top reason. Full ranking reasons stay in the job inspector. */
+/** The match column: the score out of 100, its tier and the top reason. Full ranking reasons stay in the job inspector. */
 export function MatchCell({ job }: { job: Job }) {
   if (!job.rank) return null;
   const { label, tone } = matchWord(job.rank.score);
   const top = job.rank.reasons.find(([, pts]) => pts)?.[0] ?? job.rank.reasons[0]?.[0] ?? "";
+  const score = matchScore(job);
+  const said = score == null ? label : `${score} out of 100, ${label}`;
   return (
-    <span className="match-cell" title={top ? `${label}: ${top}` : label}>
-      <span className={`match-word ${tone}`}>{label}</span>
+    <span className="match-cell" title={top ? `${said}: ${top}` : said}>
+      <span className={`match-word ${tone}`}>{score != null && <span className="num">{score}</span>}{label}</span>
       {top ? <span className="match-why quiet">{top}</span> : null}
     </span>
   );
@@ -126,7 +135,7 @@ export function MatchReasons({ job }: { job: Job }) {
     <div className="match-reasons">
       <span className="eyebrow rank-head">
         <span>How it ranks</span>
-        <span className="rank-head-detail">{label.toLowerCase()} match, {job.rank.score} points</span>
+        <span className="rank-head-detail">{matchScore(job)} out of 100, {label.toLowerCase()} match, {job.rank.score} points</span>
       </span>
       <ul>
         {job.rank.reasons.map(([text, pts]) => (
