@@ -16,8 +16,8 @@ import sys
 import keep_beta_out
 
 CONTEXT = "trusted-gate"
-DECIDES = (".github/workflows", ".github/scripts", ".github/gitleaks", "tests/test_ci_gate.py", "tests/test_branch_isolation.py",
-           "tests/test_secret_scanning.py", "packaging/publish_release.py", "packaging/release.py")
+DECIDES = (".github/workflows", ".github/scripts", ".github/gitleaks", "tests/test_ci_gate.py", "tests/test_ci_routing.py",
+           "tests/test_branch_isolation.py", "tests/test_secret_scanning.py", "packaging/publish_release.py", "packaging/release.py")
 
 
 def gh(method, path, body=None):

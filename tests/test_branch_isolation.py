@@ -397,6 +397,10 @@ def test_only_main_can_publish_a_release():
         assert "pull_request_target" not in text, path.name
 
 
+def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
+    assert "\n  group: tests-${{ github.event_name }}-" in workflow("tests.yml")
+
+
 def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
     assert "pull_request:\n    branches: [main]" in text and "if: github.ref_name != 'prod-beta'" in text

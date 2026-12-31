@@ -1,0 +1,221 @@
+"""Which jobs a change starts: .github/scripts/choose_jobs.py, and that tests.yml and the rules still fit each other."""
+import ast
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / ".github" / "scripts" / "choose_jobs.py"
+WORKFLOW = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+SPEC = importlib.util.spec_from_file_location("choose_jobs", SCRIPT)
+jobs = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(jobs)
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="this only runs on GitHub's Linux machines")
+
+
+def git(where, *args):
+    return subprocess.run(["git", "-C", str(where), *args], check=True, capture_output=True, text=True).stdout
+
+
+def tracked():
+    if not (ROOT / ".git").exists():
+        pytest.skip("Requires a Git checkout")
+    return [path for path in git(ROOT, "ls-files", "-z").split("\0") if path]
+
+
+def pull(*files):
+    """What a pull request with these files starts, in a few words: systems for the Python tests, then the other jobs."""
+    said = jobs.outputs(jobs.choose("pull_request", "refs/pull/1/merge", files=files))
+    rows = {name: json.loads(said[name]) for name in ("test_matrix", "upgrade_matrix", "install_matrix")}
+    words = [f"{row['os'][0]}{row['python']}" for row in rows["test_matrix"]] + [name for name in ("frontend", "browser", "tray") if said[name] == "true"]
+    for name in ("upgrade", "install"):
+        count = len(rows[f"{name}_matrix"])
+        assert said[name] == ("true" if count else "false")
+        words += [f"{name}:{count}"] if count else []
+    return " ".join(words)
+
+
+LINUX, DESKTOP = "u3.10 u3.12", "u3.10 u3.12 w3.10 w3.12"
+FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray upgrade:6 install:3"
+
+
+@pytest.mark.parametrize("files, expected", [
+    (["docs/GUIDE.md"], "u3.12"),
+    (["README.md", "docs/screenshots/new.png"], "u3.12"),
+    (["docs/design/ujas/tokens/ujas.resolved.json"], DESKTOP),  # run 50991682012: a checksum that only failed on Windows
+    (["ui/src/App.tsx", "jobwatcher/ui_dist/assets/app.js"], f"{LINUX} frontend browser"),
+    (["ui/package-lock.json"], f"{LINUX} frontend browser"),
+    (["jobwatcher/ranking.py"], f"{DESKTOP} browser upgrade:2"),
+    (["config.toml"], f"{DESKTOP} browser upgrade:2"),
+    (["ui/src/App.tsx", "config.toml"], f"{DESKTOP} frontend browser upgrade:2"),  # used to skip the Python tests
+    (["tests/test_units.py"], DESKTOP),
+    (["tests/browser_gate.py"], f"{LINUX} browser"),
+    (["jobwatcher/tray/windows.py"], f"{DESKTOP} browser tray upgrade:6 install:3"),
+    (["jobwatcher/updates.py"], f"{DESKTOP} browser upgrade:6"),
+    (["jobwatcher/store.py"], f"{DESKTOP} browser upgrade:6"),
+    (["install/install.py"], f"{DESKTOP} browser tray upgrade:6 install:3"),
+    (["Install Pathfinder.bat"], f"{DESKTOP} browser tray upgrade:6 install:3"),  # used to test only Linux, or nothing
+    (["pyproject.toml", "requirements-app.txt"], f"{DESKTOP} browser tray upgrade:6 install:3"),
+    (["jobwatcher/__init__.py", "CHANGELOG.md"], f"{DESKTOP} browser tray upgrade:6 install:3"),
+    (["packaging/pathfinder.iss"], DESKTOP),
+    ([".github/workflows/release.yml"], LINUX),
+    ([".github/workflows/something-new.yml"], LINUX),
+    ([".github/dependabot.yml"], LINUX),
+    ([".github/workflows/tests.yml"], FULL),
+    ([".github/scripts/choose_jobs.py"], FULL),
+    (["something/new.txt"], FULL),
+    (["docs/GUIDE.md", "something-new"], FULL),
+    (["docsnew/x.md"], FULL),  # a folder's rule needs the whole name
+    (["app.py.orig"], FULL),
+    ([], FULL),
+])
+def test_what_a_pull_request_starts(files, expected):
+    assert pull(*files) == expected
+
+
+@pytest.mark.parametrize("event, ref, full, expected", [
+    ("push", "refs/heads/main", False, jobs.EVERYTHING),
+    ("push", "refs/heads/prod-beta", False, jobs.LEAN),
+    ("workflow_dispatch", "refs/heads/sync/main-to-prod-beta-auto", True, jobs.EVERYTHING),  # what the sync asks for
+    ("workflow_dispatch", "refs/heads/prod-beta", True, jobs.EVERYTHING),
+    ("workflow_dispatch", "refs/heads/main", False, jobs.LEAN),
+    ("schedule", "refs/heads/main", False, jobs.EVERYTHING),
+    ("merge_group", "refs/heads/gh-readonly-queue/main/pr-1", False, jobs.EVERYTHING),
+    ("", "", False, jobs.EVERYTHING),
+])
+def test_what_other_runs_start(event, ref, full, expected):
+    assert jobs.choose(event, ref, full) == expected
+
+
+def test_lean_is_linux_and_everything_is_everything():
+    said = jobs.outputs(jobs.LEAN)
+    systems = {row["os"] for name in ("test_matrix", "upgrade_matrix", "install_matrix") for row in json.loads(said[name])}
+    assert systems == {"ubuntu-latest"} and said["tray"] == "false" and said["browser"] == said["frontend"] == "true"
+    said = jobs.outputs(jobs.EVERYTHING)
+    assert [len(json.loads(said[name])) for name in ("test_matrix", "upgrade_matrix", "install_matrix")] == [6, 6, 3]
+    assert {row["os"] for row in json.loads(said["test_matrix"])} == {"ubuntu-latest", "windows-latest", "macos-latest"}
+
+
+# ---------------------------------------------------------------- the rules and the repository
+def test_every_file_has_a_rule_and_every_rule_has_a_file():
+    files = tracked()
+    assert [path for path in files if jobs.needs(path) == jobs.EVERYTHING] == [".github/scripts/choose_jobs.py", ".github/workflows/tests.yml"]
+    first = {next(rule for rule, _ in jobs.RULES if path == rule or (rule.endswith("/") and path.startswith(rule))) for path in files}
+    assert [rule for rule, _ in jobs.RULES if rule not in first] == [], "a rule that never applies, or that an earlier one hides"
+
+
+def test_every_rule_runs_the_python_tests_and_names_real_jobs():
+    for rule, wanted in jobs.RULES:
+        assert "ubuntu-3.12" in wanted and wanted <= jobs.EVERYTHING, rule
+
+
+def blocks():
+    parts = re.split(r"^  ([\w-]+):$", WORKFLOW.split("\njobs:\n", 1)[1], flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test_a_change_to_a_file_that_a_job_uses_starts_that_job():
+    """Read from tests.yml itself, so a job that starts using another file has to get a rule for it."""
+    files, found = tracked(), {}
+    for job, text in blocks().items():
+        key = re.search(r"if: needs\.changes\.outputs\.(\w+) == 'true'", text)
+        if key:
+            text = re.sub(r"^\s*#.*$", "", text, flags=re.M)
+            used = [path for path in files if re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w/-])", text)]
+            found[job] = used
+            for path in used:
+                assert jobs.outputs(jobs.needs(path))[key[1]] == "true", (job, path)
+    assert {job: bool(used) for job, used in found.items()} == dict.fromkeys(
+        ("tray-native", "upgrade-from-published", "frontend", "browser", "source-install"), True)
+
+
+def test_what_the_native_tray_tests_use_starts_them():
+    tree = ast.parse((ROOT / "tests" / "test_tray_native.py").read_text(encoding="utf-8"))
+    used = {name.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module == "jobwatcher" for name in node.names}
+    assert used == {"desktop", "tray"}
+    for name in used:
+        path = f"jobwatcher/{name}.py"
+        assert "tray" in jobs.needs(path if (ROOT / path).exists() else f"jobwatcher/{name}/__init__.py")
+
+
+# ---------------------------------------------------------------- asking Git what changed
+@pytest.fixture
+def repo(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.name", "Test"), git(tmp_path, "config", "user.email", "test@example.invalid")
+    for name, text in {"docs/a.md": "words\n" * 20, "jobwatcher/ranking.py": "x = 1\n" * 20, "ui/src/App.tsx": "x\n"}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    git(tmp_path, "add", "-A"), git(tmp_path, "commit", "-qm", "start")
+    git(tmp_path, "switch", "-qc", "work")
+    return tmp_path
+
+
+def commit(repo):
+    git(repo, "add", "-A"), git(repo, "commit", "-qm", "change", "--allow-empty")
+
+
+def ask(repo, base="main", head="HEAD", **env):
+    out = repo.parent / "output"
+    out.unlink(missing_ok=True)
+    sha = lambda name: git(repo, "rev-parse", name).strip() if name in ("main", "HEAD") else name  # noqa: E731
+    done = subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, capture_output=True, text=True, encoding="utf-8", env={
+        **os.environ, "EVENT": "pull_request", "REF": "refs/pull/1/merge", "FULL": "", "BASE": sha(base), "HEAD": sha(head), "GITHUB_OUTPUT": str(out), **env})
+    return done, dict(line.split("=", 1) for line in out.read_text().splitlines()) if out.exists() else {}
+
+
+def test_a_moved_file_counts_under_both_names(repo):
+    git(repo, "mv", "jobwatcher/ranking.py", "docs/ranking.md"), commit(repo)
+    done, said = ask(repo)
+    assert "'jobwatcher/ranking.py'" in done.stdout and "'docs/ranking.md'" in done.stdout and said["browser"] == "true"
+
+
+def test_a_deleted_file_counts(repo):
+    git(repo, "rm", "-q", "ui/src/App.tsx"), commit(repo)
+    assert ask(repo)[1]["frontend"] == "true"
+
+
+def test_changes_that_are_already_on_the_target_do_not_count(repo):
+    (repo / "docs" / "a.md").write_text("other words\n"), commit(repo)
+    git(repo, "switch", "-q", "main"), (repo / "ui" / "src" / "App.tsx").write_text("y\n"), commit(repo)
+    git(repo, "switch", "-q", "work")
+    assert ask(repo)[1]["frontend"] == "false"
+    git(repo, "merge", "-q", "-m", "merge", "main")
+    assert ask(repo)[1]["frontend"] == "false", "also after the target was merged in"
+
+
+def test_strange_file_names_stay_names(repo):
+    """A line break can't add an output or start a workflow command, and the file still gets its rule."""
+    (repo / "docs" / "x\nfrontend=true\n::error::é.md").write_text("x"), commit(repo)
+    done, said = ask(repo)
+    assert said["frontend"] == "false" and json.loads(said["test_matrix"]) == [{"os": "ubuntu-latest", "python": "3.12"}]
+    assert not [line for line in done.stdout.splitlines() if line.startswith("::")]
+
+
+def test_a_pull_request_without_changes_gets_everything(repo):
+    commit(repo)
+    assert len(json.loads(ask(repo)[1]["test_matrix"])) == 6
+
+
+@pytest.mark.parametrize("commits", [{"base": ""}, {"head": ""}, {"base": "f" * 40}, {"head": "e" * 40}, {"base": "main; echo"}, {"base": "--help"}])
+def test_when_git_cannot_say_nothing_is_chosen(repo, commits):
+    done, said = ask(repo, **commits)
+    assert done.returncode and said == {} and "can't be chosen" in done.stderr
+
+
+def test_histories_without_a_common_start_are_an_error(repo):
+    git(repo, "switch", "-q", "--orphan", "other"), (repo / "x").write_text("x"), commit(repo)
+    done, said = ask(repo)
+    assert done.returncode and said == {}
+
+
+def test_a_run_by_hand_means_what_its_box_says(repo):
+    said = {full: ask(repo, base="", head="", EVENT="workflow_dispatch", FULL=full)[1] for full in ("true", "false", "")}
+    assert len(json.loads(said["true"]["test_matrix"])) == 6 and said["true"]["tray"] == "true"
+    assert said["false"] == said[""] and "windows" not in json.dumps(said["false"]) and "macos" not in json.dumps(said["false"])
