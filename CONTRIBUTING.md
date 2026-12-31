@@ -43,6 +43,8 @@ python -m pytest -q tests
 python -m pyflakes outreach.py app.py tests
 ```
 
+A pull request starts only the CI jobs that its files need. [What CI runs](docs/testing/ci.md) lists them.
+
 CI also runs the Linux browser gate against the shipped interface. It checks every screen at phone
 and desktop widths in light and dark, plus onboarding, tracking during a scan, cancel and reconnect,
 and settings. Run it explicitly from the repository root; missing Playwright or Chromium fails the gate:
