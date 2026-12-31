@@ -42,7 +42,9 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 - **A job that uses another file:** the same test reads `tests.yml` and fails if a change to that file wouldn't start the job.
 - **A new job:** add it to `needs` and `runs_when` in `all-checks`. `tests/test_ci_gate.py` checks both.
 
-- **A dependency:** `pyproject.toml` counts. A test fails if the `requirements` files say something else.
+- **A dependency:** `pyproject.toml` counts. A test fails if one of the `requirements` files says something else. Dependabot changes both, as long as no marker has a `<`: write `python_version == "3.10"`, not `python_version < "3.11"`.
+
+  Two ways to have only one list were tried and left. `pyproject.toml` can't read the `requirements` files: the updater of every installed copy looks only at `pyproject.toml` to decide whether to install packages, so people would keep the old ones. And the files can't just say `-e .[app]`: that installs Pathfinder itself, with its commands, for people who only wanted what it needs, and means another folder when it is called from elsewhere.
 
 A wrong choice can't pass quietly. If Git can't compare the commits, `changes` fails and so does `all-checks`. A job that was needed and got skipped or cancelled fails it too.
 

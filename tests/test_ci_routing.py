@@ -198,8 +198,8 @@ def test_the_windows_candidate_packs_files_that_exist():
 
 
 def test_the_lists_of_packages_are_the_same():
-    """pyproject.toml is what the Windows installer and the source install read, and the tests install the other lists. A package
-    that is only in one of them would be there in every test and missing in the app."""
+    """pyproject.toml is what the Windows installer, the source install and the updater read, and the tests install the other lists.
+    A package that is only in one of them would be there in every test and missing in the app."""
     try:
         import tomllib
     except ImportError:
@@ -210,8 +210,18 @@ def test_the_lists_of_packages_are_the_same():
         lines = [line.split("#")[0].strip() for line in (ROOT / name).read_text(encoding="utf-8").splitlines()]
         return {same(line) for line in lines if line and not line.startswith("-r")}
     assert listed("requirements.txt") == set(map(same, project["dependencies"]))
+    groups = project["optional-dependencies"]
     for name in ("app", "extras"):
-        assert listed(f"requirements-{name}.txt") == set(map(same, project["optional-dependencies"][name])), name
+        assert listed(f"requirements-{name}.txt") == set(map(same, groups[name])), name
+    declared = [same(p) for packages in (project["dependencies"], *groups.values()) for p in packages]
+    # The tests may also need something that only one build of the app has. It is still declared, in that group.
+    assert set(map(same, groups["dev"])) <= listed("requirements-dev.txt") <= set(declared), "development"
+    limits = {}
+    for package in declared:
+        name = re.match(r"[\w-]+", package)[0]
+        assert limits.setdefault(name, package) == package, "one limit for a package, wherever it is listed"
+        # Dependabot leaves such a line alone in pyproject.toml, but not in requirements.txt, so its pull request could never pass.
+        assert "<" not in package.partition(";")[2], f"{package}: write the marker without <"
 
 
 # ---------------------------------------------------------------- asking Git what changed
