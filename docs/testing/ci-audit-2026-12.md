@@ -1,6 +1,6 @@
 # CI audit, December 2026
 
-Measured on 31 December 2026 (UTC) from all 917 workflow runs since 22 November, their jobs and steps, and the 1,342 stored artifacts. `main` was at `8de3779`. How things work now is in [What CI runs](ci.md).
+Measured on 31 December 2026 (UTC) from all 917 workflow runs since 22 November, their jobs and steps, and the 1,342 stored artifacts. `main` was at `8de3779`. How things work now is in [What CI runs](ci.md). A second review on the same day changed some of it: see [the end](#second-review).
 
 ## In short
 
@@ -16,7 +16,8 @@ Every job rounded up to a whole minute, the way GitHub counts.
 | Run | Jobs | Minutes | macOS minutes | |
 |---|---|---|---|---|
 | Everything (`main`, sync) | 26 → 26 | 60 → 48 | 17 → 13 | Measured the same evening, 5 old runs (53 to 62) and 1 new |
-| Merge into `prod-beta` | 26 → 12 | 60 → 18 | 17 → 0 | New: measured once, started by hand |
+| Merge into `prod-beta` of files that just passed everything | 26 → 12 | 60 → 18 | 17 → 0 | New: measured once, started by hand |
+| Any other merge into `prod-beta` | 26 → 26 | 60 → 48 | 17 → 13 | The same as "everything" |
 | Documents | 19 → 6 | 37 → 8 | 4 → 0 | Projected |
 | Interface | 21 → 8 | 42 → 13 | 4 → 0 | Projected |
 | Tests only | 19 → 9 | 37 → 19 | 4 → 0 | Projected |
@@ -62,13 +63,13 @@ The replay leaves out 27 runs whose commits are gone, and counts the jobs of tod
 | Native tray only for start-up, tray, icons and requirements | Its tests use only `desktop.py` and `tray/`. A test fails if that changes | All four on every push to `main` |
 | Two of six real upgrades for ordinary app code | In about 70 runs, the only failures came from work on the updater, which still runs all six | All six on `main`, before any release |
 | Windows for interface-only changes | The one interface change that failed on Windows alone hit a timing failure in `test_one_run_at_a_time` | `main` |
-| Windows and macOS after a merge into `prod-beta` | It can't lead to a release | The sync pull request, with everything |
+| Windows and macOS after a merge into `prod-beta` | Only if exactly these files passed everything just before | That run |
 
-A problem of the last four kinds can now reach `main` and turn it red there. It can't reach a release, because a release needs that same run to pass.
+A problem with the tray, an upgrade or the interface on Windows can now reach `main` and turn it red there. It can't reach a release, because a release needs that same run to pass.
 
 ## Other findings
 
-- **Dependabot:** ten separate pull requests on 30 December took about 970 minutes in 75 minutes: 15 runs of their own, 11 Windows builds, and 10 on `main`. Grouped, the same updates would have been three pull requests and about 210 minutes. Python packages are grouped without `update-types`, because Dependabot can't tell a minor from a major update when a requirement is only a lower limit.
+- **Dependabot:** ten separate pull requests on 30 December took about 970 minutes in 75 minutes: 15 runs of their own, 11 Windows builds, and 10 on `main`. Grouped, the same updates would have been three pull requests and about 210 minutes. A new major version of an Action or an npm package still comes alone. Python packages are grouped without `update-types`, because Dependabot can't tell a minor from a major update when a requirement is only a lower limit.
 - **Storage:** 10.4 GB, of which 10.2 GB is 146 Windows candidates kept for 90 days. New ones are kept for 7 days, which is 92% less over time. The secrets job also stored an empty result for every run, 574 so far. That stopped.
 - **Stuck tests:** on 18 December 47 test jobs hung for 15 to 39 minutes until their runs were cancelled, about 1,470 minutes. The limit was 90 minutes and is now 20. The slowest normal job took 9.
 - **The sync** started every test again for each push to `main`, including those replaced minutes later. It now waits until `main` passed.
@@ -92,21 +93,44 @@ A problem of the last four kinds can now reach `main` and turn it red there. It 
 |---|---|
 | `tests.yml` | Kept. Choice of jobs, limits and rounds changed |
 | `release.yml` | Kept. Only its queue changed. What it checks and publishes is the same |
-| `sync-prod-beta.yml` | Kept. Starts after `main` passed |
-| `trusted-gate.yml` | Kept. Also watches the new routing test |
-| `windows-candidates.yml` | Kept. Also builds for start-up, tray and icons. Shorter storage |
+| `sync-prod-beta.yml` | Kept. Starts after `main` passed, and checks that itself |
+| `trusted-gate.yml` | Kept. Judges by the jobs that ran. Can be started by hand |
+| `windows-candidates.yml` | Kept. `tests.yml` calls it. Also builds for start-up, tray and icons. Shorter storage |
 | `beta-installers.yml`, `extension.yml` | Not on `main`. Not changed |
 | `packaging/tests.yml`, `packaging/dependabot.yml` | Copies from version 1.0.0. GitHub never reads them there and nothing refers to them. Safe to delete, left for the owner |
 
 `release.yml` was removed on 25 November and came back on 17 December. No other workflow was ever removed.
 
+## Second review
+
+Another reviewer looked at `8758a36`. Each point was tried against that version first.
+
+| Point | Result | Now |
+|---|---|---|
+| The sync could bring a commit of `main` that hadn't passed | **True.** Commit A's tests started it, and it merged commit B | It asks about the newest commit itself, however it was started |
+| A sync could be tested too little | **True** if the sync app or a person opened it: a sync of only documents ran 6 jobs | Everything, known by its commits |
+| `prod-beta` ran only Linux after any merge | **True,** also after ordinary beta work, which had run only what it needed | Everything, unless exactly those files just passed everything |
+| Missing checks of a sync were never started again | **True.** The next round said "unchanged" and was green | Started again, three times at most |
+| A run by hand counts for a required check | **It doesn't,** says GitHub, and it isn't shown on the pull request | Explained on the sync's pull request |
+| `trusted-gate` could be fooled | **True:** by a green Linux-only run by hand, and by a run for another target | It looks for every needed job by name, for this pull request and target |
+| | It also refused a green second attempt, because the first one's `all-checks` is still listed | The newest attempt counts |
+| | It never judged a sync by the built-in token: 3 of 3 had no status. GitHub starts nothing after such a run | Can be started by hand |
+| | It would blame an older branch for a later change to the checks on `main` | It looks at the merged result |
+| `all-checks` could miss a failed job | **Not true.** Failed, cancelled, skipped and missing jobs each fail it, also inside a matrix | The Windows candidate was added |
+| A broken Windows installer could go unnoticed | **True.** Its workflow stood alone, and no required check waited for it | Part of `all-checks` |
+| `requirements-app.txt` should start the Windows build | **No.** The build reads `pyproject.toml`. But nothing noticed if the two said different things | A test keeps them the same |
+| A Windows build of beta code could pass as the normal one | **Already prevented:** the packaging file on `prod-beta` refuses it | Not changed |
+| Major updates of Actions were grouped | **True** | They come alone |
+
 ## Not checked
 
 - **Billing, cache contents and the default storage time:** not readable with the access used here.
 - **The release itself:** its script and tests are unchanged, and no release was made to try the new queue. GitHub doesn't say whether a skipped job can replace one that waits. If so, the next push that passes publishes the version.
-- **The new start of the sync, and Dependabot's groups:** both only work from `main`. The configuration was checked against Dependabot's published schema and source.
+- **The sync, `trusted-gate` and Dependabot's groups:** they only work from `main`. The scripts were tested with real Git and a pretend GitHub, and run against the real one without changing anything. The groups were checked against Dependabot's published schema and source.
+- **The sync app, and Approve workflows to run:** no app is set up, and nobody has approved a run on a sync yet.
+- **Whether the built-in token may push a merged `tests.yml`:** `prod-beta` has two lines of its own in that file, so the merged file is new. If GitHub refuses, the sync says so, and it has to be done by hand once.
 - **Pull requests from forks:** the jobs need no secrets, but none was opened to try.
 
 ## Sources
 
-[Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [limits](https://docs.github.com/en/actions/reference/limits), [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency), [caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching), [Dependabot options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), [Dependabot's grouping code](https://github.com/dependabot/dependabot-core/blob/main/updater/lib/dependabot/updater/semver_grouping_rules.rb). Runs: [new, everything](https://github.com/PDixant/Pathfinder/actions/runs/52908266709), [new, Linux only](https://github.com/PDixant/Pathfinder/actions/runs/52909388412), [old, the same evening](https://github.com/PDixant/Pathfinder/actions/runs/52907998716).
+[Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [limits](https://docs.github.com/en/actions/reference/limits), [concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency), [caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching), [required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks), [what a token's events start](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow), [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), [Dependabot options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), [Dependabot's grouping code](https://github.com/dependabot/dependabot-core/blob/main/updater/lib/dependabot/updater/semver_grouping_rules.rb). Runs: [new, everything](https://github.com/PDixant/Pathfinder/actions/runs/52908266709), [new, Linux only](https://github.com/PDixant/Pathfinder/actions/runs/52909388412), [old, the same evening](https://github.com/PDixant/Pathfinder/actions/runs/52907998716).

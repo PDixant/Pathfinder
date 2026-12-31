@@ -9,12 +9,14 @@ For whoever changes the workflows or wonders why a job did or didn't run. The nu
 | Change | Python tests | Also |
 |---|---|---|
 | Documents, README, changelog | Linux 3.12 | |
-| Other workflows and their scripts | Linux 3.12 | |
+| Other workflows and their scripts | Linux 3.12 | The Windows candidate if its own workflow changed |
 | `ui/`, `jobwatcher/ui_dist/` | Linux 3.12 | Interface build, browser tests |
-| `docs/design/`, `tests/`, `packaging/` | Linux and Windows, 3.10 and 3.12 | |
+| `docs/design/`, `tests/` | Linux and Windows, 3.10 and 3.12 | |
+| `packaging/` | Linux and Windows, 3.10 and 3.12 | The Windows candidate |
 | The app: `jobwatcher/`, `outreach.py`, `config.toml`, `companies.csv` | Linux and Windows, 3.10 and 3.12 | Browser tests, a real upgrade on Windows and on Linux |
 | Updater, maintenance, database | Linux and Windows, 3.10 and 3.12 | Browser tests, all six real upgrades |
-| Installer, start-up, tray, icons, requirements, version | Linux and Windows, 3.10 and 3.12 | All of the above, native tray, source install on three systems |
+| Installer, requirements | Linux and Windows, 3.10 and 3.12 | Browser tests, all six real upgrades, native tray, source install on three systems |
+| Start-up, tray, icons, `pyproject.toml`, version | Linux and Windows, 3.10 and 3.12 | The same, and the Windows candidate |
 | `tests.yml`, `choose_jobs.py`, or a file without a rule | Linux, Windows and macOS, 3.10 and 3.12 | Everything |
 
 Secrets, dependencies and `beta-stays-out` always run.
@@ -22,9 +24,11 @@ Secrets, dependencies and `beta-stays-out` always run.
 | Run | What it does |
 |---|---|
 | Push to `main` | Everything. Only this can lead to a release |
-| Sync pull request into `prod-beta` | Everything |
-| Push to `prod-beta` | Everything that runs on Linux |
+| Pull request that brings `main` into `prod-beta` | Everything, whatever changed. Known by its commits, not by its branch name |
+| Push to `prod-beta` | Everything |
 | Started by hand | Everything, or only Linux with the box off |
+
+The last three rows have one exception. If exactly the same files already passed everything, for example in the sync that was just merged, only the Linux part runs again. "The same" means the same commit, already up to date with `prod-beta`, and every job by name.
 
 To see what a change would start:
 
@@ -38,11 +42,19 @@ python .github/scripts/choose_jobs.py --files jobwatcher/desktop.py docs/GUIDE.m
 - **A job that uses another file:** the same test reads `tests.yml` and fails if a change to that file wouldn't start the job.
 - **A new job:** add it to `needs` and `runs_when` in `all-checks`. `tests/test_ci_gate.py` checks both.
 
+- **A dependency:** `pyproject.toml` counts. A test fails if the `requirements` files say something else.
+
 A wrong choice can't pass quietly. If Git can't compare the commits, `changes` fails and so does `all-checks`. A job that was needed and got skipped or cancelled fails it too.
 
 ## What a pull request tests
 
 Most jobs test the pull request merged with its target, as GitHub prepared it. The real upgrades test the pull request's own commit, because the updater only takes a commit that is on a branch.
+
+## When a green run proves something
+
+`.github/scripts/proof.py` decides, for the sync, for `trusted-gate`, and for the exception above. It asks which commit was tested, what started the run, for which pull request and target, and whether every needed job passed, in the newest attempt.
+
+It reads the pull request and target from the start of the run's name (`#161 into main: …`), so don't change `run-name` in `tests.yml` without changing it there. A run by hand tests a branch by itself, so it only counts if the branch already contains its target.
 
 ## The two rounds of Python tests
 
@@ -50,10 +62,10 @@ On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, whi
 
 ## Windows candidates
 
-`windows-candidates.yml` builds the installer and the portable ZIP when a pull request changes packaging, `pyproject.toml`, the version, start-up, the tray or the icons. GitHub keeps them for 7 days. To get one for any other branch, open **Actions**, **Windows packaging candidates**, **Run workflow**. That one is kept for 30 days. They are for testing, never a release.
+`tests.yml` calls `windows-candidates.yml` for a pull request into `main` that changes one of the files above. It builds the installer and the portable ZIP and tries them, and `all-checks` fails if that fails. GitHub keeps them for 7 days. To get one for any other branch, open **Actions**, **Windows packaging candidates**, **Run workflow**. That one is kept for 30 days. They are for testing, never a release.
 
 ## Go back to testing everything
 
 - **For one branch, now:** **Actions**, **tests**, **Run workflow**, with the box on.
-- **For every pull request:** in `choose()`, return `set(EVERYTHING)` for a pull request. Nothing else has to change.
+- **For every pull request:** let `needs()` return `UNKNOWN` for every file. Nothing else has to change.
 - **The old workflow:** revert the commits. None of them changes a release, a version or a setting on GitHub.
