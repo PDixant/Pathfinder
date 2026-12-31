@@ -35,8 +35,11 @@ jobs:
           fetch-depth: 0
       - name: Is this only an update of packages?
         id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
         run: python3 .github/scripts/rebuild_interface.py --ask
-      # The name has the hash of the ui/ it was built from. If the branch has another one, there is no such file, and this fails.
+      # The name has the hash of the ui/ it was built from, and it comes from the run on exactly this commit. The step above looked.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.ask.outputs.ui != ''
         with:

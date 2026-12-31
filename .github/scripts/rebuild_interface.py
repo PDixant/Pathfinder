@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sync_prod_beta import BUILT, Stop, git, holds, note, output, put_interface  # noqa: E402
+from sync_prod_beta import BUILT, Stop, gh, git, holds, note, output, put_interface  # noqa: E402
 
 BRANCH = re.compile(r"dependabot/npm_and_yarn/ui/[A-Za-z0-9@._/-]+")
 ONLY = {"ui/package.json", "ui/package-lock.json"}
@@ -37,13 +37,22 @@ def allowed(branch, sha):
     return holds(sha, "ui")
 
 
+def was_built(run, ui, sha):
+    """Whether the tests of exactly this commit kept a build of this ui/. They don't if they failed for another reason, or if main
+    has another ui/ by now: they test the branch merged with main."""
+    kept = gh("GET", f"actions/runs/{int(run)}/artifacts?name=interface-{ui}")["artifacts"]
+    return any(a["name"] == f"interface-{ui}" and not a["expired"] and a["workflow_run"]["head_sha"] == sha for a in kept)
+
+
 def main(args):
     branch, sha = os.environ["BRANCH"], os.environ["SHA"]
     ui = allowed(branch, sha)
     if not ui:
         return note("The branch has a newer commit by now. Its own tests bring this back.")
     if args == ["--ask"]:
-        return output(ui=ui)
+        if was_built(os.environ["RUN"], ui, sha):
+            return output(ui=ui)
+        return note("The tests failed for another reason than an old build, or `main` has a newer `ui/`. Read them, or bring the branch up to date.")
     with tempfile.TemporaryDirectory() as tmp:
         tree = os.path.join(tmp, "branch")
         git("worktree", "add", "--quiet", "--detach", tree, sha)

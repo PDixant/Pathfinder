@@ -593,7 +593,7 @@ NPM = "dependabot/npm_and_yarn/ui/fonts-6.0.1"
 
 
 @pytest.fixture
-def updated(world, tmp_path):
+def updated(world, tmp_path, monkeypatch):
     """Dependabot raised a package. Returns what runs the script, in a fresh copy, for a commit of a branch."""
     world.commit("main", {**interface(LINES), "ui/package.json": "5", "ui/package-lock.json": "5"})
     world.commit(NPM, {"ui/package.json": "6", "ui/package-lock.json": "6"}, start="origin/main")
@@ -602,10 +602,12 @@ def updated(world, tmp_path):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
     script = load("rebuild_interface")
+    world.kept = [{"name": f"interface-{git(world.hub, 'rev-parse', f'{NPM}:ui')}", "expired": False, "workflow_run": {"head_sha": world.head(NPM)}}]
+    monkeypatch.setattr(script, "gh", lambda method, path: {"artifacts": world.kept})
 
     def go(*args, branch=NPM, sha=None):
         world.run("heads")  # a fresh copy to work in
-        world.monkeypatch.setenv("BRANCH", branch), world.monkeypatch.setenv("SHA", sha or world.head(branch))
+        world.monkeypatch.setenv("BRANCH", branch), world.monkeypatch.setenv("SHA", sha or world.head(branch)), world.monkeypatch.setenv("RUN", "7")
         script.main([*args] or [str(tmp_path / "built")])
         return dict(line.split("=", 1) for line in Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines())
     go.stop = script.Stop
@@ -629,6 +631,29 @@ def test_nothing_happens_if_the_branch_moved_on(world, updated):
     world.commit(NPM, {"ui/package.json": "7"})
     newest = world.head(NPM)
     assert updated("--ask", sha=old) == {} and updated(sha=old) == {} and world.head(NPM) == newest
+
+
+@pytest.mark.parametrize("kept", [None, {"expired": True}, {"name": "interface-" + "0" * 40}, {"workflow_run": {"head_sha": "0" * 40}}],
+                         ids=["failed for another reason", "too old", "of another ui", "of another commit"])
+def test_only_the_build_of_exactly_this_commit_is_taken(world, updated, capsys, kept):
+    world.kept = [{**world.kept[0], **kept}] if kept else []
+    assert updated("--ask") == {} and "failed for another reason" in capsys.readouterr().out
+
+
+def test_a_push_in_the_last_moment_is_not_overwritten(world, updated, monkeypatch):
+    """Dependabot brings its branch up to date while the build is added: it replaces the commit, so the new one isn't built on it."""
+    script, before = load("rebuild_interface"), world.head(NPM)
+    real = script.put_interface
+
+    def meanwhile(tree, folder):
+        real(tree, folder)
+        git(world.dev, "checkout", "-q", "-B", "again", "origin/main"), (world.dev / "ui" / "package.json").write_text("7")
+        git(world.dev, "commit", "-qam", "Bump again"), git(world.dev, "push", "-q", "-f", "origin", f"again:{NPM}")
+    monkeypatch.setattr(script, "put_interface", meanwhile)
+    world.run("heads"), monkeypatch.setenv("BRANCH", NPM), monkeypatch.setenv("SHA", before)
+    with pytest.raises(script.Stop, match="git push failed"):
+        script.main([str(Path(world.hub).parent / "built")])
+    assert world.head(NPM) == git(world.dev, "rev-parse", "again")
 
 
 @pytest.mark.parametrize("more", [{"ui/src/app.tsx": "x"}, {".github/workflows/tests.yml": "x"}, {"ui/package.json.sh": "x"}, {"ui/vite.config.ts": "x"}, {f"{DIST}/assets/app.js": "x"}])
@@ -998,6 +1023,19 @@ def test_the_rebuild_for_dependabot_runs_nothing_it_was_given():
     frontend = tests.split("\n  frontend:\n")[1].split("\n  browser:\n")[0]
     assert "name: interface-${{ steps.ui.outputs.hash }}" in frontend and "name: interface-${{ steps.ask.outputs.ui }}" in text and "HEAD:ui" in frontend
     assert "write" not in tests.split("\njobs:\n")[0].split("permissions:")[1].split("concurrency")[0] and "permissions:" not in frontend
+
+
+def test_no_job_that_can_write_runs_packages_or_uses_a_cache():
+    """In every workflow. A package can do what its job can do, and a cache could have been filled by one."""
+    jobs_that_write = []
+    for path in WORKFLOWS.glob("*.yml"):
+        head, body = re.sub(r"(^|\s)#.*", "", path.read_text(encoding="utf-8")).split("\njobs:", 1)
+        assert "write" not in head.partition("permissions:")[2], f"{path.name}: every job says for itself what it may do"
+        for name, job in re.findall(r"^  ([\w-]+):\n((?:    .*\n|[ ]*\n)+)", body + "\n", re.M):
+            if re.search(r"^      [\w-]+: write\b|write-all", job, re.M):
+                jobs_that_write.append(f"{path.stem}/{name}")
+                assert not re.search(r"\b(npm|npx|pip|pipx|uv|yarn|pnpm)\b|setup-node|cache", job), f"{path.name}, {name}"
+    assert sorted(jobs_that_write) == ["rebuild-interface/rebuild", "release/release", "sync-prod-beta/finish", "sync-prod-beta/judge", "sync-prod-beta/sync", "trusted-gate/judge"]
 
 
 def test_the_sync_can_only_go_one_way():
