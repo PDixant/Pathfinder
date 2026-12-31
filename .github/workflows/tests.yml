@@ -55,7 +55,7 @@ jobs:
     # Always: every kind of file has Python tests that read it.
     needs: changes
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       PYTHONUNBUFFERED: "1"
     strategy:

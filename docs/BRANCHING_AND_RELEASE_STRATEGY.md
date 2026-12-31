@@ -36,7 +36,7 @@ Never put keys, personal data or private server code in either branch.
 
 ## The sync
 
-After every push to `main`, each Monday, and when someone starts it by hand, `.github/workflows/sync-prod-beta.yml` does this:
+After the tests of a push to `main` pass, each Monday, and when someone starts it by hand, `.github/workflows/sync-prod-beta.yml` does this:
 
 1. Reads the newest commits of both branches. If `prod-beta` already contains `main`, it stops.
 2. Merges `main` with a real merge commit on `sync/main-to-prod-beta-auto`.
@@ -44,6 +44,8 @@ After every push to `main`, each Monday, and when someone starts it by hand, `.g
 4. Starts the full tests on that exact commit, and fails if they didn't start.
 
 It never merges the pull request, never pushes to `main` or `prod-beta`, and never forces a push. If a branch changes while it works, it starts over with the new commits.
+
+A push to `main` that fails its tests, or that a newer push replaced, starts no sync. The merge into `prod-beta` itself runs only what works on Linux, because step 4 already ran everything. [What CI runs](testing/ci.md) has the details.
 
 **Merge a sync with "Create a merge commit".** After a squash or rebase, Git no longer knows that `prod-beta` has those changes, and they come back as conflicts.
 
