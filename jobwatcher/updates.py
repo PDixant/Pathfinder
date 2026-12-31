@@ -455,13 +455,17 @@ def apply(save_changes=False, step=lambda text: None, *, reviewed=None, before_i
 def _apply_packaged(reviewed, how, step, before_install):
     """Prepare a signed update while the app is open. result["finish"] is run after it closes."""
     try:
-        with RunLock(BASE / ".app_window" / "packaged-update.lock"), RunLock():
+        with packaged.lock(), RunLock():
             step("Checking the update's signature")
             found = packaged.offer(reviewed["current"], "installer" if how == "installed" else "portable")
             if (found["version"], found["manifest"]) != (reviewed["target"], reviewed["tree"]):
                 raise UpdateProblem("The update changed since you reviewed it. Check again before applying.")
             plan = packaged.prepare(found, how, reviewed["current"], step)
-            before_install()
+            try:
+                before_install()
+            except BaseException:
+                packaged.clean_up(plan)
+                raise
     except Busy:
         raise UpdateBusy("A scan, company edit or update is in progress. Try again when it finishes.") from None
     except packaged.Refused as exc:

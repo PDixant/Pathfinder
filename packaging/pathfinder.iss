@@ -66,11 +66,16 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
   Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
-; Installed by hand: offer to open it. Installed by the in-app update (silent): open it again.
+; Installed by hand: offer to open it. Silent: open it, unless the in-app update is waiting to do that and watch how it goes.
 Filename: "{app}\Pathfinder.exe"; Description: "Open Pathfinder"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\Pathfinder.exe"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\Pathfinder.exe"; Flags: nowait; Check: OpenAfterSilent
 
 [Code]
+function OpenAfterSilent: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:pathfinderupdate|no}') = 'no');
+end;
+
 function NeedsAddPath(Dir: string): Boolean;
 var
   Path: string;

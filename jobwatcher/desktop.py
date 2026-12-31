@@ -155,7 +155,7 @@ def main(argv=None):
         import outreach
         sys.argv = ["jobwatcher outreach", *argv[1:]]
         return outreach.main()
-    if argv and argv[0] == "finish-update":  # started by the portable app's updater, never by hand
+    if argv and argv[0] == "finish-update":  # started by the packaged app's updater, never by hand
         return finish_portable_update(argv[1:])
     if argv and argv[0] == "folder":
         from .base import BASE
@@ -177,9 +177,9 @@ def finish_portable_update(argv):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%Y-%m-%d %H:%M",
                         handlers=[logging.FileHandler(LOG_PATH, encoding="utf-8")])
     if not getattr(sys, "frozen", False) or len(argv) != 1 or not argv[0].isdigit():
-        sys.exit("This is part of updating the portable app and does nothing on its own.")
+        sys.exit("This is part of updating the packaged app and does nothing on its own.")
     try:
-        sys.exit(0 if packaged.finish_portable(int(argv[0])) else 1)
+        sys.exit(0 if packaged.Helper().run(int(argv[0])) else 1)
     except packaged.Refused as exc:
         sys.exit(str(exc))
 
@@ -292,6 +292,12 @@ def open_app(argv):
     url = launch_url(port, token, events_token)
     runs = app.state.runs
     log.info("Pathfinder app opened (data folder: %s).", BASE)
+    if getattr(sys, "frozen", False):
+        from . import __version__, packaged
+        try:
+            packaged.confirm_healthy(__version__, lambda: bool(_call(port, token, "ping")))
+        except Exception as exc:  # housekeeping after an update never stops the app
+            log.warning("Couldn't finish looking after the last update (%s).", exc.__class__.__name__)
 
     try:
         if args.dev:

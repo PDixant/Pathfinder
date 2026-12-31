@@ -30,18 +30,50 @@ In this order, and anything that fails stops it with nothing changed:
 2. What it says: right app, channel, Windows and x64, newer than this copy, not expired, and not older than one already seen.
 3. The download: https and GitHub hosts only, never more bytes than signed, enough disk space.
 4. Size and SHA-256 of what arrived.
-5. A backup of the job database, checked.
-6. **Installer:** Pathfinder closes, checks the file once more, and starts it for this user in the same folder. Never as administrator:
-   a copy in a folder you can't change says so and stops.
-   **Portable:** every name in the ZIP is checked before any is written. Pathfinder closes, the new copy is put beside the old one, and
-   the folders are swapped by renaming. If anything fails the old folder is put back and opened. It is kept as `Pathfinder.previous`
-   until the new version has opened twice.
+5. Room for everything it unpacks and copies, counted from the unpacked sizes. Then a backup of the job database, checked.
 
-Settings, jobs and keys are in the data folder, which no step writes to except for the backup.
+Then Pathfinder closes, and a helper does the rest. The helper runs from outside the app's folder, so it doesn't matter that the
+folder moves:
 
-If an update didn't finish, **Settings > Updates** says so the next time the app opens. A failed installer leaves its log in
-`.app_window/packaged-update/setup.log`. Unlike the portable app, the installer has no automatic way back once it has started
-replacing files: run `PathfinderSetup.exe` again by hand.
+| | Portable | Installed |
+|---|---|---|
+| The helper is | the new version, unpacked in `.pathfinder-update-<id>` beside the app | a copy of the version you have, in `<data>/.app_window/packaged-update/<id>` |
+| Checked right before it runs | every file, against the signed ZIP | every file, against the running copy; the installer, against its signature |
+| It then | copies the new files, checks the copy, and swaps two folders by renaming | runs the installer for this user, in the same folder, for at most 20 minutes |
+| If that fails | the old folder is renamed back | every file of the old version is compared, and put back if it changed |
+
+It never asks for administrator rights: a copy in a folder you can't change says so and stops. A portable folder with files of your own
+in it, or a data folder inside the app's folder, also stops before anything changes.
+
+## Knowing that the new version works
+
+The new version says so itself, once its local server answers and it has opened your job database. If it closes with an error before
+that, the helper puts the previous version back and opens it. The previous version is removed only when the new one has worked, been
+closed, and worked again. Pathfinder removes only folders it made for that update: each has a random id in its name and a marker file
+with the same id inside. Any other folder is left alone, whatever its name.
+
+**Your jobs after going back.** The new version may have opened your database already. Pathfinder only adds tables and columns, so the
+version before can read it. It is never replaced by the backup, because that would lose what you did since. The Updates page says where
+the backup is.
+
+## If it stops in the middle
+
+A journal, `<data>/.app_window/packaged-update.json`, says how far it got. The next start reads it, says in **Settings > Updates** what
+happened, and cleans up.
+
+| It stopped | What you find | What to do |
+|---|---|---|
+| Before the swap or the installer | The version you had | Nothing. Try again |
+| Portable, between the two renames | No Pathfinder folder. This is a moment, but a power cut can hit it | Open `Put Pathfinder back.cmd` in the `.pathfinder-update-...` folder beside where it was |
+| After the swap | The new version | Nothing |
+| While the installer was replacing files | Maybe a mix | Run `PathfinderSetup.exe` from the release page, or `Put Pathfinder back.cmd` in `<data>/.app_window/packaged-update/<id>`. The installer's log is one folder up |
+
+`Put Pathfinder back.cmd` uses only Windows' own commands, so it works when no copy of Pathfinder does. Nothing starts by itself after a
+restart of the computer.
+
+**What this can't do.** Someone who can already run programs as you can change these files between the last check and the start a moment
+later. After the installer's old files are put back, Windows' list of installed apps can show the newer version number until the next
+update.
 
 ## The key
 
@@ -58,23 +90,49 @@ GitHub.
   until they install it, and there is no way to reach them other than telling people. Take down any release you didn't make.
 - **Expiry:** a description lasts a year. Sign the latest release again (same files) before then.
 
+## Where the files come from
+
+The repository and its releases are public, so nobody needs a GitHub login and no token is in the app. `releases/latest/download/update.json`
+is the newest release that is neither a draft nor a prerelease. Until a release has that file, every check says so and changes nothing.
+
+If the repository ever becomes private, its release files stop being downloadable without a login and updates stop. The simplest free
+answer then is a second, public repository that has only releases, with `source` pointing to it. Never put a token in the app.
+
 ## Beta
 
-A beta build needs its own `update_trust.json` with `"channel": "beta"`, its own source and its own key, on `prod-beta` only. A stable
-copy refuses a beta description and the other way round, even when the signature is good. The channel `test` reads from `127.0.0.1` only
-and is used by the check below.
+`latest` skips prereleases, so a beta build can't use the stable address: it would be offered the stable description and refuse it,
+because the channel is part of what is signed. A beta needs its own `update_trust.json` on `prod-beta` only, with `"channel": "beta"`,
+its own key, and a `source` where its newest release is `latest`, or its own way of finding one. That part isn't built here. #163 has one.
+The channel `test` reads from `127.0.0.1` only and is used by the check below.
 
 ## What is tested
 
-- `tests/test_packaged_updates.py`, on every system: each refusal above, a full portable swap and each way it can fail.
-- `.github/workflows/packaged-update.yml`, on Windows: builds two real versions that trust a key made for that run, installs the older
-  one, and updates it through the running app, for the installer and the portable ZIP. It also checks a changed file is refused, a
-  file held open by another program, folder names with spaces and other alphabets, and that data survives.
+- `tests/test_packaged_updates.py`, on every system, with pretend programs: each refusal above, files changed after the check, an
+  update that stops dead at eleven points (the helper is a real process that ends there), going back, and folders that aren't ours.
+- `.github/workflows/packaged-update.yml`, on Windows Server 2022: builds two real versions that trust a key made for that run, installs
+  the older one, and updates it through the running app, for the installer and the portable ZIP. A changed file, a file held open by
+  another program, a missing app folder and `Put Pathfinder back.cmd`, folder names with spaces and other alphabets, and your data.
+
+Not tested: a new version that crashes at start on real Windows (only with pretend programs), a real power cut, and everything in the
+list below.
+
+## By hand, on Windows 10 and on Windows 11
+
+With a standard account, SmartScreen and antivirus on, for the installer and the portable app:
+
+1. Update from a folder with a space and an accent in its name. Check a changed setting, a tracked job with a note, a resume and a saved key.
+2. Read every Windows or antivirus message and write it down. Don't turn anything off.
+3. Open a file of the app in another program during the update.
+4. Turn the computer off while it says it is updating. Start it, open Pathfinder, and read **Settings > Updates**.
+5. Press Cancel in the installer.
+6. Fill the disk until less than 500 MB is free, then update.
+7. Update with the tray icon on, and with a run going.
+8. Install in a folder that needs administrator rights, and check that updating says no and asks for nothing.
 
 ## Before turning it on
 
-1. Try it by hand on an ordinary Windows 10 and Windows 11 computer: both kinds, SmartScreen and antivirus on, a standard (not
-   administrator) account, a shutdown in the middle, and the disk nearly full.
+1. Do the list above. Merging this code, publishing a release and trusting a key are three separate steps, and only the last one turns
+   this on.
 2. Decide about Authenticode. Issue #123 asked for it before in-app installation is offered to everyone. This work doesn't include it.
 3. Make the key, and add its public half to `update_trust.json` in a pull request of its own.
 4. Release that version by hand. Copies from before it carry no key, so they are updated by hand once.

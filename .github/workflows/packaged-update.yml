@@ -7,6 +7,11 @@ on:
       - "packaging/**"
       - "jobwatcher/packaged.py"
       - "jobwatcher/updates.py"
+      - "jobwatcher/api_system.py"
+      - "jobwatcher/desktop.py"
+      - "jobwatcher/maintenance.py"
+      - "jobwatcher/base.py"
+      - "pyproject.toml"
       - "jobwatcher/assets/update_trust.json"
       - ".github/workflows/packaged-update.yml"
   workflow_dispatch:

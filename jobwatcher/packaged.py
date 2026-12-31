@@ -6,6 +6,8 @@ app trusts only the public keys in assets/update_trust.json that it was built wi
 nothing here runs until the owner adds a key (docs/architecture/packaged-updates.md).
 
 Order, always: signature, then what it says, then download, then size and digest, and only then is anything unpacked or run.
+Installing is done by a helper that runs from outside the app's folder once the app has closed, and a journal in the data folder
+says how far it got, so an update that stops anywhere can be understood and undone the next time (see "installing" below).
 This does not make Windows trust the publisher: that needs an Authenticode certificate, and SmartScreen may still warn."""
 from __future__ import annotations
 
@@ -17,6 +19,8 @@ import stat
 import subprocess
 import zipfile
 
+import urllib3
+
 from .base import *  # noqa: F401,F403
 from . import maintenance
 
@@ -25,7 +29,7 @@ MANIFEST, SIGNATURE = "update.json", "update.json.sig"
 FILES = {"installer": "PathfinderSetup.exe", "portable": "PathfinderPortable.zip"}
 MAX_MANIFEST, MAX_ARTIFACT, MAX_UNPACKED, MAX_MEMBERS = 64_000, 400_000_000, 1_500_000_000, 20_000
 SPARE_BYTES = 300_000_000
-DOWNLOAD_SECONDS = 30 * 60
+DOWNLOAD_SECONDS, SMALL_SECONDS, INSTALL_SECONDS, HEALTH_SECONDS = 30 * 60, 60, 20 * 60, 10 * 60
 VERSION = re.compile(r"(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\Z", re.ASCII)
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 # Where GitHub sends a release download. Anything else is refused, although the signature would catch a wrong file anyway.
@@ -164,16 +168,30 @@ def _open(url, trusted, limit_redirects=4):
     raise Refused("The download was redirected too many times.")
 
 
+def _blocks(answer, size, seconds):
+    """The body as it arrives. A read returns what is there instead of waiting for a full block, so a server that sends one byte
+    at a time can't stretch the time limit: it is checked after every read, and one read waits 30 seconds at most."""
+    ends = time.monotonic() + seconds
+    while block := answer.raw.read1(size):
+        yield block
+        if time.monotonic() > ends:
+            raise Refused("The download took too long. Nothing changed. Try again later.")
+
+
+# What a broken connection raises: requests' own errors while connecting, urllib3's and plain OSErrors while reading
+BROKEN = (requests.RequestException, urllib3.exceptions.HTTPError, OSError)
+
+
 def _small(url, trusted):
     try:
         with _open(url, trusted) as answer:
             body = bytearray()
-            for block in answer.iter_content(8192):
+            for block in _blocks(answer, 8192, SMALL_SECONDS):
                 body.extend(block)
                 if len(body) > MAX_MANIFEST:
                     raise Refused("The update's description is too large.")
             return bytes(body)
-    except requests.RequestException as exc:
+    except BROKEN as exc:
         raise Refused(f"Couldn't reach the update site ({exc.__class__.__name__}). Try again later.") from None
 
 
@@ -197,7 +215,10 @@ def _seen(channel):
 def _write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".saving")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
+    with tmp.open("w", encoding="utf-8") as file:
+        file.write(json.dumps(data))
+        file.flush()
+        os.fsync(file.fileno())  # on the disk before it replaces the old one, or a power cut could leave neither
     replace_file(tmp, path)
 
 
@@ -208,10 +229,12 @@ def offer(current, how):
         raise Refused("This copy of Pathfinder can't check updates by itself. Download the new version from its release page.")
     base = f"{trusted['source']}/latest/download"
     manifest = _small(f"{base}/{MANIFEST}", trusted)
-    data = verify(manifest, _small(f"{base}/{SIGNATURE}", trusted), trusted)
+    signature = _small(f"{base}/{SIGNATURE}", trusted)
+    data = verify(manifest, signature, trusted)
     found = choose(data, how, current, trusted, _seen(trusted["channel"]))
     _write(_seen_path(), {**(load_json(_seen_path(), {}) or {}), trusted["channel"]: {"version": found["version"], "issued": found["issued"]}})
-    return {**found, "manifest": hashlib.sha256(manifest).hexdigest(), "url": f"{trusted['source']}/download/v{found['version']}/{found['name']}"}
+    signed = {"manifest": base64.b64encode(manifest).decode(), "signature": base64.b64encode(signature).decode()}
+    return {**found, "manifest": hashlib.sha256(manifest).hexdigest(), "signed": signed, "url": f"{trusted['source']}/download/v{found['version']}/{found['name']}"}
 
 
 def digest_of(path):
@@ -222,27 +245,24 @@ def digest_of(path):
     return done.hexdigest()
 
 
-def download(found, step=lambda text: None, cancelled=lambda: False, disk_usage=shutil.disk_usage):
-    """The update's file in a new private folder, with its size and digest checked. Nothing is left behind on failure."""
-    root = folder()
-    root.mkdir(parents=True, exist_ok=True)
-    need = found["size"] * 4 + SPARE_BYTES
-    if disk_usage(root).free < need:
-        raise Refused(f"There isn't enough free disk space for this update. It needs about {need // 1_000_000} MB.")
-    place = root / secrets.token_hex(8)
-    place.mkdir(mode=0o700)
-    target, done, got, ends = place / found["name"], hashlib.sha256(), 0, time.monotonic() + DOWNLOAD_SECONDS
+def _room(place, need, disk_usage=shutil.disk_usage):
+    if disk_usage(place).free < need + SPARE_BYTES:
+        raise Refused(f"There isn't enough free disk space for this update. It needs about {(need + SPARE_BYTES) // 1_000_000} MB on {place.anchor or place}.")
+
+
+def download(found, place, step=lambda text: None, cancelled=lambda: False, disk_usage=shutil.disk_usage):
+    """The update's file in this folder, with its size and digest checked. No part of it is left on failure."""
+    _room(place, found["size"], disk_usage)
+    target, done, got = place / found["name"], hashlib.sha256(), 0
     try:
         with _open(found["url"], trust()) as answer, target.open("xb") as file:
             shown = -1
-            for block in answer.iter_content(1 << 18):
+            for block in _blocks(answer, 1 << 18, DOWNLOAD_SECONDS):
                 got += len(block)
                 if cancelled():
                     raise Refused("The update was stopped. Nothing changed.")
                 if got > found["size"]:
                     raise Refused("The download is larger than the signed description says, so it was thrown away.")
-                if time.monotonic() > ends:
-                    raise Refused("The download took too long. Nothing changed. Try again later.")
                 done.update(block)
                 file.write(block)
                 part = got * 10 // found["size"]
@@ -256,11 +276,11 @@ def download(found, step=lambda text: None, cancelled=lambda: False, disk_usage=
         if not secrets.compare_digest(done.hexdigest(), found["sha256"]):
             raise Refused("The download doesn't match its signed description, so it was thrown away. Nothing changed.")
         return target
-    except requests.RequestException as exc:
-        shutil.rmtree(place, ignore_errors=True)
-        raise Refused(f"The download didn't finish ({exc.__class__.__name__}). Nothing changed. Try again.") from None
-    except BaseException:
-        shutil.rmtree(place, ignore_errors=True)
+    except BaseException as exc:
+        with contextlib.suppress(OSError):
+            target.unlink(missing_ok=True)
+        if isinstance(exc, BROKEN):
+            raise Refused(f"The download didn't finish ({exc.__class__.__name__}). Nothing changed. Try again.") from None
         raise
 
 
@@ -280,27 +300,46 @@ def _member(name):
     return Path(*parts[1:]) if kind and len(parts) > 1 else None
 
 
+def _contents(zipped):
+    """[(entry, safe path)] of the app in an open ZIP, after checking every entry. Raises Refused."""
+    infos = zipped.infolist()
+    if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_UNPACKED:
+        raise Refused("The update's ZIP is too large to unpack.")
+    plan, names = [], set()
+    for info in infos:
+        mode = info.external_attr >> 16
+        if info.flag_bits & 1 or (mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_IFMT(mode) == 0)):
+            raise Refused("The update's ZIP has a link or a locked file, so nothing was unpacked.")
+        inside = _member(info.filename.replace("\\", "/") if "\\" in info.filename and "/" not in info.filename else info.filename)
+        if inside is None:
+            continue
+        if str(inside).lower() in names:
+            raise Refused("The update's ZIP has the same file twice, so nothing was unpacked.")
+        names.add(str(inside).lower())
+        plan.append((info, inside))
+    if any(str(parent).lower() in names for _, inside in plan for parent in inside.parents):
+        raise Refused("The update's ZIP uses one name for a file and a folder, so nothing was unpacked.")
+    if not {"pathfinder.exe", "jobwatcher.exe"} <= names:
+        raise Refused("The update's ZIP doesn't have the Pathfinder app in it.")
+    return plan
+
+
+DAMAGED = (zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error)
+
+
+def unpacked_size(archive):
+    try:
+        with zipfile.ZipFile(archive) as zipped:
+            return sum(info.file_size for info, _ in _contents(zipped))
+    except DAMAGED:
+        raise Refused("The update's ZIP is damaged. Nothing changed.") from None
+
+
 def unpack(archive, target):
     """Pathfinder/ from the checked ZIP into target, a folder that doesn't exist yet."""
     try:
         with zipfile.ZipFile(archive) as zipped:
-            infos = zipped.infolist()
-            if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_UNPACKED:
-                raise Refused("The update's ZIP is too large to unpack.")
-            plan, names = [], set()
-            for info in infos:
-                mode = info.external_attr >> 16
-                if info.flag_bits & 1 or (mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_IFMT(mode) == 0)):
-                    raise Refused("The update's ZIP has a link or a locked file, so nothing was unpacked.")
-                inside = _member(info.filename.replace("\\", "/") if "\\" in info.filename and "/" not in info.filename else info.filename)
-                if inside is None:
-                    continue
-                if str(inside).lower() in names:
-                    raise Refused("The update's ZIP has the same file twice, so nothing was unpacked.")
-                names.add(str(inside).lower())
-                plan.append((info, inside))
-            if not {"pathfinder.exe", "jobwatcher.exe"} <= names:
-                raise Refused("The update's ZIP doesn't have the Pathfinder app in it.")
+            plan = _contents(zipped)
             target.mkdir()
             for info, inside in plan:
                 out = target / inside
@@ -312,7 +351,7 @@ def unpack(archive, target):
                         if left < 0:
                             raise Refused("The update's ZIP is damaged.")
                         file.write(block)
-    except (zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
+    except DAMAGED:
         shutil.rmtree(target, ignore_errors=True)
         raise Refused("The update's ZIP is damaged. Nothing changed.") from None
     except BaseException:
@@ -321,12 +360,85 @@ def unpack(archive, target):
 
 
 # ------------------------------------------------------------------ installing
+# The app prepares everything while it is open, then closes. A helper that runs from outside the app's folder does the rest:
+#
+#   portable   the new version's own jobwatcher.exe, unpacked in <parent>/.pathfinder-update-<id>/new. It moves the old folder to
+#              .../previous and the new one into its place.
+#   installed  a copy of the version you have, in <data>/.app_window/packaged-update/<id>/previous. It runs the checked installer.
+#
+# Every folder is made for one update, has a random id in its name and a marker file inside with that id. Nothing without the marker
+# is ever removed, and nothing with a name of its own is ever replaced. The journal's states:
+#
+#   preparing > prepared > started > swapping or installing > installed > healthy        failed at any point, with "why"
+#
+# The previous version stays until the new one has opened its data once, been closed, and opened it again.
+MARKER, RECOVERY = "pathfinder-update.json", "Put Pathfinder back.cmd"
+ID = re.compile(r"[0-9a-f]{16}\Z")
+PROGRAMS = ("Pathfinder.exe", "jobwatcher.exe")
+
+
 def pending_path():
     return BASE / ".app_window" / "packaged-update.json"
 
 
+def lock():
+    """Held while an update is prepared, and by the helper for as long as it works."""
+    return RunLock(BASE / ".app_window" / "packaged-update.lock")
+
+
 def app_folder():
     return Path(sys.executable).resolve().parent
+
+
+def _journal():
+    """What the last update got to, or {} when there is none or it can't be understood: then nothing is done about it."""
+    for _ in range(20):
+        try:
+            plan = load_json(pending_path(), {})
+            break
+        except (OSError, UnicodeDecodeError):  # on Windows, for a moment, while the other program replaces it
+            plan = {}
+            time.sleep(0.1)
+    try:
+        fine = isinstance(plan, dict) and plan["kind"] in ("installed", "portable") and ID.fullmatch(plan["id"]) and isinstance(plan["state"], str) \
+            and Path(plan["app"]).is_absolute() and version_tuple(plan["to"]) and version_tuple(plan["from"])
+    except (KeyError, TypeError, Refused):
+        fine = False
+    return plan if fine else {}
+
+
+def _save(plan, **changes):
+    plan.update(changes)
+    _write(pending_path(), plan)
+
+
+def _places(plan):
+    """(work, place) of an update, worked out from its id and never read from the journal: the download's folder in the data
+    folder, and the folder the helper runs from, which for the portable app has to be beside the app so that moving is a rename."""
+    work = folder() / plan["id"]
+    return work, (work if plan["kind"] == "installed" else Path(plan["app"]).parent / f".pathfinder-update-{plan['id']}")
+
+
+def _linked(path):
+    """A symlink, or on Windows a junction or any other reparse point."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
+
+
+def _ours(place, plan):
+    """Whether this module made that folder for this update."""
+    if not place.is_dir() or _linked(place) or _linked(place / MARKER):
+        return False
+    marker = load_json(place / MARKER, {})
+    return isinstance(marker, dict) and marker.get("id") == plan["id"]
+
+
+def _make(place, plan):
+    place.mkdir(mode=0o700)  # fails when the name is taken
+    _write(place / MARKER, {"id": plan["id"], "about": "Pathfinder is updating or has just updated. It removes this folder by itself."})
 
 
 def _writable(place):
@@ -339,36 +451,134 @@ def _writable(place):
         return False
 
 
-def prepare(found, how, current, step=lambda text: None, cancelled=lambda: False):
-    """Everything that can be done while the app is open: download, check, unpack, back up the job database. Returns what
-    finish(plan) needs once the app has closed. The app you have is not touched."""
-    app = app_folder()
-    if not _writable(app if how == "installed" else app.parent):
+def tree(root):
+    """relative path -> SHA-256 of every file in a folder. Refuses links, which could point anywhere."""
+    found = {}
+    for here, folders, files in os.walk(root):
+        for name in (*folders, *files):
+            if _linked(Path(here, name)):
+                raise Refused("There is a link inside Pathfinder's folder, so this copy can't update itself.")
+        for name in files:
+            found[Path(here, name).relative_to(root).as_posix()] = digest_of(Path(here, name))
+    return found
+
+
+def _is_exactly(root, expected):
+    if tree(root) != expected:
+        raise Refused("the unpacked files aren't the ones that were checked")
+
+
+def _genuine(plan, file):
+    """Check the downloaded file from the start again: the signature in the journal, that it is for this file, and the file. For
+    the portable ZIP, also returns what every unpacked file has to be, read from the same open file that was just checked."""
+    signed = {k: base64.b64decode(plan["signed"][k], validate=True) for k in ("manifest", "signature")}
+    data = verify(signed["manifest"], signed["signature"], trust() or {"keys": {}})
+    name = FILES["installer" if plan["kind"] == "installed" else "portable"]
+    digests = [a["sha256"] for a in data["artifacts"] if a["name"] == name]
+    if data["version"] != plan["to"] or len(digests) != 1 or _linked(file):
+        raise Refused("the downloaded file isn't the one that was signed")
+    with file.open("rb") as opened:
+        done = hashlib.sha256()
+        for block in iter(lambda: opened.read(1 << 20), b""):
+            done.update(block)
+        if not secrets.compare_digest(done.hexdigest(), digests[0]):
+            raise Refused("the downloaded file changed after it was checked")
+        if plan["kind"] == "installed":
+            return None
+        opened.seek(0)
+        with zipfile.ZipFile(opened) as zipped:
+            expected = {}
+            for info, inside in _contents(zipped):
+                with zipped.open(info) as source:
+                    one = hashlib.sha256()
+                    for block in iter(lambda: source.read(1 << 18), b""):
+                        one.update(block)
+                expected[inside.as_posix()] = one.hexdigest()
+            return expected
+
+
+def _recovery(plan, place):
+    """A file to double-click that puts the previous version back without needing any part of Pathfinder to work."""
+    app = str(Path(plan["app"])).replace("%", "%%")
+    if plan["kind"] == "portable":
+        back = f'move "%~dp0previous" "{app}" >nul'
+        check = f'if exist "{app}" goto there'
+    else:
+        back = f'robocopy "%~dp0previous" "{app}" /E /R:5 /W:2 /NFL /NDL /NJH /NJS >nul & if errorlevel 8 (exit /b 1) else (ver >nul)'
+        check = "rem"
+    lines = ["@echo off", "setlocal DisableDelayedExpansion", "chcp 65001 >nul", f"rem Puts back Pathfinder {plan['from']} after an update that stopped partway.",
+             'if not exist "%~dp0previous\\Pathfinder.exe" goto nothing', check, "call :back", "if errorlevel 1 goto failed", f'start "" "{app}\\Pathfinder.exe"', "exit /b 0",
+             ":back", back, "exit /b %errorlevel%",
+             ":there", f'echo Pathfinder is already in "{app}". Nothing was changed.', "goto end",
+             ":nothing", "echo The previous version isn't here, so there is nothing to put back.", "goto end",
+             ":failed", "echo It couldn't be put back. Close Pathfinder and anything using its folder, then try again.",
+             ":end", "if not defined PATHFINDER_NO_PAUSE pause", "exit /b 1"]
+    (place / RECOVERY).write_bytes("\r\n".join([*lines, ""]).encode("utf-8"))
+
+
+def _layout(app, how):
+    """Refuse a copy that can't be updated without risk to something that isn't Pathfinder's own."""
+    data = BASE.resolve()
+    if app == app.parent or data == app or app in data.parents or data in app.parents:
+        raise Refused("Your Pathfinder data folder and the app's own folder are one inside the other, so updating could damage your data. "
+                      "Download the new version from its release page and unpack it somewhere else.")
+    if not _writable(app) or (how == "portable" and not _writable(app.parent)):
         raise Refused("Pathfinder can't change its own folder. It never asks for administrator rights: download the new version "
                       "from its release page, or move Pathfinder to a folder you own.")
-    if how == "portable" and not (app / "Pathfinder.exe").exists():
-        raise Refused("This portable copy is missing Pathfinder.exe. Download the new version from its release page.")
-    clean_up()
-    file = download(found, step, cancelled)
-    plan = {"kind": how, "from": current, "to": found["version"], "app": str(app), "file": str(file), "sha256": found["sha256"],
-            "log": str(folder() / "setup.log"), "state": "prepared", "at": dt.datetime.now(dt.timezone.utc).isoformat()}
+    if not all((app / name).is_file() for name in PROGRAMS):
+        raise Refused("This copy is missing part of Pathfinder. Download the new version from its release page.")
+
+
+def prepare(found, how, current, step=lambda text: None, cancelled=lambda: False, disk_usage=shutil.disk_usage):
+    """Everything that can be done while the app is open: download, check, unpack or copy, back up the job database. Returns what
+    finish(plan) needs once the app has closed. The app you have is not touched. The caller holds lock()."""
+    app = app_folder()
+    _layout(app, how)
+    old = _journal()
+    if old.get("stuck"):
+        raise Refused(old["why"])  # what an earlier update kept is still needed
+    if old and not clean_up(old):
+        raise Refused("An earlier update left files that couldn't be removed yet. Close and open Pathfinder, then try again.")
+    plan = {"id": secrets.token_hex(8), "kind": how, "from": current, "to": found["version"], "app": str(app), "signed": found["signed"],
+            "at": dt.datetime.now(dt.timezone.utc).isoformat(), "state": "preparing"}
+    work, place = _places(plan)
     try:
+        _save(plan)  # before the folders, so that whatever is left after a crash is known
+        folder().mkdir(parents=True, exist_ok=True)
+        _make(work, plan)
+        file = download(found, work, step, cancelled, disk_usage)
         if how == "portable":
+            size = unpacked_size(file)
+            _room(app.parent, size * 2, disk_usage)  # the helper's copy, and the one that becomes the app
+            _make(place, plan)
             step("Unpacking the new version")
-            staged = app.parent / f".pathfinder-update-{secrets.token_hex(6)}"
-            unpack(file, staged)
-            plan["staged"] = str(staged)
+            unpack(file, place / "new")
+            known = {n.lower() for n in (*PROGRAMS, "_internal")} | {p.name.lower() for p in (place / "new").iterdir()}
+            if extra := sorted(p.name for p in app.iterdir() if p.name.lower() not in known):
+                raise Refused(f"There are files in Pathfinder's folder that aren't part of it ({', '.join(extra[:3])}{' and more' if len(extra) > 3 else ''}). "
+                              "Updating replaces that folder, so move them somewhere else first, then try again.")
+        else:
+            step("Copying the version you have, in case it is needed again")
+            size = sum(p.stat().st_size for p in app.rglob("*") if p.is_file())
+            _room(work, size, disk_usage)
+            _room(app, size, disk_usage)
+            before = tree(app)
+            shutil.copytree(app, work / "previous")
+            _is_exactly(work / "previous", before)
+            _write(work / "previous.json", before)
+        _recovery(plan, place)
+        if cancelled():
+            raise Refused("The update was stopped. Nothing changed.")
         step("Backing up your jobs")
         try:
-            backup = maintenance.back_up_database(BASE, log.info)
+            plan["backup"] = maintenance.back_up_database(BASE, log.info).get("file")
         except maintenance.Failed as exc:
             raise Refused(f"{exc} Nothing changed.") from None
-        plan["backup"] = backup.get("file")
-        _write(pending_path(), plan)
-    except BaseException:
-        shutil.rmtree(file.parent, ignore_errors=True)
-        if plan.get("staged"):
-            shutil.rmtree(plan["staged"], ignore_errors=True)
+        _save(plan, state="prepared")
+    except BaseException as exc:
+        clean_up(plan)
+        if isinstance(exc, (shutil.Error, zipfile.BadZipFile)):
+            raise Refused("The new version's files couldn't be written. Nothing changed.") from None
         raise
     return plan
 
@@ -379,39 +589,35 @@ def _launch(command, where, start):
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.kernel32.SetDllDirectoryW(None)
-    start(command, cwd=where, env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-          stderr=subprocess.DEVNULL, close_fds=True, creationflags=QUIET)
+    return start(command, cwd=where, env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                 stderr=subprocess.DEVNULL, close_fds=True, creationflags=QUIET)
 
 
 def finish(plan, start=subprocess.Popen):
-    """Called as the app's last act, when its window, server and runs have ended. Starts the checked installer, or the new
-    portable copy's own helper. The file's digest is checked again here, right before it is used."""
+    """The app's last act, when its window, server and runs have ended: check everything the helper is made of once more, against
+    the signed file for the new version or the digests taken from the running one, and start it."""
     try:
-        file = Path(plan["file"])
-        if not secrets.compare_digest(digest_of(file), plan["sha256"]):
-            raise Refused("the downloaded file changed after it was checked")
-        if plan["kind"] == "installed":
-            # For this user only and in the folder it is already in; Windows is never asked for administrator rights.
-            command = [str(file), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/CURRENTUSER", f"/DIR={plan['app']}", f"/LOG={plan['log']}"]
-            where = str(file.parent)
-        else:
-            helper = Path(plan["staged"]) / "jobwatcher.exe"
-            command, where = [str(helper), "finish-update", str(os.getpid())], plan["staged"]
-        _write(pending_path(), {**plan, "state": "started"})
-        _launch(command, where, start)
+        work, place = _places(plan)
+        expected = _genuine(plan, work / FILES["installer" if plan["kind"] == "installed" else "portable"])
+        helper = place / ("previous" if plan["kind"] == "installed" else "new")
+        _is_exactly(helper, expected or load_json(work / "previous.json", {}))
+        _save(plan, state="started")
+        _launch([str(helper / "jobwatcher.exe"), "finish-update", str(os.getpid())], str(helper), start)
         return True
-    except (OSError, Refused) as exc:
-        log.warning("The update to %s didn't start (%s). This version is unchanged.", plan.get("to"), exc)
+    except (OSError, ValueError, KeyError, TypeError, Refused, *DAMAGED) as exc:
+        log.warning("The update to %s didn't start (%s).", plan.get("to"), exc)
         with contextlib.suppress(OSError):
-            _write(pending_path(), {**plan, "state": "failed", "why": "The update didn't start. This version is unchanged."})
+            _save(plan, state="failed", why=f"The update to {plan['to']} didn't start, and you still have {plan['from']}.")
         return False
 
 
 def _rename(old, new, seconds=30):
-    """Windows can hold a folder for a moment after a program in it ends."""
+    """Windows can hold a folder for a moment after a program in it ends. Never onto something that exists."""
     ends = time.monotonic() + seconds
     while True:
         try:
+            if os.path.lexists(new):
+                raise Refused("there is already something with that name")
             os.rename(old, new)
             return
         except OSError:
@@ -420,78 +626,245 @@ def _rename(old, new, seconds=30):
             time.sleep(0.5)
 
 
-def finish_portable(parent, wait=None, start=subprocess.Popen, seconds=30):
-    """Run by the new version, from its own unpacked folder, after the old one closed. The new files are copied next to the
-    old folder first; then two renames put them in its place. If anything fails, the old folder goes back and opens."""
-    plan = load_json(pending_path(), {})
-    here = app_folder()
-    if plan.get("state") != "started" or plan.get("kind") != "portable" or Path(plan.get("staged") or "x").resolve() != here:
-        raise Refused("There is no update waiting for this copy.")
-    app = Path(plan["app"])
-    fresh, previous = app.with_name(app.name + ".new"), app.with_name(app.name + ".previous")
-    moved = False
-    try:
-        (wait or (lambda pid: maintenance._windows_wait(pid, 120) or _fail("The previous window didn't close.")))(parent)
-        for leftover in (fresh, previous):
-            if leftover.exists():
-                shutil.rmtree(leftover)
-        shutil.copytree(here, fresh)
-        _rename(app, previous, seconds)
-        moved = True
-        _rename(fresh, app, seconds)
-        plan.update(state="installed", previous=str(previous))
-    except (OSError, shutil.Error, Refused) as exc:
-        why = "The new version couldn't be put in place, so the version you had was kept."
-        log.warning("%s (%s)", why, exc.__class__.__name__)
-        if moved and not app.exists():
-            try:
-                _rename(previous, app, seconds)
-            except OSError:
-                why = f"The new version couldn't be put in place. Your previous version is in {previous}: rename that folder to {app.name} to use it."
-        shutil.rmtree(fresh, ignore_errors=True)
-        plan.update(state="failed", why=why)
-    _write(pending_path(), plan)
-    program = app / "Pathfinder.exe"
-    if program.exists():
-        _launch([str(program)], str(app), start)
-    return plan["state"] == "installed"
-
-
 def _fail(why):
     raise Refused(why)
 
 
+class Helper:
+    """The part of an update that happens while the app is closed. `start`, `wait` and `seconds` are only changed by tests."""
+
+    def __init__(self, start=subprocess.Popen, wait=None, seconds=30):
+        self.start, self.seconds = start, seconds
+        self.wait = wait or (lambda pid: maintenance._windows_wait(pid, 120) or _fail("the previous window didn't close"))
+
+    def run(self, parent):
+        """Returns whether the new version is in place. Raises Refused when there is nothing to do for this helper."""
+        held = lock()
+        ends = time.monotonic() + 10
+        while not held.acquire():
+            if time.monotonic() > ends:
+                raise Refused("Another update is being finished.")
+            time.sleep(0.2)
+        try:
+            plan = _journal()
+            if plan.get("state") != "started":
+                raise Refused("There is no update waiting for this copy.")
+            work, place = _places(plan)
+            here = place / ("previous" if plan["kind"] == "installed" else "new")
+            if not _ours(work, plan) or not _ours(place, plan) or here.resolve() != app_folder():
+                raise Refused("There is no update waiting for this copy.")
+            app = Path(plan["app"])
+            try:
+                self.wait(parent)
+                (self.install if plan["kind"] == "installed" else self.swap)(plan, app, work, place)
+                _save(plan, state="installed")
+                done = True
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, Refused, *DAMAGED) as exc:
+                log.warning("The update to %s couldn't be installed (%s: %s).", plan["to"], exc.__class__.__name__, exc)
+                self.undo(plan, app, work, place, "The new version couldn't be put in place")
+                done = False
+            if not (app / "Pathfinder.exe").is_file():
+                return done
+            opened = _launch([str(app / "Pathfinder.exe")], str(app), self.start)
+            if done and self.stopped_early(opened):
+                self.undo(plan, app, work, place, f"Version {plan['to']} closed with an error when it first opened")
+                if (app / "Pathfinder.exe").is_file():
+                    _launch([str(app / "Pathfinder.exe")], str(app), self.start)
+                return False
+            return done
+        finally:
+            held.release()
+
+    def swap(self, plan, app, work, place):
+        """Portable: a copy of the checked files (this helper is running from the originals, which Windows won't move), then two renames."""
+        expected = _genuine(plan, work / FILES["portable"])
+        shutil.copytree(place / "new", place / "ready")
+        _is_exactly(place / "ready", expected)
+        _save(plan, state="swapping")
+        _rename(app, place / "previous", self.seconds)
+        _rename(place / "ready", app, self.seconds)
+
+    def install(self, plan, app, work, place):
+        """Installed: for this user only and in the folder it is already in. Windows is never asked for administrator rights."""
+        file = work / FILES["installer"]
+        _genuine(plan, file)
+        _save(plan, state="installing")
+        running = _launch([str(file), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/CURRENTUSER", "/PATHFINDERUPDATE=yes",
+                           f"/DIR={app}", f"/LOG={folder() / 'setup.log'}"], str(work), self.start)
+        try:
+            code = running.wait(timeout=INSTALL_SECONDS)
+        except subprocess.TimeoutExpired:
+            if sys.platform == "win32":  # setup runs a second program that does the work; both are this helper's own
+                subprocess.run(["taskkill", "/PID", str(running.pid), "/T", "/F"], capture_output=True, creationflags=QUIET, timeout=60)
+            raise Refused("the installer took too long") from None
+        if code:
+            raise Refused(f"the installer ended with code {code}")
+
+    def undo(self, plan, app, work, place, why):
+        """Make sure the previous version is what is in the app's folder, and say what is true about it. Safe to repeat."""
+        kept = f"{why}, so version {plan['from']} was kept."
+        try:
+            if plan["kind"] == "portable":
+                if (place / "previous" / "Pathfinder.exe").is_file():
+                    if os.path.lexists(app):
+                        _rename(app, place / f"unused-{secrets.token_hex(3)}", self.seconds)
+                    _rename(place / "previous", app, self.seconds)
+            else:
+                before = load_json(work / "previous.json", {})
+                if _changed(app, before):
+                    _is_exactly(work / "previous", before)
+                    _copy_back(work / "previous", app, before, self.seconds)
+                    kept = f"{why}, so version {plan['from']} was put back."
+                    if _changed(app, before):
+                        raise Refused("the previous files couldn't all be put back")
+        except (OSError, shutil.Error, Refused) as exc:
+            log.warning("The previous version couldn't be put back (%s: %s).", exc.__class__.__name__, exc)
+            kept = f"{why}, and version {plan['from']} couldn't be put back. Close Pathfinder and open \"{place / RECOVERY}\" to try that again."
+            _save(plan, state="failed", why=kept, stuck=True)
+            return
+        _save(plan, state="failed", why=kept)
+
+    def stopped_early(self, opened):
+        """Watch the new version until it says its data opened. True only if it closed with an error before that. A window that
+        is still open, or was closed normally, is left alone: the previous version stays until a later start is healthy."""
+        ends = time.monotonic() + HEALTH_SECONDS
+        while time.monotonic() < ends:
+            if _journal().get("state") == "healthy":
+                return False
+            code = opened.poll()
+            if code is not None:
+                return code != 0 and _journal().get("state") != "healthy"
+            time.sleep(0.5)
+        return False
+
+
+def _changed(app, before):
+    """Whether any file of the previous version is missing from the app's folder or different there."""
+    return not before or any(not (app / name).is_file() or digest_of(app / name) != digest for name, digest in before.items())
+
+
+def _copy_back(source, app, before, seconds):
+    ends = time.monotonic() + seconds
+    for name, digest in before.items():
+        target = app / name
+        if target.is_file() and digest_of(target) == digest:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_name(target.name + f".{secrets.token_hex(4)}")
+        shutil.copy2(source / name, part)
+        while True:
+            try:
+                os.replace(part, target)
+                break
+            except OSError:
+                if time.monotonic() >= ends:
+                    part.unlink(missing_ok=True)
+                    raise
+                time.sleep(0.5)
+
+
+def _helper_is_working():
+    held = lock()
+    if held.acquire():
+        held.release()
+        return False
+    return True
+
+
 def after_start(current):
-    """When the app opens: did the last update work? Returns a sentence for the Updates page when it didn't. The previous
-    portable folder is kept until the new version has opened twice."""
-    plan = load_json(pending_path(), {})
-    if not isinstance(plan, dict) or not plan.get("to"):
+    """As the app opens, before anything else: what became of the last update? Returns a sentence for the Updates page when it
+    didn't work. Removes nothing: only confirm_healthy does, once this version has shown that it works."""
+    plan = _journal()
+    if not plan:
         return None
     if current == plan["to"]:
-        if plan.get("state") == "opened":
-            clean_up()
-        else:
-            log.info("Pathfinder was updated from %s to %s.", plan.get("from"), current)
-            _write(pending_path(), {**plan, "state": "opened"})
+        if plan["state"] not in ("installed", "healthy") and not _helper_is_working():
+            _save(plan, state="installed")  # it stopped between putting the new version in place and writing that down
         return None
-    if plan.get("state") == "started" and plan["kind"] == "installed":
-        return f"The update to {plan['to']} didn't finish, and you still have {current}. Your jobs and settings are unchanged. The installer's log is {plan['log']}."
-    return plan.get("why") or (f"The update to {plan['to']} didn't finish, and you still have {current}." if plan.get("state") == "started" else None)
+    if plan["state"] != "failed":
+        if _helper_is_working():
+            return None
+        what = f"The update to {plan['to']} stopped before it was finished, and you have version {current}."
+        mixed = False
+        if plan["kind"] == "installed" and plan["state"] in ("installing", "installed"):
+            before = load_json(_places(plan)[0] / "previous.json", {})
+            mixed = current != plan["from"] or _changed(app_folder(), before)
+        if mixed:
+            what += " Some of Pathfinder's own files may be from the other version: download PathfinderSetup.exe from the release page and run it."
+        _save(plan, state="failed", why=what, stuck=mixed)
+    elif plan.get("stuck") and not (plan["kind"] == "installed" and current == plan["from"]
+                                    and _changed(app_folder(), load_json(_places(plan)[0] / "previous.json", {}))):
+        _save(plan, stuck=False)  # you put the previous version back, or installed one yourself
+    if current != plan["from"]:
+        return None  # you installed another version yourself since then
+    return " ".join(x for x in (plan["why"], f"A copy of your jobs from before the update is {plan['backup']}." if plan.get("backup") else "") if x)
 
 
-def clean_up():
-    """Remove what earlier updates left: downloads, the unpacked copy and the previous portable folder. Only paths this
-    module made are touched, by the exact names it gives them."""
-    plan = load_json(pending_path(), {})
-    plan = plan if isinstance(plan, dict) else {}
-    app = app_folder()
-    for name, fine in ((plan.get("staged"), lambda p: p.name.startswith(".pathfinder-update-")), (plan.get("previous"), lambda p: p.name == app.name + ".previous")):
-        path = Path(name) if name else None
-        if path and path.parent == app.parent and fine(path) and not path.is_symlink() and path != app:
-            shutil.rmtree(path, ignore_errors=True)
-    if folder().is_dir() and not folder().is_symlink():
-        for path in folder().iterdir():
-            if re.fullmatch(r"[0-9a-f]{16}", path.name) and path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path, ignore_errors=True)
+def confirm_healthy(current, answers=lambda: True):
+    """Once the app's server is up: does this version work with your data? Only then is anything of an update removed. After an
+    update that worked, the previous version is kept for one more start."""
+    plan = _journal()
+    if not plan or Path(plan["app"]) != app_folder():
+        return False
+    if not answers() or not _database_opens():
+        return False
+    if current == plan["to"] and plan["state"] == "installed":
+        log.info("Pathfinder was updated from %s to %s.", plan["from"], current)
+        _save(plan, state="healthy")
+        return True
+    if plan["state"] not in ("healthy", "failed") or plan.get("stuck"):
+        return True
+    held = lock()
+    if not held.acquire():
+        return True  # the helper is still closing; the next start does it
+    try:
+        clean_up(plan)
+    finally:
+        held.release()
+    return True
+
+
+def _database_opens():
+    path = BASE / "postings.db"
+    if not path.exists():
+        return True
+    try:
+        db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+        try:
+            db.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+            return db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        log.warning("The job database didn't open after an update (%s).", exc.__class__.__name__)
+        return False
+
+
+def clean_up(plan):
+    """Remove what one update made: only its own two folders, only with its marker inside, and never while the app itself is
+    missing from its place. Returns whether nothing is left. A failed update keeps its reason, for the Updates page."""
+    app = Path(plan["app"])
+    if not (app / "Pathfinder.exe").is_file():
+        return False
+    left = False
+    for place in dict.fromkeys(_places(plan)):
+        if _ours(place, plan):
+            marker = place / MARKER
+            for path in [p for p in place.iterdir() if p != marker]:  # the marker last, so a half-removed folder is still known
+                if path.is_dir() and not _linked(path):
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    with contextlib.suppress(OSError):
+                        path.unlink()
+            if [p for p in place.iterdir()] == [marker]:
+                shutil.rmtree(place, ignore_errors=True)
+        elif place.is_dir() and not any(place.iterdir()):
+            with contextlib.suppress(OSError):
+                place.rmdir()  # it stopped between making the folder and marking it
+        left = left or place.exists()
     with contextlib.suppress(OSError):
-        pending_path().unlink(missing_ok=True)
+        if left or (plan["state"] == "failed" and plan.get("why")):
+            _save(plan)
+        else:
+            pending_path().unlink(missing_ok=True)
+    return not left

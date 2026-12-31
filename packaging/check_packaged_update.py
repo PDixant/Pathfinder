@@ -102,6 +102,18 @@ class App:
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
             time.sleep(3)
 
+    def wait_healthy(self, seconds=60):
+        ends = time.monotonic() + seconds
+        while time.monotonic() < ends:
+            try:
+                if json.loads((self.home / ".app_window" / "packaged-update.json").read_text())["state"] == "healthy":
+                    time.sleep(2)  # the helper looks twice a second
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.5)
+        raise SystemExit(f"The new version never said that it works. Log:\n{self.log()}")
+
     def review(self):
         status, got = self.call("update?force=true&target_echo=true")
         assert status == 200, got
@@ -170,6 +182,19 @@ def publish(work, site, tamper=False):
             (files / name).write_bytes(body)
 
 
+def hold(folder):
+    """Another program that has one of the app's files open."""
+    held = subprocess.Popen([sys.executable, "-c", "import sys,time; f=open(sys.argv[1]); print('held',flush=True); time.sleep(1200)", str(folder / "_internal/base_library.zip")],
+                            stdout=subprocess.PIPE)
+    held.stdout.readline()
+    return held
+
+
+def let_go(held):
+    held.kill()
+    held.wait()
+
+
 def refuses_tampering(app, work, site, folder):
     publish(work, site, tamper=True)
     review = app.review()
@@ -191,11 +216,25 @@ def installed(work, site):
     seed(app)
     say("installed: a changed installer is refused and the app carries on")
     refuses_tampering(app, work, site, folder)
+    say("installed: another program holds a file, so setup can't finish and the version you had stays complete")
+    before = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file() and not p.name.startswith("unins")}
+    held = hold(folder)
+    pid = app.info()["pid"]
+    status, got = app.update(app.review())
+    assert status == 200 and got["restart"], (status, got)
+    now = app.wait_open(OLD, 600, not_pid=pid)
+    assert "couldn't be put in place" in (now.get("problem") or ""), now
+    let_go(held)
+    assert all((folder / name).read_bytes() == data for name, data in before.items()), "a file of the old version changed"
+    data_is_intact(app)
+    app.close()
+    assert app.open()["current"] == OLD
     say("installed: updating")
     pid = app.info()["pid"]
     status, got = app.update(app.review())
     assert status == 200 and got["restart"], (status, got)
     app.wait_open(NEW, 300, not_pid=pid)
+    app.wait_healthy()
     data_is_intact(app)
     assert not (Path(os.environ["LOCALAPPDATA"]) / "Programs/Pathfinder").exists(), "it was installed somewhere else"
     app.close()
@@ -220,24 +259,41 @@ def portable(work, site):
     say("portable: a changed ZIP is refused and the app carries on")
     refuses_tampering(app, work, site, folder)
     say("portable: another program holds a file, so the update can't finish and the old version comes back")
-    held = subprocess.Popen([sys.executable, "-c", "import sys,time; f=open(sys.argv[1]); print('held',flush=True); time.sleep(600)", str(folder / "_internal/base_library.zip")],
-                            stdout=subprocess.PIPE)
-    held.stdout.readline()
+    held = hold(folder)
     pid = app.info()["pid"]
     status, got = app.update(app.review())
     assert status == 200 and got["restart"], (status, got)
     now = app.wait_open(OLD, 300, not_pid=pid)
     assert "was kept" in (now.get("problem") or ""), now
     data_is_intact(app)
-    held.kill()
-    held.wait()
+    let_go(held)
     say("portable: updating")
     pid = app.info()["pid"]
     status, got = app.update(app.review())
     assert status == 200 and got["restart"], (status, got)
     app.wait_open(NEW, 300, not_pid=pid)
+    app.wait_healthy()
     data_is_intact(app)
-    assert (parent / "Pathfinder.previous" / "Pathfinder.exe").exists(), "the previous version wasn't kept"
+    kept = list(parent.glob(".pathfinder-update-*/previous/Pathfinder.exe"))
+    assert len(kept) == 1, "the previous version wasn't kept"
+    say("portable: the app's folder is gone, as after a power cut between the two renames; the file beside it puts the old one back")
+    app.close()
+    for _ in range(30):
+        try:
+            os.rename(folder, work / "taken away")
+            break
+        except OSError:
+            time.sleep(1)
+    subprocess.run(["cmd", "/c", str(kept[0].parent.parent / "Put Pathfinder back.cmd")], env=app.env | {"PATHFINDER_NO_PAUSE": "1"}, timeout=60, check=True)
+    now = app.wait_open(OLD, 180, not_pid=app.info().get("pid"))
+    assert "stopped before it was finished" in (now.get("problem") or ""), now
+    data_is_intact(app)
+    say("portable: updating once more")
+    pid = app.info()["pid"]
+    status, got = app.update(app.review())
+    assert status == 200 and got["restart"], (status, got)
+    app.wait_open(NEW, 300, not_pid=pid)
+    app.wait_healthy()
     app.close()
     assert app.open()["current"] == NEW
     ends = time.monotonic() + 60
