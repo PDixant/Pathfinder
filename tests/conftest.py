@@ -17,6 +17,7 @@ _HEARTBEAT_SECONDS = 60
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(tempfile.mkdtemp(prefix="jobwatcher-test-"))
 os.environ["JOBWATCHER_HOME"] = str(HOME)
+os.environ["PATHFINDER_TEST_AS_STABLE"] = "1"  # on prod-beta: test_beta_identity.py tests the beta itself
 os.environ["PATHFINDER_ALLOW_PRIVATE_SITES"] = "1"  # the fake careers sites run on this computer
 isolate_test_process()
 sys.path.insert(0, str(ROOT))

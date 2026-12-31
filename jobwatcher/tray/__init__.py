@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Protocol
 
+from ..channel import APP_NAME
+
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 
@@ -87,5 +89,5 @@ def backend_class(platform: str = sys.platform):
 
 def hidden_message(platform: str = sys.platform):
     where = {"windows": "Right-click the icon by the clock to open or quit it.",
-             "macos": "Click the Pathfinder icon in the menu bar to open or quit it."}.get(platform_name(platform), "")
-    return "Pathfinder is still running", f"It keeps checking on schedule. {where}".strip()
+             "macos": f"Click the {APP_NAME} icon in the menu bar to open or quit it."}.get(platform_name(platform), "")
+    return f"{APP_NAME} is still running", f"It keeps checking on schedule. {where}".strip()

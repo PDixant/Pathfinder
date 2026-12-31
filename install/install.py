@@ -30,33 +30,36 @@ from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"
-NAME = "Pathfinder"
-OLD_NAMES = ("Job Watcher",)  # what it was called; shortcuts made under it are replaced
-COMMANDS = ("pathfinder", "jobwatcher")  # both work in any terminal
+
+
+def by_path(name):
+    """A file of the jobwatcher package, loaded by path. Importing it through the package would run
+    its __init__, which needs requests, before anything is installed."""
+    spec = importlib.util.spec_from_file_location(f"pathfinder_{name}", ROOT / "jobwatcher" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def configure(root):
     """Paths for the Pathfinder folder at root. (Uninstall runs a copy of this file from a
     temporary folder, because Windows can't delete a Python that is running.)"""
-    global ROOT, VENV, SCRIPTS, PYTHON, MANIFEST
+    global ROOT, VENV, SCRIPTS, PYTHON, MANIFEST, CHANNEL, NAME, OLD_NAMES, COMMANDS
     ROOT = Path(root).resolve()
     VENV = ROOT / ".venv"
     SCRIPTS = VENV / ("Scripts" if WINDOWS else "bin")
     PYTHON = SCRIPTS / ("python.exe" if WINDOWS else "python")
     MANIFEST = VENV / "jobwatcher-install.json"
+    if (ROOT / "jobwatcher" / "channel.py").exists():  # not beside the temporary copy, before it is given --root
+        CHANNEL = by_path("channel")  # which Pathfinder this is: its name, commands and folders
+        NAME, OLD_NAMES, COMMANDS = CHANNEL.APP_NAME, CHANNEL.OLD_APP_NAMES, CHANNEL.COMMANDS
 
 
 configure(Path(__file__).resolve().parent.parent)
 
 
 def launch_escape():
-    """jobwatcher/launch_escape.py, loaded by path. Importing it through the jobwatcher package
-    would run that package's __init__, which needs requests, before anything is installed."""
-    spec = importlib.util.spec_from_file_location(
-        "pathfinder_launch_escape", ROOT / "jobwatcher" / "launch_escape.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return by_path("launch_escape")
 
 
 def step(text):
@@ -266,7 +269,7 @@ def install(minimal=False):
         pythonw = PYTHON
     app_py = ROOT / "app.py"
 
-    step("Adding Pathfinder to your menu, your Desktop and this folder")
+    step(f"Adding {NAME} to your menu, your Desktop and this folder")
     if WINDOWS:
         print("   (shortcuts open pythonw + app.py so Smart App Control does not block them)")
         for folder in windows_shortcut_folders():
@@ -285,7 +288,7 @@ def install(minimal=False):
         (bundle / "Contents" / "Info.plist").write_text(
             '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
             f"<key>CFBundleName</key><string>{NAME}</string><key>CFBundleExecutable</key><string>jobwatcher</string>"
-            "<key>CFBundleIdentifier</key><string>io.github.jobwatcher</string>"
+            f"<key>CFBundleIdentifier</key><string>{CHANNEL.BUNDLE_ID}</string>"
             "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n")
         made["shortcuts"].append(str(bundle))
         print(f"   {bundle}")
@@ -298,7 +301,7 @@ def install(minimal=False):
     else:
         apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications"
         apps.mkdir(parents=True, exist_ok=True)
-        entry = apps / "jobwatcher.desktop"
+        entry = apps / CHANNEL.DESKTOP_FILE
         entry.write_text(f"[Desktop Entry]\nType=Application\nName={NAME}\nExec={escape.desktop_exec_arg(app_exe)}\n"
                          f"Path={escape.desktop_path(ROOT)}\nIcon={escape.desktop_path(icon_png)}\nCategories=Office;\nTerminal=false\n")
         made["shortcuts"].append(str(entry))
@@ -314,9 +317,9 @@ def install(minimal=False):
             remove_shortcut(old)
             print(f"   removed the old {old}")
 
-    step("Adding the pathfinder command (and jobwatcher) for any terminal")
+    step(f"Adding the {' and '.join(COMMANDS)} command for any terminal")
     if WINDOWS:
-        bin_dir = Path(os.environ["LOCALAPPDATA"]) / "JobWatcher" / "bin"
+        bin_dir = CHANNEL.program_folder(os.environ["LOCALAPPDATA"])
         bin_dir.mkdir(parents=True, exist_ok=True)
         for name in COMMANDS:
             shim = bin_dir / f"{name}.cmd"
@@ -349,10 +352,9 @@ def install(minimal=False):
     subprocess.run([str(PYTHON), "-I", str(ROOT / "jobwatcher" / "retired.py")], check=False)
     step("Done")
     print(f"Open {NAME} from the {'Start menu or Desktop' if WINDOWS else 'Applications folder' if MAC else 'app menu'}, "
-          "or type  pathfinder  in a terminal.\n"
-          "  pathfinder run       a run from the terminal (same options as job_watcher.py)\n"
-          "  pathfinder folder    where your settings and data are\n"
-          "jobwatcher works too, the same as pathfinder.")
+          f"or type  {COMMANDS[0]}  in a terminal.\n"
+          f"  {COMMANDS[0]} run       a run from the terminal (same options as job_watcher.py)\n"
+          f"  {COMMANDS[0]} folder    where your settings and data are")
 
 
 # ----------------------------------------------------------------- uninstall
@@ -374,7 +376,7 @@ def uninstall():
     made = {}
     if MANIFEST.exists():
         made = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    step("Removing the shortcuts and the pathfinder and jobwatcher commands")
+    step(f"Removing the shortcuts and the {' and '.join(COMMANDS)} command")
     for item in made.get("shortcuts", []):
         path = Path(item)
         remove_shortcut(path)

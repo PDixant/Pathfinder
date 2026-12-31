@@ -796,6 +796,7 @@ def main():
                         help="write a packet's emails.json as .md and .eml draft files")
     parser.add_argument("--credits", action="store_true", help="show Hunter credits used and left")
     args = parser.parse_args()
+    jw.channel.claim(jw.BASE)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%Y-%m-%d %H:%M",
                         handlers=[logging.FileHandler(jw.LOG_PATH, encoding="utf-8"),
                                   logging.StreamHandler(sys.stdout)])

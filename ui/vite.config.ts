@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 // `npm run build` writes the app into the Python package, where app.py serves it.
-// `npm run dev` proxies /api to `python app.py --dev` on port 8765.
+// `npm run dev` proxies /api to `python app.py --dev` on port 8766.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -28,5 +28,5 @@ export default defineConfig({
       },
     },
   },
-  server: { port: 5173, proxy: { "/api": { target: "http://127.0.0.1:8765" } } },
+  server: { port: 5173, proxy: { "/api": { target: "http://127.0.0.1:8766" } } },
 });

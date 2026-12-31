@@ -24,7 +24,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-DEV_PORT = 8765
+from .channel import APP_NAME, DEV_PORT
 
 
 def free_port():
@@ -198,7 +198,7 @@ def open_app(argv):
         prog="jobwatcher", description="Open the Pathfinder app.",
         epilog="Also: jobwatcher run [options], jobwatcher outreach [options], jobwatcher folder")
     parser.add_argument("--browser", action="store_true", help="open in your web browser instead of a window")
-    parser.add_argument("--dev", action="store_true", help="API on port 8765 for the interface's dev server")
+    parser.add_argument("--dev", action="store_true", help=f"API on port {DEV_PORT} for the interface's dev server")
     parser.add_argument("--port", type=int, help="port for the local server (default: any free port)")
     parser.add_argument("--new", action="store_true", help="open another copy even if one is open")
     parser.add_argument("--tray", action="store_true", help="start in the tray if enabled and available")
@@ -206,7 +206,12 @@ def open_app(argv):
     args = parser.parse_args(argv)
 
     from .base import BASE, LOG_PATH, guard_logs, log
+    from .channel import WrongFolder, claim
     from .config import load_env
+    try:
+        claim(BASE)
+    except WrongFolder as exc:
+        return fail(str(exc))
 
     handlers = [logging.FileHandler(LOG_PATH, encoding="utf-8")]
     if CONSOLE:  # no terminal behind the Desktop and Start menu shortcuts
@@ -349,7 +354,7 @@ def fail(text):
         print(text)
     elif sys.platform == "win32":
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, text, "Pathfinder", 0x10)
+        ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
     sys.exit(1)
 
 
@@ -627,13 +632,13 @@ class Tray:
             try:
                 self.runs.start("full", source="tray")
             except Exception as exc:  # already running, or another run elsewhere
-                self.notify("Pathfinder", getattr(exc, "detail", str(exc)))
+                self.notify(APP_NAME, getattr(exc, "detail", str(exc)))
 
         def quit_app():
             self.quitting = True
             window.destroy()
 
-        return TrayMenu("Pathfinder", "Pathfinder", [
+        return TrayMenu(APP_NAME, APP_NAME, [
             MenuItem("Open Pathfinder", show, default=True),
             MenuItem("Run now", run_now),
             MenuItem("Pause automatic runs", toggle_pause, checked=paused),
