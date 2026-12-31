@@ -118,3 +118,6 @@ companies_removed.csv
 /.local-research/
 # Written when an installed beta is built: packaging/beta_account.py
 /jobwatcher/account_service.json
+
+# The installer workflow writes the beta's build number here
+jobwatcher/assets/build.json

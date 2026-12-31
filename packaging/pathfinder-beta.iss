@@ -1,7 +1,7 @@
 ; Windows installer for Pathfinder Beta (Inno Setup 6.3 or newer), after packaging/pathfinder-beta.spec:
 ;     iscc /DAppVersion=1.10.0 /DBuild=abc1234 packaging\pathfinder-beta.iss
 ; A second app: its own AppId, folder, shortcuts and data (%APPDATA%\PathfinderBeta). It never touches Pathfinder.
-; Not signed, never released, and it doesn't update itself. Uninstalling keeps your data.
+; Not signed. It updates itself only when built with a beta update key (jobwatcher/assets/update_trust_beta.json). Uninstalling keeps your data.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif

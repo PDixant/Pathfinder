@@ -6,7 +6,7 @@
 ;
 ; Updating from inside the app runs this installer with /SILENT, after Pathfinder has closed and only if the file matches a
 ; description signed by the owner's key (jobwatcher/packaged.py); it installs the new version and opens it again.
-#error Pathfinder Beta has no installer yet. This one would replace the Pathfinder people already have.
+#error Pathfinder Beta has no use for this one. It would replace the Pathfinder people already have.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
