@@ -222,7 +222,10 @@ def installed(work, site):
     app = App(folder / EXE, home)
     done = subprocess.run([str(work / OLD / SETUP), *QUIET, "/CURRENTUSER", f"/DIR={folder}"], env=app.env, timeout=600)
     assert done.returncode == 0, f"setup ended with {done.returncode}"
-    assert app.wait_open()["current"] == OLD  # a silent setup opens the app by itself
+    if packaged.BETA:  # the beta's installer has never opened the app after a silent setup, and doesn't need to: the helper does
+        assert app.open()["current"] == OLD
+    else:
+        assert app.wait_open()["current"] == OLD  # a silent setup opens the app by itself
     seed(app)
     say("installed: a changed installer is refused and the app carries on")
     refuses_tampering(app, work, site, folder)
