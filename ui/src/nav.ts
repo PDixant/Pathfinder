@@ -9,6 +9,7 @@ export const NAV = {
   companies: "Companies",
   setup: "Search setup",
   settings: "Settings",
+  account: "Account",
   help: "Help",
   suggest: "Suggest a feature",
   support: "Support Pathfinder",
@@ -77,5 +78,6 @@ export function crumbFor(screen: Screen, params: URLSearchParams): string {
   if (screen === "setup") return NAV.setup;
   if (screen === "how") return `${NAV.help} / ${NAV.how}`;
   if (screen === "settings") return NAV.settings;
+  if (screen === "account") return NAV.account;
   return NAV.jobs;
 }

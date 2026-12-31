@@ -116,3 +116,5 @@ companies_removed.csv
 # Dedicated local workspace for future experiments and private research
 /.scratch/
 /.local-research/
+# Written when an installed beta is built: packaging/beta_account.py
+/jobwatcher/account_service.json
