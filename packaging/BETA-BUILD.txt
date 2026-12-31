@@ -1,0 +1,7 @@
+Pathfinder Beta: a test build, not a release.
+
+It is not signed, so Windows and macOS will say they can't tell who made it. That warning is right. Only open it if you got it from
+the build you expected and its SHA-256 matches SHA256SUMS.txt. If your computer doesn't let you, leave it at that.
+
+It installs beside Pathfinder with its own folder, keys and shortcuts, and doesn't update itself.
+

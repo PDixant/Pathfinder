@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def main(version):
+def main(version, name="Pathfinder"):
     nums = [int(n) for n in re.findall(r"\d+", version)[:3]]
     nums += [0] * (4 - len(nums))
     four = tuple(nums[:4])
@@ -21,20 +21,20 @@ VSVersionInfo(
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Dixant Patel'),
-      StringStruct('FileDescription', 'Pathfinder'),
+      StringStruct('FileDescription', '{name}'),
       StringStruct('FileVersion', '{version}'),
-      StringStruct('InternalName', 'Pathfinder'),
+      StringStruct('InternalName', '{name}'),
       StringStruct('LegalCopyright', 'Copyright (c) 2026 Dixant Patel. MIT license.'),
-      StringStruct('OriginalFilename', 'Pathfinder.exe'),
-      StringStruct('ProductName', 'Pathfinder'),
+      StringStruct('OriginalFilename', '{name}.exe'),
+      StringStruct('ProductName', '{name}'),
       StringStruct('ProductVersion', '{version}')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
 )
 """
     (HERE / "version_info.txt").write_text(text, encoding="utf-8")
-    print(f"packaging/version_info.txt: Pathfinder {version}")
+    print(f"packaging/version_info.txt: {name} {version}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "0.0.0")
+    main(*(sys.argv[1:3] or ["0.0.0"]))
