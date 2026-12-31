@@ -3,8 +3,7 @@
 name: Beta installers (unsigned)
 on:
   pull_request:
-    branches: [prod-beta, "commercial/**"]
-    paths: ["packaging/**", "jobwatcher/channel.py", "jobwatcher/packaged.py", ".github/workflows/beta-installers.yml"]
+    branches: [prod-beta, "commercial/**"]  # always, so that the last job can be a required check. `changes` decides what is built
   workflow_dispatch:
 
 permissions:
@@ -22,8 +21,33 @@ env:
   PATHFINDER_ACCOUNT_PORT: ${{ vars.BETA_ACCOUNT_PORT }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.files.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          files="started by hand"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            files=$(git diff --name-only --no-renames "$BASE...$HEAD" -- packaging pyproject.toml jobwatcher/assets jobwatcher/api_system.py jobwatcher/base.py \
+              jobwatcher/channel.py jobwatcher/desktop.py jobwatcher/maintenance.py jobwatcher/packaged.py jobwatcher/updates.py \
+              .github/workflows/beta-installers.yml .github/workflows/packaged-update.yml)
+          fi
+          echo "$files"
+          echo "build=$([[ -n "$files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   windows:
-    if: github.ref_name != 'main'
+    needs: changes
+    if: needs.changes.outputs.build == 'true' && github.ref_name != 'main'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -105,7 +129,8 @@ jobs:
           retention-days: 7
 
   macos:
-    if: github.ref_name != 'main'
+    needs: changes
+    if: needs.changes.outputs.build == 'true' && github.ref_name != 'main'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -139,3 +164,25 @@ jobs:
           path: out/
           if-no-files-found: error
           retention-days: 7
+
+  update:  # builds two versions of the beta, and the older one updates itself
+    needs: changes
+    if: needs.changes.outputs.build == 'true' && github.ref_name != 'main'
+    uses: ./.github/workflows/packaged-update.yml
+
+  beta-installers:
+    needs: [changes, windows, macos, update]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything that this change needs has passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          fine = {"true": ["success"], "false": ["success", "skipped"]}.get(needs["changes"]["outputs"].get("build"), [])
+          bad = [f"{name}: {job['result']}" for name, job in needs.items() if job["result"] not in (["success"] if name == "changes" else fine)]
+          sys.exit("Not passed. " + "; ".join(bad) if bad else 0)
