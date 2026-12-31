@@ -2448,6 +2448,10 @@ def test_close_matches_load_with_the_table_skeleton(apps, pages):
     app.open(page)
     _tab(page, "Close matches").click()
     expect(page.locator(".loading").get_by_role("status")).to_contain_text("Loading close matches")
+    for _ in range(200):  # the page says so a moment before its request arrives here
+        if held:
+            break
+        page.wait_for_timeout(50)
     held[0].continue_()
     expect(page.locator(".loading")).to_have_count(0)
 
