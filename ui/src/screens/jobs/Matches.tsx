@@ -106,7 +106,7 @@ const FIT_CHOICES: Record<string, string> = { APPLY: "Apply", STRETCH: "Stretch"
 const ONLY: Record<string, (j: Job) => boolean> = {
   "With a pay range": (j) => Boolean(j.pay),
   "Where you know someone": (j) => j.connections > 0,
-  "No work permit limits": (j) => !(j.work_auth ?? []).length,
+  "No work permit limits": (j) => (j.work_auth ?? []).every((a) => a.status === "meets"),
   "Within your years": (j) => !j.years_over,
   "Relocation help": (j) => j.relocation === true,
   "Fresh (not reposted)": (j) => !j.reposted && !j.long_open,

@@ -2645,3 +2645,48 @@ def test_jobs_posted_filter(apps, pages):
     expect(rows.filter(has_text=OLDER)).to_have_count(1)
     page.get_by_role("button", name="Remove Posted: Last 7 days").click()
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 900), "light"), ((390, 844), "dark")])
+def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, size, scheme):
+    """#91: a job says who may apply in the posting's own words and never claims you can't when nothing was said. After you
+    list where you can work, a rule you meet is no longer a warning. Citizenship and clearance are separate choices."""
+    app = apps()
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    rules = [{"id": "citizens_only", "label": "Canadian citizens only", "countries": ["canada"], "quote": "Canadian citizenship is required.", "status": "unknown"}]
+
+    def handle(route):
+        jobs = route.fetch().json()
+        for job in jobs:
+            job["work_auth"] = rules if job["key"] == KEY else []
+        route.fulfill(json=jobs)
+    page.route(re.compile(r"/api/jobs$"), handle)
+    app.open(page)
+    row = page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE)
+    expect(row.locator(".warn")).to_have_text("Canadian citizens only")
+    row.get_by_role("button", name=TITLE, exact=True).click()
+    told = page.locator(".work-rules")
+    expect(told).to_contain_text("Check whether this is you.")
+    expect(told.locator("q")).to_have_text("Canadian citizenship is required.")
+    rules[0]["status"] = "meets"
+    page.reload()
+    expect(row).to_be_visible()
+    expect(row.locator(".warn")).to_have_count(0)
+    page.unroute(re.compile(r"/api/jobs$"))
+
+    page.goto(f"{app.origin}/#token=fixture-only&events=fixture-only")
+    page.evaluate("location.hash = '#/setup'")
+    page.locator("#order-extras > summary").click()
+    extras = page.locator("#order-extras")
+    expect(extras.get_by_role("heading", name="Citizenship and work permits")).to_be_visible()
+    expect(extras.get_by_role("combobox", name="Citizens-only jobs")).to_contain_text("show")
+    expect(extras.get_by_role("switch", name="Skip clearance jobs")).to_be_visible()
+    box = extras.locator("#f-citizen_of")
+    box.fill("Canada")
+    box.press("Enter")
+    page.get_by_role("button", name=re.compile("^Save")).first.click()
+    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
+      .then((s) => JSON.stringify(s).includes('"citizen_of"') && s.sections.find((x) => x.id === 'eligibility').fields[0].value.includes('Canada'))""")
+    saved = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+    assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "complete": False}

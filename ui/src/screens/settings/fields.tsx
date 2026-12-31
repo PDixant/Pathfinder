@@ -59,7 +59,8 @@ export function Field({ field, value, changed, onChange, hit }: {
       <Select value={String(value)} onValueChange={(next) => next != null && onChange(String(next))}>
         <SelectTrigger id={inputId} aria-label={label}><SelectValue /></SelectTrigger>
         <SelectPopup>
-          {options.split(",").map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+          {/* an older setting that is still in force but no longer offered stays selectable while it is the one in use */}
+          {[...new Set([...options.split(","), String(value)])].map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
         </SelectPopup>
       </Select>
     );

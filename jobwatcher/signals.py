@@ -7,6 +7,7 @@ import functools
 
 from .base import *  # noqa: F401,F403
 from .contacts import posting_emails
+from .eligibility import requirements
 
 _CUR = r"(?:CA\$|C\$|US\$|\$|USD\s?|CAD\s?|EUR\s?|GBP\s?|€|£)"
 _NUM = r"\d{1,3}(?:[,  ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?\s?[kK]\b|\d{2,3}(?:\.\d{1,2})?"
@@ -15,15 +16,10 @@ RANGE = re.compile(
     r"\s*(?P<c3>USD|CAD|EUR|GBP)?(?:\s*(?:per|/|an?|each)\s*(?P<per>hour|hr|year|yr|annum|annually))?", re.I)
 PAY_WORDS = re.compile(r"salary|pay|compensation|wage|base|range|ote|earn", re.I)
 
+# Citizenship, residency and permission to work are read in eligibility.py, with the country each one names.
 AUTH_RULES = [
-    ("authorized", "Existing work authorization required", ("authoriz", "authoris", "right to work"), re.compile(
-        r"\b(?:must|need to|are required to) (?:already )?(?:be (?:legally )?authori[sz]ed to work|"
-        r"have (?:the )?(?:right to work|work authori[sz]ation))", re.I)),
     ("sponsorship", "Visa sponsorship offered", ("sponsor",), re.compile(
         r"\b(?:visa sponsorship (?:is )?(?:available|provided|offered)|we (?:offer|provide) visa sponsorship)", re.I)),
-    ("citizens_only", "Citizens only", ("citizen",), re.compile(
-        r"\b(must|need to|required to) (be|hold) (a )?(u\.?s\.?|united states|us|canadian) citizen|"
-        r"\b(u\.?s\.?|united states) citizenship (is )?required|\bcitizens only\b", re.I)),
     ("clearance", "Security clearance", ("clearance", "top secret", "ts/sci", "public trust"), re.compile(
         r"security clearance|secret clearance|top secret|\bts/sci\b|active clearance|clearance (is )?required|"
         r"\bpublic trust\b", re.I)),
@@ -107,14 +103,16 @@ def work_auth(text, low=None):
     if not text:
         return []
     low = regex_ascii_lower(text) if low is None else low
-    out = []
+    out = requirements(text, low)
     for key, label, needles, rx in AUTH_RULES:
         if not any(needle in low for needle in needles):
             continue
         for hit in rx.finditer(text):
             before = text[max(0, hit.start()-60):hit.start()]
             after = text[hit.end():hit.end()+65]
-            if key in ("citizens_only", "clearance", "authorized"):
+            if key == "sponsorship" and re.search(r"\b(?:no|not|without)\s+$", before, re.I):
+                continue  # "No visa sponsorship available" is the opposite
+            if key == "clearance":
                 if re.search(r"\b(?:no|without|not|optional|preferred|do not require|don't require)"
                              r"\s+(?:(?:any|an?|active|existing|current|us|u\.s\.)\s+)*$", before, re.I):
                     continue

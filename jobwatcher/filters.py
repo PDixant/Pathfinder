@@ -6,6 +6,7 @@ import threading
 import time
 
 from .base import *  # noqa: F401,F403
+from .eligibility import BEFORE, blocked_by, compare, place_names, profile
 from .signals import description_zones, work_auth, workplace, years_required
 from .skills import mentioned, patterns
 
@@ -132,8 +133,11 @@ class Rules:
         from .ranking import Ranker
         self.ranker = Ranker(cfg)
         # Only the settings a decision reads, so changing an alert or a schedule keeps saved decisions.
+        kept = {k: cfg.get(k) for k in POLICY_SETTINGS}
+        if cfg.get("reject_clearance") or cfg.get("citizenship_jobs") == "skip":  # nobody else's decisions change
+            kept["citizenship"] = ["v1", cfg.get("citizenship_jobs"), cfg.get("eligibility")]
         self.policy_key = hashlib.sha256(json.dumps(
-            [POLICY_VERSION, {k: cfg.get(k) for k in POLICY_SETTINGS}], default=str, sort_keys=True).encode()).hexdigest()[:16]
+            [POLICY_VERSION, kept], default=str, sort_keys=True).encode()).hexdigest()[:16]
         self.office = Places(cfg["onsite_cities"]) if cfg.get("onsite_cities") else None
         self.remote = Places(cfg["remote_regions"]) if cfg.get("remote_regions") else None
         self.title_in = compile_titles(cfg["titles_include"])
@@ -154,6 +158,10 @@ class Rules:
         self.max_age = dt.timedelta(hours=hours if hours is not None else 48)
         self.reject_clearance = bool(cfg.get("reject_clearance"))
         self.reject_no_sponsorship = bool(cfg.get("reject_no_sponsorship"))
+        # show: never leave a job out for citizenship. skip: leave out clear mismatches with your own lists. before: this
+        # was one switch with clearance, turned on before they were split, and it goes on hiding what it hid.
+        self.citizenship_jobs = cfg.get("citizenship_jobs") or ("before" if self.reject_clearance else "show")
+        self.eligibility = profile(cfg)
         self.reject_on_site = bool(cfg.get("reject_on_site"))
         self.title_aliases = cfg.get("title_aliases", True)
 
@@ -264,9 +272,18 @@ def generic_bar_ok(rules, title, text):
 
 
 def _work_reject(rules, title, locations, text):
-    flags = {f["id"] for f in work_auth(text)}
-    if rules.reject_clearance and ("clearance" in flags or "citizens_only" in flags):
-        return "clearance", "Security clearance or citizenship is required"
+    found = work_auth(text)
+    flags = {f["id"] for f in found}
+    if rules.reject_clearance and "clearance" in flags:
+        return "clearance", "Security clearance is required"
+    if rules.citizenship_jobs == "skip":
+        rule = blocked_by(found, rules.eligibility)
+        if rule:
+            return "citizenship", f"{rule['label']}, and you didn't list {place_names(rule['countries'])}"
+    elif rules.citizenship_jobs == "before":
+        only = [f for f in found if f["id"] == "citizens_only"]
+        if only and BEFORE.search(text) and not any(compare(f, rules.eligibility) == "meets" for f in only):
+            return "citizenship", f"{only[0]['label']}, and jobs that ask for citizenship are left out with clearance jobs"
     if rules.reject_no_sponsorship and "no_sponsorship" in flags:
         return "no_sponsorship", "The posting says it will not sponsor a visa"
     if rules.reject_on_site and workplace(title, locations, text) == "on-site":
@@ -345,7 +362,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if rules.reject_on_site and mode == "on-site" and not any(_REMOTE.search(p) for p in kept):
         return result("on_site", "The posting is on-site", hard=True)
     if not text and (review or rules.require_stack or rules.min_skills > 0 or
-                     rules.reject_clearance or rules.reject_no_sponsorship or rules.reject_on_site):
+                     rules.reject_clearance or rules.citizenship_jobs != "show" or rules.reject_no_sponsorship or rules.reject_on_site):
         missing.append("description")
         return result("no_text")
     if not review and misses:
@@ -414,7 +431,9 @@ def why_not(code, detail, rules, max_age):
     if code == "years":
         return f"Asks for {detail:g} years and you set {rules.my_years:g}"
     if code == "clearance":
-        return "It requires a security clearance or citizenship, and you asked to skip those"
+        return "It requires a security clearance, and you asked to skip those"
+    if code == "citizenship":
+        return f"{detail}"
     if code == "no_sponsorship":
         return "It says it will not sponsor a visa, and you asked to skip those"
     if code == "on_site":

@@ -57,6 +57,9 @@ title_aliases = true
 
 # Off: keep these jobs, mark them, and rank them lower. On: leave them out of Your matches.
 reject_clearance = false
+# Jobs only for citizens or permanent residents. "show" keeps them, marked with who can apply.
+# "skip" leaves out the ones you clearly can't apply to, going by [eligibility] below.
+citizenship_jobs = "show"
 reject_no_sponsorship = false
 reject_on_site = false
 
@@ -88,6 +91,20 @@ min_skills = 2
 # Beta: show a have / missing / wish skill list on each job (local only, no Claude).
 # Off by default while the feature is still being shaped.
 gap_list_beta = false
+
+
+# ---------------------------------------------------------------------
+# 1c. Citizenship and work permits (optional)
+# ---------------------------------------------------------------------
+# Compared with what a posting asks for. It stays in this file on your computer.
+# Empty means you haven't said, not that you can't work there.
+[eligibility]
+citizen_of = []
+resident_of = []
+authorized_in = []
+
+# true = the lists above are complete, so any other country is one you can't work in.
+complete = false
 
 
 # ---------------------------------------------------------------------

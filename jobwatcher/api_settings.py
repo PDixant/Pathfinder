@@ -255,7 +255,7 @@ def register(app, ctx):
                     "flag_name": flag, "state": "on" if new_val else "off",
                 })
         pruned = 0
-        if any(section in changes for section in ("jobs", "resume", "places", "ranking")):
+        if any(section in changes for section in ("jobs", "eligibility", "resume", "places", "ranking")):
             pruned = _prune_after_settings(cfg)
         hub.publish("settings_changed", {})
         return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg),

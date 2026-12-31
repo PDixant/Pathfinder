@@ -24,7 +24,8 @@ export const LABELS: Record<string, string> = {
   prefer_words: "Skills that move a job up", senior: "Senior and Lead roles", learn_from_choices: "Learn from Applied and Skipped",
   skills: "Your skills", min_skills: "Skills a job must mention", gap_list_beta: "Resume gap list (beta)",
   years_experience: "Your years of experience", years_over_ok: "Stretch allowance (years)", too_many_years: "Jobs asking for more",
-  title_aliases: "Title aliases", reject_clearance: "Skip clearance jobs", reject_no_sponsorship: "Skip no-sponsorship jobs",
+  title_aliases: "Title aliases", reject_clearance: "Skip clearance jobs", citizenship_jobs: "Citizens-only jobs", citizen_of: "Citizen of", resident_of: "Permanent resident of",
+  authorized_in: "Allowed to work in", complete: "These lists are complete", reject_no_sponsorship: "Skip no-sponsorship jobs",
   reject_on_site: "Skip on-site jobs",
 };
 export const SWATCHES = ["C6EFCE", "DDEBF7", "D9F2F2", "FCE4D6", "E4DFEC", "FFF2CC", "F8CBAD", "EDEDED"];
@@ -33,7 +34,7 @@ export type TabId = "jobs" | "search" | "runs" | "connections" | "appearance" | 
 /** Phase 2 UX (Option B, Figma E10 "Settings, connections first"): Settings is one grouped list of categories, Connections
  *  first, so it opens on what unlocks features. Each category keeps its `?tab=` address. Search setup is its own place. */
 export const TABS: { id: TabId; label: string; hint: string; sections: string[] }[] = [
-  { id: "jobs", label: "Search setup", hint: "Which jobs, where, and your resume", sections: ["resume", "jobs", "places", "ranking"] },
+  { id: "jobs", label: "Search setup", hint: "Which jobs, where, and your resume", sections: ["resume", "jobs", "eligibility", "places", "ranking"] },
   { id: "connections", label: "Connections", hint: "AI, web search, people lookup and keys", sections: ["ai", "outreach"] }, // was AI and email, plus Keys
   { id: "search", label: "Finding companies", hint: "Web searches and company lists", sections: ["search", "explore", "career_sites"] },
   { id: "runs", label: "Runs and alerts", hint: "When checks run and how you hear", sections: ["schedule", "tracker", "alerts", "advanced"] },

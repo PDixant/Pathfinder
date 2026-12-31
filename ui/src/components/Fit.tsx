@@ -45,7 +45,10 @@ function flagParts(job: Job) {
     if (job.years_over) warn.push({ text: `Asks ${job.years}+ yrs`, title: "More years of experience than you set in Search setup" });
     else plain.push(`${job.years}+ yrs`);
   }
-  for (const a of job.work_auth ?? []) warn.push({ text: a.label });
+  for (const a of job.work_auth ?? []) {
+    if (a.status === "meets") continue; // you said you meet it, so it isn't a warning
+    warn.push({ text: a.label, title: a.status === "mismatch" ? "You didn't list this under Citizenship and work permits in Search setup" : undefined });
+  }
   if (job.relocation) good.push("Relocation help");
   if (job.reposted) plain.push("Reposted");
   if (job.long_open) plain.push(`Open ${job.open_days} days`);

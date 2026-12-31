@@ -211,11 +211,22 @@ Read from each posting, on your computer. Pay has its own column in **Jobs**; th
 | **Pay** | The pay range, in CAD for Canadian jobs and USD otherwise |
 | **Remote / Hybrid / On-site** | From the title, location and description |
 | **7+ yrs** | Years of experience asked for (with a warning sign when it's more than yours) |
-| **No visa sponsorship**, **Security clearance**, **Citizens only** | Work permit limits |
+| **No visa sponsorship**, **Security clearance**, **Canadian citizens only** and similar | Work permit limits, with the country when the posting names one |
 | **Relocation help** | Relocation offered |
 | **Reposted**, **Open 60 days** | Posted before, or up for a long time |
 
 Filter by them in **Jobs** with **Fit**, and under **More** with **Where you work** and **Only**.
+
+**Citizenship and work permits (optional).** In **Search setup → More matching options** you can list the countries you're a citizen
+of, where you're a permanent resident, and where you may already work. A job's details then say whether you meet its rule, beside
+the posting's own words. **Citizens-only jobs** set to *skip* leaves out only jobs you clearly can't apply to:
+
+- A country you didn't list is unknown, and nothing is left out for it, until you turn on **These lists are complete**.
+- A posting that names no country, or that mentions other ways in, always stays, marked for you to check.
+- Security clearance and visa sponsorship are separate switches.
+
+Pathfinder reads English wording and can miss or misread a rule. It isn't legal advice: check with the employer. Your lists stay in
+your settings file on this computer. They are not sent to an AI, in alerts or in problem reports.
 
 ## People you know
 

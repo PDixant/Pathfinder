@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
+from .eligibility import known_countries
 from .destinations import ntfy_topic, service_base, settings_path
 
 # The fields the Settings screen shows, in config.toml's own section and key names.
@@ -27,9 +28,21 @@ FIELDS = {
         ("too_many_years", "choice:skip,flag", "skip = leave those jobs out; flag = keep them, marked with the "
                                                "years they ask for"),
         ("title_aliases", "bool", "Count SWE, SDE, Web Engineer, UI Developer and Front-End as the matching job title"),
-        ("reject_clearance", "bool", "Leave out jobs that require a security clearance or citizenship"),
+        ("reject_clearance", "bool", "Leave out jobs that require a security clearance"),
+        ("citizenship_jobs", "choice:show,skip", "Jobs only for citizens or permanent residents. show = keep them all, marked with who can "
+                                                 "apply; skip = leave out the ones you clearly can't apply to, going by Citizenship and work permits "
+                                                 "below. Jobs that don't name a country always stay. before = your older setting: "
+                                                 "citizens-only jobs are left out together with clearance jobs"),
         ("reject_no_sponsorship", "bool", "Leave out jobs that say they will not sponsor a visa"),
         ("reject_on_site", "bool", "Leave out jobs that are on-site"),
+    ],
+    "eligibility": [
+        ("citizen_of", "list", "Countries you are a citizen of, like Canada. Optional, and kept in your settings file on this computer: "
+                               "never sent to an AI, in alerts or in problem reports"),
+        ("resident_of", "list", "Countries where you are a permanent resident but not a citizen"),
+        ("authorized_in", "list", "Other countries where you may already work, on a permit or visa"),
+        ("complete", "bool", "These lists are complete. Off: a country you didn't list counts as unknown, so nothing is left out "
+                             "because of it. On: it counts as a place you can't work"),
     ],
     "advanced": [
         ("open_text_budget_mib", "number", "Compressed descriptions for untracked open roles in MiB. Zero means unlimited. Tracked roles are exempt."),
@@ -141,7 +154,7 @@ FIELDS = {
         ("ntfy_server", "text", "The ntfy server (leave as https://ntfy.sh unless you run your own)"),
     ],
 }
-SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs": "Which jobs", "places": "Where", "search": "Finding new companies",
+SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs": "Which jobs", "eligibility": "Citizenship and work permits", "places": "Where", "search": "Finding new companies",
                   "explore": "Open company lists", "ranking": "Best matches first",
                   "career_sites": "Careers websites", "tracker": "Runs and alerts", "outreach": "Recruiter emails",
                   "schedule": "Automatic runs", "ai": "AI help", "alerts": "Phone alerts"}
@@ -149,6 +162,8 @@ SECTION_TITLES = {"advanced": "Posting storage", "resume": "Your resume", "jobs"
 
 def _value(cfg, section, key):
     target = CONFIG_LAYOUT[section][key]
+    if key == "citizenship_jobs":
+        return cfg.get(key) or ("before" if cfg.get("reject_clearance") else "show")
     if isinstance(target, tuple):
         return cfg[target[0]][target[1]]
     if target == "regions":
@@ -228,6 +243,11 @@ _PATH_SETTINGS = {
 
 
 def _secure_setting(section, key, value):
+    if section == "eligibility" and isinstance(value, list):
+        try:
+            return known_countries(value, "Citizenship and work permits")
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
     if (section, key) in _PATH_SETTINGS:
         return settings_path(value, what=f"{key} in [{section}]", confine=_PATH_SETTINGS[(section, key)])
     if (section, key) == ("ai", "ollama_base"):
@@ -259,6 +279,8 @@ def apply_changes(text, changes):
                 raise ConfigError(f"Unknown setting {key} in [{section}]")
             value = _clean(kind, value, f"{key} in [{section}]")
             value = _secure_setting(section, key, value)
+            if section == "jobs" and key == "reject_clearance" and value and not table.get(key) and "citizenship_jobs" not in table:
+                table["citizenship_jobs"] = "show"  # turned on now, so it means clearance only
             if kind == "regions":
                 _set_regions(table, key, value)
             elif isinstance(value, list):
