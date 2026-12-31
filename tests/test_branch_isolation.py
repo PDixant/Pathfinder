@@ -877,6 +877,15 @@ def test_a_run_by_hand_cannot_cancel_the_run_a_release_waits_for():
     assert "\n  group: tests-${{ github.event_name }}-${{ inputs.full }}-" in workflow("tests.yml")
 
 
+def test_the_workflow_of_the_tests_can_be_the_same_on_both_branches():
+    """prod-beta runs the tests as the normal app. With that line only there, every sync of a changed tests.yml would be a version
+    that no branch has, and GitHub refuses to let the built-in token push one. So main has the line too, word for word."""
+    assert ('\nenv:\n  PATHFINDER_TEST_AS_STABLE: "1"  # prod-beta only: see jobwatcher/channel.py. '
+            "tests/test_beta_identity.py tests the beta.\n\nconcurrency:\n") in workflow("tests.yml")
+    readers = [p.name for p in (ROOT / "jobwatcher").glob("*.py") if "PATHFINDER_TEST_AS_STABLE" in p.read_text(encoding="utf-8")]
+    assert readers in ([], ["channel.py"]), "and on main nothing reads it"
+
+
 def test_no_installer_is_built_from_prod_beta():
     text = workflow("windows-candidates.yml")
     assert "\non:\n  workflow_call:\n  workflow_dispatch:\n" in text and "if: github.ref_name != 'prod-beta'" in text
