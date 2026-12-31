@@ -202,7 +202,7 @@ Set these in the process environment before startup. Leave the network protectio
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `JOBWATCHER_UPDATE_REPO` | No | `PDixant/Pathfinder` | Update source for testing a fork. |
-| `JOBWATCHER_UPDATE_BRANCH` | No | `main` | Branch for source updates. |
+| `JOBWATCHER_UPDATE_BRANCH` | No | Unset | Follow this branch instead of published releases, for testing. |
 | `PATHFINDER_ALLOW_PRIVATE_SITES` | No | Unset | `1` disables the public-address restriction for site requests. |
 | `PATHFINDER_ALLOW_HTTP_PROXY` | No | Unset | `1` permits a configured proxy for site requests. |
 

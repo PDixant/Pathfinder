@@ -143,7 +143,7 @@ def data_is_intact(app, backup=True):
 def serve(work):
     site = work / "site"
     for folder in (site / "latest/download", site / f"download/v{NEW}"):
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
 
     class Handler(SimpleHTTPRequestHandler):
         def log_message(self, *args):

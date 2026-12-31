@@ -415,7 +415,7 @@ def _rename(old, new, seconds=30):
             os.rename(old, new)
             return
         except OSError:
-            if time.monotonic() > ends:
+            if time.monotonic() >= ends:
                 raise
             time.sleep(0.5)
 
