@@ -3,6 +3,9 @@
     python .github/scripts/sync_prod_beta.py            # what the workflow runs
     python .github/scripts/sync_prod_beta.py --dry-run  # merge locally, change nothing on GitHub
 
+It starts only from a commit of main whose own push passed every test, whatever started this script. If main has moved on to a commit
+that is still being tested or that failed, nothing happens: the run that tests that commit starts the next sync.
+
 What it does: takes prod-beta (or the open sync branch, so a person's conflict fixes are kept), merges main with a real merge
 commit, pushes the sync branch and opens or updates one pull request. A conflict is reported in one issue and nothing is pushed.
 """
@@ -14,10 +17,15 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import choose_jobs  # noqa: E402
+import proof  # noqa: E402
+
 SOURCE, TARGET = "main", "prod-beta"
 BRANCH = "sync/main-to-prod-beta-auto"
 ISSUE_TITLE = "main does not merge cleanly into prod-beta"
-CHECKS = ("tests.yml", "extension.yml")  # whichever of these prod-beta has
+CHECKS = (proof.TESTS, "extension.yml")  # whichever of these prod-beta has
+FULL = "Everything, started by hand"  # run-name in tests.yml, for a run that isn't finished
 BUILT = "jobwatcher/ui_dist/"  # made from ui/, so a conflict there is rebuilt, not edited
 TRIES = 3
 
@@ -82,6 +90,10 @@ def open_pull():
     return found[0] if found else None
 
 
+def by_app():
+    return os.environ.get("SYNC_APP") == "true"
+
+
 def describe(main, beta, conflicts=()):
     """Text for the pull request or issue. Only file names and commits: this repository is public."""
     names = "\n".join("- `" + re.sub(r"[`\r\n]", "?", f) + "`" for f in conflicts[:50])
@@ -94,7 +106,9 @@ def describe(main, beta, conflicts=()):
     if conflicts:
         return (f"The latest `{SOURCE}` changes the same lines as `{TARGET}`. Nothing was pushed, and no side was chosen.\n\n{head}**Files**\n\n{names}\n\n"
                 f"**Who:** whoever last changed these files on `{TARGET}`.\n\n**Fix it by hand**\n\n{by_hand}\n\nThe next sync keeps your fixes and closes this issue.")
-    return (f"Brings the latest `{SOURCE}` into `{TARGET}`. Opened by the sync workflow. It is never merged automatically.\n\n{head}"
+    checks = "" if by_app() else ("**Checks:** every test runs on this exact commit, but GitHub doesn't show those runs here or count them for a "
+                                  "required check. **Approve workflows to run** adds one that counts. Once the others passed, it repeats only the Linux part.\n\n")
+    return (f"Brings the latest `{SOURCE}` into `{TARGET}`. Opened by the sync workflow. It is never merged automatically.\n\n{head}{checks}"
             f"**Merge with \"Create a merge commit\".** A squash or rebase would lose the shared history, and the same changes would come back as conflicts.")
 
 
@@ -114,24 +128,48 @@ def close_conflict():
             gh("PATCH", f"issues/{i['number']}", {"state": "closed", "state_reason": "completed"})
 
 
-def start_checks(sha, wait=90):
-    """Pull requests made with the built-in token do not start checks by themselves. Ask for them, then make sure they are there."""
+def checks(sha, wait=90):
+    """Make sure that every set of tests ran, or is running, on this commit. Starting is not passing, so this says which it is.
+
+    Pull requests made with the built-in token start nothing by themselves, so the tests are started here, at most TRIES times for one
+    commit. With the sync app, the pull request starts them, and this only makes sure that it did. Tests that failed are not started
+    again: someone has to read them first."""
     there = [c for c in CHECKS if git("cat-file", "-e", f"{sha}:.github/workflows/{c}", check=False).returncode == 0]
     if CHECKS[0] not in there:
         raise Stop(f"The merged branch has no {CHECKS[0]}, so nothing would be checked.")
-    urls = []
-    for name in there:
-        gh("POST", f"actions/workflows/{name}/dispatches", {"ref": BRANCH, **({"inputs": {"full": "true"}} if name == CHECKS[0] else {})})
-        end = time.monotonic() + wait
-        while time.monotonic() < end:
-            runs = gh("GET", f"actions/workflows/{name}/runs?event=workflow_dispatch&head_sha={sha}")["workflow_runs"]
-            if runs:
-                urls.append(runs[0]["html_url"])
-                break
-            time.sleep(3)
-        else:
-            raise Stop(f"The checks in {name} did not start. The pull request must not be merged on missing checks.")
-    return " ".join(urls)
+    return "\n".join(f"- {name}: {check(name, sha, wait)}" for name in there)
+
+
+def check(name, sha, wait):
+    main_set, wanted = name == CHECKS[0], "pull_request" if by_app() else "workflow_dispatch"
+    before, started = proof.runs(gh, sha, name), 0
+    for run in before:
+        by_hand = run["event"] == "workflow_dispatch"
+        if not by_hand and not (run["event"] == "pull_request" and (not main_set or f" into {TARGET}: " in run["display_title"])):
+            continue
+        started += by_hand
+        if run["status"] != "completed":
+            if not main_set or not by_hand or run["display_title"] == FULL:
+                return f"running, not finished. {run['html_url']}"
+            continue  # only the Linux part
+        ended = proof.results(gh, run)
+        if not ended:
+            continue  # it waited for someone to approve it
+        if run["conclusion"] == "success" and not (main_set and proof.gaps(ended, choose_jobs.EVERYTHING)):
+            return f"passed. {run['html_url']}"
+        if run["conclusion"] == "failure":
+            return f"FAILED, and not started again. {run['html_url']}"
+    if not by_app():
+        if started >= TRIES:
+            raise Stop(f"{name} was already started {started} times on {sha[:12]} without a result. See {before[0]['html_url']}")
+        gh("POST", f"actions/workflows/{name}/dispatches", {"ref": BRANCH, **({"inputs": {"full": "true"}} if main_set else {})})
+    known, end = {r["id"] for r in before}, time.monotonic() + wait
+    while time.monotonic() < end:
+        new = [r for r in proof.runs(gh, sha, name) if r["id"] not in known and r["event"] == wanted]
+        if new:
+            return f"started, not finished. {new[0]['html_url']}"
+        time.sleep(3)
+    raise Stop(f"The checks in {name} did not start on {sha[:12]}. The pull request must not be merged on missing checks.")
 
 
 def note(text):
@@ -149,6 +187,13 @@ def sync(dry_run=False):
             if not dry_run:
                 close_conflict()
             return note(f"Nothing to do: {TARGET} ({beta[:12]}) already contains {SOURCE} ({main[:12]}).")
+        if not dry_run:
+            passed, why, needs_someone = proof.main_passed(gh, main)
+            if not passed:
+                text = f"Not yet: {SOURCE} is at {main[:12]}, and {why}"
+                if needs_someone and os.environ.get("GITHUB_EVENT_NAME") != "workflow_run":  # else its own run may only just be starting
+                    raise Stop(f"{text}\n\nOpen that commit's run of the tests under Actions and re-run it. A run started by hand doesn't count.")
+                return note(f"{text}\n\nNothing was changed. The sync starts by itself when they pass.")
         pull = None if dry_run else open_pull()
         old = now.get(BRANCH)
         if old and not pull and not dry_run and not contains(beta, old):
@@ -175,8 +220,7 @@ def sync(dry_run=False):
         else:
             pull = gh("POST", "pulls", {"title": title, "body": body, "head": BRANCH, "base": TARGET})
         close_conflict()
-        checks = "started by the sync app" if os.environ.get("SYNC_APP") == "true" else start_checks(commit) if commit != old else "unchanged"
-        return note(f"Pull request: {pull['html_url']}\n\nmain {main}\nprod-beta {beta}\nmerge {commit}\nchecks: {checks}")
+        return note(f"Pull request: {pull['html_url']}\n\nmain {main}\nprod-beta {beta}\nmerge {commit}\n\n{checks(commit)}")
     raise Stop("The branches kept changing. The next push to main, or a manual run, will try again.")
 
 
