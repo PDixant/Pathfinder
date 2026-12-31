@@ -40,7 +40,7 @@ After the tests of a push to `main` pass, each Monday, and when someone starts i
 
 1. Reads the newest commits of both branches. If `prod-beta` already contains `main`, it stops.
 2. Asks GitHub whether the push of exactly that commit of `main` passed every job. If `main` has moved on to a commit that is still being tested or that failed, it changes nothing. A run started by hand, or for a pull request, doesn't count.
-3. Merges `main` with a real merge commit on `sync/main-to-prod-beta-auto`.
+3. Merges `main` with a real merge commit on `sync/main-to-prod-beta-auto`. If both branches changed `ui/`, it builds `jobwatcher/ui_dist` again from the merged files (below).
 4. Opens one pull request into `prod-beta`, or updates the open one. Commits people added there stay.
 5. Makes sure that every test ran, or is running, on that exact commit, and says which. Missing or cancelled tests are started again, three times at most. Failed ones are not: read them first.
 
@@ -50,11 +50,17 @@ Every pull request that brings `main` into `prod-beta` runs everything, whoever 
 
 **If `main`'s newest commit has no result** because its run was cancelled or never started, a sync by hand or on Monday turns red. Open that commit's run under **Actions** and re-run it. The sync then starts by itself.
 
-**The tests of a sync don't show up on its pull request** when the built-in token made it: GitHub neither lists them there nor counts them for a required check, and `trusted-gate` doesn't start. **Approve workflows to run**, on the pull request, adds a run that counts. The sync app (`SYNC_APP_CLIENT_ID` and `SYNC_APP_KEY`) avoids all of this.
+**The tests of a sync don't show up on its pull request** when the built-in token made it: GitHub neither lists them there nor counts them for a required check. **Approve workflows to run**, on the pull request, adds a run that counts. `trusted-gate (prod-beta)` comes by itself: the sync waits for the tests and then asks for it.
+
+**The built interface.** `jobwatcher/ui_dist` is made from `ui/`, so merging two versions of it makes no sense, not even when Git sees no conflict. If only one branch changed `ui/`, its build is taken whole. If both did, a job without any right to write builds it from the merged `ui/`, and the sync goes on with those files. The tests of the sync build it once more and compare every byte.
+
+**GitHub's token may not push a new version of a workflow.** It may push one that a branch already has. So a sync works by itself as long as `prod-beta` has the same `tests.yml` as `main`. If it doesn't, the run turns red and names the file: sync by hand.
+
+**The sync app is optional.** With `SYNC_APP_CLIENT_ID` (variable) and `SYNC_APP_KEY` (secret), the tests start and count without **Approve workflows to run**. It needs **Contents**, **Pull requests** and **Issues** (read and write) and **Actions** (read), on this repository only, no webhook, and not **Workflows**. The price is a private key that has to be kept safe: any workflow on any branch of this repository can read a repository secret. Without the app there is no key at all.
 
 **Merge a sync with "Create a merge commit".** After a squash or rebase, Git no longer knows that `prod-beta` has those changes, and they come back as conflicts.
 
-**A conflict** pushes nothing and picks no side. The run turns red, and one issue lists the files and both commits. Whoever last changed those files on `prod-beta` fixes them by hand. `jobwatcher/ui_dist` is built from `ui/`: rebuild it with `npm run build` instead of editing it. Tests check that it matches.
+**A conflict** pushes nothing and picks no side. The run turns red, and one issue lists the files and both commits. Whoever last changed those files on `prod-beta` fixes them by hand. If `ui/` itself conflicts, fix it there and then rebuild `jobwatcher/ui_dist` with `npm run build`. Tests check that it matches.
 
 ### By hand
 
@@ -86,7 +92,7 @@ git fetch origin && git merge-base --is-ancestor origin/main origin/prod-beta &&
 
 **A pull request that changes the checks** gets a red `trusted-gate`, even when everything passed. Read those files, then merge on purpose. A sync stays green unless `prod-beta` has its own version of a file that `main` changed.
 
-**To judge a pull request again** (its target changed, or the built-in token made it): **Actions**, **trusted gate**, **Run workflow**, with its number.
+**To judge a pull request again** (its target changed, say): **Actions**, **trusted gate**, **Run workflow**, with its number.
 
 These catch accidents. They can't recognize beta code that someone rewrote, and anyone who can push to the repository can change a workflow or set a status by hand. Reading the change is still what decides.
 
@@ -105,7 +111,7 @@ These catch accidents. They can't recognize beta code that someone rewrote, and 
 - **To merge a change to the checks,** read it, then tick the box to bypass `trusted-gate` on that pull request. `all-checks` still has to pass. GitHub records it on the pull request. Anyone or anything that works with an admin's account can do the same.
 - **Don't add `trusted-gate` before it has been right** on an ordinary pull request, on one that changes the checks, and after a push that replaced a commit. Its results only exist once it runs from `main`.
 - **If a required check can't run at all,** for example because GitHub Actions is down, set the ruleset to **Disabled**, merge, and set it back to **Active**. Don't add a permanent exception.
-- `prod-beta` needs the sync app, or **Approve workflows to run** on each sync.
+- On `prod-beta`, each sync needs **Approve workflows to run**, unless the sync app makes it.
 
 **One thing `all-checks` can't see:** a pull request keeps its green check when its target changes. So one that passed for `prod-beta` could be pointed at `main`. `trusted-gate` catches that. Until it is required, close and reopen a pull request after changing its target, which tests it again.
 
