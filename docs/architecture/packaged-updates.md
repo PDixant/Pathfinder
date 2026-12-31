@@ -100,10 +100,50 @@ answer then is a second, public repository that has only releases, with `source`
 
 ## Beta
 
-`latest` skips prereleases, so a beta build can't use the stable address: it would be offered the stable description and refuse it,
-because the channel is part of what is signed. A beta needs its own `update_trust.json` on `prod-beta` only, with `"channel": "beta"`,
-its own key, and a `source` where its newest release is `latest`, or its own way of finding one. That part isn't built here. #163 has one.
-The channel `test` reads from `127.0.0.1` only and is used by the check below.
+Pathfinder Beta uses the same code with its own names, key and releases. It is off until `update_trust_beta.json` has a key.
+
+- **Finding a release:** GitHub's list of releases; only published prereleases tagged `beta-vX.Y.Z-N` that carry `update.json` and its
+  signature. `N` is the installer workflow's run number. The signed version is `X.Y.Z.N` and has to match the tag. The list is not
+  trusted; the signature is. The stable release is never asked for, and stable never takes a beta: the tags, channel, keys and file
+  names all differ.
+- **A build knows its number** from `jobwatcher/assets/build.json`, which the workflow writes. A local build is build 0.
+
+### Beta keys and releases, in Windows Command Prompt
+
+Make one key, once. Stable gets a different one. Don't use a folder that OneDrive or another service syncs.
+```
+cd /d C:\path\to\Pathfinder
+git switch prod-beta
+python -m pip install cryptography
+mkdir C:\Keys
+python packaging\sign_update.py keygen C:\Keys\pathfinder-beta.pem --channel beta
+```
+Put the printed public half in `jobwatcher\assets\update_trust_beta.json` under `"keys"`, in a pull request of its own.
+
+Back it up to a drive you keep unplugged, with the password written down somewhere else:
+```
+copy C:\Keys\pathfinder-beta.pem E:\pathfinder-beta.pem
+certutil -hashfile C:\Keys\pathfinder-beta.pem SHA256
+certutil -hashfile E:\pathfinder-beta.pem SHA256
+```
+The two hashes must be the same.
+
+Sign a build. Download the workflow's Windows artifact into an empty folder; `57` is its run number:
+```
+python packaging\sign_update.py sign --key C:\Keys\pathfinder-beta.pem --version 1.10.0.57 --channel beta --files C:\release\beta-57
+python packaging\sign_update.py check --files C:\release\beta-57 --channel beta
+```
+Publishing is a separate, manual decision: a **prerelease** tagged `beta-v1.10.0-57` with `PathfinderBetaSetup-unsigned.exe`,
+`PathfinderBetaPortable.zip`, `update.json` and `update.json.sig`.
+
+Change keys: make `pathfinder-beta-2.pem`, add its public half beside the old one, then sign with both until the copies you care about
+have it:
+```
+python packaging\sign_update.py sign --key C:\Keys\pathfinder-beta.pem --key C:\Keys\pathfinder-beta-2.pem --version 1.10.0.58 --channel beta --files C:\release\beta-58
+```
+A stolen or lost key: see "The key" above.
+
+The channel `test` reads from `127.0.0.1` only and is used by the check below, which on `prod-beta` builds and updates the beta.
 
 ## What is tested
 

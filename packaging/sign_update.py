@@ -8,6 +8,8 @@
     python packaging/sign_update.py check --files dist\\release
         Checks both files against that description, with the keys in update_trust.json.
 
+For Pathfinder Beta add --channel beta to each command: its own key, file names and update_trust_beta.json.
+
 It uploads nothing and publishes nothing. See docs/architecture/packaged-updates.md."""
 import argparse
 import base64
@@ -86,33 +88,39 @@ def check(files, trusted=None):
     from jobwatcher import packaged
     trusted = trusted or packaged.trust()
     if not trusted:
-        raise SystemExit("jobwatcher/assets/update_trust.json has no usable key.")
+        raise SystemExit(f"jobwatcher/assets/{packaged.TRUST_FILE} has no usable key.")
     data = packaged.verify((Path(files) / packaged.MANIFEST).read_bytes(), (Path(files) / packaged.SIGNATURE).read_bytes(), trusted)
     for a in data["artifacts"]:
         path = Path(files) / a["name"]
         if path.stat().st_size != a["size"] or packaged.digest_of(path) != a["sha256"]:
             raise SystemExit(f"{a['name']} is not the file that was signed.")
     if data["channel"] != trusted["channel"]:
-        raise SystemExit("The description is for another channel than update_trust.json.")
+        raise SystemExit(f"The description is for another channel than {packaged.TRUST_FILE}.")
     return data
 
 
 def main(argv=None):
+    from jobwatcher import packaged
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     todo = parser.add_subparsers(dest="todo", required=True)
-    todo.add_parser("keygen").add_argument("path")
+    k = todo.add_parser("keygen")
+    k.add_argument("path")
+    k.add_argument("--channel", default="stable", choices=("stable", "beta"))
     s = todo.add_parser("sign")
     s.add_argument("--key", required=True, action="append", help="twice while changing keys: the old one and the new one")
     s.add_argument("--version", required=True)
     s.add_argument("--channel", default="stable", choices=("stable", "beta"))
     s.add_argument("--files", required=True, type=Path)
-    todo.add_parser("check").add_argument("--files", required=True, type=Path)
+    c = todo.add_parser("check")
+    c.add_argument("--files", required=True, type=Path)
+    c.add_argument("--channel", default="stable", choices=("stable", "beta"))
     args = parser.parse_args(argv)
+    packaged.flavour(args.channel == "beta")  # the beta has its own file names, trust file and version form
     if args.todo == "keygen":
         first = getpass.getpass("A password for the new key: ")
         if first != getpass.getpass("The same password again: "):
             raise SystemExit("Those were different. Nothing was made.")
-        print("Add this to \"keys\" in jobwatcher/assets/update_trust.json. It is public:\n  " + json.dumps(keygen(args.path, first.encode())))
+        print(f"Add this to \"keys\" in jobwatcher/assets/{packaged.TRUST_FILE}. It is public:\n  " + json.dumps(keygen(args.path, first.encode())))
     elif args.todo == "sign":
         manifest = describe(args.files, args.version, args.channel)
         signature = sign(manifest, *(load(k) for k in args.key))

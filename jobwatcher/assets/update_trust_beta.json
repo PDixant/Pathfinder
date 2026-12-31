@@ -1,0 +1,7 @@
+{
+  "about": "Which update keys Pathfinder Beta trusts. No keys: it never updates itself. Never put a stable key here. See docs/architecture/packaged-updates.md",
+  "channel": "beta",
+  "source": "https://github.com/PDixant/Pathfinder/releases",
+  "keys": {},
+  "revoked": []
+}

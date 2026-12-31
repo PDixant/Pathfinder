@@ -3,8 +3,8 @@ address, and a release server on this computer. Windows only, on a throwaway com
 Run by .github/workflows/packaged-update.yml.
 
     python packaging/check_packaged_update.py key WORK      before building: a key for this check only, and an app that trusts it
-    python packaging/check_packaged_update.py run WORK      WORK/9.9.1 and WORK/9.9.2 each have PathfinderSetup.exe and
-                                                            PathfinderPortable.zip
+    python packaging/check_packaged_update.py run WORK      WORK/9.9.1 and WORK/9.9.2 each have the installer and the portable
+                                                            ZIP (on a beta branch with build 1: WORK/9.9.1.1 and WORK/9.9.2.1)
 
 The key is made here, used once and never published. The app trusts it only because this check rewrites update_trust.json
 before building, with the channel "test", which reads from 127.0.0.1 and nothing else."""
@@ -26,7 +26,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "packaging")]
+from jobwatcher import packaged  # noqa: E402  its names are this branch's: Pathfinder, or Pathfinder Beta
+
+SETUP, ZIPPED, FOLDER, EXE = packaged.FILES["installer"], packaged.FILES["portable"], packaged.ZIP_ROOT, packaged.APP
 OLD, NEW, PORT = "9.9.1", "9.9.2", 8977
+if packaged.BETA:  # a beta's version ends in its build number; the workflow builds both of these as build 1
+    OLD, NEW = f"{OLD}.1", f"{NEW}.1"
+TAG = f"beta-v{NEW.rsplit('.', 1)[0]}-1" if packaged.BETA else f"v{NEW}"
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
 
@@ -42,7 +48,7 @@ def make_key(work):
     key = Ed25519PrivateKey.generate()
     (work / "test-key").write_bytes(key.private_bytes(s.Encoding.Raw, s.PrivateFormat.Raw, s.NoEncryption()))
     public = sign_update.public_of(key)
-    (ROOT / "jobwatcher/assets/update_trust.json").write_text(json.dumps({
+    (ROOT / "jobwatcher/assets" / packaged.TRUST_FILE).write_text(json.dumps({
         "channel": "test", "source": f"http://127.0.0.1:{PORT}", "keys": {key_id(public): base64.b64encode(public).decode()}, "revoked": []}))
 
 
@@ -154,7 +160,7 @@ def data_is_intact(app, backup=True):
 
 def serve(work):
     site = work / "site"
-    for folder in (site / "latest/download", site / f"download/v{NEW}"):
+    for folder in (site / "latest/download", site / f"download/{TAG}"):
         folder.mkdir(parents=True, exist_ok=True)
 
     class Handler(SimpleHTTPRequestHandler):
@@ -169,14 +175,18 @@ def publish(work, site, tamper=False):
     import sign_update
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     key = Ed25519PrivateKey.from_private_bytes((work / "test-key").read_bytes())
-    files = site / f"download/v{NEW}"
-    for name in ("PathfinderSetup.exe", "PathfinderPortable.zip"):
+    files = site / f"download/{TAG}"
+    for name in (SETUP, ZIPPED):
         shutil.copy2(work / NEW / name, files / name)
     manifest = sign_update.describe(files, NEW, "test")
-    (site / "latest/download/update.json").write_bytes(manifest)
-    (site / "latest/download/update.json.sig").write_bytes(sign_update.sign(manifest, key))
+    described = files if packaged.BETA else site / "latest/download"  # a beta is found through the list of releases
+    (described / "update.json").write_bytes(manifest)
+    (described / "update.json.sig").write_bytes(sign_update.sign(manifest, key))
+    if packaged.BETA:
+        (site / "releases.json").write_text(json.dumps([{"tag_name": TAG, "draft": False, "prerelease": True,
+                                                         "assets": [{"name": "update.json"}, {"name": "update.json.sig"}]}]))
     if tamper:
-        for name in ("PathfinderSetup.exe", "PathfinderPortable.zip"):
+        for name in (SETUP, ZIPPED):
             body = bytearray((files / name).read_bytes())
             body[len(body) // 2] ^= 1
             (files / name).write_bytes(body)
@@ -207,12 +217,15 @@ def refuses_tampering(app, work, site, folder):
 
 
 def installed(work, site):
-    folder, home = work / "My apps \u00e9 \u65e5\u672c" / "Pathfinder", work / "home installed"
+    folder, home = work / "My apps \u00e9 \u65e5\u672c" / FOLDER, work / "home installed"
     home.mkdir()
-    app = App(folder / "Pathfinder.exe", home)
-    done = subprocess.run([str(work / OLD / "PathfinderSetup.exe"), *QUIET, "/CURRENTUSER", f"/DIR={folder}"], env=app.env, timeout=600)
+    app = App(folder / EXE, home)
+    done = subprocess.run([str(work / OLD / SETUP), *QUIET, "/CURRENTUSER", f"/DIR={folder}"], env=app.env, timeout=600)
     assert done.returncode == 0, f"setup ended with {done.returncode}"
-    assert app.wait_open()["current"] == OLD  # a silent setup opens the app by itself
+    if packaged.BETA:  # the beta's installer has never opened the app after a silent setup, and doesn't need to: the helper does
+        assert app.open()["current"] == OLD
+    else:
+        assert app.wait_open()["current"] == OLD  # a silent setup opens the app by itself
     seed(app)
     say("installed: a changed installer is refused and the app carries on")
     refuses_tampering(app, work, site, folder)
@@ -236,24 +249,24 @@ def installed(work, site):
     app.wait_open(NEW, 300, not_pid=pid)
     app.wait_healthy()
     data_is_intact(app)
-    assert not (Path(os.environ["LOCALAPPDATA"]) / "Programs/Pathfinder").exists(), "it was installed somewhere else"
+    assert not (Path(os.environ["LOCALAPPDATA"]) / "Programs" / FOLDER).exists(), "it was installed somewhere else"
     app.close()
     assert app.open()["current"] == NEW
     app.close()
     gone = subprocess.run([str(folder / "unins000.exe"), *QUIET], timeout=300)
     assert gone.returncode == 0
     data_is_intact(app)
-    say("installed: updated from 9.9.1 to 9.9.2 in its own folder, reopened, data intact, uninstall keeps data")
+    say(f"installed: updated from {OLD} to {NEW} in its own folder, reopened, data intact, uninstall keeps data")
 
 
 def portable(work, site):
     home = work / "home portable"
     home.mkdir()
     parent = work / "Portable apps \u00e9"
-    with zipfile.ZipFile(work / OLD / "PathfinderPortable.zip") as z:
+    with zipfile.ZipFile(work / OLD / ZIPPED) as z:
         z.extractall(parent)
-    folder = parent / "Pathfinder"
-    app = App(folder / "Pathfinder.exe", home)
+    folder = parent / FOLDER
+    app = App(folder / EXE, home)
     assert app.open()["current"] == OLD
     seed(app)
     say("portable: a changed ZIP is refused and the app carries on")
@@ -274,7 +287,7 @@ def portable(work, site):
     app.wait_open(NEW, 300, not_pid=pid)
     app.wait_healthy()
     data_is_intact(app)
-    kept = list(parent.glob(".pathfinder-update-*/previous/Pathfinder.exe"))
+    kept = list(parent.glob(f".pathfinder-update-*/previous/{EXE}"))
     assert len(kept) == 1, "the previous version wasn't kept"
     say("portable: the app's folder is gone, as after a power cut between the two renames; the file beside it puts the old one back")
     app.close()
@@ -297,11 +310,11 @@ def portable(work, site):
     app.close()
     assert app.open()["current"] == NEW
     ends = time.monotonic() + 60
-    while (left := sorted(p.name for p in parent.iterdir())) != ["Pathfinder"] and time.monotonic() < ends:
+    while (left := sorted(p.name for p in parent.iterdir())) != [FOLDER] and time.monotonic() < ends:
         time.sleep(2)
-    assert left == ["Pathfinder"], f"left behind: {left}"
+    assert left == [FOLDER], f"left behind: {left}"
     app.close()
-    say("portable: failed safely, then updated from 9.9.1 to 9.9.2, reopened, data intact, nothing left behind")
+    say(f"portable: failed safely, then updated from {OLD} to {NEW}, reopened, data intact, nothing left behind")
 
 
 def main():
