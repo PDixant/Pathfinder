@@ -2761,6 +2761,16 @@ def test_jobs_posted_filter(apps, pages):
     expect(page.get_by_role("combobox", name="Posted")).to_have_value("")
 
 
+def _saved_settings(page, app, ready):
+    """The work eligibility answers once the save has arrived. wait_for_function can't do this: it takes a promise for a yes."""
+    for _ in range(100):
+        answers = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+        if ready(answers):
+            return answers
+        page.wait_for_timeout(100)
+    raise AssertionError(f"The save never arrived: {answers}")
+
+
 @pytest.mark.parametrize("size,scheme", [((1366, 900), "light"), ((390, 844), "dark")])
 def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, size, scheme):
     """#91: a job says who may apply in the posting's own words and never claims you can't when nothing was said. After you
@@ -2800,9 +2810,7 @@ def test_who_may_apply_is_explained_and_your_lists_stay_optional(apps, pages, si
     box.fill("Canada")
     box.press("Enter")
     page.get_by_role("button", name=re.compile("^Save")).first.click()
-    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
-      .then((s) => JSON.stringify(s).includes('"citizen_of"') && s.sections.find((x) => x.id === 'eligibility').fields[0].value.includes('Canada'))""")
-    saved = {f["key"]: f["value"] for s in app.api("settings").json()["sections"] if s["id"] == "eligibility" for f in s["fields"]}
+    saved = _saved_settings(page, app, lambda answers: answers["citizen_of"])
     assert saved == {"citizen_of": ["Canada"], "resident_of": [], "authorized_in": [], "citizenship_complete": False, "authorized_complete": False}
 
 
@@ -2825,8 +2833,7 @@ def test_your_citizenship_answers_are_left_out_of_copied_settings_and_can_be_cle
     extras.get_by_role("button", name="Remove Iceland").click()
     extras.get_by_role("switch", name="That's every country I'm a citizen or resident of").click()
     page.get_by_role("button", name=re.compile("^Save")).first.click()
-    page.wait_for_function("""() => fetch('/api/settings', { headers: { 'X-Token': 'fixture-only' } }).then((r) => r.json())
-      .then((s) => !JSON.stringify(s).includes('Iceland'))""")
+    _saved_settings(page, app, lambda answers: not answers["citizen_of"])
     assert "Iceland" not in app.api("settings").text
 
 
@@ -2943,6 +2950,37 @@ def test_match_range_works_with_analytics_links_and_the_board(apps, pages):
     _nav(page, "Applications").click()
     _apps_tab(page, "Board").click()
     expect(page.get_by_text(re.compile(r"\bMatch\b")).first).to_be_visible()
+
+
+@pytest.mark.parametrize("size,scheme", [((1366, 800), "dark"), ((390, 844), "light")])
+def test_focus_goes_back_one_layer_at_a_time(apps, pages, size, scheme):
+    """After #63: Escape closes the question, then the Message dialog, then the job's details, and each time the keyboard is
+    where it was before. Beside the list, closing the details used to leave the keyboard nowhere."""
+    app = apps()
+    app.api("jobs/recruiter/person", "POST", json={"key": KEY, "name": "Pat Lee", "position": "Recruiter", "email": "pat@example.invalid"})
+    page = pages(app, size)
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.route("**/api/jobs/recruiter?*", lambda r: r.fulfill(json={**r.fetch().json(), "writer": True}))
+    _ai_asks_first(page, [])
+    app.open(page)
+    dialog = _message_dialog(page)
+    write = dialog.get_by_role("button", name="Write with Claude")
+    write.click()
+    expect(page.get_by_role("alertdialog").get_by_role("button", name="Not now")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(write).to_be_focused()
+    page.keyboard.press("Escape")
+    details = page.locator(".quick-view")
+    expect(details.get_by_role("button", name="Message", exact=True)).to_be_focused()
+    in_the_list = "() => Boolean(document.activeElement.closest('table.data tbody tr'))"
+    page.keyboard.press("Escape")
+    expect(details).to_have_count(0)
+    page.wait_for_function(in_the_list)
+    page.get_by_role("table", name="To review").get_by_role("button", name=TITLE, exact=True).click()
+    details.get_by_role("button", name="Close details").focus()
+    page.keyboard.press("Enter")
+    expect(details).to_have_count(0)
+    page.wait_for_function(in_the_list)
 
 
 def test_a_company_without_a_careers_link_shows_its_official_board(apps, pages):
