@@ -5,7 +5,7 @@ uvicorn>=0.29
 pywebview>=5.0
 tomlkit>=0.12
 # Reads your skills from an uploaded resume
-pypdf>=5
+pypdf>=7.4.2
 keyring>=25.7.0
 # The tray (Windows) and menu-bar (macOS) icon needs nothing extra: it uses Python.NET on Windows and PyObjC on
 # macOS, which pywebview installs there (jobwatcher/tray).
