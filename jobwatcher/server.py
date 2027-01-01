@@ -267,17 +267,21 @@ def _skill_idf(cfg):
         skills = (cfg.get("resume") or {}).get("skills") or []
         if not skills:
             return {}
-        texts = []
         since = (now - dt.timedelta(days=7)).isoformat()
         titles = Rules(cfg)
-        for row in db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL AND first_seen >= ?", (since,)):
-            if not titles.title_ok(row["title"] or ""):
-                continue
-            try:
-                texts.append(zlib.decompress(row["text"]).decode("utf-8", "replace"))
-            except Exception:
-                continue
-        table = skill_idf_table(texts, skills, now)
+
+        def descriptions():
+            # Keep only the current description while counting skill occurrences.
+            rows = db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL "
+                              "AND first_seen >= ?", (since,))
+            for row in rows:
+                if titles.title_ok(row["title"] or ""):
+                    try:
+                        yield zlib.decompress(row["text"]).decode("utf-8", "replace")
+                    except Exception:
+                        continue
+
+        table = skill_idf_table(descriptions(), skills, now)
         set_meta(db, "skill_idf", json.dumps(table))
         db.commit()
         return table["weights"]
@@ -667,9 +671,9 @@ class Runs:
 # ----------------------------------------------------------------- signals from descriptions
 def _readers_version():
     """Changes whenever the code that reads descriptions does, so an update never shows old readings."""
-    from . import base, contacts, ranking, skills
+    from . import base, contacts, countries, eligibility, ranking, skills
     seen = zlib.crc32(__version__.encode() if getattr(sys, "frozen", False) else b"")
-    for module in (signals, contacts, ranking, skills, base):
+    for module in (signals, contacts, countries, eligibility, ranking, skills, base):
         try:
             seen = zlib.crc32(Path(module.__file__).read_bytes(), seen)
         except (OSError, TypeError):
@@ -709,19 +713,24 @@ class Signals:
         for i in range(0, len(keys), 500):
             chunk = keys[i:i + 500]
             marks = ",".join("?" * len(chunk))
-            saved = {r["key"]: (r["stamp"], r["value"])
-                     for r in db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)}
+            saved = None
             for r in db.execute(f"SELECT key, text{extra} FROM postings WHERE key IN ({marks})", chunk):
                 key, blob, job = r["key"], r["text"], jobs[r["key"]]
                 facts = posting_facts_of(r)
                 about = json.dumps([job.get("title"), job.get("region"), job.get("locations"),
-                                    *([facts.get("compensation"), facts.get("workplace")] if facts else [])])
+                                    *([facts.get("compensation"), facts.get("workplace"),
+                                       facts.get("workplace_source")] if facts else [])])
                 stamp = f"{sign}.{zlib.crc32(about.encode())}.{zlib.crc32(blob) if blob is not None else ''}"
                 with self._lock:
                     hit = self._cache.get(key)
                 if hit and hit[0] == stamp:
                     out[key] = hit[1]
                     continue
+                # A fully warm batch needs no persisted readings. On the first miss
+                # fetch the batch once, still checking each stamp against live inputs.
+                if saved is None:
+                    rows = db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)
+                    saved = {row["key"]: (row["stamp"], row["value"]) for row in rows}
                 value = None
                 if key in saved and saved[key][0] == stamp:
                     try:
@@ -911,14 +920,25 @@ def code_stamp():
     """How many of Pathfinder's own files there are and when the newest changed: its Python code and
     the built interface. A change means the running app is out of date until it restarts."""
     count, newest = 0, 0.0
-    for folder, pattern in ((Path(__file__).resolve().parent, "*.py"), (UI_DIR, "*")):
-        for f in folder.rglob(pattern):
-            if f.is_file() and "__pycache__" not in f.parts:
-                count += 1
-                try:
-                    newest = max(newest, f.stat().st_mtime)
-                except OSError:
-                    pass
+    # DirEntry shares metadata between is_file and stat (already supplied by Windows).
+    pending = [(Path(__file__).resolve().parent, ".py"), (UI_DIR, "")]
+    while pending:
+        folder, suffix = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.name == "__pycache__":
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append((entry.path, suffix))
+                        elif os.path.normcase(entry.name).endswith(suffix) and entry.is_file():
+                            count += 1
+                            newest = max(newest, entry.stat().st_mtime)
+                    except OSError:
+                        continue  # a file can disappear during an update
+        except OSError:
+            continue
     return count, newest
 
 
