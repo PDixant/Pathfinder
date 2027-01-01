@@ -10,7 +10,6 @@ from fastapi import Body, HTTPException
 from .base import RunLock
 from . import outreach_app
 from . import keys as keystore
-from . import server as _srv
 
 
 def register(app, ctx):
@@ -187,7 +186,7 @@ def register(app, ctx):
             held.release()
         if not folder:
             raise HTTPException(400, "Nothing to prepare: set Outreach to Email on the jobs you want first.")
-        return {"folder": Path(folder).relative_to(_srv.BASE).as_posix()}
+        return {"folder": Path(folder).relative_to(files.home).as_posix()}
 
     @app.post("/api/outreach/import")
     def outreach_import(body: dict = Body(...)):

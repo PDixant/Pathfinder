@@ -18,7 +18,7 @@ import hmac
 import secrets
 import sqlite3
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -132,14 +132,20 @@ class Files:
     def __init__(self):
         self._cache = {}
         self._lock = threading.Lock()
+        self._state_lock = threading.Lock()
+
+    @property
+    def home(self):
+        return BASE
 
     def _cached(self, key, paths, loader):
         stamp = []
         for p in paths:
             try:
-                stamp.append(p.stat().st_mtime_ns)
+                info = p.stat()
+                stamp.append((p, info.st_mtime_ns, info.st_size))
             except FileNotFoundError:
-                stamp.append(None)
+                stamp.append((p, None))
         with self._lock:
             hit = self._cache.get(key)
             if hit and hit[0] == stamp:
@@ -149,16 +155,28 @@ class Files:
             self._cache[key] = (stamp, value)
         return value
 
+    def fresh_config(self):
+        try:
+            return load_config(), None
+        except ConfigError as exc:
+            return None, str(exc)
+
     def config(self):
-        def load():
-            try:
-                return load_config(), None
-            except ConfigError as exc:
-                return None, str(exc)
-        return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], load)
+        return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], self.fresh_config)
 
     def state(self):
-        return self._cached("state", [STATE_PATH], lambda: load_json(STATE_PATH, {}))
+        with self._state_lock:
+            return self._cached("state", [STATE_PATH], lambda: load_json(STATE_PATH, {}))
+
+    @contextmanager
+    def edit_state(self):
+        """Serialize route edits in this app only. Never mutate the cached reader snapshot."""
+        with self._state_lock:
+            path = STATE_PATH
+            state = load_json(path, {})
+            yield state
+            save_json(path, state)
+            self.forget("state")
 
     def company_rows(self, cfg):
         path = companies_path(cfg)
@@ -1037,7 +1055,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
 
     from . import api_reading, api_settings, api_runs, api_outreach, api_system, api_telemetry, api_ui
     api_reading.register(app, ctx)
-    api_settings.register(app, ctx)
+    api_settings.register(app, ctx, prune_after_settings=_prune_after_settings)
     api_runs.register(app, ctx)
     api_outreach.register(app, ctx)
     api_system.register(app, ctx)
