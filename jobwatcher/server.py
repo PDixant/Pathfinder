@@ -267,17 +267,21 @@ def _skill_idf(cfg):
         skills = (cfg.get("resume") or {}).get("skills") or []
         if not skills:
             return {}
-        texts = []
         since = (now - dt.timedelta(days=7)).isoformat()
         titles = Rules(cfg)
-        for row in db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL AND first_seen >= ?", (since,)):
-            if not titles.title_ok(row["title"] or ""):
-                continue
-            try:
-                texts.append(zlib.decompress(row["text"]).decode("utf-8", "replace"))
-            except Exception:
-                continue
-        table = skill_idf_table(texts, skills, now)
+
+        def descriptions():
+            # Keep only the current description while counting skill occurrences.
+            rows = db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL "
+                              "AND first_seen >= ?", (since,))
+            for row in rows:
+                if titles.title_ok(row["title"] or ""):
+                    try:
+                        yield zlib.decompress(row["text"]).decode("utf-8", "replace")
+                    except Exception:
+                        continue
+
+        table = skill_idf_table(descriptions(), skills, now)
         set_meta(db, "skill_idf", json.dumps(table))
         db.commit()
         return table["weights"]
@@ -709,8 +713,7 @@ class Signals:
         for i in range(0, len(keys), 500):
             chunk = keys[i:i + 500]
             marks = ",".join("?" * len(chunk))
-            saved = {r["key"]: (r["stamp"], r["value"])
-                     for r in db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)}
+            saved = None
             for r in db.execute(f"SELECT key, text{extra} FROM postings WHERE key IN ({marks})", chunk):
                 key, blob, job = r["key"], r["text"], jobs[r["key"]]
                 facts = posting_facts_of(r)
@@ -722,6 +725,11 @@ class Signals:
                 if hit and hit[0] == stamp:
                     out[key] = hit[1]
                     continue
+                # A fully warm batch needs no persisted readings. On the first miss
+                # fetch the batch once, still checking each stamp against live inputs.
+                if saved is None:
+                    rows = db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)
+                    saved = {row["key"]: (row["stamp"], row["value"]) for row in rows}
                 value = None
                 if key in saved and saved[key][0] == stamp:
                     try:
