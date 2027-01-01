@@ -4,7 +4,6 @@ from __future__ import annotations
 from fastapi import Body, HTTPException
 
 from . import telemetry
-from .server import set_meta_value, theme_choice, paint_choice, PAINTS, THEMES
 
 
 def register(app, ctx):
@@ -78,21 +77,21 @@ def register(app, ctx):
     @app.get("/api/appearance")
     def appearance():
         cfg, _ = files.config()
-        return {"theme": theme_choice(cfg), "paint": paint_choice(cfg)}
+        return {"theme": ctx.theme_choice(cfg), "paint": ctx.paint_choice(cfg)}
 
     @app.put("/api/appearance")
     def set_appearance(body: dict = Body(...)):
         theme, paint = body.get("theme"), body.get("paint")
         if theme is None and paint is None:
             raise HTTPException(400, "Send a theme, a paint, or both.")
-        if theme is not None and theme not in THEMES:
-            raise HTTPException(400, f"Pick one of: {', '.join(THEMES)}.")
-        if paint is not None and paint not in PAINTS:
-            raise HTTPException(400, f"Pick one of: {', '.join(PAINTS)}.")
+        if theme is not None and theme not in ctx.themes:
+            raise HTTPException(400, f"Pick one of: {', '.join(ctx.themes)}.")
+        if paint is not None and paint not in ctx.paints:
+            raise HTTPException(400, f"Pick one of: {', '.join(ctx.paints)}.")
         cfg = config_or_fail()
         if theme is not None:
-            set_meta_value(cfg, "theme", theme)
+            ctx.set_meta_value(cfg, "theme", theme)
         if paint is not None:
-            set_meta_value(cfg, "paint", paint)
+            ctx.set_meta_value(cfg, "paint", paint)
         telemetry.record(cfg, "settings_saved", {"section": "appearance"})
-        return {"theme": theme_choice(cfg), "paint": paint_choice(cfg)}
+        return {"theme": ctx.theme_choice(cfg), "paint": ctx.paint_choice(cfg)}

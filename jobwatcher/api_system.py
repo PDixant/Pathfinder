@@ -12,7 +12,6 @@ from .base import defaults_dir, log
 from .tracked import connect, get_meta, set_meta
 from . import feedback, news, system, updates
 from . import __version__
-from .server import meta_value, set_meta_value, AFTER_UPDATE_MODES
 
 
 def register(app, ctx):
@@ -105,9 +104,9 @@ def register(app, ctx):
         if cfg is None:
             return {"version": __version__, "news": []}
         text = changelog()
-        seen = meta_value(cfg, "seen_version")
+        seen = ctx.meta_value(cfg, "seen_version")
         if not seen and not files.state().get("last_run"):
-            set_meta_value(cfg, "seen_version", __version__)  # just installed: all of it is new
+            ctx.set_meta_value(cfg, "seen_version", __version__)  # just installed: all of it is new
             return {"version": __version__, "news": []}
         # From before this was remembered: the newest version only
         return {"version": __version__, "news": news.since(text, seen) if seen else news.since(text, "0")[:1]}
@@ -115,7 +114,7 @@ def register(app, ctx):
     @app.post("/api/news/seen")
     def news_seen():
         cfg = config_or_fail()
-        set_meta_value(cfg, "seen_version", __version__)
+        ctx.set_meta_value(cfg, "seen_version", __version__)
         return {"ok": True}
 
     @app.post("/api/update/apply")
@@ -136,12 +135,12 @@ def register(app, ctx):
 
             def save_handoff():
                 nonlocal saved_cfg
-                if then_run in AFTER_UPDATE_MODES:
+                if then_run in ctx.after_update_modes:
                     cfg, _ = files.config()
                     if cfg is None:
                         raise updates.UpdateProblem("Fix your Pathfinder settings before requesting a run after the update.")
                     try:
-                        set_meta_value(cfg, "run_after_update", json.dumps({"mode": then_run, "target": reviewed["target"]}))
+                        ctx.set_meta_value(cfg, "run_after_update", json.dumps({"mode": then_run, "target": reviewed["target"]}))
                     except sqlite3.Error as exc:
                         raise updates.UpdateProblem("Pathfinder couldn't save your run request. No update was applied.") from exc
                     saved_cfg = cfg
@@ -156,7 +155,7 @@ def register(app, ctx):
         except updates.UpdateProblem as exc:
             if saved_cfg is not None:
                 try:
-                    set_meta_value(saved_cfg, "run_after_update", "")
+                    ctx.set_meta_value(saved_cfg, "run_after_update", "")
                 except sqlite3.Error:
                     log.warning("Couldn't clear the run requested after a failed update.")
             raise HTTPException(400, str(exc)) from None
