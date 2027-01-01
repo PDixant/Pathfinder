@@ -1,14 +1,17 @@
 """Route group extracted from server.py. Paths and JSON stay the same."""
 from __future__ import annotations
 
+import datetime as dt
+import os
+from pathlib import Path
 
 from fastapi import Body, HTTPException, Request
 
-from .base import *  # noqa: F401,F403
-from .config import *  # noqa: F401,F403
-from .companies import *  # noqa: F401,F403
-from .tracker import *  # noqa: F401,F403
-from .tracked import *  # noqa: F401,F403
+from .base import CONFIG_PATH, LOG_PATH, load_json, save_json
+from .config import (
+    ConfigError, describe_config, google_checks, make_my_copies, most_queries, query_fits,
+    query_from_google_url, readable_google_check, search_queries, summarize_config,
+)
 from . import searchbuilder
 from . import skills as skills_module
 from . import ai
@@ -42,19 +45,12 @@ async def _read_resume_bytes(request: Request):
         chunks.append(chunk)
     return b"".join(chunks)
 
-def register(app, ctx):
 
+def register(app, ctx):
     files = ctx.files
-    companies_file = ctx.companies_file
-    runs = ctx.runs
-    job_signals = ctx.job_signals
     hub = ctx.hub
-    scheduler = ctx.scheduler
-    imports = ctx.imports
-    reviewed_update = ctx.reviewed_update
     config_or_fail = ctx.config_or_fail
-    started_on = ctx.started_on
-    ranked = ctx.ranked
+
     # ------------------------------------------------------------- settings and keys
     @app.get("/api/settings")
     def get_settings():
@@ -347,5 +343,3 @@ def register(app, ctx):
     @app.get("/api/settings/explain")
     def explain():
         return {"text": describe_config(config_or_fail())}
-
-
