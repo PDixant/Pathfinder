@@ -9,6 +9,7 @@ import "@fontsource/geist-mono/latin-400.css";
 // Typefaces for the Sandhyā and Utthāna themes. The browser only loads them when that theme is on.
 import "@fontsource-variable/mona-sans/wdth.css";
 import "@fontsource/monaspace-neon/latin-400.css";
+import "@fontsource/monaspace-neon/extra-400.css"; // arrows, math signs and letters such as č, in a file of their own since 6.0
 import "@fontsource-variable/plus-jakarta-sans/wght.css";
 // Dhruva's typeface, IBM Plex (SIL Open Font License), also loaded only when that theme is on.
 import "@fontsource-variable/ibm-plex-sans/wght.css";
