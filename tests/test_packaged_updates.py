@@ -718,6 +718,22 @@ def test_check_review_and_apply_with_the_updater_the_window_uses(packaged_app):
     assert result["installer"] and result["to"] == "2.0.0" and callable(result["finish"])
 
 
+def test_a_prepared_update_goes_on_while_the_window_reads_the_last_check(packaged_app, monkeypatch):
+    """Windows can't delete a file that is open. The window asks for updates when it opens, so that read and the update met."""
+    reviewed = updates.ReviewedUpdate().check("1.0.0", True)
+    assert reviewed["can_update"]
+    unlink, refused = Path.unlink, []
+
+    def in_use(path, *args, **kwargs):
+        if path == updates.cache_path():
+            refused.append(path)
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", in_use)
+    assert callable(updates.apply(reviewed=reviewed)["finish"]) and refused
+
+
 def test_an_update_replaced_after_you_reviewed_it_is_not_installed(packaged_app):
     review = updates.ReviewedUpdate()
     info = review.check("1.0.0", True, True)

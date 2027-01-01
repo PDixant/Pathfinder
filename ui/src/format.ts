@@ -123,16 +123,25 @@ export const FOUND_GROUPS: { id: FoundGroupId; label: string }[] = [
 ];
 
 /** Newest-sort buckets for Your matches. Last-run jobs stay in New this run. */
+export function foundGroups(lastRun: string | null | undefined, now = Date.now()) {
+  // One local calendar per table render. A page must use the same day as its group totals, even at midnight.
+  const date = new Date(now);
+  const today = date.toDateString();
+  date.setDate(date.getDate() - 1);
+  const yesterday = date.toDateString();
+  return (found: string | null | undefined): FoundGroupId => {
+    if (fromRun(found, lastRun)) return "run";
+    if (!found) return "older";
+    const d = new Date(found);
+    if (Number.isNaN(d.getTime())) return "older";
+    const day = d.toDateString();
+    if (day === today) return "today";
+    if (day === yesterday) return "yesterday";
+    if (now - d.getTime() <= 7 * 86_400_000) return "week";
+    return "older";
+  };
+}
+
 export function foundGroup(found: string | null | undefined, lastRun: string | null | undefined): FoundGroupId {
-  if (fromRun(found, lastRun)) return "run";
-  if (!found) return "older";
-  const d = new Date(found);
-  if (Number.isNaN(d.getTime())) return "older";
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return "today";
-  if (d.toDateString() === yesterday.toDateString()) return "yesterday";
-  if (Date.now() - d.getTime() <= 7 * 86_400_000) return "week";
-  return "older";
+  return foundGroups(lastRun)(found);
 }

@@ -17,7 +17,7 @@ import threading
 from .base import *  # noqa: F401,F403
 from . import ai, contacts
 from .keys import open_verified_imap
-from .tracked import connect, load_jobs, edit_job, update_job
+from .tracked import STATE_EDIT_LOCK, connect, load_jobs, edit_job, update_job
 
 EXECUTIVE = re.compile(r"\b(ceo|cto|cfo|coo|cio|cpo|cmo|chief|co-?founder|founder|president|chair(man|woman)?|"
                        r"board|vp|vice president|svp|evp|general manager|managing director)\b|talent intelligence", re.I)
@@ -637,9 +637,10 @@ def start_draft(cfg, key, address):
 
 def _save_hunter_usage(hunter):
     """Hunter credits are counted in job_watcher_state.json, like outreach.py does."""
-    state = load_json(STATE_PATH, {})
-    state.setdefault("hunter", {})["credits_by_month"] = hunter.used
-    save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
+    with STATE_EDIT_LOCK:
+        state = load_json(STATE_PATH, {})
+        state.setdefault("hunter", {})["credits_by_month"] = hunter.used
+        save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
 
 
 # ----------------------------------------------------------------- writing with Claude

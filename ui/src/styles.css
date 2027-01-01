@@ -11,6 +11,7 @@
 @import "./styles/dashboard.css";
 @import "./styles/filters.css";
 @import "./styles/jobs.css";
+@import "./screens/jobs/layout.css";
 @import "./styles/jobs-layout.css";
 @import "./styles/companies.css";
 @import "./styles/pipeline.css";
