@@ -100,20 +100,22 @@ def opens_report(cfg, days=30, now=None):
     since = (now - dt.timedelta(days=days)).isoformat()
     db = connect(cfg)
     try:
-        rows = [dict(r) for r in db.execute("SELECT key, at, place, company, title FROM opens WHERE at >= ? ORDER BY at",
-                                            (since,))]
-        jobs = {r["key"]: json.loads(r["data"]) for r in db.execute("SELECT key, data FROM jobs")}
+        by_day, by_place, by_company, postings = Counter(), Counter(), Counter(), {}
+        for r in db.execute("SELECT key, at, place, company, title FROM opens WHERE at >= ? ORDER BY at", (since,)):
+            by_day[parse_date(r["at"]).astimezone().date().isoformat()] += 1
+            by_place[r["place"] or ""] += 1
+            by_company[r["company"] or ""] += 1
+            postings.setdefault(r["key"], r)
+        # Let SQLite deduplicate the keys and look them up in the jobs primary index.
+        # Read the current status once per opened job, including legacy rows with no status.
+        still_new = {key for key, data in db.execute(
+            "SELECT key, data FROM jobs WHERE key IN (SELECT key FROM opens WHERE at >= ?)", (since,))
+            if (json.loads(data).get("status") or "New") == "New"}
     finally:
         db.close()
-    by_day, by_place, by_company, postings = Counter(), Counter(), Counter(), {}
-    for r in rows:
-        by_day[parse_date(r["at"]).astimezone().date().isoformat()] += 1
-        by_place[r["place"] or ""] += 1
-        by_company[r["company"] or ""] += 1
-        postings.setdefault(r["key"], r)
     unmarked = [{"key": k, "company": r["company"], "title": r["title"], "opened": r["at"]}
-                for k, r in postings.items() if k in jobs and (jobs[k].get("status") or "New") == "New"]
-    return {"days": days, "opens": len(rows), "postings": len(postings), "by_day": dict(sorted(by_day.items())),
+                for k, r in postings.items() if k in still_new]
+    return {"days": days, "opens": sum(by_day.values()), "postings": len(postings), "by_day": dict(sorted(by_day.items())),
             "by_place": dict(by_place.most_common()), "by_company": dict(by_company.most_common(15)),
             "still_new": unmarked[::-1]}
 
