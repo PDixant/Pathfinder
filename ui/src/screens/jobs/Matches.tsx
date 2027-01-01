@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { shortcutBlocked } from "../../components/focus";
+import { useJobsKeyboard } from "./useJobsKeyboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, logOpen, send, type Job, type JobDetailsData, type JobEdit, type Meta, type Tailored } from "../../api";
+import { api, send, type Job, type JobDetailsData, type JobEdit, type Meta, type Tailored } from "../../api";
 import { ActiveFilterStrip, type FilterChip } from "../../components/ActiveFilterStrip";
 import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../../components/bits";
 import { BlockedAction } from "../../components/BlockedAction";
@@ -12,8 +12,8 @@ import { cleanRange, inRange, rangeLabel, ScoreRange } from "./ScoreRange";
 import { toast, useLatestRun } from "../../live";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
-import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroup, fromRun, n, postedAge, when } from "../../format";
-import { justInterested, loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
+import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroups, fromRun, n, postedAge, when } from "../../format";
+import { loadPrefs, savePrefs, useEditJob, useJobs, useMeta, useSummary } from "../../queries";
 import { columnsFor, DECIDE_COMPACT, fitColumns, useJobsGeometry } from "./layout";
 import { go, useRoute } from "../../router";
 import { useRunActions } from "../../components/RunControls";
@@ -23,10 +23,15 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
-import { searchText, searchWords, sharedMiss } from "../applications/filters";
+import { sharedMiss } from "../applications/filters";
+import { matchesSearch, searchWords } from "../applications/search";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
-import { openWebUrl } from "../../weblinks";
+import {
+  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, hashFilters, matchQuality, postedWithin, type Filters,
+} from "./match-filters";
+
+export { NO_FILTERS, postedWithin, type Filters } from "./match-filters";
 
 // ------------------------------------------------------------------ your matches
 
@@ -37,174 +42,6 @@ const ORDER_NOTES: Record<"match" | "found" | "fit" | "next", string> = {
   fit: "Highest AI fit score first",
   next: "Follow-ups due first (most overdue first), then coming up (soonest first), then no date",
 };
-
-export type Filters = {
-  text: string; regions: string[]; level: string; status: string; outreach: string; fit: string; workplace: string;
-  only: string; closed: boolean; found: string; repeats: boolean; company: string; score: string; opened: boolean;
-  /** Match score out of 100, both ends included. null: no limit. Both apply together with `score` (its word). */
-  scoreMin: number | null; scoreMax: number | null;
-  /** When the employer posted it (not when Pathfinder found it): a run weeks apart can still find old postings. */
-  posted: string;
-};
-export const NO_FILTERS: Filters = {
-  text: "", regions: [], level: "", status: "", outreach: "", fit: "", workplace: "", only: "", closed: false, found: "",
-  repeats: false, company: "", score: "", scoreMin: null, scoreMax: null, opened: false, posted: "",
-};
-
-function matchQuality(score: number | null | undefined) {
-  if (score == null) return "Weak";
-  if (score >= 7) return "Strong";
-  if (score >= 4.5) return "Good";
-  if (score >= 1.5) return "Fair";
-  return "Weak";
-}
-
-function hashFilters(params: URLSearchParams, defaults: Filters): Filters | null {
-  const keys = ["company", "region", "level", "fit", "score", "status", "only", "opened", "found", "posted", "q"];
-  if (!keys.some((key) => params.get(key))) return null;
-  const next = { ...defaults, found: "", closed: true, repeats: true };
-  const company = params.get("company");
-  const region = params.get("region");
-  const level = params.get("level");
-  const fit = params.get("fit");
-  const score = params.get("score");
-  const status = params.get("status");
-  const only = params.get("only");
-  const found = params.get("found");
-  const text = params.get("q");
-  if (company) next.company = company;
-  if (region) next.regions = [region];
-  if (level) next.level = level;
-  if (fit) next.fit = fit;
-  if (score) next.score = score;
-  if (status) next.status = status;
-  if (only) next.only = only;
-  if (found === "any") next.found = "";
-  else if (found && found in FOUND_CHOICES) next.found = found;
-  if (text) next.text = text;
-  const posted = params.get("posted");
-  if (posted && posted in POSTED_CHOICES) next.posted = posted;
-  if (params.get("opened") === "1") next.opened = true;
-  return next;
-}
-const FOUND_CHOICES: Record<string, string> = { recent: "Last 5 days", run: "Latest run", day: "Last 24 hours" };
-/** Posted windows, in hours. */
-const POSTED_HOURS: Record<string, number> = { day: 24, "3d": 72, week: 168, "2w": 336, month: 720 };
-const POSTED_CHOICES: Record<string, string> = {
-  day: "Last 24 hours", "3d": "Last 3 days", week: "Last 7 days", "2w": "Last 14 days", month: "Last 30 days",
-};
-
-/** Whether the employer posted the job within the window. A posting with no date is outside every window. A date with
- *  no time (2026-12-21) counts from the start of that local day, so "Last 24 hours" keeps today's and yesterday's. */
-export function postedWithin(posted: string | null | undefined, window: string, now = Date.now()): boolean {
-  const hours = POSTED_HOURS[window];
-  if (!hours) return true;
-  if (!posted) return false;
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(posted);
-  const at = dateOnly ? new Date(`${posted}T00:00:00`).getTime() : Date.parse(posted);
-  if (Number.isNaN(at)) return false;
-  return now - at <= hours * 3_600_000 + (dateOnly ? 86_400_000 : 0);
-}
-const FIT_CHOICES: Record<string, string> = { APPLY: "Apply", STRETCH: "Stretch", SKIP: "Skip", none: "Not scored" };
-const ONLY: Record<string, (j: Job) => boolean> = {
-  "With a pay range": (j) => Boolean(j.pay),
-  "Where you know someone": (j) => j.connections > 0,
-  "No work permit limits": (j) => (j.work_auth ?? []).every((a) => a.status === "meets"),
-  "Within your years": (j) => !j.years_over,
-  "Relocation help": (j) => j.relocation === true,
-  "Fresh (not reposted)": (j) => !j.reposted && !j.long_open,
-  "Opened, still marked New": (j) => Boolean(j.opened) && j.status === "New",
-};
-
-const typingTarget = (target: EventTarget | null) => {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-};
-
-/** J/K move the row cursor without a prior click. A/S/O and / no-op while an input is focused. */
-function useJobsKeyboard({ label, jobs, selected, onPeek, onEdit, search }: {
-  label: string; jobs: Job[]; selected: string | null; onPeek: (key: string) => void;
-  onEdit: (key: string, changes: JobEdit) => void; search: { current: HTMLInputElement | null };
-}) {
-  const latest = useRef({ label, jobs, selected, onPeek, onEdit });
-  latest.current = { label, jobs, selected, onPeek, onEdit };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (shortcutBlocked(e) || typingTarget(e.target)) return; // B2: typing, IME, modifiers, menus, popovers, dialogs
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      const now = latest.current;
-      const table = document.querySelector(`table[aria-label="${CSS.escape(now.label)}"]`);
-      const rows = table ? [...table.querySelectorAll<HTMLElement>("tbody tr[tabindex]")] : [];
-      const active = target?.closest<HTMLElement>("tr[tabindex]") ?? null;
-      const activeIndex = active ? rows.indexOf(active) : -1;
-      if (e.key === "/") {
-        e.preventDefault();
-        search.current?.focus();
-        return;
-      }
-      if (e.key === "p" || e.key === "P") {
-        const key = justInterested();
-        if (!key) return;
-        e.preventDefault();
-        go("applications", { view: "list", group: "interested", job: key });
-        return;
-      }
-      if (e.key === "j" || e.key === "J" || e.key === "k" || e.key === "K") {
-        if (!rows.length) return;
-        e.preventDefault();
-        const down = e.key === "j" || e.key === "J";
-        const from = activeIndex >= 0 ? activeIndex : rows.findIndex((row) => row.getAttribute("data-key") === now.selected);
-        const next = from < 0 ? (down ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, from + (down ? 1 : -1)));
-        rows[next]?.focus();
-        return;
-      }
-      const currentKey = active?.getAttribute("data-key") || now.selected;
-      const job = now.jobs.find((item) => item.key === currentKey);
-      if (!job) return;
-      if (e.key === "Enter" || e.key === " ") {
-        if (!active || (target !== active && target?.closest("a, button, input, select, textarea, label"))) return;
-        e.preventDefault();
-        now.onPeek(job.key);
-        return;
-      }
-      // 08 §7 keys. I, A and S decide; pressing the same key again, or U, moves it back to review.
-      const undecided = job.status === "New" || job.status === "Old";
-      if (e.key === "i" || e.key === "I") {
-        if (!undecided && job.status !== "Interested") return;
-        e.preventDefault();
-        now.onEdit(job.key, { status: job.status === "Interested" ? "New" : "Interested" });
-        return;
-      }
-      if (e.key === "a" || e.key === "A") {
-        if (!undecided && job.status !== "Interested" && job.status !== "Applied" && job.status !== "Skipped") return;
-        e.preventDefault();
-        now.onEdit(job.key, { status: job.status === "Applied" ? "New" : "Applied" });
-        return;
-      }
-      if (e.key === "s" || e.key === "S") {
-        if (!undecided && job.status !== "Interested" && job.status !== "Skipped") return;
-        e.preventDefault();
-        now.onEdit(job.key, { status: job.status === "Skipped" ? "New" : "Skipped" });
-        return;
-      }
-      if (e.key === "u" || e.key === "U") {
-        if (job.status !== "Interested" && job.status !== "Skipped" && job.status !== "Applied") return;
-        e.preventDefault();
-        now.onEdit(job.key, { status: "New" });
-        return;
-      }
-      if (e.key === "o" || e.key === "O") {
-        e.preventDefault();
-        logOpen(job.key, "keyboard");
-        openWebUrl(job.url);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [search]);
-}
 
 function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<Filters>) => void): FilterChip[] {
   const chips: FilterChip[] = [];
@@ -322,13 +159,15 @@ export function Matches({ applied, view = "review", since }: {
       if (filters.fit && (j.fit?.verdict ?? "none") !== filters.fit) return hide("filters");
       if (filters.workplace && j.workplace !== filters.workplace) return hide("filters");
       if (filters.only && ONLY[filters.only] && !ONLY[filters.only](j)) return hide("filters");
-      return !words.length || words.every((w) => searchText(j, ctx.withStage).includes(w)) || hide("filters");
+      return matchesSearch(j, ctx.withStage, words) || hide("filters");
     });
     return { shown, hidden };
   }, [cohort, filters, picked, lastRun, interestedView, skippedView, applied]);
 
+  const tableRows = useMemo(() => order === "next" ? byNextDate(shown, next) : shown, [shown, order, next]);
   const applicationTotal = useMemo(
-    () => cohort.filter((j) => isApplication(j.status || "New", j.applied, j.application_recorded)).length, [cohort]);
+    () => applied ? cohort.filter((j) => isApplication(j.status || "New", j.applied, j.application_recorded)).length : 0,
+    [applied, cohort]);
 
   // A posting you just opened shows as opened without waiting for the next refresh.
   const client = useQueryClient();
@@ -448,10 +287,11 @@ export function Matches({ applied, view = "review", since }: {
     [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
   );
   const pickedJobs = useMemo(() => {
+    if (!picks.length) return [];
     const selectedKeys = new Set(picks);
     return shown.filter((j) => selectedKeys.has(j.key));
   }, [shown, picks]);
-  const job = jobs.data?.find((j) => j.key === selected) ?? null;
+  const job = selected == null ? null : jobs.data?.find((j) => j.key === selected) ?? null;
   // UX-JOBS-001: columns leave the table in code, not by CSS, so a group row's colSpan never counts hidden columns.
   const geometry = useJobsGeometry(Boolean(job));
   const shownColumns = useMemo(() => {
@@ -466,7 +306,7 @@ export function Matches({ applied, view = "review", since }: {
       : column);
   }, [columns, geometry.layout, geometry.contentWidth, visibleCols, meta.data, editStatus]);
   const foldFilters = Boolean(job) || narrowWindow || geometry.layout === "compact";
-  const about = jobs.data?.find((j) => j.key === writing) ?? null;
+  const about = writing == null ? null : jobs.data?.find((j) => j.key === writing) ?? null;
   const chips = filterChips(filters, defaults, set);
   const prune = useQuery({ queryKey: ["prune"], queryFn: () => api<{ count: number }>("jobs/prune") });
   async function undoPrune() {
@@ -593,29 +433,29 @@ export function Matches({ applied, view = "review", since }: {
           </Empty>
         )
       ) : (
-        <Table key={order} label={label} data={order === "next" ? byNextDate(shown, next) : shown} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
+        <Table key={order} label={label} data={tableRows} columns={shownColumns} rowKey={(j) => j.key} selected={selected}
           flexColumn="title"
           controls={job ? "job-details" : undefined} onOpen={(j) => setSelected(j.key)} initialSort={order === "next" ? [] : [{ id: order === "fit" && !withFit ? "match" : order, desc: true }]} paged keys="page"
           rowClass={(j) => `${j.open ? "" : "is-closed"} ${decidedHere.has(j.key) && j.status !== "New" && j.status !== "Old" ? "is-decided" : ""}`}
-          groupOf={order === "next" ? (j) => {
-            // A3: Follow-up due, then coming up, then no date; the header says how many and the row order says which first.
-            const d = next.get(j.key);
-            const id = d?.group ?? "none";
-            const count = shown.filter((row) => (next.get(row.key)?.group ?? "none") === id).length;
-            const label = id === "due" ? "Follow-up due" : id === "soon" ? "Coming up" : "No date yet";
-            return { id, label, jewel: id === "due", detail: `${n(count)} ${count === 1 ? "application" : "applications"}` };
-          } : order === "found" && since && !applied && !interestedView && !skippedView ? (j) => {
-            // R4: New since your last check, then Earlier, still to review.
-            const fresh = Boolean(j.found && Date.parse(j.found) > Date.parse(since));
-            const id = fresh ? "since" : "earlier";
-            const count = shown.filter((row) => Boolean(row.found && Date.parse(row.found) > Date.parse(since)) === fresh).length;
+          groupRows={order === "next" ? (rows) => countedGroups(rows,
+            (job) => next.get(job.key)?.group ?? "none",
+            (id, count) => ({
+              id, label: id === "due" ? "Follow-up due" : id === "soon" ? "Coming up" : "No date yet",
+              jewel: id === "due", detail: `${n(count)} ${count === 1 ? "application" : "applications"}`,
+            })) : order === "found" && since && !applied && !interestedView && !skippedView ? (rows) => {
+            const cutoff = Date.parse(since);
             const at = new Date(since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-            return { id, label: fresh ? `New since ${at}` : "Earlier, still to review", jewel: fresh, detail: n(count) };
-          } : order === "found" ? (j) => {
-            const id = foundGroup(j.found, lastRun);
-            const group = FOUND_GROUPS.find((item) => item.id === id)!;
-            const count = shown.filter((row) => foundGroup(row.found, lastRun) === id).length;
-            return { id, label: group.label, jewel: id === "run", detail: `${n(count)} ${count === 1 ? "job" : "jobs"}` };
+            return countedGroups(rows,
+              (job) => job.found && Date.parse(job.found) > cutoff ? "since" : "earlier",
+              (id, count) => ({
+                id, label: id === "since" ? `New since ${at}` : "Earlier, still to review", jewel: id === "since", detail: n(count),
+              }));
+          } : order === "found" ? (rows) => {
+            const classify = foundGroups(lastRun);
+            return countedGroups(rows, (job) => classify(job.found), (id, count) => ({
+              id, label: FOUND_GROUPS.find((item) => item.id === id)!.label,
+              jewel: id === "run", detail: `${n(count)} ${count === 1 ? "job" : "jobs"}`,
+            }));
           } : undefined} />
       )}
       </div>
