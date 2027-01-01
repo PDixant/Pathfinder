@@ -44,6 +44,37 @@ export function trapTab(root: HTMLElement) {
   };
 }
 
+/** An answer that arrives late can redraw the control that has focus: Find recruiter, for one, is another element once
+ *  the page knows that no Hunter key is set up. The browser then drops focus to the page. Give it to the same control in its
+ *  new form (same words), or to `root` when there is none, never to a neighbour that does something else. */
+export function keepFocusInside(root: HTMLElement): () => void {
+  let held: HTMLElement | null = null;
+  const words = (el: HTMLElement) => (el.textContent ?? "").trim();
+  const onIn = (e: FocusEvent) => { held = e.target as HTMLElement; };
+  // Leaving on purpose (a click beside the controls) is not a loss. A removed control is no longer connected by then.
+  const onOut = (e: FocusEvent) => {
+    const left = e.target as HTMLElement;
+    window.setTimeout(() => { if (held === left && left.isConnected && document.activeElement !== left) held = null; });
+  };
+  const watch = new MutationObserver(() => {
+    if (!held || held.isConnected) return;
+    const lost = held;
+    held = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const same = words(lost) ? focusables(root).find((el) => el.tagName === lost.tagName && words(el) === words(lost)) : null;
+    (same ?? root).focus({ preventScroll: true });
+  });
+  if (document.activeElement instanceof HTMLElement && root.contains(document.activeElement)) held = document.activeElement;
+  root.addEventListener("focusin", onIn);
+  root.addEventListener("focusout", onOut);
+  watch.observe(root, { childList: true, subtree: true });
+  return () => {
+    watch.disconnect();
+    root.removeEventListener("focusin", onIn);
+    root.removeEventListener("focusout", onOut);
+  };
+}
+
 /** B2: one guard for single-key shortcuts. A shortcut does nothing when the person is typing (text fields, selects,
  *  contenteditable, IME composition), holds a modifier, repeats a key, another handler already took the key, or an
  *  overlay is open (a modal dialog, a menu, a listbox, a popover). Escape is not routed through here: each layer
