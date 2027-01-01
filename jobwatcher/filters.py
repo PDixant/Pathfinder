@@ -439,9 +439,15 @@ def why_not(code, detail, rules, max_age):
     return ""
 
 
+def _shown_boards(state):
+    """One immutable index per pass. None disables catch-up, an empty index enables it for every board."""
+    return frozenset(state.get("catchup_shown") or ()) if state.get("catchup_ready") else None
+
+
 def catchup_pending(state, board):
     """True until this board's first successful pull has been shown to the user."""
-    return bool(state.get("catchup_ready")) and board not in set(state.get("catchup_shown") or ())
+    shown = _shown_boards(state)
+    return shown is not None and board not in shown
 
 
 def prepare_catchup(state, store, now):
@@ -468,11 +474,12 @@ def mark_catchup_shown(state, boards):
 def find_new_matches(store, state, rules, now, max_age, window_start, boards=None):
     """The local filter: checks every saved open posting (or just these boards') against your rules. No requests."""
     matches = []
+    shown = _shown_boards(state)
     for r in store.open_postings(boards):
         if r["key"] in state["jobs"]:
             continue
         match = check_posting(r, store.text_of, rules, now, max_age, window_start,
-                              catchup_pending(state, r["board"]))[2]
+                              shown is not None and r["board"] not in shown)[2]
         if match:
             matches.append(match)
     return matches

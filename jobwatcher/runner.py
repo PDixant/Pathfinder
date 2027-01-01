@@ -88,7 +88,7 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
     catchup = catchup_shown is not None and f"{provider}:{res['slug']}" not in catchup_shown
     if catchup:
         detail_cap = max(detail_cap, 100)
-    tracked = set(tracked)
+    tracked = frozenset(tracked)
     retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
     missing, learn_dates, refresh, investigate = [], [], [], []
     for job in res["jobs"]:
@@ -373,7 +373,10 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
     unverified = {board: [(k, u) for k, u in items if not (parse_date(rechecks.get(k))
                                                           and now - parse_date(rechecks[k]) < RECHECK_EVERY)]
                   for board, items in store.unverified_postings((now - RECHECK_AFTER).isoformat(), RECHECK_PER_BOARD * 3).items()}
-    tracked = set(state.get("jobs") or ())
+    # Workers share the keys present at scan start. New matches may arrive in on_saved,
+    # but catch-up state advances only once, after the last batch has been saved.
+    tracked = frozenset(state.get("jobs") or ())
+    shown = _shown_boards(state)
     detail_cap = int(cfg.get("max_detail_requests_per_board", 25))
     delay = cfg.get("request_delay_seconds", 0)
 
@@ -384,7 +387,6 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
             return {"row": row, "deferred": "the run was cancelled"}
         reading[row["company"]] = time.monotonic()
         try:
-            shown = set(state.get("catchup_shown") or ()) if state.get("catchup_ready") else None
             prev = previous(state, row)
             row["_pipeline_offset"] = prev.get("detail_offset", 0)
             consent = row.get("allow_public") == "yes" and row.get("careers_url")
@@ -503,7 +505,7 @@ def fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify
         pending = res.get("pending_details", 0)
         record.update(detail_offset=res.get("next_detail", 0))
         stats["pending_details"] += pending
-        if catchup_pending(state, board):
+        if shown is not None and board not in shown:
             # Older jobs still waiting for a description must keep their first-look exemption.
             reads = state.setdefault("catchup_reads", {})
             reads[board] = reads.get(board, 0) + 1

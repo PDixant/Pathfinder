@@ -65,5 +65,7 @@ def test_workers_see_pre_scan_tracked_jobs_and_shown_boards(tmp_path, monkeypatc
         store.close()
     assert len(seen) == len(rows)
     assert "added" in state["jobs"]
+    assert all(tracked is seen[0][0] and shown is seen[0][1] for tracked, shown in seen)
+    assert all(isinstance(index, frozenset) for index in seen[0])
     assert all(tracked == {"previous"} and shown == {"greenhouse:c0"} for tracked, shown in seen)
     assert set(state["catchup_shown"]) == {f"greenhouse:c{i}" for i in range(len(rows))}
