@@ -27,3 +27,22 @@ def test_replacements_are_sequential_but_vocabulary_belongs_to_original_upload()
     assert ai.apply_convert_replacements("Alpha Beta", edits) == (
         "Alpha Beta Beta", ["Alpha", "Beta Beta"], ["Alpha"])
     assert ai.apply_convert_replacements("Alpha", edits) == ("Alpha", [], ["Alpha", "Beta Beta", "Alpha"])
+
+
+def test_clean_json_skips_repair_and_edits_share_one_vocabulary(monkeypatch):
+    def unexpected(*args):
+        pytest.fail("valid tool arguments should not need LaTeX repair")
+
+    monkeypatch.setattr(ai_response, "_repair_latex_json", unexpected)
+    assert ai._parse_tool_arguments('{"score": 0}') == {"score": 0}
+    calls = []
+    original = ai._known_words
+
+    def vocabulary(tex):
+        calls.append(tex)
+        return original(tex)
+
+    monkeypatch.setattr(ai, "_known_words", vocabulary)
+    edits = [{"find": "A", "replace": "B"}, {"find": "C", "replace": "A"}]
+    assert ai.apply_convert_replacements("A B C", edits) == ("B B A", ["A", "C"], [])
+    assert calls == ["A B C"]

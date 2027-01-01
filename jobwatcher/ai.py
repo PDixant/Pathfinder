@@ -1136,9 +1136,8 @@ def _known_words(base_tex):
     return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9+.#]*", base_tex or "")}
 
 
-def _keep_known_words(base_tex, replace):
+def _keep_known_words(known, replace):
     """Drop words the upload does not already contain, so Convert cannot invent a skill or title."""
-    known = _known_words(base_tex)
     cleaned = re.sub(r"[A-Za-z][A-Za-z0-9+.#]*",
                      lambda m: m.group(0) if m.group(0).lower() in known else "",
                      replace or "")
@@ -1393,12 +1392,16 @@ def apply_convert_replacements(base_tex, replacements):
     """Apply exact keyword replacements to the upload. Skip unsafe or ambiguous edits."""
     tex = base_tex or ""
     applied, skipped = [], []
+    known = None
     for item in replacements or []:
         if not isinstance(item, dict):
             continue
         find = str(item.get("find") or item.get("from") or "")
         raw_repl = str(item.get("replace") or item.get("to") or "")
-        repl = _keep_known_words(base_tex, raw_repl)
+        if known is None:
+            # Earlier edits must never expand the vocabulary allowed for later ones.
+            known = _known_words(base_tex)
+        repl = _keep_known_words(known, raw_repl)
         if not find or not repl or find == repl or repl != raw_repl.strip():
             if find and raw_repl and repl != raw_repl.strip():
                 skipped.append(find[:80])

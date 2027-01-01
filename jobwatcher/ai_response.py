@@ -121,13 +121,20 @@ def complete_resume_tex(out, *, raw="", content=""):
     if "\\begin{document}" in tex:
         return tex
     for blob in (raw, content, json.dumps(args) if args else ""):
-        got = repair_resume_tex(_extract_latex(blob) or "")
+        extracted = _extract_latex(blob)
+        got = repair_resume_tex(extracted)
         if "\\begin{document}" in got:
             return got
-        got = _extract_latex(blob)
-        if "\\begin{document}" in got:
-            return got
+        if "\\begin{document}" in extracted:
+            return extracted
     return tex
+
+
+def _json_candidates(text):
+    """Only scan and copy a whole reply for LaTeX repair if the original did not work."""
+    yield text
+    if "\\" in text:
+        yield _repair_latex_json(text)
 
 
 def _parse_tool_arguments(raw):
@@ -141,7 +148,7 @@ def _parse_tool_arguments(raw):
     text = _strip_model_fences(raw)
     if not text:
         return {}
-    for candidate in (text, _repair_latex_json(text)):
+    for candidate in _json_candidates(text):
         try:
             val = json.loads(candidate)
         except ValueError:
@@ -210,7 +217,7 @@ def _args_from_tool_blob(blob, tool):
     """Parse one recovered tool payload into the expected tool's arguments."""
     text = _strip_model_fences(blob)
     parsed_blob = None
-    for candidate in (text, _repair_latex_json(text)):
+    for candidate in _json_candidates(text):
         try:
             parsed_blob = json.loads(candidate)
             break
