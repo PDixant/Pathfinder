@@ -13,9 +13,14 @@ def query_words(query, count_or=False):
     """Words as Google counts them: OR is free, an operator joined to its first word (intitle:"Front End",
     site:jobs.lever.co) counts with that word, and a hyphen splits a word in two."""
     words = re.sub(r'["()]', " ", query.replace(':"', ":")).split()
-    if not count_or:
-        words = [w for w in words if w not in ("OR", "|")]
-    return sum(1 if w.lstrip("-").startswith("site:") else len(re.findall(r"(?<=\w)-(?=\w)", w)) + 1 for w in words)
+    count = 0
+    for word in words:
+        if not count_or and word in ("OR", "|"):
+            continue
+        count += 1
+        if "-" in word and not word.lstrip("-").startswith("site:"):
+            count += len(re.findall(r"(?<=\w)-(?=\w)", word))
+    return count
 
 
 def query_fits(query, provider="serper"):
@@ -35,14 +40,23 @@ def distinct_terms(terms):
     """Terms with the ones a search would already cover taken out, keeping your order: exact repeats
     ("Front-End" after "Front End"), and longer ones containing a shorter one ("Senior Frontend
     Engineer" when "Frontend" is there, since a title with "Frontend" in it matches either way)."""
-    kept = []
-    for t in terms:
-        w = _words(t)
-        if w and w not in [_words(k) for k in kept]:
-            kept.append(str(t).strip())
-    def covered(w, by):
-        return len(by) < len(w) and any(w[i:i + len(by)] == by for i in range(len(w) - len(by) + 1))
-    return [t for t in kept if not any(covered(_words(t), _words(o)) for o in kept if o is not t)]
+    # First spelling wins. A later shorter term can still cover an earlier title.
+    unique = {}
+    for term in terms:
+        words = _words(term)
+        if words:
+            unique.setdefault(words, str(term).strip())
+    lengths = sorted({len(words) for words in unique})
+
+    def covered(words):
+        for size in lengths:
+            if size >= len(words):
+                break
+            if any(words[i:i + size] in unique for i in range(len(words) - size + 1)):
+                return True
+        return False
+
+    return [term for words, term in unique.items() if not covered(words)]
 
 
 def _title_groups(hosts, titles, places, skip_words, extra="", provider="serper"):
