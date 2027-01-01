@@ -33,7 +33,7 @@ from .filters import Rules
 from .found import found_on_google
 from .eligibility import annotate
 from .ranking import Ranker, same_job_groups
-from .counts import FAILED_RESULTS, issue_count, match_counts, needs_you_count, new_since, your_matches_count
+from .counts import FAILED_RESULTS, issue_count, needs_you_count, summary_counts
 from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
 from .sources import summarize
 from .spreadsheet import csv_text
@@ -44,7 +44,7 @@ from .alerts_api import alerts_router
 from . import __version__
 from . import keys as keystore
 from . import server as _srv
-from .server import RUN_MODES, jobs_response, postings_db, _skill_idf, _job_texts, lock_held_elsewhere, follow_ups, waiting_follow_ups, posting_report, pipeline_stats, search_days, BOARD_CHOICES, EDITABLE_COMPANY, _inside, _migrate_nominations, _posting_text
+from .server import RUN_MODES, jobs_response, postings_db, _skill_idf, lock_held_elsewhere, follow_ups, waiting_follow_ups, posting_report, pipeline_stats, search_days, BOARD_CHOICES, EDITABLE_COMPANY, _inside, _migrate_nominations, _posting_text
 
 
 def register(app, ctx):
@@ -239,14 +239,9 @@ def register(app, ctx):
         provider = s.get("provider", "serper")
         key_names = {"serper": "SERPER_API_KEY", "brave": "BRAVE_API_KEY", "serpapi": "SERPAPI_API_KEY"}
         run_times = clocks(cfg, state)
-        texts = _job_texts(cfg, jobs)
-        counts = match_counts(jobs, texts=texts)
-        # Same first copy as GET /api/jobs, so the badge matches the default Your matches table.
+        # Reposts use provider identity and verified links. Descriptions are not evidence of a copy.
         ranks = ranked(cfg, jobs)[3]
-        counts["your_matches"] = your_matches_count(jobs, ranks, texts, now)
-        seen = state.get("jobs_last_seen")
-        counts["last_seen"] = seen
-        counts["new_since_seen"] = new_since(jobs, seen, ranks, texts)
+        counts = summary_counts(jobs, ranks, state.get("jobs_last_seen"), now)
         counts["needs_you"] = needs_you_count(follow_ups(cfg, jobs), jobs)
         companies_issues = issue_count(rows, state.get("companies", {}), is_enabled)
         return {
@@ -285,8 +280,7 @@ def register(app, ctx):
             if db is not None:
                 db.close()
         return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
-                               files.state().get("companies") or {}, files.company_rows(cfg), days=days,
-                               texts=_job_texts(cfg, tracked))
+                               files.state().get("companies") or {}, files.company_rows(cfg), days=days)
 
     @app.get("/api/jobs/today")
     def jobs_today():
@@ -313,7 +307,7 @@ def register(app, ctx):
         years_rules = Rules(cfg)
         found, history, opened, ranks = ranked(cfg, tracked)
         known = referrals.counts(cfg, {j.get("company", "") for j in tracked.values()})
-        same = same_job_groups(tracked.values(), ranks, _job_texts(cfg, tracked))
+        same = same_job_groups(tracked.values(), ranks)
         asked, mine, posted = outreach_app.looked_up(cfg), outreach_app.my_contacts(cfg), {}
         for j in tracked.values():
             by_company = posted.setdefault(j.get("company", ""), {})
