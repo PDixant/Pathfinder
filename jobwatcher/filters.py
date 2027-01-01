@@ -58,13 +58,14 @@ def expand_title(title):
     plain = plain_title(raw)
     extra = []
     for rx, canon in TITLE_ALIASES:
-        if rx.search(raw) or rx.search(plain):
+        if rx.search(raw) or (plain != raw and rx.search(plain)):
             extra.append(canon)
     low = plain.lower()
+    joined = low.replace(" ", "")
     for spaced, compact in _COMPOUNDS:
         if spaced in low:
             extra.append(compact)
-        if compact.lower() in low.replace(" ", ""):
+        if compact.lower() in joined:
             extra.append(spaced)
     return " ".join([plain, *extra]).strip()
 
@@ -98,8 +99,8 @@ def disambiguate_ca(places):
     """CA is Canada next to a Canadian city, and is not California on a bare Remote, CA."""
     out = []
     for place in places:
-        canada, us = bool(_CANADA.search(place)), bool(_US.search(place))
         if re.search(r"(?<![A-Za-z])CA(?![A-Za-z])", place):
+            canada, us = bool(_CANADA.search(place)), bool(_US.search(place))
             if canada and not us:
                 place = re.sub(r"(?<![A-Za-z])CA(?![A-Za-z])", "Canada", place)
             elif not us:
@@ -274,7 +275,9 @@ def generic_bar_ok(rules, title, text):
 
 
 def _work_reject(rules, title, locations, text):
-    found = work_auth(text)
+    # Description evidence for ranking is computed separately. Read it here only for active exclusions.
+    check_auth = rules.reject_clearance or rules.citizenship_jobs == "skip" or rules.reject_no_sponsorship
+    found = work_auth(text) if check_auth else []
     flags = {f["id"] for f in found}
     if rules.reject_clearance and "clearance" in flags:
         return "clearance", "Security clearance is required"
@@ -341,8 +344,9 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
         misses.append(("undated", None))
     locations = json.loads(r["locations"] or "[]")
     facts = posting_facts_of(r)
-    kept = [l for l in split_locations(locations) if not any_match(rules.loc_out, l)]
-    if split_locations(locations) and not kept and not facts.get("remote_regions"):
+    places = split_locations(locations)
+    kept = [l for l in places if not any_match(rules.loc_out, l)]
+    if places and not kept and not facts.get("remote_regions"):
         return result("region", locations, hard=True)
     text = text_of(r["key"]) if r["has_text"] else None
     mode = facts.get("workplace")
@@ -439,9 +443,15 @@ def why_not(code, detail, rules, max_age):
     return ""
 
 
+def _shown_boards(state):
+    """One immutable index per pass. None disables catch-up, an empty index enables it for every board."""
+    return frozenset(state.get("catchup_shown") or ()) if state.get("catchup_ready") else None
+
+
 def catchup_pending(state, board):
     """True until this board's first successful pull has been shown to the user."""
-    return bool(state.get("catchup_ready")) and board not in set(state.get("catchup_shown") or ())
+    shown = _shown_boards(state)
+    return shown is not None and board not in shown
 
 
 def prepare_catchup(state, store, now):
@@ -468,11 +478,12 @@ def mark_catchup_shown(state, boards):
 def find_new_matches(store, state, rules, now, max_age, window_start, boards=None):
     """The local filter: checks every saved open posting (or just these boards') against your rules. No requests."""
     matches = []
+    shown = _shown_boards(state)
     for r in store.open_postings(boards):
         if r["key"] in state["jobs"]:
             continue
         match = check_posting(r, store.text_of, rules, now, max_age, window_start,
-                              catchup_pending(state, r["board"]))[2]
+                              shown is not None and r["board"] not in shown)[2]
         if match:
             matches.append(match)
     return matches
