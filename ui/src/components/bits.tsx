@@ -2,7 +2,7 @@ import { logOpen } from "../api";
 import { safeWebUrl } from "../weblinks";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { scrollToElement } from "../motion";
-import { inertOutside, trapTab } from "./focus";
+import { inertOutside, keepFocusInside, trapTab } from "./focus";
 
 // ------------------------------------------------------------------ icons
 // Kanso icons: 24 px grid, 1.5 px stroke, butt caps, mitred joins. They support labels, never replace them
@@ -319,6 +319,8 @@ export function QuickView({ open, onClose, title, sub, foot, actions, size = "st
       }
     };
   }, [modal]);
+  // Sheet or docked: a redraw that replaces the focused control doesn't drop focus out of the panel.
+  useLayoutEffect(() => (open && panel.current ? keepFocusInside(panel.current) : undefined), [open]);
   // Docked beside the list, the panel is part of the page and the effect above doesn't run. Closing it with focus inside
   // would leave focus nowhere, so it goes to the row whose details these were.
   function leave() {

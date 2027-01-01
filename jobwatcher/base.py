@@ -602,9 +602,14 @@ def replace_file(tmp, path, wait=3.0):
 
 
 def save_json(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
-    replace_file(tmp, path, wait=15.0)  # losing the state file would lose a whole run
+    # Every writer has a copy of its own. With one name for all, two saving at once (the app and a scan from the command
+    # line, which no lock here can hold apart) could leave a mix of both, and the next start would begin with an empty state.
+    tmp = path.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        replace_file(tmp, path, wait=15.0)  # losing the state file would lose a whole run
+    finally:
+        tmp.unlink(missing_ok=True)  # only still there when saving failed
 
 
 def to_local_naive(iso):

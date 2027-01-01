@@ -489,9 +489,17 @@ def _apply_packaged(reviewed, how, step, before_install):
         raise UpdateProblem(str(exc)) from None
     except OSError as exc:
         raise UpdateProblem(f"Pathfinder couldn't prepare the update ({exc.__class__.__name__}). Nothing changed.") from exc
-    cache_path().unlink(missing_ok=True)
+    _forget_check()
     return {"from": reviewed["current"], "to": found["version"], "files": 1, "packages": False, "installer": True,
             "finish": lambda: packaged.finish(plan)}
+
+
+def _forget_check():
+    """The update is ready or done by now, so this never fails it. Windows refuses while the window reads the file."""
+    try:
+        cache_path().unlink(missing_ok=True)
+    except OSError:
+        log.warning("Couldn't clear the old update check; applied revision will still be checked before applying again.")
 
 
 def _source_lock():
@@ -535,10 +543,7 @@ def _apply(reviewed, save_changes, step, before_install):
         result = _apply_git(reviewed, save_changes, step, before_install)
     else:
         result = _apply_download(reviewed, step, before_install)
-    try:
-        cache_path().unlink(missing_ok=True)
-    except OSError:
-        log.warning("Couldn't clear the old update check; applied revision will still be checked before applying again.")
+    _forget_check()
     _mark_pending(result)
     log.info("Updated Pathfinder from %s to %s.", result.get("from") or "an older version", result["to"])
     return result

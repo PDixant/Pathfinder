@@ -6,7 +6,7 @@ import { TimeSeriesChart } from "../components/charts/TimeSeriesChart";
 import { useLatestRun } from "../live";
 import { useSummary } from "../queries";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
-import { FOUND_WINDOWS, SHARED_DEFAULTS, isApplication, listOnlyActive, passesShared, searchWords, sharedActive, useSharedFilters } from "./applications/filters";
+import { FOUND_WINDOWS, SHARED_DEFAULTS, isApplication, listOnlyActive, passesShared, sharedActive, useSharedFilters } from "./applications/filters";
 import { FitBadge } from "../components/Fit";
 import { MessageDialog } from "../components/Recruiter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -16,14 +16,8 @@ import { useEditJob, useJobs, useMeta } from "../queries";
 import { go, useRoute } from "../router";
 import { ApplicationsTabs, applicationsParams, type ApplicationsView } from "../components/PlaceTabs";
 import { AppliedJobs, JobDetails } from "./Jobs";
+import { matchingFollowUps, searchWords } from "./applications/search";
 import { Matches } from "./jobs/Matches";
-
-function matchesQuery(job: { title: string; company: string; region?: string; level?: string; status?: string }, text: string) {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = `${job.title} ${job.company} ${job.region ?? ""} ${job.level ?? ""} ${job.status ?? ""}`.toLowerCase();
-  return words.every((w) => hay.includes(w));
-}
 
 /** Stages on the board. New stays in Jobs, so it is not a lane. */
 const FALLBACK_LANES = ["Applied", "Interviewing", "Offer", "Rejected", "Skipped"];
@@ -86,23 +80,28 @@ export function Pipeline() {
   );
 
   const p = stats.data;
-  const due = useMemo(() => new Map((p?.follow_ups ?? []).map((f) => [f.key, f])), [p]);
+  // List and Interested use Matches. Only the visible board needs lane counts, filtering and sorting.
+  const boardJobs = view === "board" ? jobs.data : undefined;
+  const dueRows = view === "board" ? p?.follow_ups : undefined;
+  const due = useMemo(() => new Map((dueRows ?? []).map((f) => [f.key, f])), [dueRows]);
+  const followUps = useMemo(() => view === "followups" && p ? matchingFollowUps(p.follow_ups, text) : [],
+    [view, p, text]);
   // Every card the board holds before any filter, per lane: the "of M" in the counts.
   const totals = useMemo(() => {
     const out: Record<string, number> = {};
-    for (const j of jobs.data ?? []) {
+    for (const j of boardJobs ?? []) {
       const s = j.status || "New";
       if (s === "New" && !j.open) continue;
       out[s] = (out[s] ?? 0) + 1;
     }
     return out;
-  }, [jobs.data]);
+  }, [boardJobs]);
   const columns = useMemo(() => {
     const out: Record<string, Job[]> = Object.fromEntries(lanes.map((s) => [s, []]));
     out.New = [];
     const words = searchWords(shared.filters.text);
     const ctx = { keep: picked, lastRun, recentApplies: true, withStage: true };
-    for (const j of jobs.data ?? []) {
+    for (const j of boardJobs ?? []) {
       // the same rule as the List, applied before a card goes to its lane
       if (!passesShared(j, shared.filters, ctx, words)) continue;
       const s = j.status || "New";
@@ -115,7 +114,7 @@ export function Pipeline() {
         || (b.applied ?? b.found ?? "").localeCompare(a.applied ?? a.found ?? "") || a.key.localeCompare(b.key));
     }
     return out;
-  }, [jobs.data, lanes, shared.filters, due, picked, lastRun]);
+  }, [boardJobs, lanes, shared.filters, due, picked, lastRun]);
   // A filter change starts every lane at its first batch again, so a lane never shows a stale "Show more" split.
   useEffect(() => setShownIn({}), [shared.filters]);
 
@@ -147,8 +146,8 @@ export function Pipeline() {
   // so the board said 40 where the folded number is 14.
   const fresh = (columns.New ?? []).filter((j) => !j.same_as).length;
   const moveChoices = ["New", ...lanes];
-  const job = jobs.data?.find((j) => j.key === picked) ?? null;
-  const about = jobs.data?.find((j) => j.key === writing) ?? null;
+  const job = picked == null ? null : boardJobs?.find((j) => j.key === picked) ?? null;
+  const about = writing == null ? null : jobs.data?.find((j) => j.key === writing) ?? null;
   return (
     <div className="applications">
       <header className="page-head with-tabs">
@@ -179,7 +178,7 @@ export function Pipeline() {
           </>}
           {view === "followups" && p && text.trim() && (
             <span className="toolbar-end">
-              <span className="num">Showing {n(p.follow_ups.filter((f) => matchesQuery(f, text)).length)} of {n(p.follow_ups.length)} follow-ups</span>
+              <span className="num">Showing {n(followUps.length)} of {n(p.follow_ups.length)} follow-ups</span>
             </span>
           )}
         </div>
@@ -311,7 +310,7 @@ export function Pipeline() {
           )}
         </div>
         </div>
-      ) : p ? <FollowUps p={p} mode="all" query={text} /> : stats.isPending ? <Skeleton height={160} /> : null}
+      ) : p ? <FollowUps p={p} mode="all" filtered={followUps} query={text} /> : stats.isPending ? <Skeleton height={160} /> : null}
       {about && <MessageDialog key={about.key} job={about} onClose={() => setWriting(null)} />}
     </div>
   );
@@ -400,12 +399,11 @@ function Stat({ label, value, note, quiet }: { label: string; value: string; not
   return <StatTile label={label} value={value} note={note} quiet={quiet} />;
 }
 
-function FollowUps({ p, mode, onShowAll, query = "" }: {
-  p: PipelineData; mode: "preview" | "all"; onShowAll?: () => void; query?: string;
+function FollowUps({ p, mode, onShowAll, filtered = p.follow_ups, query = "" }: {
+  p: PipelineData; mode: "preview" | "all"; onShowAll?: () => void; filtered?: PipelineData["follow_ups"]; query?: string;
 }) {
   const client = useQueryClient();
   const dueCount = p.follow_up_count ?? p.follow_ups.length;
-  const filtered = p.follow_ups.filter((f) => matchesQuery(f, query));
   const shown = mode === "preview" ? filtered.slice(0, FOLLOW_CAP) : filtered;
   const hidden = filtered.length - shown.length;
   const waiting = p.waiting ?? [];

@@ -92,7 +92,12 @@ def _profile_page(app, pages):
     page = pages(app)
     # Authenticate a direct Jobs navigation without Today prefetch warming the rank cache.
     page.add_init_script(
-        f"if (location.origin === {json.dumps(app.origin)}) sessionStorage.setItem('jw.token', {json.dumps(TOKEN)})"
+        # Direct navigation skips the launch hash. Seed both fixture credentials just as
+        # browser_fixture.open does, otherwise the SSE connection gets a 401 on every reload.
+        f"if (location.origin === {json.dumps(app.origin)}) {{"
+        f"sessionStorage.setItem('jw.token', {json.dumps(TOKEN)});"
+        f"sessionStorage.setItem('jw.events', {json.dumps(TOKEN)});"
+        "}"
     )
     return page
 

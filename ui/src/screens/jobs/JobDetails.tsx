@@ -315,7 +315,7 @@ export function FitPanel({ job }: { job: Job }) {
             <p className="fit-score"><span className="t-display-m">{job.fit.score}</span><FitBadge fit={job.fit} score={false} /></p>
           ) : <p className="t-title-s" style={{ marginTop: 8 }}>Not scored yet</p>}
         </div>
-        <button className="button small" onClick={run} disabled={busy || (ai.data ? !ai.data.key_set : false)}>
+        <button className="button small" onClick={run} disabled={busy || ai.isPending || (ai.data ? !ai.data.key_set : false)}>
           {busy ? "Reading the posting" : fit ? "Score again" : "Score my fit"}
         </button>
       </div>
@@ -403,6 +403,7 @@ export function ResumePanel({ job }: { job: Job }) {
       )}
       <div className="file-actions convert-actions">
         <BlockedAction
+          pending={ai.isPending}
           blocked={Boolean(ai.data && !ready)}
           className="button small"
           label={ai.data && !ai.data.resume_tex_found ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}

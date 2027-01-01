@@ -1,31 +1,23 @@
 """Route group extracted from server.py. Paths and JSON stay the same."""
 from __future__ import annotations
 
+import datetime as dt
+import os
+from pathlib import Path
 
 from fastapi import Body, HTTPException
 
-from .base import *  # noqa: F401,F403
-from .config import *  # noqa: F401,F403
-from .companies import *  # noqa: F401,F403
-from .tracker import *  # noqa: F401,F403
-from .tracked import *  # noqa: F401,F403
+from .base import RunLock
 from . import outreach_app
 from . import keys as keystore
-from . import server as _srv
+
 
 def register(app, ctx):
-
     files = ctx.files
-    companies_file = ctx.companies_file
     runs = ctx.runs
-    job_signals = ctx.job_signals
     hub = ctx.hub
-    scheduler = ctx.scheduler
-    imports = ctx.imports
-    reviewed_update = ctx.reviewed_update
     config_or_fail = ctx.config_or_fail
-    started_on = ctx.started_on
-    ranked = ctx.ranked
+
     # ------------------------------------------------------------- outreach
     def problem(fn, *args):
         try:
@@ -194,10 +186,8 @@ def register(app, ctx):
             held.release()
         if not folder:
             raise HTTPException(400, "Nothing to prepare: set Outreach to Email on the jobs you want first.")
-        return {"folder": Path(folder).relative_to(_srv.BASE).as_posix()}
+        return {"folder": Path(folder).relative_to(files.home).as_posix()}
 
     @app.post("/api/outreach/import")
     def outreach_import(body: dict = Body(...)):
         return {"imported": problem(outreach_app.import_packet, config_or_fail(), str(body.get("folder") or ""))}
-
-
