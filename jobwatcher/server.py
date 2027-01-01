@@ -28,6 +28,7 @@ from .config import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from .tracked import STATE_EDIT_LOCK
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
@@ -129,9 +130,6 @@ def jobs_response(request, jobs):
 class Files:
     """Reads the state, companies list and tracker, re-reading a file only when it changes."""
 
-    # All factories in this process edit the same live state path.
-    _state_lock = threading.Lock()
-
     def __init__(self):
         self._cache = {}
         self._lock = threading.Lock()
@@ -170,7 +168,7 @@ class Files:
         return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], self.fresh_config)
 
     def state(self):
-        with self._state_lock:
+        with STATE_EDIT_LOCK:
             # External tools can replace or rewrite a file without changing size or mtime.
             # Compare the actual snapshot and reuse its parsed object on a hit.
             path = STATE_PATH
@@ -188,7 +186,7 @@ class Files:
     @contextmanager
     def edit_state(self):
         """Serialize route edits across app instances in this process. Never mutate the cached reader snapshot."""
-        with self._state_lock:
+        with STATE_EDIT_LOCK:
             path = STATE_PATH
             # A failed read must not turn the next edit into an empty replacement.
             try:

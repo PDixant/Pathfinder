@@ -102,3 +102,19 @@ def test_unreadable_state_cannot_be_replaced_by_a_route_edit(tmp_path, monkeypat
         with files.edit_state() as state:
             state["jobs_last_seen"] = "now"
     assert path.read_bytes() == b'{"partial":'
+
+
+def test_scan_save_preserves_route_changes_made_after_load(tmp_path, monkeypatch):
+    from jobwatcher import tracked
+
+    cfg = {"postings_db": str(tmp_path / "jobs.db")}
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(server, "STATE_PATH", path)
+    monkeypatch.setattr(tracked, "STATE_PATH", path)
+    scan = {"jobs": {}, "jobs_last_seen": "old", "last_run": "finished"}
+    files = server.Files()
+    with files.edit_state() as state:
+        state.update(jobs_last_seen="new", google_checks_opened={"one": "now"})
+    tracked.save_state(cfg, scan, "2026-01-01T00:00:00+00:00")
+    assert files.state() == {"jobs_last_seen": "new", "google_checks_opened": {"one": "now"},
+                             "last_run": "finished"}
