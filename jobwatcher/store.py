@@ -205,31 +205,37 @@ class PostingStore:
             checked = stamp if p.get("detail_attempted") else None
             before = json.loads(old["facts"] or "{}") if old else {}
             facts = _merged_facts(before, p.get("facts") or {}, described=bool(text))
-            changed = bool(text and old and self.db.execute(
-                "SELECT text IS NOT ? FROM postings WHERE key=?", (text, p["key"])).fetchone()[0])
+            saved_facts = json.dumps(facts, default=str) if facts else None
+            relevance = p.get("relevance", 0)
             if old:
                 reopened += not old["open"]
                 if not p.get("locations"):
                     locations = old["locations"]  # keep locations learned from a detail page
+                changed = ((p["title"] or old["title"]) != old["title"] or locations != old["locations"]
+                           or bool(posted) > bool(old["posted"])
+                           or any(before.get(k) != facts.get(k) for k in DECISION_FACTS))
+                # SQLite evaluates every right-hand side against the old row. Compare
+                # the incoming blob here instead of issuing another SELECT per job.
                 self.db.execute(
-                    "UPDATE postings SET board=?, company=?, provider=?, title=COALESCE(NULLIF(?,''),title), locations=?, url=COALESCE(?, url),"
-                    " posted=COALESCE(?, posted), last_seen=?, open=1, closed=NULL,"
-                    " text=COALESCE(?, text), detail_checked=COALESCE(?, detail_checked) WHERE key=?",
-                    (board, company, provider, p["title"], locations, p["url"] or None, posted, stamp, text,
-                     checked, p["key"]))
+                    "UPDATE postings SET board=:board, company=:company, provider=:provider,"
+                    " title=COALESCE(NULLIF(:title,''),title), locations=:locations, url=COALESCE(:url,url),"
+                    " posted=COALESCE(:posted,posted), last_seen=:stamp, open=1, closed=NULL,"
+                    " text=COALESCE(:text,text), detail_checked=COALESCE(:checked,detail_checked),"
+                    " decision_key=CASE WHEN :changed OR (:text IS NOT NULL AND text IS NOT :text)"
+                    " THEN NULL ELSE decision_key END,"
+                    " facts=:facts, availability='open', relevance=:relevance,"
+                    " evicted_at=CASE WHEN :text IS NULL AND text IS NULL THEN evicted_at END WHERE key=:key",
+                    dict(board=board, company=company, provider=provider, title=p["title"], locations=locations,
+                         url=p["url"] or None, posted=posted, stamp=stamp, text=text, checked=checked,
+                         changed=changed, facts=saved_facts, relevance=relevance, key=p["key"]))
             else:
                 new += 1
                 self.db.execute(
                     "INSERT INTO postings (key, board, company, provider, title, locations, url,"
-                    " posted, first_seen, last_seen, open, baseline, text, detail_checked) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
+                    " posted, first_seen, last_seen, open, baseline, text, detail_checked, facts, availability, relevance)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,'open',?)",
                     (p["key"], board, company, provider, p["title"], locations, p["url"], posted,
-                     stamp, stamp, 1 if first_time else 0, text, checked))
-            if old and (changed or (p["title"] or old["title"]) != old["title"] or locations != old["locations"]
-                        or bool(posted) > bool(old["posted"]) or any(before.get(k) != facts.get(k) for k in DECISION_FACTS)):
-                self.db.execute("UPDATE postings SET decision_key=NULL WHERE key=?", (p["key"],))
-            self.db.execute("UPDATE postings SET facts=?, availability='open',relevance=?,"
-                            " evicted_at=CASE WHEN text IS NULL THEN evicted_at END WHERE key=?",
-                            (json.dumps(facts, default=str) if facts else None, p.get("relevance", 0), p["key"]))
+                     stamp, stamp, 1 if first_time else 0, text, checked, saved_facts, relevance))
         if complete:  # a full list proves anything missing from it was taken down
             gone = [r["key"] for r in self.db.execute(
                 "SELECT key, locations FROM postings WHERE board=? AND open=1 AND last_seen<?", (board, stamp))
