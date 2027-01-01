@@ -1,4 +1,5 @@
 """Run from a clean checkout root after npm ci in ui. Never imports Pathfinder."""
+import argparse
 import ast
 import json
 import posixpath
@@ -84,6 +85,10 @@ def reachable(start, links):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--impact", nargs="+", metavar="PATH", help="report reverse reachability including tests")
+    parser.add_argument("--output", type=Path, help="write an alternate snapshot, including for staged integration")
+    args = parser.parse_args()
     files = set(git("ls-files").splitlines())
     py = {p for p in files if p.endswith(".py") and ("/" not in p or p.startswith(("jobwatcher/", "tests/")))}
     ui = {p for p in files if p.startswith("ui/src/") and p.endswith((".ts", ".tsx", ".css"))}
@@ -110,6 +115,18 @@ def main():
         lines = Path(path).read_text("utf8").splitlines()
         edges.add((path, target, kind, next(i for i, line in enumerate(lines, 1) if needle in line)))
 
+    if args.impact:
+        reverse = defaultdict(set)
+        for src, dst, _, _ in edges:
+            reverse[dst].add(src)
+        unknown = set(args.impact) - files - reverse.keys()
+        if unknown:
+            parser.error(f"Unknown paths or IDs: {sorted(unknown)}")
+        print(json.dumps({path: sorted(reachable([path], reverse) - {path})
+                          for path in sorted(args.impact)}, indent=2))
+        if not args.output:
+            return
+
     prod = {p for p in py | ui if not p.startswith("tests/")}
     links = defaultdict(set)
     for src, dst, kind, line in edges:
@@ -131,12 +148,23 @@ def main():
         "fanOut": sorted(((p, len(v)) for p, v in links.items()), key=lambda x: (-x[1], x[0]))[:10],
         "columns": ["source", "target", "kind", "line"],
     }
+    # An integration worktree can include several branches beyond HEAD. Do not label
+    # that snapshot as a clean commit or overwrite the tracked reference with it.
+    changed = git("diff", "--name-only", "--no-renames", "HEAD", "--",
+                  "*.py", "ui/src", "pyproject.toml", "packaging/pathfinder.spec",
+                  ".github/workflows/tests.yml", "ui/vite.config.ts")
+    reference = Path("docs/architecture/dependency-graph.json")
+    target = args.output or reference
+    if changed:
+        if target.resolve() == reference.resolve():
+            parser.error("Commit source changes first or pass --output for a local snapshot.")
+        summary["workingChanges"] = changed.splitlines()
     # One row per edge keeps diffs local. File paths and prefixed identifiers serve as node IDs.
     header = json.dumps(summary, indent=2)[:-2]
     rows = ",\n".join("    " + json.dumps(row) for row in sorted(edges))
     output = header + ',\n  "edges": [\n' + rows + '\n  ]\n}\n'
     json.loads(output)
-    Path("docs/architecture/dependency-graph.json").write_text(output, encoding="utf8", newline="\n")
+    target.write_text(output, encoding="utf8", newline="\n")
 
 
 if __name__ == "__main__":

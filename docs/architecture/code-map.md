@@ -80,3 +80,62 @@ paths, implicit package initialization, most CI and installer operations, CSS se
 and mixed type specifiers. It records no proof of runtime use or non-use. Root reachability
 includes the evaluation command and the subprocess launch of retired.py. Check entry points,
 packaging, old clients, tests and other maintained branches before proposing removal.
+
+## Runtime dependencies across the optimization drafts
+
+The [ledger](refactor-ledger.md) distinguishes the reference snapshot from the
+combined candidate. From the checkout root after installing locked UI dependencies,
+run the following commands. Impact follows reverse static edges, including tests.
+An empty result cannot rule out an indirect caller or a platform-specific hook.
+
+    python docs/architecture/graph.py --impact jobwatcher/store.py
+    python docs/architecture/graph.py --output ../candidate.json --impact "route:get /api/jobs"
+
+The graph reads tracked working files. Stage new paths in an isolated checkout first.
+The second form records changes relative to HEAD in workingChanges. The sourceCommit
+field identifies the committed source ancestor only. Save the branch heads separately.
+Keep local snapshots outside the checkout until the combined revision is authorized.
+
+### Runtime and data flow
+
+The arrows below show data dependencies observed in code. They imply neither a
+foreign key nor permission to run operations concurrently.
+
+~~~mermaid
+flowchart LR
+  Config --> Terms[query_planner] --> Queries
+  Config --> Rules
+  Companies --> Dispatch[runner.fetch_all]
+  Tracked --> Keys[tracked key snapshot] --> Dispatch
+  Catchup[shown boards] --> Dispatch
+  Dispatch --> Postings
+  Postings --> Rules --> Tracked
+  Postings --> IDF[daily skill weights] --> Rank
+  Tracked --> Rank
+  Tracked --> Copies[identity and link groups]
+  Rank --> Copies
+  Copies --> Jobs
+  Copies --> Summary
+  Copies --> Analytics
+  Seen[run state last seen] --> Summary
+  Opens --> Report
+  Tracked --> Report
+  Jobs --> List[visible groups]
+  Jobs --> Board[visible board]
+  Edits[route edits] --> State[run state JSON] --> Seen
+~~~
+
+| Operation and owner | Lifetime, invalidation and failure boundary |
+|---|---|
+| config → query_planner | Normalize each term once per plan. Use earliest spelling and preserve provider budgets. No provider calls in planning. |
+| runner and filters | Freeze tracked membership during dispatch. Rebuild shown-board membership on each pass, including after marking catch-up. Keep disabled distinct from empty. RunControl, cancellation, retry and partial-result rules stay with the runner. |
+| store and tracked | Posting keys associate openings with tracked jobs. Missing jobs can occur. Look up only touched keys. Retain transaction scope and avoid writes for unchanged content. The open/first_seen index supports daily counts. No new index or foreign key. |
+| server and rankings | Stream descriptions for the existing daily skill weights on a miss. Keep explicit detail reads. A copy uses scoped identity or a verified link, company, title and compatible locations. Rank changes the representative, never membership. Recompute on each request. |
+| counts | Unranked review and ranked visible/unread badges may choose different copies. Only repeat grouping if duplicates and ranks exist. A missing or invalid visit timestamp keeps unread unknown. No time-dependent badge cache. |
+| Files and route writers | Read the current path under the app-local lock, save only after a successful edit, then forget the cached snapshot. Path, size and modification time guard reuse. Neither cross-process locking nor a guarantee against equal-stamp external rewrites. |
+| UI | Group counts are render-local. Only derive the active board. Keep query invalidation, deep links, Pipeline semantics, event order and reconnect handling. No new polling or persistent cache. |
+| ai_response and ai | Parse valid JSON before repair. Reuse vocabulary only within one upload. Keep consent, limits, provider selection and subprocess ownership outside the pure parser. |
+
+No runtime graph engine is installed. Static edges omit implicit package initialization,
+arbitrary dynamic loading, generated CSS class names and native hooks. Confirm changes
+to those paths with the browser, installed wheel, historical updater and native gates.

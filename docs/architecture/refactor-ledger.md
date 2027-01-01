@@ -94,20 +94,112 @@ The app still has one JS bundle and its existing 900 kB warning. No runtime spee
   module command and retired.py (412a641) for maintenance.py:476. Keep optional dependencies,
   manifests, fonts, installers and all migrations. No file or dependency deletions proposed.
 
-## Next phases
+## Breadth-first follow-up
 
-1. **UI ownership.** Move SiteGrid and SITE_IDS together into the existing settings folder.
-   Verify SearchBuilder, saved edits and navigation guards, then compare the cycle list.
-   Separate CSS only after mapping dynamic selectors and checking theme, width and focus states.
-2. **API ownership.** Characterize live path patches in api_reading, api_outreach and
-   api_settings. Extract one neutral reader at a time. Compare route contracts, errors,
-   authentication and SSE before removing an exception from the boundary test.
-3. **Run and data isolation.** Follow contracts.py. Test two scans, cancellation, partial
-   failures and queued edits before moving one mutable dependency into RunControl.
-   Keep metadata, readings and run-state ownership changes in separate tested PRs.
-4. **AI and packaging.** Start with pure response parsing under malformed and offline
-   fixtures. Preserve consent, caps and subprocess limits. Require wheel, frozen and
-   historical upgrade evidence before changing module layout or delivery policy.
-5. **Review removals and performance.** Resolve the B inventory with the owner. Use the
-   existing synthetic Jobs profile and repeat cold starts before any bundle policy change.
-   No new workflow, dependency, schema, trust setting or runtime service is needed here.
+These are draft results relative to the reference above. See the [runtime map](code-map.md#runtime-dependencies-across-the-optimization-drafts).
+The tracked snapshot still represents the parent architecture work. A staged local
+combination of #203 through #213 was analyzed twice with identical graph output.
+Never overwrite the reference with a synthetic integration revision.
+
+### Ownership and ordering
+
+Each number below is a separate review and rollback unit. Follow arrows from parent
+to child. Revert dependents first. Rebuild the UI after reverting frontend work.
+There are no schema, dependency, credential, release or installer changes to undo.
+
+~~~mermaid
+flowchart LR
+  main --> A[203 Jobs] --> B[205 UI]
+  main --> C[204 API]
+  C --> D[209 readings]
+  C --> E[210 files] --> F[213 counts]
+  C --> G[graph and ledger]
+  main --> H[206 AI]
+  main --> I[207 storage]
+  main --> J[208 scans]
+  main --> K[211 profiler]
+  main --> L[212 planning]
+~~~
+
+| Area and first change | Follow-up and remaining evidence |
+|---|---|
+| UI, #203 → #205 | Jobs and Pipeline share filters. Reuse settings/fields from SearchBuilder, extract keyboard handling, derive groups once and skip hidden board work. Review focus and five unmatched captures before sign-off. |
+| CSS, #205 | Move Jobs-only layout from styles/jobs-layout.css to screens/jobs/layout.css in import order. Keep shared column rules, tokens and cross-screen selectors global. No duplicate CSS reduction claimed. Verify portals, zoom and native webview separately. |
+| API and persistence, #204 → #210 → #213 | Move three edits to Files.edit_state. Live-path, overlapping edit and failed-save tests guard this boundary. Retain api_reading registration until route-specific errors and startup hooks can be compared. Keep cross-process ownership, migrations and queued edits unchanged. |
+| Imports and config, #206 and #212 | Extract ai.py → ai_response.py and config.py → query_planner.py with compatibility imports. Keep package facades and import order. Verify frozen resources before any package split. No new subpackage. |
+| Acquisition and runs, #208 | Share immutable membership per dispatch, then avoid unused matching work. Keep provider policies and SETTINGS/CANCEL. Broader changes require overlapping, cancelled and restarted runs with thread identity checks. |
+| Storage and reading, #207 and #209 | Narrow reads and group daily counts, then stream IDF inputs and defer cold signal work. Check plans on representative distributions before index changes. Reconcile server.py with #210. |
+| AI and tests, #206 and #211 | Defer JSON repair, reuse edit vocabulary, add focused offline fixtures and restore profiler event authentication. Preserve the existing gated test collection. Avoid splitting browser fixtures without collection parity. |
+| Packaging and delivery | Keep fixed assets. Installed wheel loaded the new modules and served an app factory outside the checkout. Frozen install, native tray and full platform coverage require their own gates. |
+
+Ranked path decisions by scope of avoided coupling are (1) SearchBuilder → existing
+settings/fields, (2) config → query_planner, (3) ai → ai_response, (4) Matches →
+jobs/useJobsKeyboard and (5) Jobs layout above. All five use existing source roots.
+No acquisition package rename or resource relocation. Preserve _job_texts as an
+additional owner-review candidate. No active caller found in the integrated reading
+routes. External callers, older installers and platform-specific use remain possible.
+Keep the deletion review above in force.
+
+### Same-scope measurements
+
+| Metric | Main | #204 | Combined through #213 |
+|---|---:|---:|---:|
+| Production Python modules | 71 | 71 | 73 |
+| Physical / nonblank lines | 25907 / 22664 | 25848 / 22613 | 25968 / 22709 |
+| Python statements | 18023 | 17963 | 18028 |
+| Module p95 / max | 1097 / 1967 | 1106 / 1967 | 1087 / 1718 |
+| Function p95 / max | 50 / 1062 | 50 / 1057 | 49 / 1048 |
+| Repeated 80-token windows / total | 26 / 200217 | 26 / 200037 | 26 / 200048 |
+| Wildcards / cyclic components / server component | 100 / 6 / 8 | 65 / 6 / 5 | 63 / 5 / 4 |
+| Test tree Python lines | 21064 | 21109 | 21780 |
+| TS / TSX / CSS | 4372 / 20674 / 3146 | same | 4591 / 20521 / 3147 |
+
+The largest fan-in and fan-out remain utils.ts (55) and server.py (42).
+Settings no longer cycles through SearchBuilder. Indirect desktop references remain.
+The changes add guard code and test coverage. The long duplicate window count did
+not fall. Actual savings include removing repeated grouping, reads and normalization.
+Extraction alone is a move. Graph and documentation lines are outside these totals.
+
+Tracked JS bytes (raw / gzip level 9 / Brotli quality 5) are 1075223 / 328877 /
+300664 at #203 and 1075528 / 329100 / 300867 combined. CSS stays 418461 /
+65178 / 59759. Fonts total 1223136 bytes. No demonstrated reason for changing
+the fixed-name delivery contract or removing glyphs.
+
+### Runtime evidence
+
+Windows Python 3.12 and Node 22, local synthetic fixtures. Times are median ms
+unless specified. Peaks are traced Python allocation bytes, not process RSS.
+See individual PRs for focused commands and comparison scope. Ranges where recorded
+are observed minima and maxima. Small samples do not support tail guarantees.
+
+| PR and operation | Before → after | Evidence and limits |
+|---|---:|---|
+| #205 grouped headers, 10k jobs, 39 lookups | 842.54 → 9.95 | 9 alternating trials, same output. Three-word search 4.63 → 1.89. |
+| #206 valid JSON, 20 KB | 2.116 → 0.026 | 25 trials, peak 194076 → 22523. 30 local edits 9.51 → 0.624. |
+| #207 opens report, 300 opens, 10k jobs | 27.81 → 2.96 | 100 unique targets. Peak 9496570 → 39139. |
+| #207 daily counts, 50k rows, 50 stamps | 118.69 → 4.15 | Existing postings_open_seen covering index. Check tests/storage_profile.py. |
+| #207 unchanged rescan, 1k | 21.70 → 18.77 | 3015 → 1015 statements, 1012 → 12 selects. |
+| #208 filter 10k, 2k matches | 329.01 → 226.64 | 8 alternating trials, ranges 327–338 → 225–228. |
+| #208 dispatch 1k mock boards, 10k keys | 131.19 → 3.04 | Range 130–132 → 2.98–3.11, peak 1050104 → 525664. No network. |
+| #209 warm Signals validation | 3.359 → 2.403 | 4 → 2 selects. IDF peak at 1k descriptions 4187007 → 39541. |
+| #209 code stamp | 11.8 → 0.9 | Windows metadata reuse. Seven process samples across drafts show imports 1673 → 1585 and first factory 187.51 → 144.41. Load sensitive. |
+| #212 planning 180 titles, 10 hosts | 68.39 → 26.07 | 9 trials. 150 randomized plans matched. No search traffic. |
+| #213 summary, 1k jobs | 182.61 → 135.72 | 7 warm requests per build. At most two grouping passes instead of four. |
+
+At fixed time and PYTHONHASHSEED=42, sorted Jobs, analytics and summary JSON
+matched the #210 parent, #213, the two original drafts combined and the final
+candidate at 1k jobs. Without a fixed seed, tied rank explanation words varied.
+119 ordered direct route path, method and status entries matched main.
+
+With the #211 profiler on both sides, the two original drafts combined versus
+the final combination gave warm first-row medians of 660.8 → 543.2 at 1k and
+4828.6 → 2129.4 at 10k (five reloads). Warm Jobs API medians were 199.2 → 171.6
+and 1801 → 1501.5. The 10k cold request rose from 12801.6 to 13137.8.
+Earlier overlapping tests on an intermediate build reversed the 10k warm result.
+Repeat on an idle host before making a startup or end-to-end performance claim.
+Both dataset sizes passed reconnect checks. No new long-lived cache was added.
+
+The earlier combined browser gate passed 84 cases. A later focused run passed
+27 with 57 deselected. Fifteen fixed-state Jobs comparisons agreed on visible
+text and computed styles, ten on pixels. The five differing captures need review.
+These runs predate the final counts change. Rerun gates after each retarget.
