@@ -2,8 +2,9 @@ import { type ReactNode, useState } from "react";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 
 /** A row action that stays visible when setup is missing. The card names what to add. */
-export function BlockedAction({ blocked, label, reason, actionLabel, onAction, onClick, children, className }: {
+export function BlockedAction({ blocked, pending, label, reason, actionLabel, onAction, onClick, children, className }: {
   blocked: boolean;
+  pending?: boolean;
   label: string;
   reason: string;
   actionLabel: string;
@@ -15,7 +16,7 @@ export function BlockedAction({ blocked, label, reason, actionLabel, onAction, o
   const [open, setOpen] = useState(false);
   if (!blocked) {
     return (
-      <button type="button" className={className} onClick={(e) => { e.stopPropagation(); onClick(); }}>
+      <button type="button" disabled={pending} className={className} onClick={(e) => { e.stopPropagation(); onClick(); }}>
         {children}
       </button>
     );

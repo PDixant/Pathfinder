@@ -37,7 +37,8 @@ export function Outreach({ embedded = false }: { embedded?: boolean }) {
   const picked = route.params.get("c");
   const [rail, setRail] = useState("");
   const companies = data.data?.companies ?? [];
-  const shown = companies.filter((c) => !rail.trim() || c.company.toLowerCase().includes(rail.trim().toLowerCase()));
+  const term = rail.trim().toLowerCase();
+  const shown = term ? companies.filter((c) => c.company.toLowerCase().includes(term)) : companies;
   const skipped = data.data?.skipped ?? 0;
   const selected = shown.find((c) => c.company === picked) ?? shown.find((c) => c.stage !== "replied") ?? shown[0] ?? null;
   useEffect(() => {
@@ -240,7 +241,7 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
   const refresh = useRefresh();
   const followUp = c.stage === "follow_up";
   const open = c.drafts.filter((d) => d.status === "draft" || d.status === "opened");
-  const sent = c.drafts.filter((d) => d.status === "sent" || d.status === "replied");
+  const sent = useMemo(() => c.drafts.filter((d) => d.status === "sent" || d.status === "replied"), [c.drafts]);
   const recipients: Person[] = useMemo(() => {
     if (followUp) {
       const seen = new Set<string>();
@@ -272,9 +273,16 @@ function Workspace({ c, data }: { c: OutreachCompany; data: OutreachData }) {
   }
 
   const canWrite = followUp || c.stage === "to_write" || (c.stage === "drafts" && !open.length);
-  const here = (jobs.data ?? []).filter((j) => j.company === c.company);
-  const known = Math.max(0, ...here.map((j) => j.connections));
-  const jobKey = here[0]?.key;
+  const { known, jobKey } = useMemo(() => {
+    let known = 0;
+    let jobKey: string | undefined;
+    for (const job of jobs.data ?? []) {
+      if (job.company !== c.company) continue;
+      jobKey ??= job.key;
+      known = Math.max(known, job.connections);
+    }
+    return { known, jobKey };
+  }, [jobs.data, c.company]);
   const people = useQuery({
     queryKey: ["job-details", jobKey],
     queryFn: () => api<JobDetailsData>(`jobs/details?key=${encodeURIComponent(jobKey!)}`),

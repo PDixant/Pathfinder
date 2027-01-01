@@ -16,7 +16,7 @@ from fastapi import Body, HTTPException, Request
 
 from .base import (
     LEVEL_COLORS, LOG_PATH, OUTREACH, OUTREACH_COLORS, RateLimited, RunLock, SETTINGS, STATUSES,
-    STATUS_COLORS, TIER_COLORS, load_json, log, parse_date, replace_file, save_json,
+    STATUS_COLORS, TIER_COLORS, log, parse_date, replace_file,
 )
 from .config import search_queries
 from .companies import CompanySaveError, entry_for, is_enabled, load_company_rows, require_company_rows_saved
@@ -33,7 +33,7 @@ from .filters import Rules
 from .found import found_on_google
 from .eligibility import annotate
 from .ranking import Ranker, same_job_groups
-from .counts import FAILED_RESULTS, issue_count, match_counts, needs_you_count, new_since, your_matches_count
+from .counts import FAILED_RESULTS, issue_count, needs_you_count, summary_counts
 from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
 from .sources import summarize
 from .spreadsheet import csv_text
@@ -44,7 +44,7 @@ from .alerts_api import alerts_router
 from . import __version__
 from . import keys as keystore
 from . import server as _srv
-from .server import RUN_MODES, jobs_response, postings_db, _skill_idf, _job_texts, lock_held_elsewhere, follow_ups, waiting_follow_ups, posting_report, pipeline_stats, search_days, BOARD_CHOICES, EDITABLE_COMPANY, _inside, _migrate_nominations, _posting_text
+from .server import RUN_MODES, jobs_response, postings_db, _skill_idf, lock_held_elsewhere, follow_ups, waiting_follow_ups, posting_report, pipeline_stats, search_days, BOARD_CHOICES, EDITABLE_COMPANY, _inside, _migrate_nominations, _posting_text
 
 
 def register(app, ctx):
@@ -84,7 +84,7 @@ def register(app, ctx):
     # ------------------------------------------------------------- reading
     @app.get("/api/ping")
     def ping():
-        return {"app": "jobwatcher", "folder": str(_srv.BASE), "version": __version__}
+        return {"app": "jobwatcher", "folder": str(files.home), "version": __version__}
 
     @app.post("/api/window/focus")
     def focus():
@@ -104,7 +104,7 @@ def register(app, ctx):
     def meta():
         cfg, problem = files.config()
         regions = [{"name": r["name"], "color": r.get("color")} for r in (cfg or {}).get("regions", [])]
-        return {"folder": str(_srv.BASE), "statuses": STATUSES, "outreach": OUTREACH, "regions": regions,
+        return {"folder": str(files.home), "statuses": STATUSES, "outreach": OUTREACH, "regions": regions,
                 "colors": {"status": STATUS_COLORS, "outreach": OUTREACH_COLORS, "level": LEVEL_COLORS,
                            "tier": TIER_COLORS},
                 "run_modes": RUN_MODES, "settings_problem": problem,
@@ -183,9 +183,8 @@ def register(app, ctx):
         if not held.acquire():
             raise HTTPException(409, "A run is going. Bring the search back when it finishes.")
         try:
-            state = load_json(_srv.STATE_PATH, {})
-            bring_back_search(state, query)
-            save_json(_srv.STATE_PATH, state)
+            with files.edit_state() as state:
+                bring_back_search(state, query)
         finally:
             held.release()
         return {"ok": True}
@@ -204,18 +203,16 @@ def register(app, ctx):
     def open_home_folder():
         """Open the folder holding your settings, companies, tracker and database."""
         from .desktop import open_folder
-        open_folder(_srv.BASE)
-        return {"folder": str(_srv.BASE)}
+        open_folder(files.home)
+        return {"folder": str(files.home)}
 
     @app.post("/api/jobs/seen")
     def jobs_seen():
         """You opened Jobs. Returns the previous time, so this visit can still show what is new since then."""
-        state = load_json(_srv.STATE_PATH, {})
-        previous = state.get("jobs_last_seen")
-        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
-        state["jobs_last_seen"] = now
-        save_json(_srv.STATE_PATH, state)
-        files.forget("state")
+        with files.edit_state() as state:
+            previous = state.get("jobs_last_seen")
+            now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+            state["jobs_last_seen"] = now
         return {"previous": previous, "now": now}
 
     @app.get("/api/summary")
@@ -242,14 +239,9 @@ def register(app, ctx):
         provider = s.get("provider", "serper")
         key_names = {"serper": "SERPER_API_KEY", "brave": "BRAVE_API_KEY", "serpapi": "SERPAPI_API_KEY"}
         run_times = clocks(cfg, state)
-        texts = _job_texts(cfg, jobs)
-        counts = match_counts(jobs, texts=texts)
-        # Same first copy as GET /api/jobs, so the badge matches the default Your matches table.
+        # Reposts use provider identity and verified links. Descriptions are not evidence of a copy.
         ranks = ranked(cfg, jobs)[3]
-        counts["your_matches"] = your_matches_count(jobs, ranks, texts, now)
-        seen = state.get("jobs_last_seen")
-        counts["last_seen"] = seen
-        counts["new_since_seen"] = new_since(jobs, seen, ranks, texts)
+        counts = summary_counts(jobs, ranks, state.get("jobs_last_seen"), now)
         counts["needs_you"] = needs_you_count(follow_ups(cfg, jobs), jobs)
         companies_issues = issue_count(rows, state.get("companies", {}), is_enabled)
         return {
@@ -288,8 +280,7 @@ def register(app, ctx):
             if db is not None:
                 db.close()
         return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
-                               files.state().get("companies") or {}, files.company_rows(cfg), days=days,
-                               texts=_job_texts(cfg, tracked))
+                               files.state().get("companies") or {}, files.company_rows(cfg), days=days)
 
     @app.get("/api/jobs/today")
     def jobs_today():
@@ -316,7 +307,7 @@ def register(app, ctx):
         years_rules = Rules(cfg)
         found, history, opened, ranks = ranked(cfg, tracked)
         known = referrals.counts(cfg, {j.get("company", "") for j in tracked.values()})
-        same = same_job_groups(tracked.values(), ranks, _job_texts(cfg, tracked))
+        same = same_job_groups(tracked.values(), ranks)
         asked, mine, posted = outreach_app.looked_up(cfg), outreach_app.my_contacts(cfg), {}
         for j in tracked.values():
             by_company = posted.setdefault(j.get("company", ""), {})
@@ -675,7 +666,7 @@ def register(app, ctx):
         cfg = config_or_fail()
         a = cfg["ai"]
         tex = Path(a["resume_tex"])
-        tex = tex if tex.is_absolute() else _srv.BASE / tex
+        tex = tex if tex.is_absolute() else files.home / tex
         name, _exe = ai.compiler()
         jobs_ = files.jobs(cfg)
         provider = keystore.active_ai_provider(cfg)
@@ -683,7 +674,7 @@ def register(app, ctx):
                 "used": ai.used_this_month(cfg),
                 "limit": a["monthly_limit"], "model": ai.model_for(cfg), "score_new_matches": a["score_new_matches"],
                 "resume_tex": tex.name, "resume_tex_found": tex.exists(), "latex": name,
-                "rules_found": (_srv.BASE / a["resume_rules"]).exists(),
+                "rules_found": (files.home / a["resume_rules"]).exists(),
                 "unscored": sum(1 for j in jobs_.values() if j.get("open") and not j.get("fit")),
                 "scoring": bool(runs.scoring and runs.scoring.is_alive()), "consented": ai.consented(cfg),
                 "remote_host": ai.remote_ollama_host(cfg) or None,
@@ -883,7 +874,7 @@ def register(app, ctx):
         """Write that list as a spreadsheet in your Pathfinder folder, to work through yourself or share."""
         cfg = config_or_fail()
         found = companies_without_boards(files.company_rows(cfg), files.state())
-        path = _srv.BASE / MISSING_FILE
+        path = files.home / MISSING_FILE
         tmp = path.with_name(path.stem + ".saving.csv")
         with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
@@ -911,7 +902,7 @@ def register(app, ctx):
             gone = {m["company"] for m in companies_without_boards(fresh, files.state())} - with_jobs
             removed = [r for r in fresh if r["company"] in gone and r.get("region") != "From config file"]
             if removed:
-                path = _srv.BASE / REMOVED_FILE
+                path = files.home / REMOVED_FILE
                 # Save the recovery copy before removing anything. A retry of the same
                 # rows on the same day must not append the same recovery entry twice.
                 tmp = path.with_suffix(".saving.csv")
@@ -1069,7 +1060,7 @@ def register(app, ctx):
         data = await request.body()
         if not data or len(data) > 20_000_000:
             raise HTTPException(400, "The file is empty or larger than 20 MB.")
-        folder = _srv.BASE / ".app_window" / "imports"
+        folder = files.home / ".app_window" / "imports"
         folder.mkdir(parents=True, exist_ok=True)
         upload_id = uuid.uuid4().hex[:12]
         path = folder / f"{upload_id}{suffix}"

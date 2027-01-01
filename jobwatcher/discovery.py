@@ -8,6 +8,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
+from .tracked import STATE_EDIT_LOCK
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -811,6 +812,11 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
 def add_company(cfg, link, name=None):
     """--add: watch a company from any job posting, board or careers page link.
     Returns a sentence saying what changed (also printed by the command line)."""
+    with STATE_EDIT_LOCK:  # files only: no request is made here
+        return _add_company(cfg, link, name)
+
+
+def _add_company(cfg, link, name):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone().date().isoformat()
     state = load_json(STATE_PATH, {"jobs": {}, "resolved": {}, "companies": {}})
@@ -873,12 +879,13 @@ def site_candidates(state):
 
 
 def dismiss_site_candidate(url):
-    state = load_json(STATE_PATH, {})
-    if not (state.get("site_candidates") or {}).get(url):
-        return False
-    state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
-    save_json(STATE_PATH, state)
-    return True
+    with STATE_EDIT_LOCK:
+        state = load_json(STATE_PATH, {})
+        if not (state.get("site_candidates") or {}).get(url):
+            return False
+        state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
+        save_json(STATE_PATH, state)
+        return True
 
 
 # ----------------------------------------------------------------- importing company lists

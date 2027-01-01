@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from "react";
+import { matchesSearch, searchWords } from "./search";
 import type { Job } from "../../api";
 import { fromRun, withinDay } from "../../format";
 import { loadPrefs, savePrefs } from "../../queries";
 
 /** The application rule (P-09), re-exported so the Board can count applications without the status control module. */
 export { isApplication } from "../../components/ApplicationStatus";
+export { searchText, searchWords } from "./search";
 
 /** Phase 2 UX completion: the filters that mean the same thing on the Applications List and the Board.
  *  Both views read and write them in `jw.appliedFilters` (the List's existing key), so a search or a closed-posting
@@ -18,17 +20,6 @@ export const SHARED_DEFAULTS: SharedFilters = { text: "", closed: true, repeats:
 export const FOUND_WINDOWS: Record<string, string> = { recent: "Last 5 days", run: "Latest run", day: "Last 24 hours" };
 
 const RECENT_DAYS = 5;
-
-export function searchWords(text: string) {
-  return text.toLowerCase().split(/\s+/).filter(Boolean);
-}
-
-/** The words a search looks in: the union of what the List and the Board searched before. Stage words only where
- *  the stage differs between rows (Applications), so "new" does not match every row on To review. */
-export function searchText(j: Job, withStage: boolean) {
-  return [j.title, j.company, ...(j.locations ?? []), j.region ?? "", j.level ?? "", ...(j.stack ?? []),
-    withStage ? j.status || "New" : ""].join(" ").toLowerCase();
-}
 
 export type SharedContext = {
   /** the job open in the panel stays visible whatever the filters say */
@@ -49,9 +40,7 @@ export function sharedMiss(j: Job, f: SharedFilters, ctx: SharedContext, words =
     && j.found && Date.parse(j.found) < Date.now() - RECENT_DAYS * 86_400_000) return "date";
   if (f.found === "run" && !fromRun(j.found, ctx.lastRun)) return "date";
   if (f.found === "day" && !withinDay(j.found)) return "date";
-  if (!words.length) return null;
-  const hay = searchText(j, ctx.withStage);
-  return words.every((w) => hay.includes(w)) ? null : "filters";
+  return matchesSearch(j, ctx.withStage, words) ? null : "filters";
 }
 
 export function passesShared(j: Job, f: SharedFilters, ctx: SharedContext, words = searchWords(f.text)): boolean {
