@@ -58,13 +58,14 @@ def expand_title(title):
     plain = plain_title(raw)
     extra = []
     for rx, canon in TITLE_ALIASES:
-        if rx.search(raw) or rx.search(plain):
+        if rx.search(raw) or (plain != raw and rx.search(plain)):
             extra.append(canon)
     low = plain.lower()
+    joined = low.replace(" ", "")
     for spaced, compact in _COMPOUNDS:
         if spaced in low:
             extra.append(compact)
-        if compact.lower() in low.replace(" ", ""):
+        if compact.lower() in joined:
             extra.append(spaced)
     return " ".join([plain, *extra]).strip()
 
@@ -98,8 +99,8 @@ def disambiguate_ca(places):
     """CA is Canada next to a Canadian city, and is not California on a bare Remote, CA."""
     out = []
     for place in places:
-        canada, us = bool(_CANADA.search(place)), bool(_US.search(place))
         if re.search(r"(?<![A-Za-z])CA(?![A-Za-z])", place):
+            canada, us = bool(_CANADA.search(place)), bool(_US.search(place))
             if canada and not us:
                 place = re.sub(r"(?<![A-Za-z])CA(?![A-Za-z])", "Canada", place)
             elif not us:
@@ -274,7 +275,9 @@ def generic_bar_ok(rules, title, text):
 
 
 def _work_reject(rules, title, locations, text):
-    found = work_auth(text)
+    # Description evidence for ranking is computed separately. Read it here only for active exclusions.
+    check_auth = rules.reject_clearance or rules.citizenship_jobs == "skip" or rules.reject_no_sponsorship
+    found = work_auth(text) if check_auth else []
     flags = {f["id"] for f in found}
     if rules.reject_clearance and "clearance" in flags:
         return "clearance", "Security clearance is required"
@@ -341,8 +344,9 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
         misses.append(("undated", None))
     locations = json.loads(r["locations"] or "[]")
     facts = posting_facts_of(r)
-    kept = [l for l in split_locations(locations) if not any_match(rules.loc_out, l)]
-    if split_locations(locations) and not kept and not facts.get("remote_regions"):
+    places = split_locations(locations)
+    kept = [l for l in places if not any_match(rules.loc_out, l)]
+    if places and not kept and not facts.get("remote_regions"):
         return result("region", locations, hard=True)
     text = text_of(r["key"]) if r["has_text"] else None
     mode = facts.get("workplace")

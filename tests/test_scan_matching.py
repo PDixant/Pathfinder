@@ -69,3 +69,46 @@ def test_workers_see_pre_scan_tracked_jobs_and_shown_boards(tmp_path, monkeypatc
     assert all(isinstance(index, frozenset) for index in seen[0])
     assert all(tracked == {"previous"} and shown == {"greenhouse:c0"} for tracked, shown in seen)
     assert set(state["catchup_shown"]) == {f"greenhouse:c{i}" for i in range(len(rows))}
+
+
+def test_detail_rotation_keeps_priority_and_pending_counts(monkeypatch):
+    calls = []
+
+    def listing(key, title):
+        def detail():
+            calls.append(key)
+            return {"text": "React"} if key != "unknown-4" else {}
+
+        return dict(key=key, title=title, url="https://example.invalid/job", locations=["Toronto"],
+                    posted=NOW, load_detail=detail)
+
+    def load(*args):
+        jobs = [listing(f"match-{i}", "Frontend Developer") for i in range(12)]
+        jobs.extend(listing(f"unknown-{i}", "Unknown") for i in range(5))
+        return "greenhouse", dict(slug="x", jobs=jobs)
+
+    monkeypatch.setattr(runner, "load_company", load)
+    row = dict(company="X", board="greenhouse", slug="x", _pipeline_offset=4)
+    result = runner.fetch_board(row, {"resolved": {}}, filters.Rules(DEFAULTS), {}, NOW,
+                                dt.timedelta(days=1), None, set(), 10)
+    assert calls == [f"match-{i}" for i in range(8)] + ["unknown-4", "unknown-0"]
+    assert result["res"]["pending_matches"] == 4
+    assert result["res"]["pending_details"] == 8
+    assert result["res"]["next_detail"] == 1
+    assert result["details"] == 10
+
+
+def test_work_checks_only_read_applicable_evidence(monkeypatch):
+    calls = []
+
+    def flags(text):
+        calls.append(text)
+        return [{"id": "clearance"}]
+
+    monkeypatch.setattr(filters, "work_auth", flags)
+    office = filters.Rules({**DEFAULTS, "reject_on_site": True})
+    assert filters._work_reject(office, "Engineer", ["Toronto"], "On-site") == ("on_site", "The posting is on-site")
+    assert calls == []
+    clearance = filters.Rules({**DEFAULTS, "reject_clearance": True})
+    assert filters._work_reject(clearance, "Engineer", [], "Clearance")[0] == "clearance"
+    assert calls == ["Clearance"]

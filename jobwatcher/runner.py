@@ -16,6 +16,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .store import *  # noqa: F401,F403
 from .filters import *  # noqa: F401,F403
+from .filters import _shown_boards
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
@@ -89,6 +90,7 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
     if catchup:
         detail_cap = max(detail_cap, 100)
     tracked = frozenset(tracked)
+    from .filters import location_unclear
     retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
     missing, learn_dates, refresh, investigate = [], [], [], []
     for job in res["jobs"]:
@@ -102,27 +104,24 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         first_seen = parse_date(saved[0]) if saved else None
         still_kept = first_seen is None or retain_for is None or now - first_seen <= retain_for
         close_window = posted is None or now - posted <= dt.timedelta(days=7)
-        from .filters import location_unclear
         has_text = bool(saved and saved[3])
         checked = parse_date(saved[2]) if saved else None
         evicted = parse_date(saved[4]) if saved and len(saved) > 4 else None
         if not has_text and ((evicted and now - evicted < dt.timedelta(days=7))
                              or (checked and now - checked < dt.timedelta(hours=6))):
             continue
-        if (not rules.title_ok(job["title"]) or
+        title_ok = rules.title_ok(job["title"])
+        if (not title_ok or
                 not (job.get("ambiguous_location") or rules.region_for(job["locations"]) is not None
                      or location_unclear(job["locations"], rules)) or
                 (too_old and job["key"] not in tracked and not (still_kept and close_window))):
             # A title that plainly isn't yours needs no request: the listing alone explains it in review.
-            if not has_text and (rules.title_ok(job["title"]) or
-                                 (job.get("title") or "").strip().lower() in UNKNOWN_TITLES):
+            if not has_text and (title_ok or (job.get("title") or "").strip().lower() in UNKNOWN_TITLES):
                 investigate.append(job)
             continue
         if not has_text:
             (learn_dates if posted is None and first_check else missing).append(job)
             continue
-        checked = parse_date(saved[2]) if saved else None
-        first_seen = parse_date(saved[0]) if saved else None
         retained = job["key"] in tracked or retain_for is None or (
             first_seen is not None and now - first_seen <= retain_for)
         if retained and (checked is None or now - checked >= dt.timedelta(days=1)):
@@ -132,15 +131,15 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
     details = 0
     # Reserve a bounded fraction for uncertain or older candidates. Rotate even
     # when the first URL continually fails, without taking the only slot every run.
-    pending = missing + learn_dates + investigate
     spare = max(1, detail_cap // 5) if detail_cap > 1 or now.hour % 5 == 0 else 0
-    if investigate:
-        idx = int(row.get("_pipeline_offset", 0)) % len(investigate)
-        investigate = investigate[idx:] + investigate[:idx]
     extra_slots = min(spare, len(investigate))
     priority = missing + learn_dates + refresh
-    split = max(0, detail_cap - extra_slots)
-    for job in priority[:split] + investigate[:extra_slots] + priority[split:]:
+    if extra_slots:
+        # Rotate just the reserved slots. The remaining candidates still count as pending.
+        offset = int(row.get("_pipeline_offset", 0))
+        split = max(0, detail_cap - extra_slots)
+        priority[split:split] = [investigate[(offset + i) % len(investigate)] for i in range(extra_slots)]
+    for job in priority:
         if stopping():
             break
         if details >= detail_cap:
@@ -179,8 +178,9 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
         saved["relevance"] = int(rules.title_ok(job["title"])) + int(bool(rules.region_for(job["locations"])))
         postings.append(saved)
     meta = {k: v for k, v in res.items() if k != "jobs"}
-    meta["pending_details"] = sum(not j.get("text") for j in pending)
-    meta["pending_matches"] = sum(not j.get("text") for j in missing + learn_dates)
+    pending_matches = sum(not j.get("text") for group in (missing, learn_dates) for j in group)
+    meta["pending_details"] = pending_matches + sum(not j.get("text") for j in investigate)
+    meta["pending_matches"] = pending_matches
     meta["next_detail"] = (int(row.get("_pipeline_offset", 0)) + extra_slots) % max(1, len(investigate))
     return {"row": row, "provider": provider, "res": meta, "postings": postings, "details": details}
 
