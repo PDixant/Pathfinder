@@ -1,0 +1,82 @@
+# Pathfinder code map
+
+Start with [agent coordination](../AGENTS.md), [the contribution guide](../../CONTRIBUTING.md)
+and [storage ownership](../../jobwatcher/contracts.py). This map describes the main source line.
+The [ledger](refactor-ledger.md) records measurements, decisions and next steps.
+
+```mermaid
+flowchart LR
+  CLI[job_watcher.py] --> runner[runner.run_once]
+  desktop[desktop.main] --> factory[server.create_app]
+  factory --> runs[api_runs.register]
+  runs --> control[Runs and RunControl] --> runner
+  runner --> boards[boards and website]
+  runner --> discovery[discovery] --> companies[companies]
+  runner --> store[store and tracked]
+  ui[React App] --> api[api.ts and live.ts] --> factory
+  factory --> reading[api_reading.register] --> store
+  factory --> settings[api_settings.register] --> save[settings.save]
+```
+
+Arrows above describe operational flow. They include callbacks. For literal import edges use
+[the machine-readable snapshot](dependency-graph.json).
+
+## Find the owner
+
+| Change | Start here | Contract to protect |
+|---|---|---|
+| Startup | [package bootstrap](../../jobwatcher/__init__.py#L6), [desktop](../../jobwatcher/desktop.py#L146), [CLI](../../jobwatcher/cli.py#L16) | Finish pending maintenance before third-party imports. Preserve both script aliases and the legacy facade. |
+| Scan | [run_once](../../jobwatcher/runner.py#L735), _run_lifecycle, _run_once | One run lock, cancellation, partial results, event order, history and scheduler ownership. |
+| Search | [search_queries](../../jobwatcher/config.py#L1128), [discovery](../../jobwatcher/discovery.py), [open lists](../../jobwatcher/openlists.py) | Keep provider limits, removed queries and board attribution separate. |
+| Edit | [reading routes](../../jobwatcher/api_reading.py), [save_company_rows_with_edits](../../jobwatcher/tracked.py#L482) | Apply queued edits before saving. Acknowledge only after successful CSV replacement. |
+| Settings | [save](../../jobwatcher/settings.py#L379), [settings screen](../../ui/src/screens/Settings.tsx) | Preserve hand edits and unknown keys, draft state and the leave guard. |
+| AI and outreach | [consent](../../jobwatcher/ai.py#L230), [outreach routes](../../jobwatcher/api_outreach.py), [drafts](../../jobwatcher/outreach_app.py) | Separate automatic consent from interactive consent. Saving a draft must never send mail. |
+| UI | [main](../../ui/src/main.tsx), [App](../../ui/src/App.tsx), [Matches](../../ui/src/screens/jobs/Matches.tsx), [styles](../../ui/src/styles.css) | Jobs and Pipeline share Matches. Preserve cache keys, saved preferences, focus and ordered theme overrides. |
+| Delivery | [Vite](../../ui/vite.config.ts#L19), [wheel](../../pyproject.toml#L39), [frozen app](../../packaging/pathfinder.spec#L19), [published updater tests](../../tests/test_published_updater.py) | Rebuild tracked assets. Keep fixed names and startup defaults. Older clients validate the entire tracked tree. |
+
+## Server boundaries
+
+[create_app](../../jobwatcher/server.py#L925) wires the context and registers groups in order.
+POST /api/runs returns 202. GET /api/events uses the event token or API authentication and
+streams a hello followed by updates. The API catch-all must precede SPA fallback and follow
+all specific routes. Keep the host, origin, token, CSP and cache policies in place.
+[Server tests](../../tests/test_server.py) cover live loopback contracts.
+[Boundary tests](../../tests/test_route_boundaries.py) check order, fallbacks and imports.
+
+```mermaid
+flowchart LR
+  server --> reading[api_reading] --> server
+  server --> outreach[api_outreach] --> server
+  server --> settings[api_settings] --> server
+  reading --> desktop --> server
+  Settings --> SearchBuilder --> Settings
+```
+
+These are two of six static cycles. Some edges run only inside a function.
+The three reverse imports retain access to patched paths or server helpers. The Settings
+cycle comes from SiteGrid and SITE_IDS. A move into the existing settings directory can
+break it after testing both entry paths. The largest remaining fan-out is server.py (42).
+Shared UI utilities, base.py and api.ts have 55, 46 and 44 distinct source importers.
+
+## Reproduce the map
+
+From the checkout root with Python 3.12 and Node 22.24.0, run `npm ci` inside ui, then
+`python docs/architecture/graph.py` at the root. Use a clean source tree and commit
+source changes first. Repeat and check the diff. Regenerate for architecture reviews.
+The script reads tracked paths and current files without importing the application.
+It uses Python AST, the Rolldown parser installed by the UI lockfile, the configured
+@ alias, and simple CSS import lines. No service or additional package is needed.
+
+Schema 1 uses paths as module IDs and route: and data: prefixes for virtual nodes.
+Each row gives source, target, kind and one-based source line. Branch identifies the
+checkout. sourceCommit is the latest commit touching the analyzed Python or UI sources.
+Imports include local and conditional references. Type-only declarations are labeled
+when the entire declaration is type-only. Build, packaging, serving, launch and updater
+test edges are manually selected declarations checked against source strings.
+Route IDs represent literal decorators. They do not expand routers or HTTP method arrays.
+
+The map omits external modules, symbol-level call resolution, runtime attributes, computed
+paths, implicit package initialization, most CI and installer operations, CSS selector usage
+and mixed type specifiers. It records no proof of runtime use or non-use. Root reachability
+includes the evaluation command and the subprocess launch of retired.py. Check entry points,
+packaging, old clients, tests and other maintained branches before proposing removal.

@@ -16,7 +16,10 @@ def git(*args):
 
 def python_edges(path, source, modules):
     package = path.rpartition("/")[0].replace("/", ".")
-    for node in ast.walk(ast.parse(source, path)):
+    tree = ast.parse(source, path)
+    decorators = {dec for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  for dec in fn.decorator_list}
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name in modules:
@@ -37,7 +40,7 @@ def python_edges(path, source, modules):
                 yield modules[value], "dynamic", node.lineno
             if name == "DurableObject" and path == "jobwatcher/contracts.py":
                 yield "data:" + value, "declares", node.lineno
-            if re.fullmatch(r"(app|router)\.(get|post|put|patch|delete|api_route)", name):
+            if node in decorators and re.fullmatch(r"(app|router)\.(get|post|put|patch|delete|api_route)", name):
                 yield f"route:{name.split('.')[1]} {value}", "registers", node.lineno
 
 
