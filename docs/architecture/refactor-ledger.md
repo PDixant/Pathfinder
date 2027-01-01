@@ -3,7 +3,8 @@
 Reviewed main at e38d4d681f238c5ad252cc119ddfb04e37af4969 on Windows, 1 January 2027.
 The API source checkpoint is 59a5091b2376ec85139ff52183ba77c1f4d3074c.
 The independent [Jobs PR](https://github.com/PDixant/Pathfinder/pull/203) is measured
-against the same base. Both are draft work. Neither includes a release or a version change.
+against the same base. Both were drafts when this was measured. All of #203 to #214 has since been
+merged, without a release or a version change: see [Integration](#integration).
 
 ## Review of the original brief
 
@@ -96,9 +97,8 @@ The app still has one JS bundle and its existing 900 kB warning. No runtime spee
 
 ## Breadth-first follow-up
 
-These are draft results relative to the reference above. See the [runtime map](code-map.md#runtime-dependencies-across-the-optimization-drafts).
-The tracked snapshot still represents the parent architecture work. A staged local
-combination of #203 through #213 was analyzed twice with identical graph output.
+These results were measured on drafts, relative to the reference above. See the [runtime map](code-map.md#runtime-dependencies-across-203-to-214).
+The tracked snapshot now represents main with #203 to #213 merged.
 Never overwrite the reference with a synthetic integration revision.
 
 ### Ownership and ordering
@@ -123,9 +123,9 @@ flowchart LR
 
 | Area and first change | Follow-up and remaining evidence |
 |---|---|
-| UI, #203 → #205 | Jobs and Pipeline share filters. Reuse settings/fields from SearchBuilder, extract keyboard handling, derive groups once and skip hidden board work. Review focus and five unmatched captures before sign-off. |
+| UI, #203 → #205 | Jobs and Pipeline share filters. Reuse settings/fields from SearchBuilder, extract keyboard handling, derive groups once and skip hidden board work. Focus and the five unmatched captures are explained under Integration. |
 | CSS, #205 | Move Jobs-only layout from styles/jobs-layout.css to screens/jobs/layout.css in import order. Keep shared column rules, tokens and cross-screen selectors global. No duplicate CSS reduction claimed. Verify portals, zoom and native webview separately. |
-| API and persistence, #204 → #210 → #213 | Move three edits to Files.edit_state. Live-path, overlapping edit and failed-save tests guard this boundary. Retain api_reading registration until route-specific errors and startup hooks can be compared. Keep cross-process ownership, migrations and queued edits unchanged. |
+| API and persistence, #204 → #210 → #213 | Move three edits to Files.edit_state. Live-path, overlapping edit and failed-save tests guard this boundary. Every in-process writer shares one lock, and a scan keeps marks made while it ran. Retain api_reading registration until route-specific errors and startup hooks can be compared. Keep cross-process ownership, migrations and queued edits unchanged. |
 | Imports and config, #206 and #212 | Extract ai.py → ai_response.py and config.py → query_planner.py with compatibility imports. Keep package facades and import order. Verify frozen resources before any package split. No new subpackage. |
 | Acquisition and runs, #208 | Share immutable membership per dispatch, then avoid unused matching work. Keep provider policies and SETTINGS/CANCEL. Broader changes require overlapping, cancelled and restarted runs with thread identity checks. |
 | Storage and reading, #207 and #209 | Narrow reads and group daily counts, then stream IDF inputs and defer cold signal work. Check plans on representative distributions before index changes. Reconcile server.py with #210. |
@@ -201,5 +201,22 @@ Both dataset sizes passed reconnect checks. No new long-lived cache was added.
 
 The earlier combined browser gate passed 84 cases. A later focused run passed
 27 with 57 deselected. Fifteen fixed-state Jobs comparisons agreed on visible
-text and computed styles, ten on pixels. The five differing captures need review.
-These runs predate the final counts change. Rerun gates after each retarget.
+text and computed styles, ten on pixels. Integration explains the other five.
+These runs predate the final counts change.
+
+## Integration
+
+Merged on 1 January 2027 in this order: #211, #212, #206, #207, #208, #204, #203, #209, #205, #210, #213, and #214
+with this page. Each was tested together with everything that went in before it.
+
+| Question | Answer |
+|---|---|
+| Focus lost on the sixth Tab | Tailor resume was replaced by another element when the AI status arrived, so focus fell to the page. Main did it too, and only a slow answer showed it. Score my fit and Find recruiter had the same problem. The AI buttons now wait for the status, and the details panel gives focus back when a redraw takes the focused control away. Two browser tests hold the answer back on purpose. |
+| Five differing captures | Main against itself differs by up to 7 pixels, by at most 2 of 255. Of 15 Jobs captures, each one matched one of two captures of main exactly. Larger differences are tied explanation words, whose order changes with each start of main. |
+| Writers of the run state | All of them shared one temporary file. Jobs seen together with dismissing a site left broken JSON 7 times in 1,200 tries on main, and a save at the end of a scan undid newer marks. Neither happened in 1,200 tries afterwards. |
+| Selective recomputation | Jobs, summary, analytics, pipeline, Today, details and opened answers equal main's for 1,500 jobs: cold, warm, after another connection changed descriptions, titles and open jobs, and after edits. Fixed hash seed, own timestamps left out. |
+| Packaged Windows update | One run failed because the app deleted its last update check while its window read it. Older than this work. A prepared update now goes on. |
+| Reduced motion gate | One run counted a scroll step as animation. The answer about the resume came during the jump and made the page taller. Main does the same. The test now waits for that answer. |
+
+Still open: the order of tied explanation words, and two processes that save the run state at the same moment, where the last one
+wins. The timings above were not measured again.
