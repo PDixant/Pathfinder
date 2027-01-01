@@ -2044,6 +2044,27 @@ def test_narrow_jobs_sheet_is_a_modal_dialog(apps, pages):
     expect(panel).to_have_count(0)
 
 
+def test_a_late_key_answer_never_drops_focus_out_of_the_jobs_sheet(apps, pages):
+    """B1: Find recruiter is another element once Pathfinder knows that no Hunter key is set up. When that answer came
+    while it had focus, focus fell to the page. The AI buttons had the same problem and now wait for their answer."""
+    app = apps()
+    page = pages(app, (900, 800))
+    held = []
+    page.route("**/api/outreach/credits", held.append)
+    app.open(page)
+    page.get_by_role("table", name="To review").get_by_role("row").filter(has_text=TITLE).get_by_role("button", name=TITLE, exact=True).click()
+    sheet = page.get_by_role("dialog", name=TITLE)
+    control = sheet.get_by_role("button", name="Find recruiter", exact=True)
+    control.focus()
+    expect(control).to_be_focused()
+    assert held, "the answer has to be still on its way"
+    for route in held:
+        route.continue_()
+    expect(sheet.get_by_role("button", name="Find recruiter needs a Hunter key", exact=True)).to_be_focused()
+    page.keyboard.press("Tab")
+    assert sheet.evaluate("el => el.contains(document.activeElement)")
+
+
 def test_single_key_shortcuts_never_fire_while_typing_or_in_a_layer(apps, pages):
     """B2: S (Skip) does nothing while typing, with a menu open, inside a dialog or with a modifier; after a dialog
     closes, keyboard triage works again. No status changes until the last step."""
@@ -3009,3 +3030,33 @@ def test_a_company_without_a_careers_link_shows_its_official_board(apps, pages):
     expect(shown.get_by_role("link")).to_have_attribute("href", "https://maple.example/careers")
     changes[0] = {"careers_url": "", "board": "greenhouse", "slug": "../evil"}
     expect(careers()).to_have_count(0)
+
+
+def test_jobs_sheet_pending_status_cannot_drop_focus(apps, pages):
+    """Late setup replaces both AI actions. Neither transient control should take focus."""
+    app = apps()
+    page = pages(app, (900, 800))
+    pending = []
+    page.route("**/api/ai", lambda route: pending.append(route))
+    app.open(page)
+    opener = page.get_by_role("table", name="To review").get_by_role("button", name=TITLE, exact=True)
+    opener.click()
+    sheet = page.get_by_role("dialog", name=TITLE)
+    expect(sheet).to_be_visible()
+    score = sheet.get_by_role("button", name="Score my fit", exact=True)
+    tailor = sheet.get_by_role("button", name="Tailor resume", exact=True)
+    expect(score).to_be_visible()
+    expect(tailor).to_be_visible()
+    assert pending
+    assert _contained(page) == []
+    for action in (score, tailor):
+        expect(action).to_be_disabled()
+        action.evaluate("button => button.focus()")
+        assert sheet.evaluate("el => el.contains(document.activeElement)")
+    for route in pending:
+        route.fulfill(json={"key_set": False, "resume_tex_found": False})
+    expect(sheet.get_by_role("button", name="Set up in Settings")).to_be_visible()
+    assert sheet.evaluate("el => el.contains(document.activeElement)")
+    assert _contained(page) == []
+    page.keyboard.press("Escape")
+    expect(sheet).to_be_hidden()

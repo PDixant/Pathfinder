@@ -77,3 +77,18 @@ export const ONLY: Record<string, (j: Job) => boolean> = {
   "Fresh (not reposted)": (j) => !j.reposted && !j.long_open,
   "Opened, still marked New": (j) => Boolean(j.opened) && j.status === "New",
 };
+
+/** Count the full result once, then look up each visible row's header. Keep only a few group
+ *  entries, never a copy of the rows. Rebuild on every table render for date-sensitive rules. */
+export function countedGroups<Id extends string, Header>(
+  jobs: Job[], classify: (job: Job) => Id, header: (id: Id, count: number) => Header,
+) {
+  const counts = new Map<Id, number>();
+  for (const job of jobs) {
+    const id = classify(job);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const headers = new Map<Id, Header>();
+  for (const [id, count] of counts) headers.set(id, header(id, count));
+  return (job: Job) => headers.get(classify(job)) ?? null;
+}
