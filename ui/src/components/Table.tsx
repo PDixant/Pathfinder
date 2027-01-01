@@ -80,8 +80,8 @@ type Props<T extends RowData> = {
   paged?: boolean; // show the rows a page at a time, with a pager below
   /** row: J/K/Enter while a row is focused. page: the screen owns J/K and the shortcuts, so a click is not required first. */
   keys?: "row" | "page";
-  /** When set, insert a header before each run of rows that share a group. */
-  groupOf?: (row: T) => { id: string; label: string; detail?: string; jewel?: boolean } | null;
+  /** Prepare headers once per render, using all filtered rows, including the rows on other pages. */
+  groupRows?: (data: T[]) => (row: T) => { id: string; label: string; detail?: string; jewel?: boolean } | null;
 };
 
 /** Numbers right-aligned in tabular figures: set meta: { num: true } on the column. */
@@ -107,7 +107,7 @@ const moveRow = (row: HTMLElement, delta: number) => {
 
 export function Table<T extends RowData>({
   data, columns, rowKey, selected, onOpen, initialSort = [], rowClass, sortable = true, flexColumn = "title", label, paged = false,
-  keys = "row", groupOf, controls,
+  keys = "row", groupRows, controls,
 }: Props<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [size, setSize] = usePageSize();
@@ -132,6 +132,7 @@ export function Table<T extends RowData>({
     getRowId: (row) => rowKey(row),
   });
   const pages = Math.max(1, Math.ceil(data.length / size));
+  const groupOf = groupRows?.(data);
 
   // A new set of rows (a filter or a search changed) starts again at page 1; an edit to a row doesn't move you.
   const count = data.length;
