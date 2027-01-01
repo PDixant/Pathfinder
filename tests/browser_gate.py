@@ -3009,3 +3009,33 @@ def test_a_company_without_a_careers_link_shows_its_official_board(apps, pages):
     expect(shown.get_by_role("link")).to_have_attribute("href", "https://maple.example/careers")
     changes[0] = {"careers_url": "", "board": "greenhouse", "slug": "../evil"}
     expect(careers()).to_have_count(0)
+
+
+def test_jobs_sheet_pending_status_cannot_drop_focus(apps, pages):
+    """Late setup replaces both AI actions. Neither transient control should take focus."""
+    app = apps()
+    page = pages(app, (900, 800))
+    pending = []
+    page.route("**/api/ai", lambda route: pending.append(route))
+    app.open(page)
+    opener = page.get_by_role("table", name="To review").get_by_role("button", name=TITLE, exact=True)
+    opener.click()
+    sheet = page.get_by_role("dialog", name=TITLE)
+    expect(sheet).to_be_visible()
+    score = sheet.get_by_role("button", name="Score my fit", exact=True)
+    tailor = sheet.get_by_role("button", name="Tailor resume", exact=True)
+    expect(score).to_be_visible()
+    expect(tailor).to_be_visible()
+    assert pending
+    assert _contained(page) == []
+    for action in (score, tailor):
+        expect(action).to_be_disabled()
+        action.evaluate("button => button.focus()")
+        assert sheet.evaluate("el => el.contains(document.activeElement)")
+    for route in pending:
+        route.fulfill(json={"key_set": False, "resume_tex_found": False})
+    expect(sheet.get_by_role("button", name="Set up in Settings")).to_be_visible()
+    assert sheet.evaluate("el => el.contains(document.activeElement)")
+    assert _contained(page) == []
+    page.keyboard.press("Escape")
+    expect(sheet).to_be_hidden()
