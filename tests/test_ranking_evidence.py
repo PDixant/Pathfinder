@@ -29,3 +29,40 @@ def test_custom_skill_boundaries_in_reading_signature():
     two = Ranker({"resume": {"skills": ["Python", "SQL"]}})
     assert one.read_text("Python and SQL") != two.read_text("Python and SQL")
     assert one.signature != two.signature
+
+
+def test_empty_resume_needs_no_description_zones(monkeypatch):
+    from jobwatcher import ranking
+
+    def unexpected(_):
+        pytest.fail("description zones are only needed for resume skills")
+
+    monkeypatch.setattr(ranking, "description_zones", unexpected)
+    result = Ranker({"ranking": {"prefer_words": ["Python"]}}).read_text("Python", "Engineer")
+    assert result["words"] == ["Python"]
+    assert result["skills"] == [] and result["skill_zones"] == {}
+
+
+def test_history_batch_boundary_and_cross_company_reposts():
+    import datetime as dt
+    import sqlite3
+    from contextlib import closing
+
+    from jobwatcher.signals import posting_history
+
+    now = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+    jobs = [{"key": str(i), "company": f"Test {i:04d}", "title": "Engineer", "open": True}
+            for i in range(901)]
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE postings(key,company,title,first_seen)")
+        db.executemany("INSERT INTO postings VALUES(?,?,?,?)",
+                       [(j["key"], j["company"], j["title"], now.isoformat()) for j in jobs])
+        db.execute("INSERT INTO postings VALUES('old','Test 0900','Engineer',?)",
+                   ((now - dt.timedelta(days=10)).isoformat(),))
+        statements = []
+        db.set_trace_callback(statements.append)
+        history = posting_history(db, jobs, now)
+        assert len(statements) == 2
+        assert [k for k, item in history.items() if item["reposted"]] == ["900"]
+        assert history["900"]["open_days"] == 10

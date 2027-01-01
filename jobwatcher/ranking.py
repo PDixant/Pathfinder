@@ -95,12 +95,13 @@ class Ranker:
         text = clipped
         title = title or ""
         words = mentioned(self._prefer_skills, text)
-        zones = description_zones(text)
         found = {}
-        for zone, blob in (("title", title), ("ask", zones["ask"]), ("body", zones["body"] or text),
-                           ("wish", zones["wish"])):
-            for skill in mentioned(self.resume, blob):
-                found[skill] = max(found.get(skill, 0), ZONE[zone])
+        if self.resume:
+            zones = description_zones(text)
+            for zone, blob in (("title", title), ("ask", zones["ask"]), ("body", zones["body"] or text),
+                               ("wish", zones["wish"])):
+                for skill in mentioned(self.resume, blob):
+                    found[skill] = max(found.get(skill, 0), ZONE[zone])
         skills = [skill for skill, _ in self.resume if skill in found]
         prefer_title = mentioned(self._prefer_skills, title)
         words = list(dict.fromkeys(prefer_title + words))

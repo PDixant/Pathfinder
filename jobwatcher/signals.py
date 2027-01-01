@@ -286,8 +286,11 @@ def posting_history(db, jobs, now=None):
     relevant = set(groups.values())
     companies = sorted({company for company, _ in relevant})
     oldest_by_group, first_by_key = {}, {}
-    for i in range(0, len(companies), 200):
-        chunk = companies[i:i + 200]
+    # The store has no company index. Avoid rescanning the table every 200
+    # employers while staying below SQLite's historical 999-variable limit.
+    batch = 900
+    for i in range(0, len(companies), batch):
+        chunk = companies[i:i + batch]
         for r in db.execute(f"SELECT key, company, title, first_seen FROM postings WHERE company IN "
                             f"({','.join('?' * len(chunk))})", chunk):
             group = r["company"], norm_title(r["title"])
