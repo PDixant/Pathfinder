@@ -1502,6 +1502,9 @@ def test_reduced_motion_jumps_without_animation(apps, pages):
         expect(page.get_by_role("textbox", name="Job titles", exact=True)).to_be_visible()
         expect(page.locator("#order-extras")).to_be_visible()
         expect(page.get_by_role("button", name="More matching options", exact=True)).to_be_visible()
+        # The resume has an answer of its own. Coming during the jump, it makes the page 40 px taller, and the browser
+        # moves the scroll position along so that you stay where you are: one step, and not an animation.
+        expect(page.locator(".resume-now").first).to_have_text(re.compile(r"\S"))
         # The rail renders before the settings data. Stabilize the loaded layout and
         # reset instantly so late content/scroll anchoring isn't mistaken for animation.
         page.evaluate("""async () => {
