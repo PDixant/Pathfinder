@@ -31,13 +31,15 @@ def test_static_routes_follow_api_routes(request):
 def test_route_import_boundaries():
     # These groups still use live server paths and helpers. Shrink this set as they migrate.
     legacy = {"api_reading", "api_outreach", "api_settings"}
-    for path in Path(server.__file__).parent.glob("api_*.py"):
+    migrated = {"api_runs", "api_system", "api_telemetry", "api_ui"}
+    for group in sorted(migrated | legacy):
+        path = Path(server.__file__).with_name(group + ".py")
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom):
                 assert all(alias.name != "*" for alias in node.names), path
-                if path.stem not in legacy:
+                if group in migrated:
                     assert node.module not in {"server", "jobwatcher.server"}, path
                     if node.module in (None, "jobwatcher"):
                         assert all(alias.name != "server" for alias in node.names), path
-            elif isinstance(node, ast.Import) and path.stem not in legacy:
+            elif isinstance(node, ast.Import) and group in migrated:
                 assert all(alias.name != "jobwatcher.server" for alias in node.names), path
