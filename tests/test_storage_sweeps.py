@@ -78,3 +78,18 @@ def test_posting_days_use_local_time_and_each_occurrence(tmp_path, count):
                 day = dt.datetime.fromisoformat(stamp).astimezone().date().isoformat()
                 expected[day] = expected.get(day, 0) + 1
         assert analytics.postings_by_day(store.db, NOW) == expected
+
+
+def test_rescan_uses_batch_reads_and_one_write_per_posting(tmp_path):
+    with closing(PostingStore(tmp_path / "p.db")) as store:
+        rows = [dict(key=str(i), title="Role", url="https://example.test/", text="body") for i in range(501)]
+        store.save_board("board", "Fixture", "fixture", rows, NOW, True, False)
+        statements = []
+        store.db.set_trace_callback(lambda sql: statements.append(sql.split()[0]))
+        try:
+            store.save_board("board", "Fixture", "fixture", rows, NOW + dt.timedelta(days=1), True, False)
+        finally:
+            store.db.set_trace_callback(None)
+        # Allow several reads per batch but no per-posting SELECT or second write.
+        assert statements.count("SELECT") < 20
+        assert statements.count("UPDATE") == len(rows) + 1  # including the inventory revision

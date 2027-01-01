@@ -140,10 +140,11 @@ def postings_by_day(db, now=None, days=30):
     now = now or dt.datetime.now(dt.timezone.utc)
     since = (now - dt.timedelta(days=days + 1)).isoformat()
     out = Counter()
-    # A scan stamps many postings at once. Convert each distinct timestamp to
-    # local time once, keeping offsets and DST handling in the same Python code.
+    # A scan stamps many postings at once. Group in postings_open_seen index
+    # order to avoid a temporary sort. Both open and closed groups contribute
+    # to the same local dates, with offsets and DST still handled in Python.
     for first, count in db.execute(
-            "SELECT first_seen, COUNT(*) FROM postings WHERE first_seen >= ? GROUP BY first_seen", (since,)):
+            "SELECT first_seen, COUNT(*) FROM postings WHERE first_seen >= ? GROUP BY open, first_seen", (since,)):
         d = _local_day(first)
         if d:
             out[d] += count
