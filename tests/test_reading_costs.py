@@ -46,6 +46,11 @@ def test_readings_recheck_current_blob_and_ranker_across_batches(tmp_path, monke
         calls.clear()
         assert reader._read(db, jobs, None) == server.Signals()._read(db, jobs, None) == expected
         assert not calls
+        sql = []
+        db.set_trace_callback(sql.append)
+        assert reader._read(db, jobs, None) == expected
+        db.set_trace_callback(None)
+        assert not any("FROM readings" in query for query in sql)
         with db:
             db.execute("UPDATE postings SET text=? WHERE key='500'", (zlib.compress(b"changed"),))
         assert reader._read(db, jobs, None)["500"]["text"] == "changed"

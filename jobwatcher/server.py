@@ -919,14 +919,25 @@ def code_stamp():
     """How many of Pathfinder's own files there are and when the newest changed: its Python code and
     the built interface. A change means the running app is out of date until it restarts."""
     count, newest = 0, 0.0
-    for folder, pattern in ((Path(__file__).resolve().parent, "*.py"), (UI_DIR, "*")):
-        for f in folder.rglob(pattern):
-            if f.is_file() and "__pycache__" not in f.parts:
-                count += 1
-                try:
-                    newest = max(newest, f.stat().st_mtime)
-                except OSError:
-                    pass
+    # DirEntry shares metadata between is_file and stat (already supplied by Windows).
+    pending = [(Path(__file__).resolve().parent, ".py"), (UI_DIR, "")]
+    while pending:
+        folder, suffix = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.name == "__pycache__":
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append((entry.path, suffix))
+                        elif os.path.normcase(entry.name).endswith(suffix) and entry.is_file():
+                            count += 1
+                            newest = max(newest, entry.stat().st_mtime)
+                    except OSError:
+                        continue  # a file can disappear during an update
+        except OSError:
+            continue
     return count, newest
 
 
