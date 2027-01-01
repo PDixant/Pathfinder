@@ -387,16 +387,59 @@ def make_my_copies(home=None):
 
 LINK_SET_BY = "link_set_by"  # "you" on a row whose board, slug or careers page you changed in the app
 
+# The companies whose row was corrected after v1.10.0, each with every other link that the shared list ever had for it. A
+# copy from before the mark above may hold a link that someone fixed by hand, and its scans dated it again. That link must
+# stay, and these must not. When you correct a row in companies.csv, add it here (tests/test_company_edits.py checks).
+EARLIER_LINKS = {
+    "angi": (),
+    "aurora": ("auto:aurorainnovation", "workable:aurora-3"),
+    "chard / nanotech security": (),
+    "cloudhead games": ("https://www.cloudheadgames.com",),
+    "d-wave": ("auto:dwave", "https://www.dwavequantum.com/company/careers"),
+    "d-wave quantum": ("https://www.dwavequantum.com/company/careers",),
+    "damon motors": (),
+    "dropbox": (),
+    "ebay": ("https://jobs.ebayinc.com",),
+    "ecoation": (),
+    "eli lilly": (),
+    "epam canada": ("https://www.epam.com/careers",),
+    "gitlab": (),
+    "globant": ("https://www.globant.com/careers",),
+    "heap / contentsquare": (),
+    "icims": (),
+    "iugo mobile entertainment": ("https://www.iugome.com/careers",),
+    "lighthouse labs": (),
+    "medallia": ("https://www.medallia.com/careers",),
+    "oscar health": ("https://www.hioscar.com/careers",),
+    "prodigy education": ("auto:prodigy", "https://apply.workable.com/prodigy", "workable:prodigy"),
+    "qualcomm": ("workday:qualcomm",),
+    "robinhood": (),
+    "schneider electric na": ("https://www.se.com/us/en/about-us/careers",),
+    "shoebox": (),
+    "timbre games": ("https://timbregames.com/careers",),
+    "ubisoft": (),
+    "untether ai": ("auto:untether",),
+}
+
+
+def _links(row):
+    """The job board and the web address on a row, in a form that can be compared."""
+    board, slug, page = ((row.get(name) or "").strip().lower() for name in ("board", "slug", "careers_url"))
+    return {f"{board}:{slug}" if slug else "", page.rstrip("/") if page.startswith("http") else ""} - {""}
+
 
 def _link_is_yours(row, shared):
-    """Whether this company's link was changed on this computer, so the shared one must not replace it. Changing a link
-    clears its verified date, which also tells links changed before the mark existed, until a run dates them again."""
+    """Whether this company's link comes from this computer, so the shared one must not replace it: you changed it, or a
+    scan here found it. Changing a link clears its verified date, and the next scan that reads it dates it again."""
     if (row.get(LINK_SET_BY) or "").strip() == "you":
         return True
-    if (row.get("verified") or "").strip():
-        return False
-    mine, theirs = ([(r.get(k) or "").strip().lower() for k in ("board", "slug", "careers_url")] for r in (row, shared))
-    return bool(mine[1] or mine[2]) and mine != theirs
+    if not (row.get("verified") or "").strip():
+        mine, theirs = ([(r.get(k) or "").strip().lower() for k in ("board", "slug", "careers_url")] for r in (row, shared))
+        return bool(mine[1] or mine[2]) and mine != theirs
+    if (row.get("status") or "").strip() == "not_found":
+        return False  # it doesn't work here either, and nothing says who set it
+    earlier = EARLIER_LINKS.get((shared.get("company") or "").strip().lower())
+    return earlier is not None and bool(_links(row) - _links(shared) - set(earlier))
 
 
 def refresh_shared_companies(home=None):
@@ -404,7 +447,7 @@ def refresh_shared_companies(home=None):
 
     Companies you added yourself stay. Whether you watch a company, and your own
     priority or region, stay as they are. A row is updated only when the shared
-    list has a newer verified date, and never when you set its link yourself.
+    list has a newer verified date, and never when its link comes from you.
     """
     import csv
     home = Path(home or BASE)

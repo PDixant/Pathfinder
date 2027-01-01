@@ -5,6 +5,46 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 1.11.0 (2026-12-31): Match scores, and fewer jobs you can't apply to
+
+**Added**
+
+- **Citizenship and work permits.** In Search setup, More matching options, say where you're a citizen, a permanent resident or allowed to work, if you want to. Then skip only the citizens-only jobs you clearly can't apply to. An unclear posting always stays, and your answers stay on this computer.
+- **Match scores out of 100.** Each job shows its score, and More filters in Jobs has a lowest and a highest.
+- **Posted** in Jobs filters by when the employer posted a job, from the last 24 hours to the last 30 days.
+- **Analytics** is its own place in the sidebar, with new charts that say when a day had no search. Every chart also has its numbers as a table.
+- **Update history** in Settings, Updates shows what changed in this version and links to the earlier ones.
+- **On a Mac,** Pathfinder can stay in the menu bar and keep scanning after you close the window, if you turn on Keep running after closing.
+- **Two new themes:** Dhruva and Ujās.
+
+**Changed**
+
+- **Updates wait for a release.** From this version on, a copy that runs from source gets published versions only, not work in progress.
+- **Updating finishes by itself,** without reinstalling, also when you update from 1.10.0. If it can't be finished, the copy you had comes back.
+- **Skip clearance jobs** no longer hides citizens-only jobs. If you used it for that, choose skip under Citizens-only jobs too.
+- **No visa sponsorship** lowers a job's score only where your answers say that you can't work there yet. If you skip those jobs, the ones in a country where you may work stay.
+- **Search setup** asks for what it needs first, and Settings is one list. Starting for the first time takes three steps.
+- **The sidebar** has Suggest a feature and Support Pathfinder at the foot. Help can check for updates.
+- **Applications** keeps the same filters in List and Board, and says how many it shows.
+- **Companies:** a job that left a company's careers site says "Not confirmed" until the site shows that it closed. A company that didn't answer is tried again sooner, and some more careers sites that build their page with scripts can be read.
+- **Company list:** wrong and moved careers links are corrected. A link you fixed yourself stays, as long as it works, and so do your notes and your choice of which companies to watch. A corrected link doesn't promise that Pathfinder can read the jobs there: Companies shows that after a scan. New copies start with 13 companies turned off that closed, were sold, aren't hiring or repeat another one.
+- **Themes:** Structural, Tiger Eye, Infrared, Nori and Sumi are now part of Kanso. If you used one, Pathfinder opens with Kanso. Utthāna is under Community themes.
+
+**Fixed**
+
+- **Errors in the Message window** show inside it, next to the button that failed, and nothing opens behind a window any more.
+- **Close matches** respects your clearance, visa and on-site choices, and companies you turned off no longer take up places.
+- **"No visa sponsorship"** is no longer read as if sponsorship were offered.
+- **A careers site without a sitemap** is no longer shown as not found because of that.
+- **Extra requests** that you allowed for a company's careers site stay on that site.
+- **Jobs** keeps titles readable in narrow windows, and the buttons no longer run past the edge of the table.
+- **Keyboard:** focus stays in the window that is open and goes back to where you were.
+- **Security:** the tray icon no longer needs Pillow, which had a known flaw. Pathfinder didn't use the part with the flaw.
+
+**Good to know**
+
+Some careers pages load their jobs with scripts, and Pathfinder still can't read all of those. Companies shows which ones. Citizenship rules are read from English postings only, so check the posting before you decide. The installed and portable Windows apps still show release notes only, and don't update themselves.
+
 ## 1.10.0 (2026-12-21): A simpler way to review jobs
 
 **Changed**
