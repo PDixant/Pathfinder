@@ -174,11 +174,11 @@ def test_the_shared_list_adds_up():
     rows = {r["company"]: r for r in _catalog()}
     off = {name for name, r in rows.items() if r["enabled"] == "no"}
     assert len(rows) == 974 and sum(bool(r["careers_url"]) for r in rows.values()) == 967
-    assert sum(r["status"] == "not_found" for r in rows.values()) == 20
-    assert off == {"Aurora Innovation", "Chard / Nanotech Security", "Clearwater Clinical", "D-Wave Quantum", "Ecoation", "Hotjar",
-                   "Iugo Mobile Entertainment", "Lighthouse Labs", "Prodigy", "Timbre Games", "Twilio SendGrid", "Untether AI"}
-    for name in ("Aurora", "Shoebox", "Prodigy Education", "Twilio", "Twilio Segment", "D-Wave", "Heap / Contentsquare", "Damon Motors"):
-        assert rows[name]["enabled"] == "yes"  # the employer behind a turned-off row, or not proven closed
+    assert sum(r["status"] == "not_found" for r in rows.values()) == 16
+    assert off == {"Aurora Innovation", "Chard / Nanotech Security", "Clearwater Clinical", "D-Wave Quantum", "Damon Motors", "Ecoation",
+                   "Hotjar",                   "Iugo Mobile Entertainment", "Lighthouse Labs", "Prodigy", "Timbre Games", "Twilio SendGrid", "Untether AI"}
+    for name in ("Aurora", "Shoebox", "Prodigy Education", "Twilio", "Twilio Segment", "D-Wave", "Heap / Contentsquare", "Cloudhead Games"):
+        assert rows[name]["enabled"] == "yes"  # the employer behind a turned-off row, or still operating
     assert (rows["Prodigy Education"]["board"], rows["Prodigy Education"]["slug"]) == ("ashby", "prodigy-education")
     for one, other in (("D-Wave", "D-Wave Quantum"), ("Heap / Contentsquare", "Hotjar")):  # someone watching both still reads one board
         assert same_board(rows[one]["board"], rows[one]["slug"]) == same_board(rows[other]["board"], rows[other]["slug"])
