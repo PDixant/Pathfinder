@@ -1,5 +1,5 @@
 """Pathfinder core package. job_watcher.py, outreach.py and the desktop app all use it."""
-__version__ = "1.10.0"
+__version__ = "1.11.0"
 # First, before any third-party package loads: finish an update that is waiting (installs and removes packages, so
 # nothing may hold them open). Standard library only; returns at once when there is nothing to do.
 from . import maintenance as _maintenance
