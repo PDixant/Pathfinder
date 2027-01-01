@@ -3,7 +3,8 @@
 Status: built and **off**. `jobwatcher/assets/update_trust.json` trusts no key, so the installer and portable app only show release
 notes, as before. Turning it on is the owner's decision (see [Before turning it on](#before-turning-it-on)). Issue #123.
 
-This covers `PathfinderSetup.exe` and `PathfinderPortable.zip` only. Git clones and ZIP downloads update as they always have.
+This covers `PathfinderSetup.exe` and `PathfinderPortable.zip` only. Git clones and ZIP downloads update
+from source, as [Branches and releases](../BRANCHING_AND_RELEASE_STRATEGY.md) describes.
 
 ## What it proves, and what it doesn't
 
