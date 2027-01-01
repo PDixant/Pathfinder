@@ -26,6 +26,17 @@ These are four different things, and only the last one was checked by reading:
 
 The other links were not opened again. An address that answers is not proof of a working careers page, so none was marked from that alone.
 
+**`ok` is about the link, not about the jobs.** It means that the address is the company's own careers page or job board. Whether
+Pathfinder can read jobs there shows only when your copy scans it: **Companies** then says that it read the jobs, or **No jobs read**, and
+keeps the link so you can look yourself. For the four links found last, that is where things stand:
+
+| Company | Link | Reading its jobs with Pathfinder |
+|---|---|---|
+| eBay | Confirmed in a browser | Not done. It is on the list of sites to open yourself |
+| Medallia | Confirmed from stored copies. The site itself didn't answer | Not tried. It may refuse |
+| Cloudhead Games | Confirmed. It lists no open positions | Nothing to read today |
+| Schneider Electric NA | Confirmed | Not tried |
+
 ## Corrected
 
 | Company | Before | After | Evidence |
@@ -38,10 +49,10 @@ The other links were not opened again. An address that answers is not proof of a
 | Oscar Health | hioscar.com/careers, not found | oscarhealth.com/careers | The old address redirects there; 163 open positions |
 | Eli Lilly, Angi, iCIMS | not found | same link, found | Each company's own careers page, with a job search |
 | Shoebox | page did not answer | same link, confirmed | "No open roles right now" |
-| Medallia | medallia.com/careers, not found | jobs.medallia.com | A search engine's copy shows the company's own careers site there. It didn't answer when opened directly |
-| eBay | jobs.ebayinc.com, not found | careers.ebayinc.com | Opened in a browser. Its job search is at jobs.ebayinc.com. It can refuse programs such as Pathfinder |
-| Cloudhead Games | home page, not found | cloudheadgames.com/careers | "No current opportunities" |
-| Schneider Electric NA | se.com/us/en/about-us/careers, not found | careers.se.com/united-states | Its own careers site, with jobs in the United States and Canada |
+| Medallia | medallia.com/careers, not found | jobs.medallia.com | Stored copies show the company's own careers site there. It didn't answer when opened directly |
+| eBay | jobs.ebayinc.com, not found | careers.ebayinc.com | Opened in a browser: eBay's own careers page, with a job search |
+| Cloudhead Games | home page, not found | cloudheadgames.com/careers | Its own careers page. No open positions are listed |
+| Schneider Electric NA | se.com/us/en/about-us/careers, not found | careers.se.com/united-states | Its own careers site. Its [job search](https://careers.se.com/jobs/locations) has places in the United States and Canada |
 | Dropbox, GitLab, Qualcomm, Robinhood, Ubisoft | a note in the link column | note moved to Notes, link empty | Each has a job board that is read directly. The company's details now show that board where the careers page would be, and say so |
 
 ## Turned off in new copies only
@@ -65,10 +76,10 @@ nothing about whether the company legally exists. **Same employer** means one jo
 | Prodigy | Same employer (Prodigy Education) | Both rows had the same board, and the careers page above uses both names |
 | D-Wave Quantum | Same employer (D-Wave) | Same careers page and Rippling board. The company is [D-Wave Quantum Inc.](https://www.dwavequantum.com/careers) |
 | Hotjar | Same employer (Heap / Contentsquare) | [Contentsquare](https://contentsquare.com/company/) bought both and has one careers page, which leads to one Lever board. No separate Hotjar board was found |
-| Damon Motors | Not hiring | [Its board resigned](https://betakit.com/damon-motors-ceo-cfo-and-board-resign-following-prolonged-struggle-on-public-markets/), its site has been gone since April 2026, and [its last prototype was sold from an unpaid storage locker in July](https://www.rideapart.com/features/802214/damon-motorcycles-storage-locker-auction-prototype-ev-motorcycle-sold/). No bankruptcy or closure was announced |
+| Damon Motors | Not hiring | [Its board resigned](https://betakit.com/damon-motors-ceo-cfo-and-board-resign-following-prolonged-struggle-on-public-markets/), its site has been gone since April 2026, and [a prototype was sold from an unpaid storage locker in July](https://www.rideapart.com/features/802214/damon-motorcycles-storage-locker-auction-prototype-ev-motorcycle-sold/). No bankruptcy or closure was announced |
 
-Damon Motors was left on at first, because nothing official says that it closed. By July 2026 it had no site, staff or board left, so it is
-now treated like Iugo. If it hires again, turning it on in **Companies** is enough.
+Damon Motors was left on at first, because nothing official says that it closed. By July 2026 it had no site and no board left, so it is now
+treated like Iugo. If it hires again, turning it on in **Companies** is enough.
 
 ## Not found, by reason
 
@@ -87,3 +98,6 @@ Pathfinder tries each again by itself every 14 days.
 An existing `my_companies.csv` takes the board, link and date of a row when the shared row is dated later. It keeps notes,
 whether the company is watched, and companies you added. A link you changed yourself is now never replaced: before, changing
 one cleared its date, so the shared row looked newer and took the change away.
+
+Links that you changed in v1.10.0 or older have no mark that says so, and a scan may have dated them again. Pathfinder keeps such a link if
+the shared list never had it and it works on your computer. If a scan couldn't read it, the corrected link takes its place.
