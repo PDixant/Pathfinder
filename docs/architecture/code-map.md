@@ -26,17 +26,17 @@ Arrows above describe operational flow. They include callbacks. For literal impo
 | Change | Start here | Contract to protect |
 |---|---|---|
 | Startup | [package bootstrap](../../jobwatcher/__init__.py#L6), [desktop](../../jobwatcher/desktop.py#L146), [CLI](../../jobwatcher/cli.py#L16) | Finish pending maintenance before third-party imports. Preserve both script aliases and the legacy facade. |
-| Scan | [run_once](../../jobwatcher/runner.py#L735), _run_lifecycle, _run_once | One run lock, cancellation, partial results, event order, history and scheduler ownership. |
-| Search | [search_queries](../../jobwatcher/config.py#L1128), [discovery](../../jobwatcher/discovery.py), [open lists](../../jobwatcher/openlists.py) | Keep provider limits, removed queries and board attribution separate. |
-| Edit | [reading routes](../../jobwatcher/api_reading.py), [save_company_rows_with_edits](../../jobwatcher/tracked.py#L482) | Apply queued edits before saving. Acknowledge only after successful CSV replacement. |
+| Scan | [run_once](../../jobwatcher/runner.py#L737), _run_lifecycle, _run_once | One run lock, cancellation, partial results, event order, history and scheduler ownership. |
+| Search | [search_queries](../../jobwatcher/config.py#L1052), [discovery](../../jobwatcher/discovery.py), [open lists](../../jobwatcher/openlists.py) | Keep provider limits, removed queries and board attribution separate. |
+| Edit | [reading routes](../../jobwatcher/api_reading.py), [save_company_rows_with_edits](../../jobwatcher/tracked.py#L499) | Apply queued edits before saving. Acknowledge only after successful CSV replacement. |
 | Settings | [save](../../jobwatcher/settings.py#L379), [settings screen](../../ui/src/screens/Settings.tsx) | Preserve hand edits and unknown keys, draft state and the leave guard. |
-| AI and outreach | [consent](../../jobwatcher/ai.py#L230), [outreach routes](../../jobwatcher/api_outreach.py), [drafts](../../jobwatcher/outreach_app.py) | Separate automatic consent from interactive consent. Saving a draft must never send mail. |
+| AI and outreach | [consent](../../jobwatcher/ai.py#L254), [outreach routes](../../jobwatcher/api_outreach.py), [drafts](../../jobwatcher/outreach_app.py) | Separate automatic consent from interactive consent. Saving a draft must never send mail. |
 | UI | [main](../../ui/src/main.tsx), [App](../../ui/src/App.tsx), [Matches](../../ui/src/screens/jobs/Matches.tsx), [styles](../../ui/src/styles.css) | Jobs and Pipeline share Matches. Preserve cache keys, saved preferences, focus and ordered theme overrides. |
 | Delivery | [Vite](../../ui/vite.config.ts#L19), [wheel](../../pyproject.toml#L39), [frozen app](../../packaging/pathfinder.spec#L19), [published updater tests](../../tests/test_published_updater.py) | Rebuild tracked assets. Keep fixed names and startup defaults. Older clients validate the entire tracked tree. |
 
 ## Server boundaries
 
-[create_app](../../jobwatcher/server.py#L925) wires the context and registers groups in order.
+[create_app](../../jobwatcher/server.py#L982) wires the context and registers groups in order.
 POST /api/runs returns 202. GET /api/events uses the event token or API authentication and
 streams a hello followed by updates. The API catch-all must precede SPA fallback and follow
 all specific routes. Keep the host, origin, token, CSP and cache policies in place.
@@ -46,17 +46,14 @@ all specific routes. Keep the host, origin, token, CSP and cache policies in pla
 ```mermaid
 flowchart LR
   server --> reading[api_reading] --> server
-  server --> outreach[api_outreach] --> server
-  server --> settings[api_settings] --> server
+  server --> settings[api_settings] --> desktop
   reading --> desktop --> server
-  Settings --> SearchBuilder --> Settings
 ```
 
-These are two of six static cycles. Some edges run only inside a function.
-The three reverse imports retain access to patched paths or server helpers. The Settings
-cycle comes from SiteGrid and SITE_IDS. A move into the existing settings directory can
-break it after testing both entry paths. The largest remaining fan-out is server.py (42).
-Shared UI utilities, base.py and api.ts have 55, 46 and 44 distinct source importers.
+This is one of five static cycles. Some edges run only inside a function.
+Only api_reading still imports server, for patched paths and helpers. The largest
+fan-out is server.py (44). Shared UI utilities, api.ts and base.py have 55, 47 and 46
+distinct source importers.
 
 ## Reproduce the map
 
@@ -80,3 +77,61 @@ paths, implicit package initialization, most CI and installer operations, CSS se
 and mixed type specifiers. It records no proof of runtime use or non-use. Root reachability
 includes the evaluation command and the subprocess launch of retired.py. Check entry points,
 packaging, old clients, tests and other maintained branches before proposing removal.
+
+## Runtime dependencies across #203 to #214
+
+All of #203 to #214 is on main. The reference snapshot was made again from that source. From the checkout root after installing locked UI dependencies,
+run the following commands. Impact follows reverse static edges, including tests.
+An empty result cannot rule out an indirect caller or a platform-specific hook.
+
+    python docs/architecture/graph.py --impact jobwatcher/store.py
+    python docs/architecture/graph.py --output ../candidate.json --impact "route:get /api/jobs"
+
+The graph reads tracked working files. Stage new paths in an isolated checkout first.
+The second form records changes relative to HEAD in workingChanges. The sourceCommit
+field identifies the committed source ancestor only. Save the branch heads separately.
+Keep local snapshots outside the checkout until the combined revision is authorized.
+
+### Runtime and data flow
+
+The arrows below show data dependencies observed in code. They imply neither a
+foreign key nor permission to run operations concurrently.
+
+~~~mermaid
+flowchart LR
+  Config --> Terms[query_planner] --> Queries
+  Config --> Rules
+  Companies --> Dispatch[runner.fetch_all]
+  Tracked --> Keys[tracked key snapshot] --> Dispatch
+  Catchup[shown boards] --> Dispatch
+  Dispatch --> Postings
+  Postings --> Rules --> Tracked
+  Postings --> IDF[daily skill weights] --> Rank
+  Tracked --> Rank
+  Tracked --> Copies[identity and link groups]
+  Rank --> Copies
+  Copies --> Jobs
+  Copies --> Summary
+  Copies --> Analytics
+  Seen[run state last seen] --> Summary
+  Opens --> Report
+  Tracked --> Report
+  Jobs --> List[visible groups]
+  Jobs --> Board[visible board]
+  Edits[route edits] --> State[run state JSON] --> Seen
+~~~
+
+| Operation and owner | Lifetime, invalidation and failure boundary |
+|---|---|
+| config → query_planner | Normalize each term once per plan. Use earliest spelling and preserve provider budgets. No provider calls in planning. |
+| runner and filters | Freeze tracked membership during dispatch. Rebuild shown-board membership on each pass, including after marking catch-up. Keep disabled distinct from empty. RunControl, cancellation, retry and partial-result rules stay with the runner. |
+| store and tracked | Posting keys associate openings with tracked jobs. Missing jobs can occur. Look up only touched keys. Retain transaction scope and avoid writes for unchanged content. The open/first_seen index supports daily counts. No new index or foreign key. |
+| server and rankings | Stream descriptions for the existing daily skill weights on a miss. Keep explicit detail reads. A copy uses scoped identity or a verified link, company, title and compatible locations. Rank changes the representative, never membership. Recompute on each request. |
+| counts | Unranked review and ranked visible/unread badges may choose different copies. Only repeat grouping if duplicates and ranks exist. A missing or invalid visit timestamp keeps unread unknown. No time-dependent badge cache. |
+| Files and route writers | tracked.STATE_EDIT_LOCK covers every reader and writer of the run state in one process: route edits, adding a company, dismissing a site, Hunter credits and the save at the end of a scan. That save keeps the newer visit and Google check marks. A reader compares the whole file, not its size and time. Another process, such as a scan from the command line, is not held apart: the last save wins, but each writer has its own temporary file, so the result is never a mix. |
+| UI | Group counts are render-local. Only derive the active board. Keep query invalidation, deep links, Pipeline semantics, event order and reconnect handling. No new polling or persistent cache. |
+| ai_response and ai | Parse valid JSON before repair. Reuse vocabulary only within one upload. Keep consent, limits, provider selection and subprocess ownership outside the pure parser. |
+
+No runtime graph engine is installed. Static edges omit implicit package initialization,
+arbitrary dynamic loading, generated CSS class names and native hooks. Confirm changes
+to those paths with the browser, installed wheel, historical updater and native gates.
