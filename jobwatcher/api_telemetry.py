@@ -1,30 +1,16 @@
 """Route group extracted from server.py. Paths and JSON stay the same."""
 from __future__ import annotations
 
-
 from fastapi import Body, HTTPException
 
-from .base import *  # noqa: F401,F403
-from .config import *  # noqa: F401,F403
-from .companies import *  # noqa: F401,F403
-from .tracker import *  # noqa: F401,F403
-from .tracked import *  # noqa: F401,F403
 from . import telemetry
 from .server import set_meta_value, theme_choice, paint_choice, PAINTS, THEMES
 
-def register(app, ctx):
 
+def register(app, ctx):
     files = ctx.files
-    companies_file = ctx.companies_file
-    runs = ctx.runs
-    job_signals = ctx.job_signals
-    hub = ctx.hub
-    scheduler = ctx.scheduler
-    imports = ctx.imports
-    reviewed_update = ctx.reviewed_update
     config_or_fail = ctx.config_or_fail
-    started_on = ctx.started_on
-    ranked = ctx.ranked
+
     # ------------------------------------------------------------- privacy / telemetry (local)
     @app.get("/api/telemetry")
     def telemetry_status():
@@ -110,5 +96,3 @@ def register(app, ctx):
             set_meta_value(cfg, "paint", paint)
         telemetry.record(cfg, "settings_saved", {"section": "appearance"})
         return {"theme": theme_choice(cfg), "paint": paint_choice(cfg)}
-
-

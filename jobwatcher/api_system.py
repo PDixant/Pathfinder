@@ -1,32 +1,28 @@
 """Route group extracted from server.py. Paths and JSON stay the same."""
 from __future__ import annotations
 
+import datetime as dt
+import json
 import sqlite3
+import threading
 
 from fastapi import Body, HTTPException
 
-from .base import *  # noqa: F401,F403
-from .config import *  # noqa: F401,F403
-from .companies import *  # noqa: F401,F403
-from .tracker import *  # noqa: F401,F403
-from .tracked import *  # noqa: F401,F403
+from .base import defaults_dir, log
+from .tracked import connect, get_meta, set_meta
 from . import feedback, news, system, updates
 from . import __version__
 from .server import meta_value, set_meta_value, AFTER_UPDATE_MODES
 
-def register(app, ctx):
 
+def register(app, ctx):
     files = ctx.files
-    companies_file = ctx.companies_file
     runs = ctx.runs
-    job_signals = ctx.job_signals
     hub = ctx.hub
     scheduler = ctx.scheduler
-    imports = ctx.imports
     reviewed_update = ctx.reviewed_update
     config_or_fail = ctx.config_or_fail
-    started_on = ctx.started_on
-    ranked = ctx.ranked
+
     # ------------------------------------------------------------- schedule, startup, setup, updates
     @app.get("/api/schedule")
     def schedule_status():
@@ -178,5 +174,3 @@ def register(app, ctx):
         """What a problem report can include: app details and the end of the log, keys taken out.
         Nothing is sent from here; the app fills in GitHub's form and you submit it yourself."""
         return feedback.feedback_info()
-
-
