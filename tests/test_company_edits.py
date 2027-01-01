@@ -139,6 +139,58 @@ def test_a_link_you_fixed_yourself_is_never_replaced_by_the_shared_list(tmp_path
     assert (got["Maple"]["enabled"], got["Maple"]["notes"]) == ("no", "mine")  # yours
 
 
+def test_a_link_fixed_in_an_older_version_survives_the_upgrade(tmp_path):
+    """v1.10.0 marked nothing, and its next scan dated the fixed link again. Only a link that the shared list gave, or one
+    that doesn't work here, is replaced."""
+    shared = {"company": "Medallia", "board": "website", "careers_url": "https://jobs.medallia.com/", "status": "ok", "verified": "2026-12-31"}
+    old = {**shared, "careers_url": "https://www.medallia.com/careers", "status": "not_found", "verified": "2026-12-19", "notes": "mine", "enabled": "no"}
+    for fixed in ({"board": "greenhouse", "slug": "medallia-own"}, {"careers_url": "https://own.example/jobs"}):
+        row = {**old, **fixed, "status": "ok", "verified": "2026-12-24"}
+        changed, got = _lists(tmp_path, [shared], [row])
+        assert changed == 0 and all(got["Medallia"][k] == v for k, v in fixed.items())
+        assert (got["Medallia"]["enabled"], got["Medallia"]["notes"]) == ("no", "mine")
+    replaced = [old, {**old, "status": "ok", "verified": "2026-12-24"},  # what the shared list had, also after a scan read it
+                {**old, "careers_url": "https://www.medallia.com/careers/"},
+                {**old, "careers_url": "https://own.example/gone", "verified": "2026-12-24"}]  # fixed, but not found here either
+    for row in replaced:
+        changed, got = _lists(tmp_path, [shared], [row])
+        assert changed == 1 and got["Medallia"]["careers_url"] == "https://jobs.medallia.com/"
+        assert (got["Medallia"]["enabled"], got["Medallia"]["notes"]) == ("no", "mine")
+    # a note in the link column is not a link, and a board found by a scan is fine as it is
+    dropbox = {"company": "Dropbox", "board": "greenhouse", "slug": "dropbox", "status": "ok", "verified": "2026-12-30"}
+    _, got = _lists(tmp_path, [dropbox], [{**dropbox, "careers_url": "Hires remote in Canada", "verified": "2026-12-24"}])
+    assert not got["Dropbox"].get("careers_url")
+
+
+def test_every_earlier_link_of_a_corrected_company_is_known():
+    """config.EARLIER_LINKS decides whether a link came from the shared list, so it has every corrected company and link."""
+    import csv
+    import io
+    import subprocess
+    from pathlib import Path
+
+    from jobwatcher.config import EARLIER_LINKS, _links
+    root = Path(__file__).resolve().parent.parent
+
+    def git(*args):
+        r = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8")
+        return r.stdout if r.returncode == 0 else ""
+    first = "345e2a197c3d5001482bc01664125ca456372943"  # v1.10.0
+    if not git("rev-list", "-n", "1", first):
+        pytest.skip("needs the full history (fetch-depth: 0)")
+    versions = [list(csv.DictReader(io.StringIO(git("show", f"{c}:companies.csv").lstrip("\ufeff"))))
+                for c in git("log", "--format=%H", "HEAD", "--", "companies.csv").split()]
+    released = {r["company"]: r["verified"] for r in csv.DictReader(io.StringIO(git("show", f"{first}:companies.csv").lstrip("\ufeff")))}
+    now = {r["company"]: r for r in _catalog()}
+    needed = {}
+    for rows in versions:
+        for r in rows:
+            row = now.get(r["company"])
+            if row and row["verified"] > released.get(r["company"], ""):
+                needed.setdefault(r["company"].lower(), set()).update(_links(r) - _links(row))
+    assert {name: set(links) for name, links in EARLIER_LINKS.items()} == needed
+
+
 def test_consent_for_extra_requests_does_not_follow_a_corrected_address(tmp_path):
     row = {"company": "Maple", "board": "website", "careers_url": "https://old.example/careers", "verified": "2026-11-21", "allow_public": "yes"}
     _, got = _lists(tmp_path, [{**row, "careers_url": "https://new.example/careers", "verified": "2026-12-30", "allow_public": ""}], [row])
@@ -176,7 +228,7 @@ def test_the_shared_list_adds_up():
     assert len(rows) == 974 and sum(bool(r["careers_url"]) for r in rows.values()) == 967
     assert sum(r["status"] == "not_found" for r in rows.values()) == 16
     assert off == {"Aurora Innovation", "Chard / Nanotech Security", "Clearwater Clinical", "D-Wave Quantum", "Damon Motors", "Ecoation",
-                   "Hotjar",                   "Iugo Mobile Entertainment", "Lighthouse Labs", "Prodigy", "Timbre Games", "Twilio SendGrid", "Untether AI"}
+                   "Hotjar", "Iugo Mobile Entertainment", "Lighthouse Labs", "Prodigy", "Timbre Games", "Twilio SendGrid", "Untether AI"}
     for name in ("Aurora", "Shoebox", "Prodigy Education", "Twilio", "Twilio Segment", "D-Wave", "Heap / Contentsquare", "Cloudhead Games"):
         assert rows[name]["enabled"] == "yes"  # the employer behind a turned-off row, or still operating
     assert (rows["Prodigy Education"]["board"], rows["Prodigy Education"]["slug"]) == ("ashby", "prodigy-education")
