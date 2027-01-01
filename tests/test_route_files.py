@@ -62,16 +62,43 @@ def test_state_edits_do_not_mutate_snapshots_or_publish_failed_changes(tmp_path,
     assert files.state()["seen"]
 
 
-def test_overlapping_route_edits_preserve_both_fields(tmp_path, monkeypatch):
+@pytest.mark.parametrize("separate", [False, True])
+def test_overlapping_route_edits_preserve_both_fields(tmp_path, monkeypatch, separate):
     monkeypatch.setattr(server, "STATE_PATH", tmp_path / "state.json")
     files = server.Files()
+    other = server.Files() if separate else files
     ready = threading.Barrier(2)
 
     def edit(key):
         ready.wait(timeout=5)
-        with files.edit_state() as state:
+        writer = files if key == "jobs_last_seen" else other
+        with writer.edit_state() as state:
             state[key] = True
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(edit, ["google_checks_opened", "jobs_last_seen"]))
     assert files.state() == {"google_checks_opened": True, "jobs_last_seen": True}
+
+
+def test_same_metadata_edit_and_atomic_replace(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(server, "STATE_PATH", path)
+    files = server.Files()
+    for i in (1, 2, 3):
+        target = path if i < 3 else tmp_path / "next.json"
+        target.write_text(json.dumps({"n": i}), encoding="utf8")
+        os.utime(target, (100, 100))
+        if target != path:
+            target.replace(path)
+        assert files.state() == {"n": i}
+
+
+def test_unreadable_state_cannot_be_replaced_by_a_route_edit(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(server, "STATE_PATH", path)
+    files = server.Files()
+    path.write_bytes(b'{"partial":')
+    with pytest.raises(json.JSONDecodeError):
+        with files.edit_state() as state:
+            state["jobs_last_seen"] = "now"
+    assert path.read_bytes() == b'{"partial":'

@@ -129,10 +129,12 @@ def jobs_response(request, jobs):
 class Files:
     """Reads the state, companies list and tracker, re-reading a file only when it changes."""
 
+    # All factories in this process edit the same live state path.
+    _state_lock = threading.Lock()
+
     def __init__(self):
         self._cache = {}
         self._lock = threading.Lock()
-        self._state_lock = threading.Lock()
 
     @property
     def home(self):
@@ -146,6 +148,9 @@ class Files:
                 stamp.append((p, info.st_mtime_ns, info.st_size))
             except FileNotFoundError:
                 stamp.append((p, None))
+        return self._reuse(key, stamp, loader)
+
+    def _reuse(self, key, stamp, loader):
         with self._lock:
             hit = self._cache.get(key)
             if hit and hit[0] == stamp:
@@ -166,14 +171,30 @@ class Files:
 
     def state(self):
         with self._state_lock:
-            return self._cached("state", [STATE_PATH], lambda: load_json(STATE_PATH, {}))
+            # External tools can replace or rewrite a file without changing size or mtime.
+            # Compare the actual snapshot and reuse its parsed object on a hit.
+            path = STATE_PATH
+            try:
+                raw = path.read_bytes()
+            except FileNotFoundError:
+                self.forget("state")
+                return {}
+            try:
+                return self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+            except json.JSONDecodeError:
+                log.warning("%s is corrupted; starting fresh", path.name)
+                return {}
 
     @contextmanager
     def edit_state(self):
-        """Serialize route edits in this app only. Never mutate the cached reader snapshot."""
+        """Serialize route edits across app instances in this process. Never mutate the cached reader snapshot."""
         with self._state_lock:
             path = STATE_PATH
-            state = load_json(path, {})
+            # A failed read must not turn the next edit into an empty replacement.
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                state = {}
             yield state
             save_json(path, state)
             self.forget("state")
