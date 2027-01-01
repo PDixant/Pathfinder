@@ -1,5 +1,6 @@
 """Freshness and equivalence guards for the Jobs reading path."""
 import datetime as dt
+import json
 import zlib
 from contextlib import closing
 from pathlib import Path
@@ -70,3 +71,20 @@ def test_code_stamp_matches_existing_file_selection(tmp_path, monkeypatch):
     selected = [p for root, pattern in ((src, "*.py"), (dist, "*"))
                 for p in Path(root).rglob(pattern) if p.is_file() and "__pycache__" not in p.parts]
     assert server.code_stamp() == (4, max(p.stat().st_mtime for p in selected))
+
+
+def test_workplace_provenance_invalidates_memory_and_saved_readings(tmp_path):
+    cfg = {"postings_db": str(tmp_path / "jobs.db")}
+    jobs = {"a": {"title": "Remote engineer", "locations": ["Remote"]}}
+    with closing(server.connect(cfg)) as db:
+        if not server.facts_column(db):
+            db.execute("ALTER TABLE postings ADD COLUMN facts TEXT")
+        db.execute("INSERT INTO jobs(key,data) VALUES('a','{}')")
+        db.execute("INSERT INTO postings(key,text) VALUES('a',?)", (zlib.compress(b"Remote"),))
+        reader = server.Signals()
+        for source, expected in [("inferred", "remote"), ("provider", "on-site"), ("inferred", "remote")]:
+            with db:
+                db.execute("UPDATE postings SET facts=?", (json.dumps({
+                    "workplace": "on-site", "workplace_source": source}),))
+            assert reader._read(db, jobs, None)["a"]["workplace"] == expected
+            assert server.Signals()._read(db, jobs, None)["a"]["workplace"] == expected

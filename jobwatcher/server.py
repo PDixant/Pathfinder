@@ -671,9 +671,9 @@ class Runs:
 # ----------------------------------------------------------------- signals from descriptions
 def _readers_version():
     """Changes whenever the code that reads descriptions does, so an update never shows old readings."""
-    from . import base, contacts, ranking, skills
+    from . import base, contacts, countries, eligibility, ranking, skills
     seen = zlib.crc32(__version__.encode() if getattr(sys, "frozen", False) else b"")
-    for module in (signals, contacts, ranking, skills, base):
+    for module in (signals, contacts, countries, eligibility, ranking, skills, base):
         try:
             seen = zlib.crc32(Path(module.__file__).read_bytes(), seen)
         except (OSError, TypeError):
@@ -718,7 +718,8 @@ class Signals:
                 key, blob, job = r["key"], r["text"], jobs[r["key"]]
                 facts = posting_facts_of(r)
                 about = json.dumps([job.get("title"), job.get("region"), job.get("locations"),
-                                    *([facts.get("compensation"), facts.get("workplace")] if facts else [])])
+                                    *([facts.get("compensation"), facts.get("workplace"),
+                                       facts.get("workplace_source")] if facts else [])])
                 stamp = f"{sign}.{zlib.crc32(about.encode())}.{zlib.crc32(blob) if blob is not None else ''}"
                 with self._lock:
                     hit = self._cache.get(key)
