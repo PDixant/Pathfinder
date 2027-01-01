@@ -3,9 +3,11 @@ relocation, and whether it was reposted or has been open a long time. Read local
 saved description; no requests."""
 from __future__ import annotations
 
+import datetime as dt
 import functools
+import re
 
-from .base import *  # noqa: F401,F403
+from .base import parse_date
 from .contacts import posting_emails
 from .eligibility import requirements
 

@@ -6,12 +6,17 @@ like the ones you skipped move down. No AI and no requests: it reads saved descr
 Every point comes with a reason, so the score can be checked and tuned."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
+import json
 import math
+import re
+from collections import Counter, defaultdict
+from urllib.parse import urlparse
 
-from .base import *  # noqa: F401,F403
+from .base import compile_terms, parse_date
 from .eligibility import annotate, can_work, profile
-from .signals import description_zones, norm_title, work_auth, workplace
+from .signals import description_zones, norm_title, regex_ascii_lower, work_auth, workplace
 from .skills import mentioned, patterns
 
 # Statuses that mean you wanted the job, and the one that means you didn't.
@@ -41,7 +46,10 @@ ZONE = {"title": 2.2, "ask": 1.5, "body": 1.0, "wish": 0.35}
 IDF_MIN, IDF_MAX = 0.25, 1.50
 
 
-def _clip_tail(text):
+def _clip_tail(text, low=None):
+    low = regex_ascii_lower(text or "") if low is None else low
+    if "equal " not in low and "eeo" not in low and "accommodation" not in low:
+        return text or ""
     m = re.search(r"(?im)^.*\b(equal opportunity|equal employment|eeo|accommodation)\b.*$", text or "")
     if m and m.start() >= 200:
         return text[: m.start()]
@@ -66,7 +74,9 @@ class Ranker:
         # What the description is checked for: when this changes, saved readings are read again.
         self.resume = patterns((cfg.get("resume") or {}).get("skills") or [], unique=True)
         self.idf = dict(cfg.get("skill_idf") or {})
-        self.signature = "|".join([t for t, _ in self.prefer] + ["resume", "zones-v2", "auth-v2"] + [t for t, _ in self.resume])
+        # Preserve term boundaries, even when a custom skill contains a pipe.
+        self.signature = json.dumps([[t for t, _ in self.prefer], ["zones-v2", "auth-v2"],
+                                     [t for t, _ in self.resume]])
         self._prefer_skills = patterns(rk.get("prefer_words") or [], unique=True)
         self.eligibility = profile(cfg)
         self.cfg = cfg
@@ -77,7 +87,12 @@ class Ranker:
     # ------------------------------------------------------------------ the description
     def read_text(self, text, title=""):
         """What the score needs from a description, kept with the other signals."""
-        text = _clip_tail(text or "")
+        # Reuse the Unicode-aware prefilter only for the exact text being scored.
+        low = regex_ascii_lower(text or "")
+        clipped = _clip_tail(text, low)
+        if clipped != text:
+            low = regex_ascii_lower(clipped)
+        text = clipped
         title = title or ""
         words = mentioned(self._prefer_skills, text)
         zones = description_zones(text)
@@ -90,8 +105,8 @@ class Ranker:
         prefer_title = mentioned(self._prefer_skills, title)
         words = list(dict.fromkeys(prefer_title + words))
         return {"words": words, "skills": skills, "skill_zones": found,
-                "agency_text": bool(AGENCY_TEXT.search(text)),
-                "work_auth": work_auth(text), "workplace": workplace(title, [], text)}
+                "agency_text": ("client" in low or "we are " in low) and bool(AGENCY_TEXT.search(text)),
+                "work_auth": work_auth(text, low), "workplace": workplace(title, [], text)}
 
     # ------------------------------------------------------------------ learning
     def tokens(self, job, words):
