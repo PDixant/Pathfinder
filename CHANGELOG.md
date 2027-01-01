@@ -22,6 +22,7 @@ Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version cal
 - **Updates wait for a release.** From this version on, a copy that runs from source gets published versions only, not work in progress.
 - **Updating finishes by itself,** without reinstalling, also when you update from 1.10.0. If it can't be finished, the copy you had comes back.
 - **Skip clearance jobs** no longer hides citizens-only jobs. If you used it for that, choose skip under Citizens-only jobs too.
+- **No visa sponsorship** lowers a job's score only where your answers say that you can't work there yet. If you skip those jobs, the ones in a country where you may work stay.
 - **Search setup** asks for what it needs first, and Settings is one list. Starting for the first time takes three steps.
 - **The sidebar** has Suggest a feature and Support Pathfinder at the foot. Help can check for updates.
 - **Applications** keeps the same filters in List and Board, and says how many it shows.
