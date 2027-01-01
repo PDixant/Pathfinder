@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import Body, HTTPException, Request
 
-from .base import CONFIG_PATH, LOG_PATH, load_json, save_json
+from .base import CONFIG_PATH, LOG_PATH
 from .config import (
     ConfigError, describe_config, google_checks, make_my_copies, most_queries, query_fits,
     query_from_google_url, readable_google_check, search_queries, summarize_config,
@@ -18,8 +18,6 @@ from . import ai
 from . import telemetry
 from . import keys as keystore
 from . import settings as settings_module
-from . import server as _srv
-from .server import _prune_after_settings
 
 RESUME_LIMIT = skills_module.MAX_BYTES
 
@@ -46,7 +44,7 @@ async def _read_resume_bytes(request: Request):
     return b"".join(chunks)
 
 
-def register(app, ctx):
+def register(app, ctx, *, prune_after_settings):
     files = ctx.files
     hub = ctx.hub
     config_or_fail = ctx.config_or_fail
@@ -60,7 +58,7 @@ def register(app, ctx):
     def resume_status(cfg):
         def about(path):
             path = Path(path)
-            path = path if path.is_absolute() else _srv.BASE / path
+            path = path if path.is_absolute() else files.home / path
             try:
                 return {"name": path.name, "saved": dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc).isoformat()}
             except OSError:
@@ -198,24 +196,18 @@ def register(app, ctx):
         opened_ids = [check_id for check_id, url in zip(ids, urls) if open_in_browser(url)]
         if not opened_ids:
             raise HTTPException(400, "Couldn't open your browser. The search is still listed here.")
-        state = load_json(_srv.STATE_PATH, {})
-        stamps = dict(state.get("google_checks_opened") or {})
-        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
-        for check_id in opened_ids:
-            stamps[check_id] = now
-        state["google_checks_opened"] = stamps
-        save_json(_srv.STATE_PATH, state)
-        files.forget("state")
+        with files.edit_state() as state:
+            stamps = dict(state.get("google_checks_opened") or {})
+            now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+            for check_id in opened_ids:
+                stamps[check_id] = now
+            state["google_checks_opened"] = stamps
         return {"opened": len(opened_ids)}
 
     @app.put("/api/settings")
     def put_settings(body: dict = Body(...)):
         changes = body.get("changes") or {}
-        before = None
-        try:
-            before = _srv.load_config()
-        except ConfigError:
-            pass
+        before, _ = files.fresh_config()
         try:
             cfg = settings_module.save(changes)
         except ConfigError as exc:
@@ -256,7 +248,7 @@ def register(app, ctx):
                 })
         pruned = 0
         if any(section in changes for section in ("jobs", "eligibility", "resume", "places", "ranking")):
-            pruned = _prune_after_settings(cfg)
+            pruned = prune_after_settings(cfg)
         hub.publish("settings_changed", {})
         return {**settings_module.current(cfg), "explain": describe_config(cfg), "summary": summarize_config(cfg),
                 "pruned": pruned}

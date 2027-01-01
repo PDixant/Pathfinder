@@ -30,8 +30,8 @@ def test_static_routes_follow_api_routes(request):
 
 def test_route_import_boundaries():
     # These groups still use live server paths and helpers. Shrink this set as they migrate.
-    legacy = {"api_reading", "api_outreach", "api_settings"}
-    migrated = {"api_runs", "api_system", "api_telemetry", "api_ui"}
+    legacy = {"api_reading"}
+    migrated = {"api_settings", "api_outreach", "api_runs", "api_system", "api_telemetry", "api_ui"}
     for group in sorted(migrated | legacy):
         path = Path(server.__file__).with_name(group + ".py")
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

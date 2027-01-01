@@ -11,6 +11,7 @@ where you edit and job_tracker.xlsx becomes a copy that is rewritten after every
 from __future__ import annotations
 
 import shutil
+import threading
 
 from .base import *  # noqa: F401,F403
 from .companies import save_company_rows
@@ -209,10 +210,17 @@ def load_state(cfg, excel_edits=True):
     return state
 
 
-def keep_hunter_usage(state):
+# Short JSON transactions only. Never hold this lock across a scan, network
+# request, RunLock acquisition or database transaction.
+STATE_EDIT_LOCK = threading.Lock()
+
+
+def keep_hunter_usage(state, latest=None):
     """Hunter credits can be spent in the app while a run works from the count it loaded. Credits
     only ever go up, so the higher count of each month is the right one."""
-    on_disk = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month") or {}
+    if latest is None:
+        latest = load_json(STATE_PATH, {})
+    on_disk = latest.get("hunter", {}).get("credits_by_month") or {}
     if on_disk:
         mine = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
         for month, used in on_disk.items():
@@ -245,8 +253,15 @@ def save_state(cfg, state, since):
             db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in gone])
     finally:
         db.close()
-    keep_hunter_usage(state)
-    save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
+    with STATE_EDIT_LOCK:
+        latest = load_json(STATE_PATH, {})
+        keep_hunter_usage(state, latest)
+        # These fields belong to the desktop routes. A long scan does not
+        # own the snapshot of them that it loaded when it started.
+        for field in ("jobs_last_seen", "google_checks_opened"):
+            if field in latest:
+                state[field] = latest[field]
+        save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
 
 
 def add_found(cfg, jobs):
