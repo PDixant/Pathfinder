@@ -228,24 +228,22 @@ def handoff_after_update(cfg, runs):
         db.close()
 
 
-def theme_choice(cfg):
+def _appearance_choice(cfg, key, choices, default):
     if cfg is None:
-        return "system"
+        return default
     try:
-        value = meta_value(cfg, "theme", "system")
+        value = meta_value(cfg, key, default)
     except sqlite3.Error:
-        return "system"
-    return value if value in THEMES else "system"
+        return default
+    return value if value in choices else default
+
+
+def theme_choice(cfg):
+    return _appearance_choice(cfg, "theme", THEMES, "system")
 
 
 def paint_choice(cfg):
-    if cfg is None:
-        return "screen"
-    try:
-        value = meta_value(cfg, "paint", "screen")
-    except sqlite3.Error:
-        return "screen"
-    return value if value in PAINTS else "screen"
+    return _appearance_choice(cfg, "paint", PAINTS, "screen")
 
 
 def postings_db(cfg):
@@ -1012,10 +1010,14 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         pass
     ctx = Ctx()
     ctx.files, ctx.companies_file, ctx.runs = files, companies_file, runs
-    ctx.job_signals, ctx.hub, ctx.scheduler = job_signals, hub, scheduler
+    ctx.hub, ctx.scheduler = hub, scheduler
     ctx.imports, ctx.reviewed_update = imports, reviewed_update
-    ctx.config_or_fail, ctx.started_on = config_or_fail, code_stamp()
-    ctx.token = token
+    ctx.config_or_fail = config_or_fail
+    ctx.ui_dir = UI_DIR
+    ctx.theme_choice, ctx.paint_choice = theme_choice, paint_choice
+    ctx.themes, ctx.paints = THEMES, PAINTS
+    ctx.meta_value, ctx.set_meta_value = meta_value, set_meta_value
+    ctx.after_update_modes = AFTER_UPDATE_MODES
 
     def ranked(cfg, tracked):
         """Signals, history, how many times each was opened, and the Match score, for tracked jobs."""
