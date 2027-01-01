@@ -1,11 +1,11 @@
 # Branches and releases
 
-`main` is what people run. Copies of Pathfinder update themselves from it, so treat every merge into `main` as something people may get the same day. `prod-beta` is where larger work that isn't ready for everyone comes together. Both branches are public.
+`main` is what releases are made from, and [some people get it sooner](#who-gets-main-and-when). So treat every merge into `main` as something people may get the same day. `prod-beta` is where larger work that isn't ready for everyone comes together. Both branches are public.
 
 | Branch | Starts from | Pull request goes to | Reaches people |
 |---|---|---|---|
-| `main` | | | Yes |
-| `feat/*`, `fix/*` | `main` | `main` | After the merge |
+| `main` | | | With a release, or sooner |
+| `feat/*`, `fix/*` | `main` | `main` | The same, after the merge |
 | `prod-beta` | `main` | | No |
 | `commercial/*` | `prod-beta` | `prod-beta` | No |
 | `sync/main-to-prod-beta-*` | `prod-beta` | `prod-beta` | No |
@@ -19,6 +19,18 @@ flowchart LR
     M -- "sync pull request" --> B["prod-beta"]
     C["commercial/*"] --> B
 ```
+
+## Who gets `main`, and when
+
+| Copy of Pathfinder | What an update brings |
+|---|---|
+| Source, v1.10.0 as it was released, or older: a Git clone, or a folder from GitHub's **Download ZIP** | The newest commit of `main`, released or not |
+| Source, with #142 (on `main` since 31 December 2026) | The newest published release |
+| The Windows app | The newest published release. It says that there is one, and people install it by hand |
+
+An older copy changes to releases with the first update it takes, because that update brings #142. The version number doesn't show which
+kind a copy is: `main` said 1.10.0 too when #142 went in. Nobody can see how many older copies are left, so unreleased work on `main` has
+to be safe to use at any time.
 
 ## Which branch do I use?
 
@@ -111,7 +123,7 @@ These catch accidents. They can't recognize beta code that someone rewrote, and 
 |---|---|---|---|
 | `protect-main` | `main` | Pull requests only, no force push, no deletion, `all-checks` | Nobody |
 | `main: reviewed checks` | `main` | `trusted-gate` | Repository admin, **For pull requests only** |
-| `protect-prod-beta` | `prod-beta` | Pull requests only, no force push, no deletion, `all-checks`, `extension` | Nobody |
+| `protect-prod-beta` | `prod-beta` | Pull requests only, no force push, no deletion, `all-checks`, `extension`, `beta-installers` | Nobody |
 
 - Choose **GitHub Actions** as the source of each check.
 - Turn on **Require branches to be up to date before merging** in all three. Without it, two changes that pass alone can break each other, and `trusted-gate` only knows the target as it was. The price is one more run before a merge if something else was merged first: usually 5 to 10 minutes. Only the pull request you merge next needs it.

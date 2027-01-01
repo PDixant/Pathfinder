@@ -90,6 +90,8 @@ that uninstall removes the program and shortcuts but leaves personal settings un
 - Never commit keys, personal files or your own settings.
 - Start from `main`, unless your change belongs to the larger work on `prod-beta`. [Branches and releases](docs/BRANCHING_AND_RELEASE_STRATEGY.md) explains both.
 
+Coding agents, and anyone who works with one: read [docs/AGENTS.md](docs/AGENTS.md) first. It says who merges and how sessions stay out of each other's way.
+
 ## Say what changed
 
 Open a pull request rather than pushing to `main`, so anyone can see what changed and why. If people using
