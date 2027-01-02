@@ -294,10 +294,11 @@ def _waiting(path):
     return out
 
 
-def _counts(value):
-    """Numbers that were counted: {month: 0 or more}."""
-    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool)
-                                           and 0 <= n < float("inf") for n in value.values())
+def _counts(value, kinds=(int, float)):
+    """Numbers that were counted: {month: 0 or more}. Hunter charges half a credit for some things."""
+    return isinstance(value, dict) and all(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) and isinstance(n, kinds)
+                                           and not isinstance(n, bool) and 0 <= n < float("inf")
+                                           for month, n in value.items())
 
 
 # What these fields of the state have to be. One of another kind would break whoever reads it next.
@@ -318,7 +319,7 @@ def _owned(fields):
         return False
     return (all(isinstance(name, str) for name in fields.get(DONE, ()))
             and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
-            and _counts(fields.get("search", {}).get("queries_by_month", {})))
+            and _counts(fields.get("search", {}).get("queries_by_month", {}), int))
 
 
 def _check(entry):
