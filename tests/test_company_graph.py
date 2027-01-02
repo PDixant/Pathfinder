@@ -84,3 +84,50 @@ def test_a_workday_site_and_its_sister_are_two_boards():
     rows = [row("Acme", board="workday", slug=a)]
     state = {"additional_sources": {"Acme": {"k": {"provider": "workday", "slug": b, "active": True}}}}
     assert len(graph.known_boards(state, rows)) == 2 and boards.board_key("workday", a) in graph.known_boards(state, rows)
+
+
+def test_discovery_needs_only_board_links(world, monkeypatch):
+    rows, state, jobs = world
+    expected = {b["id"] for node in graph.nodes(rows, state, jobs, NOW) for b in node["boards"]}
+    monkeypatch.setattr(graph, "nodes", lambda *a: pytest.fail("discovery built the full analytics graph"))
+    assert graph.known_boards(state, rows) == expected
+    assert ("ashby", "acme") in expected  # inactive secondary
+    assert ("greenhouse", "off") in expected  # disabled primary
+    rows[0]["slug"] = "new-slug"
+    assert graph.known_boards(state, rows) == expected - {("greenhouse", "mine")} | {("greenhouse", "new-slug")}
+
+
+def test_waiting_after_csv_replacement_cannot_inflate_found(world):
+    rows, state, jobs = world
+    pending = state[company_changes.WAITING]["added"]
+    pending.extend([row("Acme", SEARCH), row("Alias", SEARCH, slug="acme"), row("Waits", LIST)])
+    before = json.dumps(world)
+    results = graph.growth(*world, [], NOW)
+    assert results["steps"][0]["value"] == 6
+    assert results["steps"][1]["value"] == 5
+    assert json.dumps(world) == before
+
+
+def test_known_share_uses_only_runs_recording_both_counts(world):
+    runs = [dict(status="finished", summary=dict(discovery=dict(requests=1, **d)))
+            for d in [dict(boards_seen=12), dict(boards_known=6), dict(boards_seen=4, boards_known=1)]]
+    assert graph.growth(*world, runs, NOW)["efficiency"]["known_share"] == 25
+    assert graph.growth(*world, runs[:2], NOW)["efficiency"]["known_share"] is None
+
+
+def test_in_progress_list_replacement_is_not_a_failed_enrollment(world):
+    rows, state, jobs = world
+    state[company_changes.WAITING]["saving"] = "my_companies.synthetic.saving.csv"
+    before = json.dumps(world)
+    results = graph.growth(rows, state, jobs, [], NOW)
+    assert not results["unsaved"]
+    assert results["steps"][0]["value"] == results["steps"][1]["value"]
+    assert json.dumps(world) == before
+
+
+def test_removing_an_employer_drops_its_boards_even_with_stale_sources(world):
+    rows, state, _ = world
+    before = graph.known_boards(state, rows)
+    remaining = [r for r in rows if r["company"] != "Acme"]
+    assert before - graph.known_boards(state, remaining) == {("greenhouse", "acme"), ("ashby", "acme")}
+    assert graph.known_boards(state, rows) == before
