@@ -365,14 +365,15 @@ DAMAGED = [b'{"explore": {"next_board": 1', b"\0" * 300, b"\xff\xfe\x00broken", 
 
 
 @pytest.mark.parametrize("raw", DAMAGED)
-@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company"])
+@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company", "discovery"])
 def test_a_damaged_state_is_kept_before_anybody_saves_over_it(folder, monkeypatch, raw, writer):
     """Cut off by a power failure, for example. Whoever saved next started with nothing, over the only copy."""
     if writer == "waiting":
         tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, "explore": {"next_board": 7}})
     (folder / "job_watcher_state.json").write_bytes(raw)
     save = {"run": lambda: run(7), "credits": lambda: tracked.save_hunter_usage({"2026-12": 2}), "waiting": see_jobs,
-            "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme")}[writer]
+            "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme"),
+            "discovery": lambda: tracked.save_discovery({"explore": {}, "search": {}})}[writer]
     if writer == "company":
         monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
         monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)

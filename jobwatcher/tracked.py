@@ -811,7 +811,7 @@ def save_discovery(state, *, or_keep=True):
              "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _put_in_fields(load_json(STATE_PATH, {}), entry))
+            save_json(STATE_PATH, _put_in_fields(latest_state(), entry))
         return True
     except (Busy, OSError):
         if or_keep:
