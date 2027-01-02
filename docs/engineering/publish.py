@@ -8,7 +8,7 @@ from html import escape
 import urllib.request
 from studies import studies
 
-site = "https://raw.githubusercontent.com/PDixant/Pathfinder/main/engineering/charts/"
+site = "https://raw.githubusercontent.com/PDixant/Pathfinder/main/docs/engineering/charts/"
 marker = "<!-- pathfinder-evidence -->"
 
 

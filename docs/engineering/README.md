@@ -4,7 +4,7 @@
 
 ## Refresh the graphics
 
-Edit studies.py, run `python engineering/check.py` from the repository root and commit the generated charts and preview alongside the data. Pull requests regenerate and verify the files automatically. The graphics use the main branch and may be cached by GitHub. Update text alternatives and notes in existing posts when changing the underlying data.
+Edit studies.py, run `python docs/engineering/check.py` from the repository root and commit the generated charts and preview alongside the data. Pull requests regenerate and verify the files automatically. The published posts pin the [original charts](https://github.com/PDixant/Pathfinder/tree/daaa195df2964218f61f37297ad47d6ca88695ae/engineering/charts). Moving these files leaves those links intact. The generator uses the new path for future previews and skips posts with existing markers. No publication is needed for this move.
 
 ## Publish after integration
 

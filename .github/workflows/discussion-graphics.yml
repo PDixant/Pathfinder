@@ -1,7 +1,7 @@
 name: Discussion graphics
 on:
   pull_request:
-    paths: ['engineering/**', '.github/workflows/discussion-graphics.yml']
+    paths: ['docs/engineering/**', '.github/workflows/discussion-graphics.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -17,14 +17,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 engineering/check.py
+      - run: python3 docs/engineering/check.py
       - uses: actions/upload-artifact@v4
         with:
           name: discussion-graphics
           path: |
-            engineering/charts/
-            engineering/preview.md
-      - run: git diff --exit-code -- engineering && test -z "$(git ls-files --others --exclude-standard engineering)"
+            docs/engineering/charts/
+            docs/engineering/preview.md
+      - run: git diff --exit-code -- docs/engineering && test -z "$(git ls-files --others --exclude-standard docs/engineering)"
   discussions:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'PDixant/Pathfinder'
     needs: graphics
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 engineering/publish.py
+      - run: python3 docs/engineering/publish.py
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
@@ -45,6 +45,6 @@ jobs:
           path: discussion-review/
           retention-days: 30
       - if: inputs.publish
-        run: python3 engineering/publish.py --apply --reviewed
+        run: python3 docs/engineering/publish.py --apply --reviewed
         env:
           GH_TOKEN: ${{ github.token }}

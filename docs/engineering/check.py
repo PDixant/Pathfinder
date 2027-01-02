@@ -13,6 +13,6 @@ for n in data:
     assert preview.endswith(original.split("---\n## Evidence")[-1])
     for theme in ("light","dark"):
         path = out/f"{n}-{theme}.svg"
-        assert path.name in preview
+        assert f"/main/docs/engineering/charts/{path.name}" in preview
         assert ET.parse(path).getroot().tag.endswith("}svg")
 print("Verified 36 charts and 18 simulated migrations")
