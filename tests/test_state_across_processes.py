@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from jobwatcher import tracked
+from jobwatcher import server, tracked
 
 TESTS = Path(__file__).resolve().parent
 START = """
@@ -113,6 +113,14 @@ def test_a_process_that_never_lets_go_does_not_lose_a_run(tmp_path, monkeypatch)
         with tracked.STATE_EDIT_LOCK:
             assert tracked.STATE_EDIT_LOCK.threads.locked()
         assert not tracked.STATE_EDIT_LOCK.threads.locked()
+        # A small edit in the app gives way instead: its copy could be older than what the other one is saving.
+        path = tmp_path / "state.json"
+        path.write_text('{"explore": {"next_board": 7}}', encoding="utf-8")
+        monkeypatch.setattr(server, "STATE_PATH", path)
+        with pytest.raises(tracked.Busy), server.Files().edit_state() as state:
+            state["jobs_last_seen"] = "now"
+        assert json.loads(path.read_text(encoding="utf-8")) == {"explore": {"next_board": 7}}
+        assert not tracked.STATE_EDIT_LOCK.threads.locked()
     finally:
         holder.kill()
         holder.communicate()
@@ -132,3 +140,15 @@ def test_an_error_while_editing_releases_both_locks(tmp_path, monkeypatch):
         with pytest.raises(ValueError), tracked.STATE_EDIT_LOCK:
             raise ValueError
     assert list(tmp_path.iterdir()) == [tmp_path / ".app_window"]  # nothing new at the top of the folder
+
+
+def test_the_app_says_that_another_process_is_saving(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(tracked, "BASE", tmp_path)
+    monkeypatch.setattr(tracked.StateEditLock, "PATIENCE", 0.1)
+    (tmp_path / ".app_window").mkdir()
+    client = TestClient(server.create_app(token="t"), base_url="http://127.0.0.1:8765")
+    with tracked.RunLock(tmp_path / ".app_window" / "run-state.lock"):
+        refused = client.post("/api/jobs/seen", headers={"X-Token": "t"})
+    assert refused.status_code == 503 and "saving" in refused.json()["detail"]
+    assert client.post("/api/jobs/seen", headers={"X-Token": "t"}).status_code == 200

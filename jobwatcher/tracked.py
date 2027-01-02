@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+from contextlib import contextmanager
 
 from .base import *  # noqa: F401,F403
 from .companies import save_company_rows
@@ -222,6 +223,7 @@ class StateEditLock:
     def __init__(self):
         self.threads = threading.Lock()
         self._held = None
+        self._gave_up = False
 
     def __enter__(self):
         self.threads.acquire()
@@ -240,7 +242,17 @@ class StateEditLock:
         finally:
             self.threads.release()
 
+    @contextmanager
+    def or_refuse(self):
+        """For a small edit, like Jobs seen. When another process keeps the state for too long, raise Busy instead of
+        going ahead: an edit that is lost can be made again, but an old copy saved over a scan's results can't be undone."""
+        with self:
+            if self._gave_up:
+                raise Busy("Another Pathfinder is saving. Try again in a moment.")
+            yield
+
     def _other_processes(self):
+        self._gave_up = False
         path = BASE / ".app_window" / "run-state.lock"
         deadline = time.monotonic() + self.PATIENCE
         try:
@@ -249,8 +261,9 @@ class StateEditLock:
             while not lock.acquire():
                 if time.monotonic() >= deadline:
                     # Something holds it that never lets go. Losing a whole run would be worse than the small risk.
-                    log.warning("Another Pathfinder has kept the saved state busy for %d seconds; saving anyway.",
+                    log.warning("Another Pathfinder has kept the saved state busy for %d seconds.",
                                 self.PATIENCE)
+                    self._gave_up = True
                     return None
                 time.sleep(0.01)
             return lock
