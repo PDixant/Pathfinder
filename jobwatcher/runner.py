@@ -20,12 +20,8 @@ from .filters import _shown_boards
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
-<<<<<<< HEAD
 from .company_graph import known_boards as boards_in_list, run_figures
-from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, snapshot, went_in
-=======
 from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, replacement, snapshot, went_in
->>>>>>> fix/discovery-keeps-going
 from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
