@@ -4,9 +4,10 @@ on:
     branches: [ops/engineering-discussions-jan]
 permissions:
   contents: read
-  discussions: read
+  discussions: write
 jobs:
-  preview:
+  publish:
+    if: github.repository == 'PDixant/Pathfinder' && github.event.before == '342235d8e84584067c82e9b8d4bd3979562ea8da'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,3 +21,6 @@ jobs:
           name: review
           path: discussion-review/
           retention-days: 30
+      - run: python3 -u engineering/publish.py --reviewed --apply
+        env:
+          GH_TOKEN: ${{ github.token }}

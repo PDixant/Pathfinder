@@ -48,6 +48,7 @@ def revise(n, body):
     remainder = "".join(lines[end:])
     for diagram in re.findall(r"(?ms)^```mermaid(.*?)^```",remainder):
         print("Additional diagram",n,repr(diagram[:400]))
+    remainder = re.sub(r"(?ms)^```mermaid.*?^```[ \\t]*$", lambda m: "<details>\\n<summary>View process diagram</summary>\\n\\n"+m.group(0)+"\\n\\n</details>", remainder)
     return head + marker + f"""
 ## {title}
 
@@ -59,8 +60,6 @@ def revise(n, body):
 </picture>
 
 {note}
-
-[Engineering discussions](https://github.com/PDixant/Pathfinder/discussions) · [Evidence index](https://github.com/PDixant/Pathfinder/discussions/244)
 
 <details>
 <summary>Original measurements and context</summary>
