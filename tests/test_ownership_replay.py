@@ -37,6 +37,9 @@ def _worker(home, mode):
             meter.close()
         else:
             outreach_app._save_hunter_usage(SimpleNamespace(used={"2027-01": 3}))
+    elif mode == "reopen":
+        with tracked.STATE_EDIT_LOCK:
+            assert tracked.saved_state() == json.loads(base.STATE_PATH.read_text(encoding="utf-8"))
     elif mode == "crash":
         # Die after the atomic replacement but before acknowledging journal files.
         tracked._delete = lambda files: os._exit(73)
@@ -97,6 +100,12 @@ def test_suspended_owner_then_killed_replayer_and_two_restarts(tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert sorted(saved.pop("visits")) == ["first", "second"]
     assert saved == expected
+    assert not list(tmp_path.glob("*.waiting-*.json"))
+    # A later owner with no pending work must not reapply either monthly total.
+    _finish(_start(tmp_path, "reopen"))
+    reopened = json.loads(path.read_text(encoding="utf-8"))
+    assert sorted(reopened.pop("visits")) == ["first", "second"]
+    assert reopened == expected
     assert not list(tmp_path.glob("*.waiting-*.json"))
 
 
