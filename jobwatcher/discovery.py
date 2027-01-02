@@ -274,6 +274,7 @@ def run_search(cfg, state, rows, now, look_back=None):
         return False
     look_back = look_back or s["look_back"]
     found, queries, failed, started = {}, 0, None, time.monotonic()
+    used.setdefault(month, 0)
     _resolving["spent"] = 0.0
     retired = state.setdefault("search", {}).get("retired") or {}
     searches = search_queries(cfg, retired=retired)
@@ -316,8 +317,10 @@ def run_search(cfg, state, rows, now, look_back=None):
             except Stopped as exc:
                 failed = STOPPED_SEARCH
                 queries += exc.sent  # it had gone out, so count it as used
+                used[month] += exc.sent
                 break
             queries += 1
+            used[month] += 1  # counted as it is sent, so that no error can lose it
             mine["queries"] += 1
             fresh = False
             for link, title in results:
@@ -347,7 +350,6 @@ def run_search(cfg, state, rows, now, look_back=None):
                     mine["results"].append(hit)
             if not read_on(page, results, fresh, len(searches) - nth):
                 break
-    used[month] = used.get(month, 0) + queries
     if failed:
         log.warning("Web search stopped: %s.", failed)
     if queries and failed != STOPPED_SEARCH:  # stopped part way: still due next run

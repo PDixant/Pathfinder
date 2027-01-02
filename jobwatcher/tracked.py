@@ -14,7 +14,8 @@ import shutil
 import threading
 
 from .base import *  # noqa: F401,F403
-from .companies import save_company_rows
+from .companies import companies_path, load_company_rows, save_company_rows
+from .company_changes import WAITING, take_in
 from .config import *  # noqa: F401,F403
 from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
@@ -496,29 +497,67 @@ def apply_company_edit(row, fields):
             row.pop("allow_public", None)
 
 
-def save_company_rows_with_edits(cfg, rows, *, dirty=False):
-    """With the run lock held, acknowledge only edits included in a successful CSV replacement.
+def commit_company_rows(cfg, rows, *, dirty=False, before=None):
+    """Save the company list with the edits that are queued for it, with the run lock held. Returns (saved, edits):
+    saved is False when the list needed saving and couldn't be, edits are the queued ones that went in with it.
+
+    before: the snapshot that rows were loaded as (company_changes.py). What another program changed in the list since
+    then is taken into rows first. Without it, rows replace the list as they are.
 
     An edit queued during the write or whose company was removed stays pending. Replaying a
     snapshot after a crash between replace and acknowledgement is safe: edits assign fields.
     """
+    queued = pending_company_edits(cfg)
+    listed = {r["company"] for r in rows if r.get("region") != "From config file"}
+    if not dirty and not any(company in listed for _, company, _ in queued):
+        return True, []
+    if before is not None and companies_path(cfg).exists():
+        try:
+            take_in(rows, before, load_company_rows({**cfg, "companies": []}))
+        except (OSError, ValueError, csv.Error) as exc:  # open in another program, or half written
+            log.warning("Couldn't read %s before saving it (%s).", companies_path(cfg).name, exc.__class__.__name__)
+            return False, []
     by_name = {r["company"]: r for r in rows if r.get("region") != "From config file"}
     applied = []
-    for edit_id, company, fields in pending_company_edits(cfg):
+    for edit_id, company, fields in queued:
         if company not in by_name:
             continue
         apply_company_edit(by_name[company], fields)
         applied.append(edit_id)
-    if not (dirty or applied) or not save_company_rows(cfg, rows) or not applied:
-        return []
-    db = connect(cfg)
-    try:
-        with db:
-            db.executemany("DELETE FROM company_edits WHERE id = ?", ((edit_id,) for edit_id in applied))
-    finally:
-        db.close()
-    log.info("Saved %d pending company edit%s.", len(applied), "" if len(applied) == 1 else "s")
-    return applied
+    if not save_company_rows(cfg, rows):
+        return False, []
+    if applied:
+        db = connect(cfg)
+        try:
+            with db:
+                db.executemany("DELETE FROM company_edits WHERE id = ?", ((edit_id,) for edit_id in applied))
+        finally:
+            db.close()
+        log.info("Saved %d pending company edit%s.", len(applied), "" if len(applied) == 1 else "s")
+    return True, applied
+
+
+def save_company_rows_with_edits(cfg, rows, *, dirty=False):
+    """Save the list, and return only the queued edits that a successful CSV replacement included."""
+    return commit_company_rows(cfg, rows, dirty=dirty)[1]
+
+
+# What finding companies writes in the run state. Saved together with the company list, before the boards are read:
+# a run that is killed while it reads has still counted its searches, and doesn't pay for the same ones again.
+DISCOVERY_FIELDS = ("search", "explore", "career_page_lookups", "missing_boards", "open_list_checked", "open_list_retry",
+                    "site_candidates", "site_candidates_limited", "additional_sources", WAITING)
+
+
+def save_discovery(state):
+    """Save just those fields, and leave the rest of the file as the last finished run saved it."""
+    with STATE_EDIT_LOCK:
+        latest = load_json(STATE_PATH, {})
+        for field in DISCOVERY_FIELDS:
+            if field in state:
+                latest[field] = state[field]
+            else:
+                latest.pop(field, None)
+        save_json(STATE_PATH, latest)
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

@@ -20,6 +20,7 @@ from .filters import _shown_boards
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, snapshot
 from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
@@ -891,30 +892,60 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                  pruned, rules.max_age.total_seconds() // 3600)
 
     all_rows = load_company_rows(cfg)
-    found_dirty = False
     summary = {} if summary is None else summary
     companies_added = summary.setdefault("companies_added", [])
+    before = snapshot(all_rows)
+    # Changes of an earlier run that couldn't be saved go in first, so this run reads those companies too.
+    recovered = put_back(all_rows, state.get(WAITING), review=cfg["search"]["new_companies"] == "review")
+    if recovered:
+        log.info("Adding %d change%s to the company list that couldn't be saved earlier: %s.", len(recovered),
+                 "" if len(recovered) == 1 else "s", ", ".join(recovered[:10]))
+
+    def save_list(dirty):
+        """Save the company list, or keep this run's changes in the state until one can."""
+        nonlocal before
+        try:
+            saved, _ = commit_company_rows(cfg, all_rows, dirty=dirty, before=before)
+        except OSError as exc:  # the disk is full, or the folder can't be written to
+            log.warning("Couldn't save the company list: %s", exc)
+            saved = False
+        waiting = None if saved else made_by_run(before, all_rows)
+        if saved:
+            before = snapshot(all_rows)
+        if waiting:
+            state[WAITING] = {**waiting, "at": now.isoformat()}
+        else:
+            state.pop(WAITING, None)
+        return saved
 
     targeted = only is not None and only != "missing"
     if targeted:
         search = False  # checking one company: no web search
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
+    csv_dirty = bool(recovered)
     if not offline:  # step 0: look for companies you are not watching yet
-        # Once you stop the run, the steps left are skipped and what was found so far is saved.
-        try:
-            if search is True or (search is None and search_due(cfg, state, now)):
-                emit("phase", name="search")
-                found_dirty = run_search(cfg, state, all_rows, now, look_back)
-            if not stopping() and (find_pages or (only is None and search is not False)):
-                emit("phase", name="career_pages")  # companies with no job board: find one
-                found_dirty = find_career_pages(cfg, state, all_rows, now, all_now=find_pages) or found_dirty
-            if not stopping() and only is None and cfg["explore"].get("enabled"):
-                emit("phase", name="explore")
-                found_dirty = explore(cfg, state, all_rows, rules, now) or found_dirty
-        except Stopped:
-            pass
-    csv_dirty = found_dirty
+        steps = []
+        if search is True or (search is None and search_due(cfg, state, now)):
+            steps.append(("search", lambda: run_search(cfg, state, all_rows, now, look_back)))
+        if find_pages or (only is None and search is not False):  # companies with no job board: find one
+            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages)))
+        if only is None and cfg["explore"].get("enabled"):
+            steps.append(("explore", lambda: explore(cfg, state, all_rows, rules, now)))
+        for name, find in steps:
+            if stopping():
+                break
+            # Once you stop the run, the steps left are skipped and what was found so far is saved.
+            emit("phase", name=name)
+            try:
+                csv_dirty = find() or csv_dirty
+            except Stopped:
+                csv_dirty = True
+            finally:
+                # The list first, then what was searched and looked at. Killed in between, the next run finds these
+                # companies in the list already. The other way round, it would skip them as known.
+                csv_dirty = not save_list(csv_dirty)
+                save_discovery(state)
     csv_dirty = rescore(all_rows) or csv_dirty
     scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in all_rows}
     rows = sorted((r for r in all_rows if is_enabled(r)),
@@ -970,7 +1001,19 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             changed, stats = fetch_all(cfg, state, store, rows, rules, now, max_age, window_start, verify, track_new,
                                        everyone=only is not None)
             csv_dirty = changed or csv_dirty
-        save_company_rows_with_edits(cfg, all_rows, dirty=csv_dirty)
+        save_list(csv_dirty)
+        unsaved = waiting_names(state.get(WAITING))
+        if unsaved:
+            # Don't say that a company was added while it isn't in the list yet.
+            summary["companies_unsaved"] = unsaved
+            companies_added[:] = [c for c in companies_added if c[0] not in unsaved]
+            log.warning("%d found compan%s not in %s yet: it couldn't be saved. The next run tries again. Close it if "
+                        "it's open in another program.", len(unsaved), "y is" if len(unsaved) == 1 else "ies are",
+                        companies_path(cfg).name)
+            emit("companies_unsaved", count=len(unsaved))
+        elif recovered:
+            summary["companies_recovered"] = recovered
+            emit("companies_recovered", count=len(recovered))
 
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")

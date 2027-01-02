@@ -1,0 +1,272 @@
+"""Companies found over many runs. Every run is a process of its own (discovery_world.py), so what one run knows about
+the last one is only what reached the disk."""
+import csv
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from jobwatcher import company_changes as cc
+
+HERE = Path(__file__).resolve().parent
+START = dt.datetime(2026, 11, 2, 12, tzinfo=dt.timezone.utc)
+COLUMNS = ["priority", "region", "company", "board", "slug", "careers_url", "enabled", "status", "notes"]
+LIST_OFF = {"explore": {"enabled": False}}
+LIST_ON = {"explore": {"enabled": True, "boards_per_run": 10}}
+
+
+def openings(number, title="Frontend Engineer", place="Toronto, ON"):
+    return [[number, title, place]]
+
+
+def hits(*slugs, site="greenhouse"):
+    """What Google shows: one posting of each company."""
+    link = {"greenhouse": "https://job-boards.greenhouse.io/{}/jobs/1", "ashby": "https://jobs.ashbyhq.com/{}/1"}[site]
+    return {"greenhouse.io": [[link.format(s), ""] for s in slugs]}
+
+
+BOARDS = {"greenhouse:known": openings(1), "greenhouse:acme": openings(2), "ashby:acme": openings(3),
+          "greenhouse:beta": openings(4), "greenhouse:near": openings(5), "greenhouse:far": openings(6, place="Berlin"),
+          "greenhouse:chefs": openings(7, title="Chef"), "greenhouse:gamma": openings(8), "greenhouse:delta": openings(9)}
+
+
+class Home:
+    """A Pathfinder folder, and the runs in it."""
+
+    def __init__(self, folder):
+        self.folder, self.runs = folder, 0
+        text = (HERE.parent / "config.toml").read_text(encoding="utf-8")
+        (folder / "my_settings.toml").write_text(text, encoding="utf-8")
+        self.write([dict(priority=1, region="Toronto / GTA", company="Known", board="greenhouse", slug="known",
+                         enabled="yes", status="ok", notes="mine")])
+
+    def write(self, rows):
+        with open(self.folder / "my_companies.csv", "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, list(dict.fromkeys([*COLUMNS, *(k for r in rows for k in r)])))
+            w.writeheader()
+            w.writerows(rows)
+
+    def rows(self):
+        with open(self.folder / "my_companies.csv", newline="", encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f))
+
+    def companies(self):
+        return {r["company"]: r for r in self.rows()}
+
+    def state(self):
+        path = self.folder / "job_watcher_state.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def run(self, *, search=(), dies=False, **world):
+        """One run, a day after the last one."""
+        world = {"now": (START + dt.timedelta(days=self.runs)).isoformat(), "boards": BOARDS, "settings": LIST_OFF,
+                 "run": {"search": True}, "search": search if isinstance(search, (dict, str)) else hits(*search), **world}
+        self.runs += 1
+        path = self.folder / "world.json"
+        path.write_text(json.dumps(world), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(HERE / "discovery_world.py"), str(path)], cwd=self.folder, text=True,
+                              env={**os.environ, "JOBWATCHER_HOME": str(self.folder)}, capture_output=True, timeout=120)
+        if dies:
+            assert done.returncode == 9, done.stderr
+            return {}
+        assert done.returncode == 0, done.stderr
+        out = json.loads(done.stdout.strip().splitlines()[-1])
+        out["read"] = {k for k in out["sent"] if ":" in k}
+        return out
+
+
+@pytest.fixture
+def home(tmp_path):
+    return Home(tmp_path)
+
+
+def test_the_list_grows_over_many_runs_and_forgets_nobody(home):
+    """New companies at different times, between runs with nothing new, other boards of the same company, agencies,
+    boards with nothing for you, a list that is locked, refusals, review, no key, and a killed run."""
+    watched = {"greenhouse:known"}
+
+    def check(out, companies, read):
+        rows = home.rows()
+        assert [r["company"] for r in rows if rows.count(r) > 1] == []
+        assert {r["company"] for r in rows} == companies
+        assert out["read"] == read
+        assert out["error"] == ""
+
+    # 1. One new company, one that is watched already, and an agency
+    out = home.run(search=["acme", "known", "summit-staffing"])
+    watched |= {"greenhouse:acme"}
+    check(out, {"Known", "Acme"}, watched)
+    assert home.companies()["Acme"]["enabled"] == "yes" and out["summary"]["companies_added"] == [["Acme", "search"]]
+    # 2. Nothing new is not a failure
+    check(home.run(search=["acme", "known"]), {"Known", "Acme"}, watched)
+    # 3. The open list: kept only with a job that fits. The others were looked at once
+    listing = {"greenhouse": ["near", "far", "chefs", "acme"]}
+    out = home.run(settings=LIST_ON, listing=listing)
+    watched |= {"greenhouse:near"}
+    check(out, {"Known", "Acme", "Near"}, watched | {"greenhouse:far", "greenhouse:chefs"})
+    # 4. Another board of a company in the list: read as well, and not a second company
+    out = home.run(search={"greenhouse.io": hits("acme", site="ashby")["greenhouse.io"]})
+    watched |= {"ashby:acme"}
+    check(out, {"Known", "Acme", "Near"}, watched)
+    # 5. The list is open in another program. The company is read now, and nobody is told that it was added
+    out = home.run(search=["beta"], csv="locked")
+    watched |= {"greenhouse:beta"}
+    check(out, {"Known", "Acme", "Near"}, watched)
+    assert out["summary"]["companies_unsaved"] == ["Beta"] and out["summary"]["companies_added"] == []
+    # 6. No search at all: it goes in anyway
+    out = home.run(run={"search": False})
+    check(out, {"Known", "Acme", "Near", "Beta"}, watched)
+    assert out["summary"]["companies_recovered"] == ["Beta"]
+    assert cc.WAITING not in home.state()
+    # 7. Its site refuses: it stays, and is read again later
+    out = home.run(boards={**BOARDS, "ashby:acme": 429})
+    check(out, {"Known", "Acme", "Near", "Beta"}, watched)
+    # 8. You turn one off and write a note. Finding it again changes neither
+    rows = home.rows()
+    next(r for r in rows if r["company"] == "Near").update(enabled="no", notes="too far")
+    home.write(rows)
+    watched -= {"greenhouse:near"}
+    check(home.run(search=["near"], settings=LIST_ON, listing=listing), {"Known", "Acme", "Near", "Beta"}, watched)
+    assert (home.companies()["Near"]["enabled"], home.companies()["Near"]["notes"]) == ("no", "too far")
+    # 9. Review: in the list, off, and not read
+    out = home.run(search=["gamma"], settings={**LIST_OFF, "search": {"new_companies": "review"}})
+    everyone = {"Known", "Acme", "Near", "Beta", "Gamma"}
+    check(out, everyone, watched)
+    assert home.companies()["Gamma"]["enabled"] == "no"
+    # 10. No key for the search service
+    check(home.run(search=["delta"], no_key=True), everyone, watched)
+    assert home.state()["search"]["last_skip"]["reason"] == "no_key"
+    # 11. Killed while the boards are read
+    home.run(search=["delta"], die="postings", dies=True)
+    everyone |= {"Delta"}
+    assert set(home.companies()) == everyone
+    # 12. Read from then on
+    watched |= {"greenhouse:delta"}
+    check(home.run(run={"search": False}), everyone, watched)
+    # 13. Everything once more: nothing is added twice
+    out = home.run(search=["acme", "beta", "near", "gamma", "delta", "known"], settings=LIST_ON, listing=listing)
+    check(out, everyone, watched)
+    assert out["summary"]["companies_added"] == []
+    assert home.companies()["Known"]["notes"] == "mine"
+
+
+@pytest.mark.parametrize("trouble", ["locked", "full"])
+@pytest.mark.parametrize("way", ["search", "listing"])
+def test_a_company_is_not_lost_when_the_list_cannot_be_saved(home, trouble, way):
+    """It was read, so its board counted as known. Neither the search nor the open list ever added it again."""
+    found = {"search": ["acme"]} if way == "search" else {"settings": LIST_ON, "listing": {"greenhouse": ["acme"]}}
+    for _ in range(3):  # and it keeps waiting, however often that happens
+        out = home.run(**found, csv=trouble)
+        assert set(home.companies()) == {"Known"} and "greenhouse:acme" in out["read"]
+        assert ["companies_unsaved", 1] in out["events"]
+    out = home.run(run={"search": False})
+    assert set(home.companies()) == {"Known", "Acme"} and "greenhouse:acme" in out["read"]
+    assert ["companies_recovered", 1] in out["events"]
+    assert home.run(run={"search": False})["summary"].get("companies_recovered") is None
+
+
+@pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "career_pages", "explore",
+                                 "postings", "csv2:before", "csv2:after", "state2:before", "export", "save"])
+def test_killed_at_any_point_nobody_is_lost_or_added_twice(home, die):
+    """Acme comes from the search and Near from the open list. Wherever the process ends, one more ordinary run has both."""
+    found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near"]}}
+    home.run(**found, die=die, dies=True)
+    spent = home.state().get("search", {}).get("queries_by_month", {}).get("2026-11", 0)
+    # What went out is counted from the moment that the first step is saved.
+    assert spent == (0 if die in ("csv:before", "csv:after", "state:before") else 2)
+    out = home.run(**found)
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known", "Near"]
+    assert {"greenhouse:acme", "greenhouse:near"} <= out["read"]
+
+
+def test_killed_while_companies_wait_keeps_them_waiting(home):
+    home.run(search=["acme"], csv="locked")
+    home.run(csv="locked", die="postings", dies=True)
+    assert cc.names(home.state()[cc.WAITING]) == ["Acme"]
+    home.run()
+    assert set(home.companies()) == {"Known", "Acme"}
+
+
+@pytest.mark.parametrize("phase", ["search", "postings"])
+def test_what_you_change_in_the_list_during_a_run_stays(home, phase):
+    home.write(home.rows() + [dict(priority=2, company="Old", board="greenhouse", slug="old", enabled="yes")])
+    edit = {"phase": phase, "remove": ["Old"], "set": {"Known": {"enabled": "no", "notes": "changed"}},
+            "rows": [dict(company="Yours", board="greenhouse", slug="yours", enabled="yes", notes="by hand")]}
+    home.run(search=["acme"], edit=edit)
+    now = home.companies()
+    assert set(now) == {"Known", "Acme", "Yours"}
+    assert (now["Known"]["enabled"], now["Known"]["notes"], now["Yours"]["notes"]) == ("no", "changed", "by hand")
+    assert "greenhouse:yours" in home.run()["read"]
+
+
+def test_refused_searches_lose_nothing_and_cost_nothing_twice(home):
+    out = home.run(search="429")
+    assert out["sent"]["search"] == 1 and home.state()["search"]["history"][-1]["failed"]
+    assert set(home.companies()) == {"Known"}
+    home.run(search=["acme"])
+    assert set(home.companies()) == {"Known", "Acme"}
+
+
+@pytest.mark.parametrize("run", [{"offline": True}, {"only": ["Known"]}])
+def test_other_kinds_of_run_save_what_waits_and_find_nothing(home, run):
+    home.run(search=["acme"], csv="locked")
+    out = home.run(search=["beta"], run=run)
+    assert out["sent"].get("search", 0) == 0 and set(home.companies()) == {"Known", "Acme"}
+
+
+# ----------------------------------------------------------------- the rules, without a run
+def company(name, **fields):
+    return {"company": name, "board": "greenhouse", "slug": name.lower(), "enabled": "yes", **fields}
+
+
+def test_putting_back_twice_changes_nothing_and_yours_counts_more():
+    rows = [company("Known"), company("Bare", board="auto", slug="")]
+    before = cc.snapshot(rows)
+    rows.append(company("Acme", notes="Found"))
+    rows[1].update(board="lever", slug="bare", status="ok", score="50")
+    waiting = json.loads(json.dumps(cc.made_by_run(before, rows)))
+    assert cc.names(waiting) == ["Acme", "Bare"] and "score" not in waiting["changed"][0]["now"]
+
+    later = [company("Known"), company("Bare", board="auto", slug="")]
+    assert cc.put_back(later, waiting) == ["Acme", "Bare"]
+    assert (later[1]["board"], later[1]["slug"]) == ("lever", "bare")
+    assert cc.put_back(later, waiting) == [] and len(later) == 3
+    # Added by you under another name, or given another link, since then
+    yours = [company("Acme Inc", slug="ACME"), company("Bare", board="ashby", slug="mine")]
+    assert cc.put_back(yours, waiting) == [] and yours[1]["slug"] == "mine"
+    # Removed since then: a changed company doesn't come back
+    assert cc.put_back([], {"changed": waiting["changed"]}) == []
+    # You asked to review new companies since then
+    asked = []
+    cc.put_back(asked, waiting, review=True)
+    assert asked[0]["enabled"] == "no"
+
+
+@pytest.mark.parametrize("broken", [None, [], "x", {}, {"added": [None, {}, {"slug": "x"}]}, {"changed": [{}]}])
+def test_a_damaged_record_is_ignored(broken):
+    rows = [company("Known")]
+    assert cc.put_back(rows, broken) == [] and len(rows) == 1
+
+
+def test_companies_in_the_settings_never_reach_the_list():
+    rows = [company("Known")]
+    before = cc.snapshot(rows)
+    rows.append(company("Extra", region=cc.FROM_CONFIG))
+    assert cc.made_by_run(before, rows) == {}
+
+
+def test_both_change_the_same_company():
+    before_rows = [company("Same", board="auto", slug="", notes=""), company("Gone")]
+    before = cc.snapshot(before_rows)
+    run = [dict(r) for r in before_rows] + [company("Both", notes="Found by search")]
+    run[0].update(board="lever", slug="same", status="ok", notes="by the run")
+    now = [company("Same", board="ashby", slug="right", notes=""), company("Both", slug="other", notes="")]
+    assert cc.take_in(run, before, now)
+    assert [r["company"] for r in run] == ["Same", "Both"]
+    assert (run[0]["board"], run[0]["slug"], run[0]["status"], run[0]["notes"]) == ("ashby", "right", "", "by the run")
+    assert (run[1]["slug"], run[1]["notes"]) == ("other", "Found by search")
+    assert not cc.take_in(run, cc.snapshot(run), [dict(r) for r in run])
