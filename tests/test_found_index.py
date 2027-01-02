@@ -37,3 +37,17 @@ def test_board_index_is_lazy_and_response_scoped(monkeypatch):
         assert len(keys) == 3
         db.execute("DELETE FROM postings WHERE open=1")
         assert not found.Saved(db).find(board, "engineer_r1")["open"]
+
+
+def test_sparse_links_retain_only_requested_rows():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE postings(board, key, company, provider, title, locations, url, posted,"
+                   " first_seen, baseline, open, text)")
+        db.executemany("INSERT INTO postings(board,key,open) VALUES ('ashby:X',?,1)",
+                       ((f"ashby:X:{n}",) for n in range(1000)))
+        board = found.board_key("ashby", "x")
+        saved = found.Saved(db, {board: {"123", "999", "gone"}})
+        assert saved.find(board, "gone") is None
+        assert saved.find(board, "123")["open"]
+        assert set(saved.rows[board]) == {"123", "999"}

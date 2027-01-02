@@ -65,7 +65,8 @@ def _workday_id(name):
 class Saved:
     """Index only boards referenced by a job link, for this response alone."""
 
-    def __init__(self, db):
+    def __init__(self, db, requested=None):
+        self.requested = requested
         self.db, self.rows = db, {}
 
     @cached_property
@@ -83,13 +84,17 @@ class Saved:
             if not names:
                 return None
             index = self.rows[board] = {}
+            wanted = self.requested[board] if self.requested is not None else None
             for row in self.db.execute(
                 "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
                 f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(names))})"
                 " ORDER BY open DESC", names):
                 key = row["key"].lower()
                 ident = _workday_id(key.rsplit("/", 1)[-1]) if board[0] == "workday" else key.split(":", 2)[-1]
-                index.setdefault(ident, row)  # Prefer an open posting over an older repost.
+                if wanted is None or ident in wanted:
+                    index.setdefault(ident, row)  # Open reposts come first.
+                    if wanted is not None and len(index) == len(wanted):
+                        break
         return self.rows[board].get(job)
 
     def text_of(self, key):
@@ -101,7 +106,8 @@ def found_on_google(history, db, tracked, rows, companies, rules, now):
     """[{title, company, url, at, kind, why, key}], newest search first, each job once.
     kind: "match" (it's in your matches, or will be), "filtered" (your settings left it out) or
     "unread" (Pathfinder couldn't look at it)."""
-    saved = Saved(db)
+    requested = defaultdict(set)
+    linked = []
     watched, named = {}, {}
     for r in rows:
         named.setdefault(norm_name(r["company"]), r)
@@ -126,7 +132,15 @@ def found_on_google(history, db, tracked, rows, companies, rules, now):
                 seen.add(same)
                 titles.add(title.lower())
                 entry = {"title": title or url, "company": "", "url": url, "at": run.get("at"), "key": None}
-                out.append({**entry, **_verdict(saved, board, job, tracked, watched, named, companies, rules, at, now)})
+                if board and job:
+                    requested[board].add(job)
+                linked.append((entry, board, job, at))
+
+    # Group requested IDs before touching SQLite. A large board may have just one hit.
+    saved = Saved(db, requested)
+    for entry, board, job, at in linked:
+        entry.update(_verdict(saved, board, job, tracked, watched, named, companies, rules, at, now))
+        out.append(entry)
     for url, title, at in hidden:  # Google hid the address; its title may also be on a result that has one
         if title.lower() not in titles:
             titles.add(title.lower())
