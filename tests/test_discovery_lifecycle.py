@@ -270,3 +270,16 @@ def test_both_change_the_same_company():
     assert (run[0]["board"], run[0]["slug"], run[0]["status"], run[0]["notes"]) == ("ashby", "right", "", "by the run")
     assert (run[1]["slug"], run[1]["notes"]) == ("other", "Found by search")
     assert not cc.take_in(run, cc.snapshot(run), [dict(r) for r in run])
+
+
+def test_a_run_whose_state_is_kept_busy_loses_nothing(home):
+    """Another process owns the saved state for the whole run. The run ends normally, and the next one has it all."""
+    from jobwatcher.base import RunLock
+    (home.folder / ".app_window").mkdir()
+    with RunLock(home.folder / ".app_window" / "run-state.lock"):
+        out = home.run(search=["acme"], csv="locked", patience=0.1)
+        assert out["error"] == "" and home.state() == {}
+    out = home.run(run={"search": False})
+    assert set(home.companies()) == {"Known", "Acme"} and "greenhouse:acme" in out["read"]
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2}
+    assert list(home.folder.glob("*.waiting-*")) == []

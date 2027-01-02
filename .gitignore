@@ -1,6 +1,7 @@
 job_watcher.log
 job_tracker.xlsx
 job_watcher_state.json
+job_watcher_state.waiting-*.json
 postings.db
 all_postings.csv
 open_company_list.json

@@ -17,7 +17,7 @@ import threading
 from .base import *  # noqa: F401,F403
 from . import ai, contacts
 from .keys import open_verified_imap
-from .tracked import STATE_EDIT_LOCK, connect, load_jobs, edit_job, update_job
+from .tracked import save_hunter_usage, saved_state, connect, load_jobs, edit_job, update_job
 
 EXECUTIVE = re.compile(r"\b(ceo|cto|cfo|coo|cio|cpo|cmo|chief|co-?founder|founder|president|chair(man|woman)?|"
                        r"board|vp|vice president|svp|evp|general manager|managing director)\b|talent intelligence", re.I)
@@ -399,7 +399,7 @@ def check_person(cfg, key, address):
     if not key_value:
         raise OutreachProblem("Add your Hunter key in Settings, under Connections then Keys and accounts, to check an address.")
     o = _out()
-    hunter = o.Hunter(key_value, load_json(STATE_PATH, {}), float(cfg["outreach"]["monthly_hunter_credit_limit"]),
+    hunter = o.Hunter(key_value, saved_state(STATE_PATH), float(cfg["outreach"]["monthly_hunter_credit_limit"]),
                       dt.datetime.now(dt.timezone.utc))
     try:
         status = hunter.verify(address)
@@ -637,10 +637,7 @@ def start_draft(cfg, key, address):
 
 def _save_hunter_usage(hunter):
     """Hunter credits are counted in job_watcher_state.json, like outreach.py does."""
-    with STATE_EDIT_LOCK:
-        state = load_json(STATE_PATH, {})
-        state.setdefault("hunter", {})["credits_by_month"] = hunter.used
-        save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
+    save_hunter_usage(hunter.used)
 
 
 # ----------------------------------------------------------------- writing with Claude
