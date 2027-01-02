@@ -315,7 +315,11 @@ def _put_in_credits(latest, entry):
     return state
 
 
-_PUT_IN = {"run": _put_in_run, "credits": _put_in_credits}
+def _put_in_fields(latest, entry):
+    return {**{k: v for k, v in latest.items() if k not in entry["gone"]}, **entry["fields"]}
+
+
+_PUT_IN = {"run": _put_in_run, "credits": _put_in_credits, "fields": _put_in_fields}
 
 
 def _with_waiting(latest, waiting):
@@ -710,14 +714,13 @@ DISCOVERY_FIELDS = ("search", "explore", "career_page_lookups", "missing_boards"
 
 def save_discovery(state):
     """Save just those fields, and leave the rest of the file as the last finished run saved it."""
-    with STATE_EDIT_LOCK:
-        latest = load_json(STATE_PATH, {})
-        for field in DISCOVERY_FIELDS:
-            if field in state:
-                latest[field] = state[field]
-            else:
-                latest.pop(field, None)
-        save_json(STATE_PATH, latest)
+    entry = {"fields": {f: state[f] for f in DISCOVERY_FIELDS if f in state},
+             "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
+    try:
+        with STATE_EDIT_LOCK:
+            save_json(STATE_PATH, _put_in_fields(load_json(STATE_PATH, {}), entry))
+    except (Busy, OSError):
+        keep_for_later("fields", **entry)  # the searches are paid for, and the run goes on
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

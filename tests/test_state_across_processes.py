@@ -258,6 +258,29 @@ def test_credits_only_go_up(folder, blocked):
     assert read(folder)["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}
 
 
+def test_what_a_run_found_is_kept_before_it_ends(folder, blocked):
+    """save_discovery, in the middle of a run: it waits too, and the end of the run still counts more."""
+    state = tracked.load_state({}, excel_edits=False)
+    state.update(search={"queries_by_month": {"2026-12": 3}}, explore={"next_board": 2})
+    del state["site_candidates"]
+    tracked.save_discovery(state)
+    assert read(folder)["explore"] == {"next_board": 1}
+    state["explore"] = {"next_board": 3}
+    tracked.save_state({"postings_db": "postings.db"}, state, since=dt.datetime.now(dt.timezone.utc))
+    blocked()
+    see_jobs()
+    after = read(folder)
+    assert after["explore"] == {"next_board": 3} and after["search"]["queries_by_month"] == {"2026-12": 3}
+    assert "site_candidates" not in after and waiting(folder) == []
+
+
+def test_a_run_killed_after_that_has_counted_its_searches(folder, blocked):
+    state = tracked.load_state({}, excel_edits=False)
+    state["search"] = {"queries_by_month": {"2026-12": 3}}
+    tracked.save_discovery(state)
+    assert tracked.load_state({}, excel_edits=False)["search"]["queries_by_month"] == {"2026-12": 3}
+
+
 @pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "from a later version"}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
