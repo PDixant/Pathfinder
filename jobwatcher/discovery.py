@@ -907,7 +907,7 @@ def site_candidates(state):
 
 def dismiss_site_candidate(url):
     with STATE_EDIT_LOCK:
-        state = load_json(STATE_PATH, {})
+        state = latest_state(STATE_PATH)
         if not (state.get("site_candidates") or {}).get(url):
             return False
         state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
