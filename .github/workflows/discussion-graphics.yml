@@ -3,22 +3,17 @@ on:
   pull_request:
     paths: ['docs/engineering/**', '.github/workflows/discussion-graphics.yml']
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Update discussion introductions after backing them up
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
   graphics:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python3 docs/engineering/check.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: discussion-graphics
           path: |
@@ -31,20 +26,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      discussions: write
+      discussions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python3 docs/engineering/publish.py
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: discussion-review
           path: discussion-review/
           retention-days: 30
-      - if: inputs.publish
-        run: python3 docs/engineering/publish.py --apply --reviewed
-        env:
-          GH_TOKEN: ${{ github.token }}
