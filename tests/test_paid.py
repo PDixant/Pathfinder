@@ -490,7 +490,7 @@ def _process(code):
                 wrong.append("nobody")
         print(wrong, len((folder / "sent").read_text()))
     state = folder / "job_watcher_state.json"
-    names = {**globals(), **locals()}
+    names = {**globals(), **locals(), "keys": keys}
     exec(code, names)
 
 
