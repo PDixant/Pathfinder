@@ -37,7 +37,7 @@ from .scheduler import Scheduler
 from .runstate import CLOCKS, clocks
 from . import searchbuilder
 from . import skills as skills_module
-from .filters import Rules, job_action_keys
+from .filters import Rules, take_off
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups, skill_idf_table
 from .counts import match_counts, your_matches_count
@@ -368,28 +368,11 @@ def _prune_after_settings(cfg):
         jobs = load_jobs(cfg)
         rules = Rules(cfg)
         candidates = prune_unacted(store, jobs, rules, now, rules.max_age)
-        removed = {}
         db = connect(cfg)
         try:
-            if candidates:
-                # Evaluate filters outside the write lock. Recheck each full row under the
-                # writer reservation so even edits without a timestamp win over this snapshot.
-                with db:
-                    db.execute("BEGIN IMMEDIATE")
-                    protected = job_action_keys(db)
-                    started = now.isoformat()
-                    for key, candidate in candidates.items():
-                        row = db.execute("SELECT data, edited FROM jobs WHERE key=?", (key,)).fetchone()
-                        if row is None:
-                            continue
-                        current = json.loads(row["data"])
-                        if current != candidate or (row["edited"] or "") >= started or key in protected:
-                            jobs[key] = current
-                            continue
-                        db.execute("DELETE FROM jobs WHERE key=?", (key,))
-                        removed[key] = current
-                    if removed:
-                        set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+            # Evaluate filters outside the write lock. take_off rechecks each full row under the
+            # writer reservation so even edits without a timestamp win over this snapshot.
+            removed = take_off(db, candidates, jobs, now.isoformat())
             set_aside(db, store, jobs, removed, rules, now)
         finally:
             db.close()
