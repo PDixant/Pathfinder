@@ -68,3 +68,9 @@ def test_deferred_enrollment_respects_manual_choices_after_restart(tmp_path, mon
         writer.writerows(r for r in saved if r["company"] != "Acme")
     assert restart()["read"] == {"greenhouse:known"}
     assert sorted(r["company"] for r in rows()) == ["Beta", "Known"]
+    # An additional cold start must not reconstruct a removal from old postings.
+    later = restart()
+    assert later["read"] == {"greenhouse:known"}
+    assert not later["summary"].get("companies_recovered")
+    assert rows() == [r for r in saved if r["company"] != "Acme"]
+    assert (tmp_path / "my_companies.csv").read_bytes() == original
