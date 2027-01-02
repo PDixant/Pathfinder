@@ -66,9 +66,11 @@ Most jobs test the pull request merged with its target, as GitHub prepared it. T
 
 It reads the pull request and target from the start of the run's name (`#161 into main: …`), so don't change `run-name` in `tests.yml` without changing it there. A run by hand tests a branch by itself, so it only counts if the branch already contains its target.
 
-## The two rounds of Python tests
+## Python coverage
 
-On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, which only the desktop app brings, then with everything. Elsewhere it runs once, with everything.
+On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, which only the desktop app brings, then with everything. Windows and macOS run the full suite once on 3.12 with development dependencies.
+
+On 3.10 each selected system compiles the application and runs compatibility tests for TOML settings, entry points, stored data, matching, discovery, concurrent usage limits and PDF handling. The separate Windows and macOS tray jobs still run on both versions. The job names and routing stay the same.
 
 ## Windows candidates
 

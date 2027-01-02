@@ -190,12 +190,27 @@ def test_what_the_native_tray_tests_use_starts_them():
         assert "tray" in jobs.needs(path if (ROOT / path).exists() else f"jobwatcher/{name}/__init__.py")
 
 
-def test_a_skipped_pypdf_test_is_run_somewhere():
-    """The whole suite runs without pypdf on one system only, and with it on all of them."""
+def test_full_suite_and_minimum_python_compatibility():
     text = blocks()["test"]
-    assert text.count("python -m pytest") == 2 and "if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'\n" in text
-    full = text.split("- run: pip install -r requirements-dev.txt", 1)[1]
-    assert "python -m pytest" in full and "if:" not in full and "pypdf" in (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    core, dev = text.split("- run: pip install -r requirements-dev.txt", 1)
+    assert "if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'\n" in core
+    suite = "python -m pytest -v --tb=short --durations=30 tests\n"
+    assert suite in core and "pypdf" in (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    compat, full = dev.split("- name: Tests (full dev dependencies)", 1)
+    assert "if: matrix.python != '3.10'\n" in full and suite in full
+    assert "if: matrix.python == '3.10'\n" in compat
+    assert "python -m compileall -q jobwatcher app.py outreach.py &&" in compat
+    targets = {line.strip() for line in compat.splitlines() if line.strip().startswith("tests/")}
+    assert "python -m pytest" in compat and {
+        "tests/test_module_contracts.py", "tests/test_pipeline_integration.py",
+        "tests/test_gap.py::test_empty_resume_pdf_state",
+        "tests/test_units.py::test_a_resume_pdf_that_cant_be_read_says_so",
+    } <= targets
+    for target in targets:
+        path, _, case = target.partition("::")
+        assert (ROOT / path).is_file()
+        if case:
+            assert f"def {case}(" in (ROOT / path).read_text(encoding="utf-8")
 
 
 def test_the_windows_candidate_packs_files_that_exist():

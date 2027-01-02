@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "branch": "release/2.0.0",
-  "sourceCommit": "5a79043d64533de930136f85d69101a63019b5c5",
+  "branch": "ci/revise-274",
+  "sourceCommit": "b0b746afd7f14389a27964ad2ad5848d15ad77ae",
   "lines": {
     ".css": 3169,
     ".py": 27639,
     ".ts": 4646,
     ".tsx": 20649,
-    "tests": 25746
+    "tests": 25761
   },
   "roots": [
     "app.py",
@@ -177,7 +177,7 @@
     "line"
   ],
   "edges": [
-    [".github/workflows/tests.yml", "ui/vite.config.ts", "builds", 193],
+    [".github/workflows/tests.yml", "ui/vite.config.ts", "builds", 207],
     ["app.py", "jobwatcher/desktop.py", "imports", 10],
     ["domain:board", "data:postings", "saved-in", 22],
     ["domain:board", "data:run-state", "saved-in", 21],

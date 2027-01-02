@@ -95,7 +95,21 @@ jobs:
           python -m pytest -v --tb=short --durations=30 tests
       - run: pip install -r requirements-dev.txt
       - run: python -m pyflakes outreach.py app.py tests
+      - name: Python 3.10 compatibility
+        if: matrix.python == '3.10'
+        run: >-
+          python -m compileall -q jobwatcher app.py outreach.py &&
+          python -m pytest -v --tb=short --durations=10
+          tests/test_module_contracts.py
+          tests/test_pipeline_integration.py
+          tests/test_tray_package.py
+          tests/test_matching.py
+          tests/test_discovery_lifecycle.py::test_the_list_grows_over_many_runs_and_forgets_nobody
+          tests/test_paid.py::test_a1_several_processes_stay_under_the_limit_together
+          tests/test_gap.py::test_empty_resume_pdf_state
+          tests/test_units.py::test_a_resume_pdf_that_cant_be_read_says_so
       - name: Tests (full dev dependencies)
+        if: matrix.python != '3.10'
         run: python -m pytest -v --tb=short --durations=30 tests
 
   tray-native:
