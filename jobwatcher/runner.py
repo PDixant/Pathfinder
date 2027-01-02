@@ -872,23 +872,28 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     SETTINGS["window_days"] = max_age.total_seconds() / 86400
     SETTINGS["unsorted_pages"] = int(cfg.get("unsorted_scan_pages", 25))
 
-    # Job feeds Pathfinder no longer reads (they make you sign up to apply): drop what they left
-    # behind. Matches you gave a status or a note are kept.
-    for key, j in list(state["jobs"].items()):
-        if key.split(":", 1)[0] in DROPPED_SOURCES and (j.get("status") or "New") == "New" and not j.get("notes"):
-            del state["jobs"][key]
-    state.pop("feeds", None)
-
-    # Clear out postings left over from older, looser settings: ones that were already
-    # older than the limit when found. Anything you have given a status or note is kept.
+    # Legacy cleanup must honor the same user activity as settings and offline refilters.
+    # Only load separate activity for legacy rows that would otherwise be removed.
+    protected = None
     pruned = 0
     for key, j in list(state["jobs"].items()):
-        posted, found = parse_date(j.get("posted")), parse_date(j.get("found"))
-        untouched = (j.get("status") or "New") == "New" and not j.get("notes")
-        if ("allowed_age_h" not in j and not j.get("catchup") and untouched and posted and found
-                and found - posted > rules.max_age + dt.timedelta(hours=1)):
+        if (j.get("status") or "New") != "New" or not unacted(j):
+            continue
+        dropped = key.split(":", 1)[0] in DROPPED_SOURCES
+        if not dropped:
+            if "allowed_age_h" in j or j.get("catchup"):
+                continue
+            posted, found = parse_date(j.get("posted")), parse_date(j.get("found"))
+            if not posted or not found or found - posted <= rules.max_age + dt.timedelta(hours=1):
+                continue
+        if protected is None:
+            with closing(connect(cfg)) as db:
+                protected = job_action_keys(db)
+        if key not in protected:
             del state["jobs"][key]
-            pruned += 1
+            if not dropped:
+                pruned += 1
+    state.pop("feeds", None)
     if pruned:
         log.info("Removed %d older postings that did not meet the %d-hour limit when found.",
                  pruned, rules.max_age.total_seconds() // 3600)
@@ -1053,15 +1058,12 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")
         if offline:
-            from .filters import prune_unacted, set_aside
-            removed = prune_unacted(store, state["jobs"], rules, now, max_age)
-            db = connect(cfg)
-            try:
-                if removed:
-                    set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+            from .filters import prune_unacted, set_aside, take_off
+            candidates = prune_unacted(store, state["jobs"], rules, now, max_age)
+            # The run has changed its copy of the jobs by now, so only what somebody did to a row counts.
+            with closing(connect(cfg)) as db:
+                removed = take_off(db, candidates, state["jobs"], now.isoformat(), as_read=False, add=True)
                 set_aside(db, store, state["jobs"], removed, rules, now)
-            finally:
-                db.close()
             if removed:
                 log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))
                 summary["pruned"] = len(removed)

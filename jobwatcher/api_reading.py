@@ -528,18 +528,22 @@ def register(app, ctx):
         cfg = config_or_fail()
         db = connect(cfg)
         try:
-            raw = get_meta(db, "refilter_prune", "")
-            removed = json.loads(raw) if raw else {}
-            if not removed:
-                return {"ok": True, "restored": 0}
+            # Serialize consuming the undo batch with both pruning and other undo requests.
             with db:
-                db.executemany("INSERT OR IGNORE INTO jobs (key, data) VALUES (?, ?)",
-                               [(k, json.dumps(j, default=str)) for k, j in removed.items()])
-            set_meta(db, "refilter_prune", "")
+                db.execute("BEGIN IMMEDIATE")
+                removed = json.loads(get_meta(db, "refilter_prune", "") or "{}")
+                if not removed:
+                    return {"ok": True, "restored": 0}
+                # Undo is a user edit. A scan that loaded before it must preserve the restored rows.
+                edited = dt.datetime.now(dt.timezone.utc).isoformat()
+                restored = db.executemany(
+                    "INSERT OR IGNORE INTO jobs (key, data, edited) VALUES (?, ?, ?)",
+                    [(k, json.dumps(j, default=str), edited) for k, j in removed.items()]).rowcount
+                set_meta(db, "refilter_prune", "")
         finally:
             db.close()
         hub.publish("job_changed", {})
-        return {"ok": True, "restored": len(removed)}
+        return {"ok": True, "restored": restored}
 
     @app.post("/api/opened")
     def opened_posting(body: dict = Body(...)):
