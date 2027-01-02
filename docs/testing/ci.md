@@ -4,6 +4,8 @@ For whoever changes the workflows or wonders why a job did or didn't run. The nu
 
 ## Which jobs start
 
+All Python test and native tray matrices use Python 3.12, including scheduled and release-qualifying runs. Python 3.10 remains installable but is outside CI coverage.
+
 `.github/scripts/choose_jobs.py` decides. It has one rule for each kind of file, and a pull request gets the jobs of all its files together.
 
 | Change | Python tests | Also |
@@ -11,13 +13,13 @@ For whoever changes the workflows or wonders why a job did or didn't run. The nu
 | Documents, README, changelog | Linux 3.12 | |
 | Other workflows and their scripts | Linux 3.12 | The Windows candidate if its own workflow changed |
 | `ui/`, `jobwatcher/ui_dist/` | Linux 3.12 | Interface build, browser tests |
-| `docs/design/`, `tests/` | Linux and Windows, 3.10 and 3.12 | |
-| `packaging/` | Linux and Windows, 3.10 and 3.12 | The Windows candidate |
-| The app: `jobwatcher/`, `outreach.py`, `config.toml`, `companies.csv` | Linux and Windows, 3.10 and 3.12 | Browser tests, a real upgrade on Windows and on Linux |
-| Updater, maintenance, database | Linux and Windows, 3.10 and 3.12 | Browser tests, all six real upgrades |
-| Installer, requirements | Linux and Windows, 3.10 and 3.12 | Browser tests, all six real upgrades, native tray, source install on three systems |
-| Start-up, tray, icons, `pyproject.toml`, version | Linux and Windows, 3.10 and 3.12 | The same, and the Windows candidate |
-| `tests.yml`, `choose_jobs.py`, or a file without a rule | Linux, Windows and macOS, 3.10 and 3.12 | Everything |
+| `docs/design/`, `tests/` | Linux and Windows, 3.12 | |
+| `packaging/` | Linux and Windows, 3.12 | The Windows candidate |
+| The app: `jobwatcher/`, `outreach.py`, `config.toml`, `companies.csv` | Linux and Windows, 3.12 | Browser tests, a real upgrade on Windows and on Linux |
+| Updater, maintenance, database | Linux and Windows, 3.12 | Browser tests, all six real upgrades |
+| Installer, requirements | Linux and Windows, 3.12 | Browser tests, all six real upgrades, native tray, source install on three systems |
+| Start-up, tray, icons, `pyproject.toml`, version | Linux and Windows, 3.12 | The same, and the Windows candidate |
+| `tests.yml`, `choose_jobs.py`, or a file without a rule | Linux, Windows and macOS, 3.12 | Everything |
 
 Secrets, dependencies and `beta-stays-out` always run.
 
