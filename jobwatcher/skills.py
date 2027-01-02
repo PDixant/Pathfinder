@@ -2,9 +2,13 @@
 mentions. Everything here happens on your computer, with plain rules and no AI."""
 from __future__ import annotations
 
+import datetime as dt
 import io
+import re
+import sys
+from pathlib import Path
 
-from .base import *  # noqa: F401,F403
+from .base import BASE, replace_file
 
 MAX_BYTES = 4_500_000  # Claude takes a resume up to about this size
 FOLDER = "resume"      # git ignores it, and updates never touch it
@@ -107,7 +111,8 @@ def positive_mention(rx, text):
 
 def mentioned(compiled, text):
     """The skills a text names, in your order."""
-    text = text or ""
+    if not compiled or not text:
+        return []
     low = text.lower()
     return [skill for skill, spellings in compiled if any(needle in low and positive_mention(p, text) for needle, p in spellings)]
 
