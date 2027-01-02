@@ -223,7 +223,10 @@ class Ranker:
             rest = sum(w for w, t in hits if not t.startswith("company:"))
             total = max(-POINTS["learned_most"], min(POINTS["learned_most"], rest + company))
             if abs(total) >= 0.2:
-                top = [t.split(":", 1)[1] for w, t in hits[:2] if (w > 0) == (total > 0)]
+                # Resolve equal strengths for display only. Keep the score's
+                # floating-point accumulation in its original order.
+                shown = sorted(hits, key=lambda pair: (-abs(pair[0]), pair[1]))[:2]
+                top = [t.split(":", 1)[1] for w, t in shown if (w > 0) == (total > 0)]
                 like = "applied to" if total > 0 else "skipped"
                 add(f"like jobs you {like}" + (f" ({', '.join(top)})" if top else ""), total)
         fit = (job.get("fit") or {}) if isinstance(job.get("fit"), dict) else {}

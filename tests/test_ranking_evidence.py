@@ -66,3 +66,15 @@ def test_history_batch_boundary_and_cross_company_reposts():
         assert len(statements) == 2
         assert [k for k, item in history.items() if item["reposted"]] == ["900"]
         assert history["900"]["open_days"] == 10
+
+
+def test_equal_strength_explanations_do_not_depend_on_token_iteration(monkeypatch):
+    ranker = Ranker({})
+    weights = {"title:beta": 1, "title:alpha": 1, "title:gamma": 1}
+    outputs = []
+    for order in (list(weights), list(reversed(weights))):
+        monkeypatch.setattr(ranker, "tokens", lambda *_: order)
+        outputs.append(ranker.score({}, {}, weights=weights))
+    assert outputs[0] == outputs[1]
+    assert outputs[0]["top"] == "like jobs you applied to (alpha, beta)"
+    assert outputs[0]["score"] == 2.5
