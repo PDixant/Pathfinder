@@ -296,7 +296,25 @@ def _waiting(path):
 
 
 def _counts(value):
-    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in value.values())
+    """Numbers that were counted: {month: 0 or more}."""
+    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool)
+                                           and 0 <= n < float("inf") for n in value.values())
+
+
+# What these fields of the state have to be. One of another kind would break whoever reads it next.
+OWNED = {"jobs": dict, "resolved": dict, "companies": dict, "search": dict, "explore": dict, "hunter": dict,
+         "site_candidates": dict, "additional_sources": dict, "career_page_lookups": dict, "missing_boards": dict,
+         "open_list_checked": dict, "open_list_retry": dict, "website_pages": dict, "site_candidates_limited": int,
+         WAITING: dict, DONE: list}
+
+
+def _owned(fields):
+    """Whether these fields of the state can be put in."""
+    if not isinstance(fields, dict) or any(not isinstance(fields[f], OWNED[f]) for f in fields.keys() & OWNED.keys()):
+        return False
+    return (all(isinstance(name, str) for name in fields.get(DONE, ()))
+            and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
+            and _counts(fields.get("search", {}).get("queries_by_month", {})))
 
 
 def _check(entry):
@@ -307,15 +325,11 @@ def _check(entry):
         raise ValueError("unknown kind")
     if kind == "credits" and not _counts(entry.get("credits")):
         raise ValueError("no credits in it")
-    if kind == "fields" and not (isinstance(entry.get("fields"), dict) and isinstance(entry.get("gone"), list)):
+    if kind == "fields" and not (_owned(entry.get("fields")) and isinstance(entry.get("gone"), list)
+                                 and all(f in DISCOVERY_FIELDS for f in (*entry["fields"], *entry["gone"]))):
         raise ValueError("no fields in it")
-    if kind == "run":
-        state = entry.get("state")
-        hunter = state.get("hunter", {}) if isinstance(state, dict) else None
-        if not isinstance(hunter, dict) or not _counts(hunter.get("credits_by_month", {})) \
-                or not isinstance(state.get(DONE, []), list) \
-                or not all(isinstance(name, str) for name in state.get(DONE, [])):
-            raise ValueError("no run in it")
+    if kind == "run" and not _owned(entry.get("state")):
+        raise ValueError("no run in it")
 
 
 def _put_in_run(latest, entry):

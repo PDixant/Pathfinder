@@ -53,7 +53,7 @@ def save_company_rows(cfg, rows, *, prepared=None):
     fields = list(CSV_FIELDS) + sorted({k for r in file_rows for k in r if not k.startswith("_pipeline_")} - set(CSV_FIELDS))
     tmp = path.with_name(f"{path.stem}.{secrets.token_hex(4)}.saving.csv" if prepared else path.stem + ".saving.csv")
     try:
-        with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+        with open(tmp, "x" if prepared else "w", newline="", encoding="utf-8-sig") as f:  # x: never over another file
             writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(file_rows)
