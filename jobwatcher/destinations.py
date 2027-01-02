@@ -10,8 +10,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .base import BASE
-from .config import ConfigError
+from .base import BASE, ConfigError
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _TOPIC = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
