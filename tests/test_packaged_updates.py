@@ -13,6 +13,7 @@ import textwrap
 import threading
 import time
 import zipfile
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,7 +48,7 @@ def portable(extra=(), names=("Pathfinder/Pathfinder.exe", "Pathfinder/jobwatche
 class Release:
     """A release on a server on this computer, and an app that trusts its key."""
 
-    def __init__(self, folder, monkeypatch, version="2.0.0"):
+    def __init__(self, folder, monkeypatch, stack, version="2.0.0"):
         self.dir, self.key, self.answers, self.asked = folder / "release", Ed25519PrivateKey.generate(), {}, []
         self.slow = set()
         self.dir.mkdir()
@@ -81,8 +82,7 @@ class Release:
 
             def log_message(self, *args):
                 pass
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Handler))
         self.source = f"http://127.0.0.1:{self.server.server_address[1]}"
         public = signer.public_of(self.key)
         self.trusted = {"channel": "test", "source": self.source, "keys": {packaged.key_id(public): public}, "local": True}
@@ -101,10 +101,14 @@ class Release:
 
 @pytest.fixture
 def release(tmp_path, monkeypatch):
-    made = Release(tmp_path, monkeypatch)
-    yield made
-    made.server.shutdown()
-    made.server.server_close()
+    with ExitStack() as stack:
+        made = Release(tmp_path, monkeypatch, stack)
+        # Poll for shutdown promptly without shortening any client or download timeout.
+        worker = threading.Thread(target=made.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        worker.start()
+        stack.callback(worker.join)
+        stack.callback(made.server.shutdown)
+        yield made
 
 
 def spot(release):
