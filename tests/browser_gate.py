@@ -399,6 +399,37 @@ def _rgb(color):
     return nums
 
 
+def test_analytics_tells_found_saved_and_useful_companies_apart(apps, pages):
+    app = apps()
+    page = pages(app)
+    body = app.api("analytics?days=30").json()
+    assert body["growth"]["runs"] is not None
+    run = dict(added=0, requests=None, searches=None, boards_seen=None, boards_known=None, watched=None)
+    body["growth"] = dict(
+        steps=[dict(label=k, value=v) for k, v in (("Found", 9), ("Saved in your list", 8), ("Watched", 7),
+                                                   ("Read at least once", 6), ("With a match", 2))],
+        not_read=[dict(label="No jobs in your places lately", value=3)], companies=40, boards=43, unsaved=["Acme"],
+        runs=[{**run, "at": "2026-12-01T10:00:00+00:00", "added": 2},
+              {**run, "at": "2026-12-02T10:00:00+00:00", "added": 0, "requests": 30, "watched": 31}],
+        efficiency=dict(runs=1, added=0, requests=30, requests_per_company=None, known_share=80))
+    page.route("**/api/analytics?*", lambda route: route.fulfill(json=body))
+    app.open(page)
+    _open(page, "Stats")
+    expect(page.get_by_role("heading", name="Companies found for you")).to_be_visible()
+    steps = page.locator(".an-card", has=page.get_by_role("heading", name="From found to useful"))
+    expect(steps.locator("li")).to_have_text([re.compile(r"Found\s*9"), re.compile(r"Saved in your list\s*8"),
+                                              re.compile(r"Watched\s*7"), re.compile(r"Read at least once\s*6"),
+                                              re.compile(r"With a match\s*2")])
+    expect(steps).to_contain_text("1 can't be saved yet")
+    expect(page.get_by_text("80% of the job boards in the search results were yours already.")).to_be_visible()
+    # A run from before this was recorded says so, instead of showing a zero.
+    watched = page.locator(".an-card", has=page.get_by_role("heading", name="Companies watched after each run"))
+    watched.get_by_role("combobox").select_option(index=0)
+    expect(watched).to_contain_text("Not recorded for this run")
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_analytics_yield_unlabelled_and_dark_bars(apps, pages):
     """Unlabelled is last, Good/Strong length is not the company total, and dark fills are not paper-white."""
     app = apps()
