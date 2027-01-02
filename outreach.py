@@ -74,23 +74,40 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
 class OutreachError(Exception):
-    """Something the user needs to fix; the message says what."""
+    """Something the user needs to fix; the message says what.
+    sent=False: the request certainly never reached the service, so it cost nothing."""
+
+    def __init__(self, message="", sent=True):
+        super().__init__(message)
+        self.sent = sent
 
 
 # ----------------------------------------------------------------- Hunter.io
 class Hunter:
     """Small Hunter.io client that counts credits against your monthly limit."""
 
-    def __init__(self, key, state, limit, now):
+    def __init__(self, key, limit):
         self.key, self.limit = key, limit
-        self.month = now.astimezone().strftime("%Y-%m")
-        self.used = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
 
     def left(self):
-        return self.limit - self.used.get(self.month, 0)
+        return self.limit - jw.paid.used("hunter")
 
-    def _spend(self, credits):
-        self.used[self.month] = round(self.used.get(self.month, 0) + credits, 1)
+    def _paid(self, credits, path, params):
+        """Ask for something that costs credits, counted under the month's limit before it is sent. Returns the answer,
+        and what takes the credits back. Hunter has no general rule for errors (hunter.io/api-documentation), so here
+        that happens only when the request was never sent."""
+        try:
+            mine = jw.count_paid("hunter", credits, self.limit)
+        except jw.paid.CountUnknown as exc:
+            raise OutreachError(f"what was paid for this month isn't known, so nothing more is: {exc}") from exc
+        if mine is None:
+            raise OutreachError(f"this month's Hunter limit ({self.limit} credits) is used up")
+        try:
+            return self._get(path, params), lambda: jw.paid.take_back(mine)
+        except OutreachError as exc:
+            if not exc.sent:
+                jw.paid.take_back(mine)
+            raise
 
     def _get(self, path, params, polls=3):
         for attempt in range(polls):
@@ -98,12 +115,15 @@ class Hunter:
                 r = requests.get(f"{HUNTER}/{path}", params={**params, "api_key": self.key}, timeout=40,
                                  allow_redirects=False)
             except requests.RequestException as exc:
-                raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})") from None
+                raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})",
+                                    sent=attempt > 0 or not jw.never_sent(exc)) from None
             if r.status_code == 202 and attempt < polls - 1:  # verification still running
                 time.sleep(5)
                 continue
             try:
                 data = r.json()
+                if not isinstance(data, dict):
+                    raise ValueError
             except ValueError:
                 raise OutreachError(f"Hunter answered HTTP {r.status_code} without JSON") from None
             if r.status_code == 401:
@@ -115,23 +135,21 @@ class Hunter:
             if r.status_code >= 300:
                 detail = "; ".join(e.get("details", "") for e in data.get("errors", []))
                 return {"error": detail or f"HTTP {r.status_code}"}
-            return data
+            return data if r.status_code == 200 and not attempt else {**data, "unclear": True}
         return {}
 
     def domain_search(self, domain=None, company=None, departments=None):
         """People with addresses at a company. Calls that find nobody are free."""
-        if self.left() < 1:
-            raise OutreachError(f"this month's Hunter limit ({self.limit} credits) is used up")
         params = {"limit": 10}
         params.update({"domain": domain} if domain else {"company": company})
         if departments:
             params["department"] = ",".join(departments)
-        data = self._get("domain-search", params)
+        data, free = self._paid(1, "domain-search", params)
         if data.get("error"):
             return {"emails": [], "error": data["error"]}
         body = data.get("data") or {}
-        if body.get("emails"):
-            self._spend(1)
+        if body.get("emails") == [] and not data.get("unclear"):  # a whole answer, with nobody in it
+            free()
         return body
 
     def count(self, domain=None, company=None):
@@ -156,8 +174,7 @@ class Hunter:
     def verify(self, address):
         if self.left() < 0.5:
             return None
-        data = self._get("email-verifier", {"email": address})
-        self._spend(0.5)
+        data, _ = self._paid(0.5, "email-verifier", {"email": address})
         return (data.get("data") or {}).get("status")
 
     def account(self):
@@ -524,7 +541,7 @@ def prepare(cfg, follow_ups=False):
         if not key:
             raise OutreachError(f"HUNTER_API_KEY is not set. Add it to {jw.ENV_PATH} "
                                 "(free key at hunter.io).")
-        hunter = Hunter(key, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
+        hunter = Hunter(key, float(cfg["outreach"]["monthly_hunter_credit_limit"]))
 
     folder = OUT / (now.astimezone().strftime("%Y-%m-%d_%H%M") + ("_follow-ups" if follow_ups else ""))
     folder.mkdir(parents=True, exist_ok=True)
@@ -592,7 +609,7 @@ def prepare(cfg, follow_ups=False):
                                           "companies": packet})
     save_everything(cfg, state, rows, excel, csv_changed, since=now)
     if hunter:
-        log.info("Hunter credits used this month: %s of %s.", hunter.used.get(hunter.month, 0), hunter.limit)
+        log.info("Hunter credits used this month: %s of %s.", jw.paid.used("hunter"), hunter.limit)
     if stopped:
         log.warning("Stopped early: %s. The rest stay marked Email for next time.", stopped)
     rel = folder.relative_to(BASE).as_posix()
@@ -776,11 +793,9 @@ def show_credits(cfg):
     key = os.environ.get("HUNTER_API_KEY", "").strip()
     if not key:
         raise OutreachError(f"HUNTER_API_KEY is not set in {jw.ENV_PATH}")
-    now = dt.datetime.now(dt.timezone.utc)
-    state = jw.load_json(jw.STATE_PATH, {})
-    hunter = Hunter(key, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
+    hunter = Hunter(key, float(cfg["outreach"]["monthly_hunter_credit_limit"]))
     data = (hunter.account() or {}).get("data") or {}
-    print(f"Counted by this script this month: {hunter.used.get(hunter.month, 0)} of {hunter.limit}.")
+    print(f"Counted by this script this month: {jw.paid.used('hunter')} of {hunter.limit}.")
     for name, value in (data.get("requests") or {}).items():
         if isinstance(value, dict) and "used" in value:
             print(f"Hunter account, {name}: {value.get('used')} used of {value.get('available')}.")

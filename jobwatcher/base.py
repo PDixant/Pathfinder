@@ -211,6 +211,15 @@ def pause(seconds):
         raise Stopped
 
 
+def never_sent(exc):
+    """Whether a failed request certainly didn't reach the service. After any other failure it may have been charged:
+    a timeout while waiting for the answer says nothing about that."""
+    cause = getattr(exc.args[0] if exc.args else None, "reason", None)
+    return (isinstance(exc, (requests.ConnectTimeout, requests.exceptions.ProxyError))
+            or type(cause).__name__ in ("NewConnectionError", "NameResolutionError", "ConnectTimeoutError")
+            or "CERTIFICATE_VERIFY_FAILED" in str(exc))
+
+
 def unless_stopped(request):
     """What request() returns, without waiting for a slow site once you stop the run: the request is
     left to end by itself and its answer is thrown away."""
@@ -612,6 +621,16 @@ def replace_file(tmp, path, wait=3.0):
             if time.monotonic() >= deadline:
                 raise
             time.sleep(0.2)
+
+
+def read_steadily(file):
+    """Its bytes. On Windows, a file can't be opened for a moment while it is replaced."""
+    for _ in range(50):
+        try:
+            return file.read_bytes()
+        except PermissionError:
+            time.sleep(0.01)
+    return file.read_bytes()
 
 
 def save_json(path, data):

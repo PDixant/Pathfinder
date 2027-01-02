@@ -18,6 +18,7 @@ from .base import (
     LEVEL_COLORS, LOG_PATH, OUTREACH, OUTREACH_COLORS, RateLimited, RunLock, SETTINGS, STATUSES,
     STATUS_COLORS, TIER_COLORS, log, parse_date, replace_file,
 )
+from . import paid
 from .config import search_queries
 from .companies import CompanySaveError, entry_for, is_enabled, load_company_rows, require_company_rows_saved
 from .tracked import (
@@ -25,7 +26,7 @@ from .tracked import (
     is_application, log_open, open_counts, opens_report, opens_since, pending_company_edits,
     queue_company_edit, run_history, save_company_rows_with_edits, set_meta, update_job,
 )
-from .discovery import (add_company, dismiss_site_candidate, site_candidates, bring_back_search, companies_without_boards, home_page, import_companies,
+from .discovery import (try_again_at, add_company, dismiss_site_candidate, site_candidates, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
 from .runstate import CLOCKS, clocks
@@ -37,7 +38,7 @@ from .counts import FAILED_RESULTS, issue_count, needs_you_count, summary_counts
 from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
 from .sources import summarize
 from .spreadsheet import csv_text
-from . import analytics
+from . import analytics, company_graph
 from . import ai, outreach_app, referrals
 from . import telemetry
 from .alerts_api import alerts_router
@@ -143,13 +144,14 @@ def register(app, ctx):
             searches.append({
                 "query": query, "retired": (retired.get(query) or {}).get("reason"),
                 "retired_at": (retired.get(query) or {}).get("at"),
+                "again_at": again.isoformat() if (again := try_again_at(retired.get(query) or {})) else None,
                 **{k: sc.get(k, 0) for k in ("runs", "results", "boards", "new", "overlap", "queries")},
                 **search_funnel(sc, tracked, ranks, opened, state.get("companies") or {}, rows),
                 "first_run": sc.get("first_run"), "companies": (sc.get("companies") or [])[-8:],
                 "last": latest.get(query)})
         return {"days": search_days(history, log_text=log_text), "last": history[-1] if history else None,
-                "last_skip": st.get("last_skip"), "enabled": bool(cfg["search"]["enabled"]),
-                "used": (st.get("queries_by_month") or {}).get(month, 0),
+                "last_skip": st.get("last_skip"), "unsaved": company_graph.names_waiting(state), "enabled": bool(cfg["search"]["enabled"]),
+                "used": paid.used("search", month),
                 "limit": cfg["search"]["monthly_query_limit"],
                 "explore": explore_progress(state, cfg), "searches": searches,
                 "judge_after": int(cfg["search"].get("judge_after_runs", 6)),
@@ -253,10 +255,10 @@ def register(app, ctx):
             "postings": saved,
             "usage": {
                 "month": month,
-                "search": {"provider": provider, "used": state.get("search", {}).get("queries_by_month", {})
-                           .get(month, 0), "limit": s.get("monthly_query_limit"),
+                "search": {"provider": provider, "used": paid.used("search", month),
+                           "limit": s.get("monthly_query_limit"),
                            "key_set": bool(os.environ.get(key_names.get(provider, ""), ""))},
-                "hunter": {"used": state.get("hunter", {}).get("credits_by_month", {}).get(month, 0),
+                "hunter": {"used": paid.used("hunter", month),
                            "limit": o.get("monthly_hunter_credit_limit"),
                            "key_set": bool(os.environ.get("HUNTER_API_KEY"))},
             },
@@ -279,8 +281,10 @@ def register(app, ctx):
         finally:
             if db is not None:
                 db.close()
-        return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
-                               files.state().get("companies") or {}, files.company_rows(cfg), days=days)
+        state, rows, runs = files.state(), files.company_rows(cfg), run_history(cfg, 20)
+        return {**analytics.build(tracked, ranks, opens_since(cfg, days), per_day, runs,
+                                  state.get("companies") or {}, rows, days=days),
+                "growth": company_graph.growth(rows, state, tracked, runs)}
 
     @app.get("/api/jobs/today")
     def jobs_today():
@@ -524,18 +528,22 @@ def register(app, ctx):
         cfg = config_or_fail()
         db = connect(cfg)
         try:
-            raw = get_meta(db, "refilter_prune", "")
-            removed = json.loads(raw) if raw else {}
-            if not removed:
-                return {"ok": True, "restored": 0}
+            # Serialize consuming the undo batch with both pruning and other undo requests.
             with db:
-                db.executemany("INSERT OR IGNORE INTO jobs (key, data) VALUES (?, ?)",
-                               [(k, json.dumps(j, default=str)) for k, j in removed.items()])
-            set_meta(db, "refilter_prune", "")
+                db.execute("BEGIN IMMEDIATE")
+                removed = json.loads(get_meta(db, "refilter_prune", "") or "{}")
+                if not removed:
+                    return {"ok": True, "restored": 0}
+                # Undo is a user edit. A scan that loaded before it must preserve the restored rows.
+                edited = dt.datetime.now(dt.timezone.utc).isoformat()
+                restored = db.executemany(
+                    "INSERT OR IGNORE INTO jobs (key, data, edited) VALUES (?, ?, ?)",
+                    [(k, json.dumps(j, default=str), edited) for k, j in removed.items()]).rowcount
+                set_meta(db, "refilter_prune", "")
         finally:
             db.close()
         hub.publish("job_changed", {})
-        return {"ok": True, "restored": len(removed)}
+        return {"ok": True, "restored": restored}
 
     @app.post("/api/opened")
     def opened_posting(body: dict = Body(...)):

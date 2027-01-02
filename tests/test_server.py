@@ -633,7 +633,7 @@ def test_outreach_from_contacts_to_follow_up(client, monkeypatch):
          "type": "personal", "confidence": 90, "verification": {"status": "valid"}},
         {"value": "eli@maple.example", "first_name": "Eli", "last_name": "Lead", "position": "Engineering Manager",
          "type": "personal", "confidence": 80, "verification": {"status": "valid"}}], "domain": "maple.example"}
-    monkeypatch.setattr(outreach.Hunter, "domain_search", lambda self, **kw: (self._spend(1), found)[1])
+    monkeypatch.setattr(outreach.Hunter, "domain_search", lambda self, **kw: found)
     prompts = []
 
     def fake_claude(payload, timeout):
