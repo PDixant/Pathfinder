@@ -3,9 +3,11 @@ relocation, and whether it was reposted or has been open a long time. Read local
 saved description; no requests."""
 from __future__ import annotations
 
+import datetime as dt
 import functools
+import re
 
-from .base import *  # noqa: F401,F403
+from .base import parse_date
 from .contacts import posting_emails
 from .eligibility import requirements
 
@@ -207,6 +209,11 @@ def description_zones(text):
     return {"ask": "\n".join(ask), "wish": "\n".join(wish), "body": "\n".join(body), "head": head, "all": text}
 
 
+def is_section_heading(line):
+    """A line with a year requirement is content even when styled as a heading."""
+    return _is_heading(line) and not YEARS.search(line)
+
+
 def years_required(text):
     """The most years of experience the posting asks for (the low end of a range such as 3 to 5),
     or None. Only sentences about experience count, and not ones that call it preferred or a
@@ -214,9 +221,12 @@ def years_required(text):
     preferred" don't. Bullets under a heading such as "Preferred qualifications" don't count either."""
     if not text:
         return None
+    low = text.lower()
+    if "yr" not in low and "year" not in low:
+        return None
     most, wishes = None, False
     for line in re.split(r"\n+", text):
-        if _is_heading(line) and not YEARS.search(line):
+        if is_section_heading(line):
             # A wish-list heading starts skipping; any other heading ends it.
             wishes = bool(WISH_HEADING.search(line.strip().strip("\u200b")))
             continue
@@ -230,7 +240,9 @@ def years_required(text):
 
 def _years_in(text):
     most = None
-    for sentence in re.split(r"(?<=[.!?;])\s+|\u2022", text):
+    # The rules below only use words and numbers. A sentence terminator
+    # and the end of a string are both word boundaries after a word.
+    for sentence in dict.fromkeys(re.split(r"[.!?;]\s+|\u2022", text)):
         low = sentence.lower()
         if "yr" not in low and "year" not in low:
             continue
@@ -284,8 +296,11 @@ def posting_history(db, jobs, now=None):
     relevant = set(groups.values())
     companies = sorted({company for company, _ in relevant})
     oldest_by_group, first_by_key = {}, {}
-    for i in range(0, len(companies), 200):
-        chunk = companies[i:i + 200]
+    # The store has no company index. Avoid rescanning the table every 200
+    # employers while staying below SQLite's historical 999-variable limit.
+    batch = 900
+    for i in range(0, len(companies), batch):
+        chunk = companies[i:i + batch]
         for r in db.execute(f"SELECT key, company, title, first_seen FROM postings WHERE company IN "
                             f"({','.join('?' * len(chunk))})", chunk):
             group = r["company"], norm_title(r["title"])
