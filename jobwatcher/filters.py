@@ -726,19 +726,37 @@ def unacted(job):
     status = job.get("status") or "New"
     if status not in ("New", "Old"):
         return False
-    if job.get("applied") or job.get("application_recorded") or job.get("notes") or job.get("outreach") or job.get("tailored"):
+    # A manual Old and automatic aging share the same timestamp field. Preserve both
+    # when the source of the transition cannot be established.
+    if job.get("status_changed"):
+        return False
+    if any(job.get(field) for field in ("applied", "application_recorded", "notes", "outreach",
+                                        "outreach_sent", "outreach_prepared", "outreach_followup", "fit", "tailored")):
         return False
     if job.get("match_origin") == "close_match" or job.get("nominated"):
         return False
     return True
 
 
+def job_action_keys(db):
+    """Activity stored outside jobs.data. Standalone posting stores may lack tracker tables."""
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    keys = set()
+    if "opens" in tables:
+        keys.update(k for (k,) in db.execute("SELECT DISTINCT key FROM opens"))
+    if "drafts" in tables:
+        for (raw,) in db.execute("SELECT job_keys FROM drafts WHERE job_keys IS NOT NULL"):
+            keys.update(json.loads(raw or "[]"))
+    return keys
+
+
 def prune_unacted(store, jobs, rules, now, max_age):
     """Drop unacted New/Old tracked jobs that now fail the filters. Returns the removed jobs."""
     removed = {}
+    protected = job_action_keys(store.db)
     rows = {r["key"]: r for r in store.open_postings()}
     for key, job in list(jobs.items()):
-        if not unacted(job) or not job.get("open"):
+        if key in protected or not unacted(job) or not job.get("open"):
             continue
         row = rows.get(key)
         if row is None:
@@ -746,6 +764,35 @@ def prune_unacted(store, jobs, rules, now, max_age):
         if check_posting(row, store.text_of, rules, now, max_age, catchup=bool(job.get("catchup")))[0]:
             removed[key] = job
             del jobs[key]
+    return removed
+
+
+def take_off(db, candidates, jobs, started, *, as_read=True, add=False):
+    """Delete the candidates of prune_unacted that nobody touched since `started`, together with the batch that Undo needs.
+    The others go back into jobs, as they are now. Returns what was deleted.
+    as_read: also keep a row that differs in any way from the candidate. add: to the batch that is there, for the refilter
+    that a settings change starts: Undo brings back what both took off."""
+    from .tracked import get_meta, set_meta
+    removed = {}
+    if not candidates:
+        return removed
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        protected = job_action_keys(db)
+        for key, candidate in candidates.items():
+            row = db.execute("SELECT data, edited FROM jobs WHERE key=?", (key,)).fetchone()
+            if row is None:
+                continue
+            current = json.loads(row["data"])
+            if ((row["edited"] or "") >= started or key in protected or not unacted(current)
+                    or (as_read and current != candidate)):
+                jobs[key] = current
+                continue
+            db.execute("DELETE FROM jobs WHERE key=?", (key,))
+            removed[key] = current
+        if removed:
+            before = json.loads(get_meta(db, "refilter_prune", "") or "{}") if add else {}
+            set_meta(db, "refilter_prune", json.dumps({**before, **removed}, default=str))
     return removed
 
 
@@ -785,6 +832,7 @@ def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):
     import time
     started = time.monotonic()
     rows = list(store.open_postings())
+    protected = job_action_keys(store.db)
     leaving, appearing = [], []
     leaving_n = appearing_n = 0
     complete = True
@@ -795,7 +843,7 @@ def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):
         key = r["key"]
         job = jobs.get(key)
         if job is not None:
-            if not unacted(job) or not job.get("open"):
+            if key in protected or not unacted(job) or not job.get("open"):
                 continue
             code, detail, _ = check_posting(r, store.text_of, rules, now, max_age, catchup=bool(job.get("catchup")))
             if code:
