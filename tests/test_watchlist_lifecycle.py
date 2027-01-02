@@ -94,15 +94,59 @@ def _run(number):
                 skip=search_state.get("last_skip", {}).get("reason"), queued=len(tracked.pending_company_edits(cfg)))
 
 
-def test_watchlist_across_restarts(tmp_path):
-    root = Path(__file__).resolve().parents[1]
+def _child(home, action):
     env = sanitized_environment(os.environ)
-    env["JOBWATCHER_HOME"] = str(tmp_path)
-    (tmp_path / "watchlist.fixture").touch()
+    env["JOBWATCHER_HOME"] = str(home)
+    (home / "watchlist.fixture").touch()
+    return subprocess.run([sys.executable, __file__, str(action)], cwd=Path(__file__).resolve().parents[1],
+                          env=env, capture_output=True, text=True, timeout=90)
+
+
+def _writer(action):
+    from jobwatcher import RunLock, companies, tracked
+
+    cfg = {"companies_file": "watch.csv"}
+    if action == "queue":
+        assert not RunLock().acquire()
+        tracked.queue_company_edit(cfg, "Seed", {"notes": "pending"})
+        return
+
+    def interrupt(settings, rows):
+        assert companies.save_company_rows(settings, rows)
+        os._exit(73)  # Die before acknowledgement or lock cleanup.
+
+    with RunLock():
+        tracked.save_company_rows = interrupt
+        tracked.save_company_rows_with_edits(cfg, companies.load_company_rows(cfg))
+
+
+def test_crash_after_replace_releases_lock_and_preserves_newer_edits(tmp_path):
+    from jobwatcher import RunLock, companies, tracked
+
+    cfg = {"companies_file": str(tmp_path / "watch.csv"), "postings_db": str(tmp_path / "postings.db")}
+    assert companies.save_company_rows(cfg, [{"company": "Seed", "notes": "original"}])
+    lock = tmp_path / "job_watcher.lock"
+    with RunLock(lock):
+        proc = _child(tmp_path, "queue")
+        assert proc.returncode == 0, proc.stderr
+        assert companies.load_company_rows(cfg)[0]["notes"] == "original"
+    first, = tracked.pending_company_edits(cfg)
+    proc = _child(tmp_path, "crash")
+    assert proc.returncode == 73, proc.stderr
+    assert companies.load_company_rows(cfg)[0]["notes"] == "pending"
+    assert tracked.pending_company_edits(cfg) == [first]
+    newer = tracked.queue_company_edit(cfg, "Seed", {"notes": "newer"})
+    with RunLock(lock):
+        applied = tracked.save_company_rows_with_edits(cfg, companies.load_company_rows(cfg))
+    assert applied == [first[0], newer]
+    assert companies.load_company_rows(cfg)[0]["notes"] == "newer"
+    assert not tracked.pending_company_edits(cfg)
+
+
+def test_watchlist_across_restarts(tmp_path):
     previous = {"seed", "paused"}
     for n in range(1, 16):
-        proc = subprocess.run([sys.executable, __file__, str(n)], cwd=root, env=env,
-                              capture_output=True, text=True, timeout=90)
+        proc = _child(tmp_path, n)
         assert proc.returncode == 0, (n, proc.stderr[-1800:])
         report = json.loads(proc.stdout.splitlines()[-1])
         assert set(report["before"]) == previous, n
@@ -146,4 +190,7 @@ if __name__ == "__main__":
         raise RuntimeError("Use pytest to create a temporary watchlist")
     isolate_test_process()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    print(json.dumps(_run(int(sys.argv[1]))))
+    if sys.argv[1] in ("queue", "crash"):
+        _writer(sys.argv[1])
+    else:
+        print(json.dumps(_run(int(sys.argv[1]))))
