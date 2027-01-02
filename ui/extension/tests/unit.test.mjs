@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { LIMITS, addJob, changeJob, cleanText, cleanUrl, findSame, makeJob, readJob, sameJobKey } from '../lib/jobs.js';
 import { createStore, KEY, NewerData } from '../lib/store.js';
 import { checkEnvelope, makeEnvelope } from '../lib/destinations.js';
@@ -226,7 +227,7 @@ test('a staging copy reaches one account service and one sign-in service', async
     assert.match(m.content_security_policy.extension_pages, /connect-src https:\/\/account\.example\.com https:\/\/made-up\.authkit\.app;/);
     assert.ok(!JSON.stringify(m).includes('127.0.0.1') && !(await readdir(out)).includes('tests'));
     assert.equal(m.key, JSON.parse(await read(new URL('../manifest.json', import.meta.url), 'utf8')).key);
-    const made = await import(`file://${path.join(out, 'lib', 'account.js')}`);
+    const made = await import(pathToFileURL(path.join(out, 'lib', 'account.js')).href);
     assert.equal(made.serviceUrl(made.DEFAULTS.api), good.api);
     for (const bad of ['https://other.example.com', 'https://account.example.com.evil.test', 'https://x.account.example.com']) assert.throws(() => made.serviceUrl(bad));
     const here = await import('../lib/account.js');
