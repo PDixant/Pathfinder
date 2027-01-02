@@ -160,7 +160,8 @@ def test_preview_and_followup_refilter_protect_separate_activity(cfg):
     assert tracked.load_jobs(cfg) == jobs
 
 
-def test_offline_legacy_cleanup_preserves_actions(cfg, tmp_path, monkeypatch):
+@pytest.fixture
+def offline_runner(cfg, tmp_path, monkeypatch):
     from jobwatcher import runner, runstate
 
     state = tmp_path / "state.json"
@@ -169,6 +170,22 @@ def test_offline_legacy_cleanup_preserves_actions(cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "load_company_rows", lambda cfg: [])
     monkeypatch.setattr(runner, "save_company_rows_with_edits", lambda *args, **kwargs: None)
     cfg.update(excel_file=str(tmp_path / "tracker.xlsx"), all_postings_csv="", desktop_notifications=False)
+    return runner
+
+
+def test_offline_prune_keeps_undo_after_reopen(cfg, offline_runner):
+    original = tracked.load_jobs(cfg)
+    offline_runner.run_once(cfg, offline=True)
+    assert tracked.load_jobs(cfg) == {}
+    assert undo_batch(cfg) == original
+    # A second pass with nothing to remove must not consume the previous undo.
+    offline_runner.run_once(cfg, offline=True)
+    assert undo_endpoint(cfg)()["restored"] == 2
+    assert tracked.load_jobs(cfg) == original
+    assert undo_batch(cfg) == {}
+
+
+def test_offline_legacy_cleanup_preserves_actions(cfg, offline_runner):
     old = dict(status="New", open=True, title="Engineer", company="Example", provider="greenhouse",
                region="Toronto", locations=["Toronto"], level="", stack=[], url="https://example.invalid/",
                found="2026-12-20T00:00:00Z", posted="2026-11-01T00:00:00Z")
@@ -182,7 +199,7 @@ def test_offline_legacy_cleanup_preserves_actions(cfg, tmp_path, monkeypatch):
     with closing(tracked.connect(cfg)) as db, db:
         db.execute("INSERT INTO drafts (company, job_keys) VALUES ('Example', ?)", (json.dumps(["control"]),))
     assert server._prune_after_settings(cfg) == 0
-    runner.run_once(cfg, offline=True)
+    offline_runner.run_once(cfg, offline=True)
     jobs = tracked.load_jobs(cfg)
     assert set(jobs) == {"target", "control", "old", "jobicy:kept"}
     assert jobs["old"]["outreach"] == "Sent" and jobs["jobicy:kept"]["application_recorded"]

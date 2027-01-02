@@ -982,13 +982,11 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         if offline:
             from .filters import prune_unacted, set_aside
             removed = prune_unacted(store, state["jobs"], rules, now, max_age)
-            db = connect(cfg)
-            try:
+            # Persist undo even when set_aside has no citizenship changes to commit.
+            with closing(connect(cfg)) as db, db:
                 if removed:
                     set_meta(db, "refilter_prune", json.dumps(removed, default=str))
                 set_aside(db, store, state["jobs"], removed, rules, now)
-            finally:
-                db.close()
             if removed:
                 log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))
                 summary["pruned"] = len(removed)
