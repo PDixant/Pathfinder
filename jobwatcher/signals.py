@@ -207,6 +207,11 @@ def description_zones(text):
     return {"ask": "\n".join(ask), "wish": "\n".join(wish), "body": "\n".join(body), "head": head, "all": text}
 
 
+def is_section_heading(line):
+    """A line with a year requirement is content even when styled as a heading."""
+    return _is_heading(line) and not YEARS.search(line)
+
+
 def years_required(text):
     """The most years of experience the posting asks for (the low end of a range such as 3 to 5),
     or None. Only sentences about experience count, and not ones that call it preferred or a
@@ -219,7 +224,7 @@ def years_required(text):
         return None
     most, wishes = None, False
     for line in re.split(r"\n+", text):
-        if _is_heading(line) and not YEARS.search(line):
+        if is_section_heading(line):
             # A wish-list heading starts skipping; any other heading ends it.
             wishes = bool(WISH_HEADING.search(line.strip().strip("\u200b")))
             continue
