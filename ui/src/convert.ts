@@ -1,5 +1,6 @@
 /** Convert resumes outside the Jobs screen so leaving Jobs does not drop progress.
  *  One convert runs at a time. Clicking Convert while one is running adds that job to the queue. */
+import { newConversions } from "./convert-queue";
 import { useSyncExternalStore } from "react";
 import { send, type Job, type Tailored } from "./api";
 import { setWork, toast } from "./live";
@@ -10,7 +11,7 @@ export type ConvertState = {
   key: string | null;
   company: string | null;
   batch: ConvertBatch | null;
-  queuedKeys: string[];
+  queuedKeys: ReadonlySet<string>;
   waiting: number;
   soft: number;
   busy: boolean;
@@ -25,14 +26,14 @@ type QueueItem = {
 };
 
 const idle: ConvertState = {
-  key: null, company: null, batch: null, queuedKeys: [], waiting: 0, soft: 0, busy: false,
+  key: null, company: null, batch: null, queuedKeys: new Set<string>(), waiting: 0, soft: 0, busy: false,
 };
 
 let state: ConvertState = { ...idle };
 const listeners = new Set<() => void>();
 let softTimer = 0;
 let softStarted = 0;
-let queue: QueueItem[] = [];
+const queue: QueueItem[] = [];
 let pumping = false;
 let done = 0;
 let ok = 0;
@@ -47,7 +48,7 @@ function emit() {
 }
 
 function queuedKeys() {
-  return queue.map((item) => item.job.key);
+  return new Set(queue.map((item) => item.job.key));
 }
 
 function batchNow(): ConvertBatch | null {
@@ -61,11 +62,7 @@ function publishWork() {
     setWork(null);
     return;
   }
-  const label = state.batch
-    ? `Tailoring resume ${state.batch.current} of ${state.batch.total}`
-    : state.company
-      ? `Tailoring resume for ${state.company}`
-      : "Tailoring resume";
+  const label = convertProgressLabel(state)!;
   const share = state.batch
     ? Math.min(0.99, (state.batch.current - 1 + state.soft) / state.batch.total)
     : state.soft;
@@ -107,12 +104,12 @@ function show(job: Job) {
 
 function end() {
   stopSoft();
-  state = { ...idle, queuedKeys: [] };
+  state = { ...idle, queuedKeys: new Set<string>() };
   emit();
 }
 
 function alreadyQueued(key: string) {
-  return state.key === key || queue.some((item) => item.job.key === key);
+  return state.key === key || state.queuedKeys.has(key);
 }
 
 export function useConvert(): ConvertState {
@@ -133,18 +130,16 @@ export function convertProgressLabel(c: ConvertState): string | null {
 }
 
 function enqueue(jobs: Job[], opts: { openSaved: OpenSaved; after?: () => void | Promise<void> }) {
-  let added = 0;
-  for (const job of jobs) {
-    if (alreadyQueued(job.key)) continue;
+  const fresh = newConversions(jobs, state.key, state.queuedKeys);
+  for (const job of fresh) {
     queue.push({ job, openSaved: opts.openSaved, after: opts.after });
-    added += 1;
     lastOpen = opts.openSaved;
   }
   if (state.key) {
     state = { ...state, queuedKeys: queuedKeys(), waiting: queue.length, batch: batchNow() };
     emit();
   }
-  return added;
+  return fresh.length;
 }
 
 async function pump() {

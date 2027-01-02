@@ -5,8 +5,11 @@ Off until Settings → Which jobs turns on the beta switch (`resume.gap_list_bet
 """
 from __future__ import annotations
 
-from .base import *  # noqa: F401,F403
-from .signals import ASK_HEADING, WANTED_ONLY, WISH_HEADING, YEARS, _is_heading
+from pathlib import Path
+import re
+
+from .base import BASE
+from .signals import ASK_HEADING, WANTED_ONLY, WISH_HEADING, is_section_heading
 from .skills import LISTED_ONLY, ResumeProblem, SKILLS, mentioned, patterns, read_resume
 
 # Footers that add noise without naming the role's stack.
@@ -84,13 +87,13 @@ def _section_blobs(text):
     """Split a posting into ask / wish / other plain text using the same headings as years parsing.
 
     Wish-cue bullets such as "Nice to have GraphQL" are content (wish), not empty mode switches:
-    `_is_heading` treats bare wish phrases as headings even without a colon.
+    `is_section_heading` treats bare wish phrases as headings even without a colon.
     """
     ask, wish, other = [], [], []
     mode = "other"
     for line in re.split(r"\n+", text or ""):
         stripped = line.strip().strip("\u200b")
-        if _is_heading(line) and not YEARS.search(line):
+        if is_section_heading(line):
             if WISH_HEADING.search(stripped):
                 mode = "wish"
                 if not _heading_only(stripped):
