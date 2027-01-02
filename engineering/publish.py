@@ -8,7 +8,7 @@ from html import escape
 import urllib.request
 from studies import studies
 
-site = "https://raw.githubusercontent.com/PDixant/Pathfinder/main/engineering/charts/"
+site = "https://raw.githubusercontent.com/PDixant/Pathfinder/daaa195df2964218f61f37297ad47d6ca88695ae/engineering/charts/"
 marker = "<!-- pathfinder-evidence -->"
 
 
@@ -85,6 +85,7 @@ def main():
         d = read(n)
         if not d["title"].startswith("PathFinder engineering |"):
             raise ValueError(n)
+        print(n,d["title"],[line[:85] for line in d["body"].splitlines() if line.startswith("## ")][:3],flush=True)
         new = revise(n,d["body"])
         if new != d["body"]:
             pending[n] = d,new

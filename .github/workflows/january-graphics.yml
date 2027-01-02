@@ -1,0 +1,22 @@
+name: January discussion graphics
+on:
+  push:
+    branches: [ops/engineering-discussions-jan]
+permissions:
+  contents: read
+  discussions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 engineering/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review
+          path: discussion-review/
+          retention-days: 30
