@@ -29,7 +29,9 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
 
-sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
+# PATHFINDER_CODE: the checkout to run, for comparing two with the same made-up internet (discovery_profile.py).
+sys.path[:0] = [str(Path(__file__).resolve().parent),
+                os.environ.get("PATHFINDER_CODE") or str(Path(__file__).resolve().parent.parent)]
 
 
 def main():

@@ -65,7 +65,7 @@ The script reads tracked paths and current files without importing the applicati
 It uses Python AST, the Rolldown parser installed by the UI lockfile, the configured
 @ alias, and simple CSS import lines. No service or additional package is needed.
 
-Schema 1 uses paths as module IDs and route: and data: prefixes for virtual nodes.
+Schema 1 uses paths as module IDs and route:, data: and domain: prefixes for virtual nodes.
 Each row gives source, target, kind and one-based source line. Branch identifies the
 checkout. sourceCommit is the latest commit touching the analyzed Python or UI sources.
 Imports include local and conditional references. Type-only declarations are labeled
@@ -92,6 +92,34 @@ The graph reads tracked working files. Stage new paths in an isolated checkout f
 The second form records changes relative to HEAD in workingChanges. The sourceCommit
 field identifies the committed source ancestor only. Save the branch heads separately.
 Keep local snapshots outside the checkout until the combined revision is authorized.
+
+### Companies, boards and matches
+
+[company_graph](../../jobwatcher/company_graph.py) works these out when they are read. It stores nothing and there is no
+graph database. Its RELATIONS are the domain: edges of the snapshot, each with the storage that it comes from.
+
+~~~mermaid
+flowchart LR
+  Source[web search, open list or you] -- finds --> Company
+  Company -- reads --> Board[job board]
+  Company -- also reads --> Board
+  Company -. waits to be saved .-> Waiting[run state]
+  Board -- last read in --> Scan
+  Board -- lists --> Posting --> Match --> Company
+  Scan -- adds --> Company
+~~~
+
+| Question | Answered by |
+|---|---|
+| Is it the same company? | Its name without case, spaces and signs, or a board that it has already. One Workday tenant is one company, and each of its sites is a board. |
+| Is this board read already? | known_boards: first boards, other boards (also ones that wait for your yes). The open list skips them. Boards known from earlier runs (resolved) are skipped too, so a company that you removed stays away. |
+| Which search found it? | merge_found_boards fills credit for every new board. A search is judged by that, not by new rows only. |
+| How did it go? | growth: found, saved, watched, read, with a match, and why the rest isn't read. |
+
+Order that protects found companies: the list (CSV) → what was searched and looked at (run state) → reading the boards.
+If the list can't be saved, company_changes_waiting goes into the run state in the same save.
+
+    python docs/architecture/graph.py --impact domain:company data:company-list
 
 ### Runtime and data flow
 

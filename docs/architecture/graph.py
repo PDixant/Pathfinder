@@ -115,6 +115,17 @@ def main():
         lines = Path(path).read_text("utf8").splitlines()
         edges.add((path, target, kind, next(i for i, line in enumerate(lines, 1) if needle in line)))
 
+    # How companies, boards, sources, scans and matches belong together, as company_graph.py declares it.
+    domain = "jobwatcher/company_graph.py"
+    declared = next(node for node in ast.parse(Path(domain).read_text("utf8")).body
+                    if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "RELATIONS")
+    for row in declared.value.elts:
+        source, relation, target, saved = ast.literal_eval(row)
+        edges.add(("domain:" + source, "domain:" + target, relation, row.lineno))
+        edges.add((domain, "domain:" + source, "describes", row.lineno))
+        edges.add((domain, "domain:" + target, "describes", row.lineno))
+        edges.add(("domain:" + source, "data:" + saved, "saved-in", row.lineno))
+
     if args.impact:
         reverse = defaultdict(set)
         for src, dst, _, _ in edges:

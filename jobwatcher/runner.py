@@ -20,6 +20,7 @@ from .filters import _shown_boards
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from .company_graph import known_boards as boards_in_list, run_figures
 from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, snapshot
 from .countries import scoping_countries
 from .openlists import explore
@@ -923,7 +924,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         search = False  # checking one company: no web search
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
-    csv_dirty = bool(recovered)
+    csv_dirty, listed_before = bool(recovered), boards_in_list(state, all_rows)
     if not offline:  # step 0: look for companies you are not watching yet
         steps = []
         if search is True or (search is None and search_due(cfg, state, now)):
@@ -946,6 +947,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                 # companies in the list already. The other way round, it would skip them as known.
                 csv_dirty = not save_list(csv_dirty)
                 save_discovery(state)
+        if only is None:
+            # Requests so far went into finding companies. Reading the boards comes after this.
+            summary["discovery"] = run_figures(state, all_rows, now, sum(LIMITER.counts.values()), listed_before)
     csv_dirty = rescore(all_rows) or csv_dirty
     scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in all_rows}
     rows = sorted((r for r in all_rows if is_enabled(r)),

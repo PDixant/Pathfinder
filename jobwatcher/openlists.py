@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .base import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
+from .company_graph import known_boards
 from .discovery import merge_found_boards
 from .filters import location_unclear
 
@@ -128,11 +129,8 @@ def next_boards(cfg, state, rows, boards, now):
     ex, st = cfg["explore"], state["explore"]
     limit, again = int(ex.get("boards_per_run", 0)), dt.timedelta(days=int(ex.get("recheck_days", 60)))
     checked, retry, failures = st["checked"], st.setdefault("retry", {}), st.setdefault("failures", {})
-    watched = {board_key(r.get("board"), r.get("slug")) for r in rows if r.get("slug")}
-    watched |= {board_key(c["provider"], c["slug"]) for c in state.get("resolved", {}).values()}
-    # Other boards of your companies are read with them, whether or not you let them in.
-    watched |= {board_key(s.get("provider"), s.get("slug")) for sources in state.get("additional_sources", {}).values()
-                for s in sources.values()}
+    # Every board that is read with one of your companies, whether or not you let it in, or that was known once.
+    watched = known_boards(state, rows) | {board_key(c["provider"], c["slug"]) for c in state.get("resolved", {}).values()}
     failed, unread, old, listed = [], defaultdict(list), defaultdict(list), set()
     for provider, slug in boards:
         k = f"{provider}:{slug.lower()}"

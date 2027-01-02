@@ -23,6 +23,13 @@ type Data = {
   postings_by_day: { day: string; value: number }[];
   quality: Bar[]; regions: Bar[]; levels: Bar[]; companies: Bar[]; sources: Bar[]; funnel: Bar[]; results: Bar[];
   runs: Run[];
+  growth?: Growth;
+};
+/** null: an older run that didn't save this number yet. */
+type GrowthRun = { at: string; added: number; watched: number | null; requests: number | null; searches: number | null; boards_seen: number | null; boards_known: number | null };
+type Growth = {
+  steps: Bar[]; not_read: Bar[]; runs: GrowthRun[]; companies: number; boards: number; unsaved: string[];
+  efficiency: { runs: number; added: number; requests: number; requests_per_company: number | null; known_share: number | null };
 };
 type Usage = {
   local_logging: boolean;
@@ -130,6 +137,8 @@ export function Analytics() {
                 tip: <><strong>{n(x.value)} opened</strong>{day(x.day)}</> }))} first={day(d.days[0])} last="Today" label="Postings opened a day" />
             </Card>
           </div>
+
+          {d.growth && <CompanyGrowth growth={d.growth} />}
 
           <h2 className="an-section">Runs and job boards</h2>
           <div className="an-grid">
@@ -263,6 +272,43 @@ function TrackerCounts({ items, onPick }: { items: Bar[]; onPick: (label: string
       <button type="button" className="text-button" onClick={() => onPick(b.label)}>{b.label === "Interviewing" ? "Interviewing (including offers)" : b.label}</button>
       <span className="num">{n(b.value)}</span>
     </li>)}</ul></section>)}</div>;
+}
+
+/** Companies that runs found for you, from found to useful, and what finding them took. */
+function CompanyGrowth({ growth }: { growth: Growth }) {
+  const { steps, not_read, runs, efficiency: e, unsaved } = growth;
+  const name = (at: string) => Number.isNaN(Date.parse(at)) ? at : new Date(at).toLocaleString();
+  const columns = (title: string, note: string, unit: string, pick: (r: GrowthRun) => number | null) => (
+    <Card title={title} note={note}>
+      <Columns label={title} unit={unit} first={day(runs[0].at)} last="Latest" note="One column per finished run, in run order."
+        items={runs.map((r) => {
+          const value = pick(r);
+          return { key: r.at, name: name(r.at), tick: day(r.at), value, zeroMarker: value === 0,
+            tip: value == null ? <>Not recorded for this run</> : <><strong>{n(value)} {unit}</strong>{when(r.at)}</> };
+        })} />
+    </Card>
+  );
+  return (
+    <>
+      <h2 className="an-section">Companies found for you</h2>
+      <div className="an-grid">
+        <Card title="From found to useful" note={`Companies from web search and the open company list, as they are now.${unsaved.length ? ` ${n(unsaved.length)} can't be saved yet: close your company list if it's open in another program.` : ""}`}>
+          <HBars items={steps} />
+        </Card>
+        <Card title="Watched, but not read at the moment" note={`Your list has ${n(growth.companies)} companies with ${n(growth.boards)} job boards.`}>
+          {not_read.length ? <HBars items={not_read} /> : <p className="hint">Every company you watch is being read.</p>}
+        </Card>
+        {runs.length > 0 && <>
+          {columns("Companies added each run", "No column means that nothing new fit, which is normal.", "companies added", (r) => r.added)}
+          {columns("Companies watched after each run", "Recorded from this version on.", "companies watched", (r) => r.watched)}
+        </>}
+      </div>
+      {e.runs > 0 && <p className="hint an-foot">
+        In the last {e.runs === 1 ? "run" : `${n(e.runs)} runs`}, finding companies took {n(e.requests)} requests and added {n(e.added)}
+        {e.requests_per_company != null ? `, about ${n(e.requests_per_company)} requests for each` : ""}.
+        {e.known_share != null ? ` ${e.known_share}% of the job boards in the search results were yours already.` : ""}</p>}
+    </>
+  );
 }
 
 function NoRunsYet() {
