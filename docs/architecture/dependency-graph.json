@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "branch": "feat/company-growth",
-  "sourceCommit": "8a0ae9367222653e8fcdf5c0267eae5c37ba18cc",
+  "sourceCommit": "b620be5896a021d7c4319fa7fa2e94d4457a466c",
   "lines": {
     ".css": 3148,
-    ".py": 26834,
+    ".py": 26843,
     ".ts": 4628,
     ".tsx": 20591,
-    "tests": 23699
+    "tests": 23729
   },
   "roots": [
     "app.py",
@@ -431,9 +431,9 @@
     ["jobwatcher/cli.py", "jobwatcher/runner.py", "imports", 13],
     ["jobwatcher/companies.py", "jobwatcher/base.py", "wildcard", 8],
     ["jobwatcher/companies.py", "jobwatcher/boards.py", "wildcard", 9],
-    ["jobwatcher/company_changes.py", "jobwatcher/base.py", "imports", 13],
-    ["jobwatcher/company_changes.py", "jobwatcher/boards.py", "imports", 14],
-    ["jobwatcher/company_changes.py", "jobwatcher/companies.py", "imports", 15],
+    ["jobwatcher/company_changes.py", "jobwatcher/base.py", "imports", 14],
+    ["jobwatcher/company_changes.py", "jobwatcher/boards.py", "imports", 15],
+    ["jobwatcher/company_changes.py", "jobwatcher/companies.py", "imports", 16],
     ["jobwatcher/company_graph.py", "domain:board", "describes", 18],
     ["jobwatcher/company_graph.py", "domain:board", "describes", 19],
     ["jobwatcher/company_graph.py", "domain:board", "describes", 21],
@@ -808,6 +808,7 @@
     ["tests/test_discovery_keeps_going.py", "jobwatcher/filters.py", "imports", 10],
     ["tests/test_discovery_keeps_going.py", "jobwatcher/openlists.py", "imports", 9],
     ["tests/test_discovery_lifecycle.py", "jobwatcher/base.py", "imports", 280],
+    ["tests/test_discovery_lifecycle.py", "jobwatcher/companies.py", "imports", 390],
     ["tests/test_discovery_lifecycle.py", "jobwatcher/company_changes.py", "imports", 13],
     ["tests/test_draft_attachments.py", "jobwatcher/outreach_app.py", "imports", 8],
     ["tests/test_draft_attachments.py", "jobwatcher/tracked.py", "imports", 8],

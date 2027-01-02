@@ -8,6 +8,7 @@ Without that, a company was found, marked as known, never saved, and never found
 No files and no network here. runner.py loads and saves."""
 from __future__ import annotations
 
+import os
 import re
 
 from .base import norm_name
@@ -64,10 +65,11 @@ def names(waiting):
 def replacement(waiting, path):
     """The file with the new list that a run noted together with these changes, or None.
     Only a name that companies.save_company_rows makes, and only for this list: nothing else is ever looked for or
-    deleted, whatever it's called."""
-    name = waiting.get("saving") if isinstance(waiting, dict) else None
-    if isinstance(name, str) and waiting.get("list") == str(path) \
-            and re.fullmatch(re.escape(path.stem) + r"\.[0-9a-f]{8}\.saving\.csv", name):
+    deleted, whatever it's called. Windows doesn't tell Jobs.csv from jobs.csv, so this doesn't either, there."""
+    name, noted = (waiting.get("saving"), waiting.get("list")) if isinstance(waiting, dict) else (None, None)
+    same = os.path.normcase
+    if isinstance(name, str) and isinstance(noted, str) and same(noted) == same(str(path)) \
+            and re.fullmatch(re.escape(same(path.stem)) + r"\.[0-9a-f]{8}\.saving\.csv", same(name)):
         return path.with_name(name)
     return None
 

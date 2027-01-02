@@ -352,9 +352,14 @@ OWNED = {"jobs": dict, "resolved": dict, "companies": dict, "search": dict, "exp
          WAITING: dict, DONE: list, COUNTED: dict}
 
 
+OWNED_IN = {"explore": ("checked", "retry", "failures"), "search": ("scores", "retired", "asked"), "hunter": ()}
+
+
 def _owned(fields):
     """Whether these fields of the state can be put in."""
     if not isinstance(fields, dict) or any(not isinstance(fields[f], OWNED[f]) for f in fields.keys() & OWNED.keys()):
+        return False
+    if any(not isinstance(fields.get(f, {}).get(inner, {}), dict) for f, inside in OWNED_IN.items() for inner in inside):
         return False
     return (all(isinstance(name, str) for name in fields.get(DONE, ()))
             and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
@@ -372,7 +377,8 @@ def _check(entry):
     if kind == "fields" and not (_owned(entry.get("fields")) and isinstance(entry.get("gone"), list)
                                  and all(f in DISCOVERY_FIELDS for f in (*entry["fields"], *entry["gone"]))):
         raise ValueError("no fields in it")
-    if kind == "run" and not _owned(entry.get("state")):
+    # It replaces the whole state, so it has to be one: load_state makes sure that every run has these two.
+    if kind == "run" and not (_owned(entry.get("state")) and {"companies", "resolved"} <= entry["state"].keys()):
         raise ValueError("no run in it")
 
 

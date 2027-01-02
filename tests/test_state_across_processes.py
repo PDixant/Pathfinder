@@ -472,7 +472,7 @@ def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replac
     path.write_text(damaged, encoding="utf-8")
     fields = {"explore": {"next_board": 4}}
     if replaced_by == "a waiting run":
-        tracked.keep_for_later("run", state=fields)
+        tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, **fields})
     elif replaced_by == "a run":
         run(4)
     elif replaced_by == "part of a run":
@@ -642,17 +642,18 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
     '{"kind": "fields", "fields": {"search": {"queries_by_month": {"2026-12": -1}}}, "gone": []}',
     '{"kind": "fields"}', '{"kind": "fields", "fields": {}}', '{"kind": "fields", "fields": [], "gone": []}',
     "", "{", "[]", "3", "null", '{"kind": "from a later version"}', '{"kind": []}', '{"kind": "run"}',
-    '{"kind": "run", "state": []}', '{"kind": "run", "state": {"hunter": 3}}',
-    '{"kind": "run", "state": {"hunter": {"credits_by_month": {"2026-12": "x"}}}}',
-    '{"kind": "run", "state": {"waiting_done": 3}}',
-    '{"kind": "run", "state": {"waiting_done": [3]}}', '{"kind": "run", "state": {"explore": []}}',
-    '{"kind": "run", "state": {"search": []}}', '{"kind": "run", "state": {"search": {"queries_by_month": {"2026-12": -3}}}}',
+    '{"kind": "run", "state": []}', '{"kind": "run", "state": {"companies": {}, "resolved": {}, "hunter": 3}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "hunter": {"credits_by_month": {"2026-12": "x"}}}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "waiting_done": 3}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "waiting_done": [3]}}', '{"kind": "run", "state": {}}',
     '{"kind": "fields", "fields": {"waiting_done": 17}, "gone": []}', '{"kind": "fields", "fields": {"search": 3}, "gone": []}',
-    '{"kind": "fields", "fields": {"search": {"queries_by_month": {"2026-12": -3}}}, "gone": []}',
     '{"kind": "count"}', '{"kind": "count", "section": [], "months": {}}',
     '{"kind": "count", "section": "search", "months": {"2026-12": "3"}}',
     '{"kind": "count", "section": "search", "months": {"2026-12": -3}}',
-    '{"kind": "count", "section": "search", "months": {"2026-12": NaN}}'])
+    '{"kind": "count", "section": "search", "months": {"2026-12": NaN}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "explore": {"checked": []}}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "explore": []}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": -1}}}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")

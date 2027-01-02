@@ -399,3 +399,31 @@ def test_a_list_in_another_place_says_nothing_about_this_one(tmp_path):
     path = tmp_path / "my_companies.csv"
     waiting = {"saving": "my_companies.0a1b2c3d.saving.csv", "list": str(path)}
     assert cc.went_in(waiting, path) and not cc.went_in(waiting, tmp_path / "other" / "my_companies.csv")
+
+
+def test_on_windows_the_case_of_the_name_makes_no_difference(tmp_path, monkeypatch):
+    path = tmp_path / "Custom Employer [GTA] (Feb).v2.csv"
+    waiting = {"saving": "Custom Employer [GTA] (Feb).v2.0a1b2c3d.saving.csv", "list": str(path)}
+    other = tmp_path / "custom employer [gta] (feb).v2.csv"
+    assert cc.went_in(waiting, path) and (os.name == "nt") == cc.went_in(waiting, other)
+    monkeypatch.setattr(cc.os.path, "normcase", str.lower)
+    assert cc.went_in(waiting, other)
+    path.with_name(waiting["saving"]).write_text("")
+    assert not cc.went_in(waiting, path)
+
+
+def test_saving_the_list_directly_keeps_every_other_file(tmp_path, monkeypatch):
+    """Adding a company in the app. It used to write over, and then delete, my_companies.saving.csv."""
+    from jobwatcher import companies
+    monkeypatch.setattr(companies, "companies_path", lambda cfg: tmp_path / "my_companies.csv")
+    notes = tmp_path / "my_companies.saving.csv"
+    notes.write_text("my notes", encoding="utf-8")
+    companies.require_company_rows_saved({}, [company("Acme")])
+    assert notes.read_text(encoding="utf-8") == "my notes" and "Acme" in (tmp_path / "my_companies.csv").read_text("utf-8-sig")
+    taken = tmp_path / "my_companies.0a1b2c3d.saving.csv"
+    taken.write_text("also mine", encoding="utf-8")
+    monkeypatch.setattr(companies.secrets, "token_hex", lambda n: "0a1b2c3d")
+    with pytest.raises(companies.CompanySaveError):
+        companies.require_company_rows_saved({}, [company("Beta")])
+    assert taken.read_text(encoding="utf-8") == "also mine"
+    assert {f.name for f in tmp_path.iterdir()} == {"my_companies.csv", notes.name, taken.name}

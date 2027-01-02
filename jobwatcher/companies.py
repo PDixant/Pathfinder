@@ -51,9 +51,10 @@ def save_company_rows(cfg, rows, *, prepared=None):
     file_rows = sorted((r for r in rows if r.get("region") != "From config file"),
                        key=lambda r: (priority_of(r), r["company"].lower()))
     fields = list(CSV_FIELDS) + sorted({k for r in file_rows for k in r if not k.startswith("_pipeline_")} - set(CSV_FIELDS))
-    tmp = path.with_name(f"{path.stem}.{secrets.token_hex(4)}.saving.csv" if prepared else path.stem + ".saving.csv")
+    tmp, ours = path.with_name(f"{path.stem}.{secrets.token_hex(4)}.saving.csv"), False
     try:
-        with open(tmp, "x" if prepared else "w", newline="", encoding="utf-8-sig") as f:  # x: never over another file
+        with open(tmp, "x", newline="", encoding="utf-8-sig") as f:  # x: never over a file that is there
+            ours = True
             writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(file_rows)
@@ -65,7 +66,7 @@ def save_company_rows(cfg, rows, *, prepared=None):
         log.warning("Couldn't replace %s; it may be open in another program.", path.name)
         return False
     finally:
-        if not prepared:
+        if ours and not prepared:
             drop_prepared(tmp)
 
 
