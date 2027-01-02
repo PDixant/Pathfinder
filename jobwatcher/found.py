@@ -6,7 +6,7 @@ missing here without a reason."""
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import cached_property
+from functools import cache, cached_property
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 import zlib
@@ -75,7 +75,9 @@ class Saved:
         for (board,) in self.db.execute("SELECT DISTINCT board FROM postings") if self.db else []:
             provider, _, slug = (board or "").partition(":")
             if slug and provider != "website":
-                names[board_key(provider, slug)].append(board)
+                identity = board_key(provider, slug)
+                if self.requested is None or identity in self.requested:
+                    names[identity].append(board)
         return names
 
     def find(self, board, job):
@@ -85,15 +87,20 @@ class Saved:
                 return None
             index = self.rows[board] = {}
             wanted = self.requested[board] if self.requested is not None else None
-            for row in self.db.execute(
-                "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
-                f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(names))})"
-                " ORDER BY open DESC", names):
-                key = row["key"].lower()
-                ident = _workday_id(key.rsplit("/", 1)[-1]) if board[0] == "workday" else key.split(":", 2)[-1]
-                if wanted is None or ident in wanted:
-                    index.setdefault(ident, row)  # Open reposts come first.
-                    if wanted is not None and len(index) == len(wanted):
+            for i in range(0, len(names), 500):
+                batch = names[i:i + 500]
+                for row in self.db.execute(
+                    "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
+                    f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(batch))})"
+                    " ORDER BY open DESC", batch):
+                    key = row["key"].lower()
+                    ident = _workday_id(key.rsplit("/", 1)[-1]) if board[0] == "workday" else key.split(":", 2)[-1]
+                    if wanted is not None and ident not in wanted:
+                        continue
+                    # A later alias batch may contain the open copy of a closed posting.
+                    if ident not in index or (row["open"] and not index[ident]["open"]):
+                        index[ident] = row
+                    if len(names) <= 500 and wanted is not None and len(index) == len(wanted):
                         break
         return self.rows[board].get(job)
 
@@ -163,9 +170,10 @@ def _verdict(saved, board, job, tracked, watched, named, companies, rules, at, n
         if not r["open"]:
             return {**known, "kind": "filtered", "why": "Taken down by the company"}
         # Judged as of its search, so a job that was fresh then isn't called old only because time passed.
-        code, detail, _ = check_posting(r, saved.text_of, rules, at, rules.max_age)
+        text_of = cache(saved.text_of)  # At most one description, shared only between these two checks.
+        code, detail, _ = check_posting(r, text_of, rules, at, rules.max_age)
         if code is None:
-            code, detail, _ = check_posting(r, saved.text_of, rules, now, rules.max_age)
+            code, detail, _ = check_posting(r, text_of, rules, now, rules.max_age)
         if code is None:
             return {**known, "kind": "match", "why": "Fits your settings, so your next run adds it"}
         return {**known, "kind": "unread" if code == "no_text" else "filtered",
