@@ -28,7 +28,7 @@ Arrows above describe operational flow. They include callbacks. For literal impo
 | Startup | [package bootstrap](../../jobwatcher/__init__.py#L6), [desktop](../../jobwatcher/desktop.py#L146), [CLI](../../jobwatcher/cli.py#L16) | Finish pending maintenance before third-party imports. Preserve both script aliases and the legacy facade. |
 | Scan | [run_once](../../jobwatcher/runner.py#L737), _run_lifecycle, _run_once | One run lock, cancellation, partial results, event order, history and scheduler ownership. |
 | Search | [search_queries](../../jobwatcher/config.py#L1052), [discovery](../../jobwatcher/discovery.py), [open lists](../../jobwatcher/openlists.py) | Keep provider limits, removed queries and board attribution separate. Searches take turns (search.asked), so a limit can't starve the same ones. The open list has no cursor: next_boards picks failed and due, then unread, then oldest. |
-| Found companies | [company_changes](../../jobwatcher/company_changes.py), [commit_company_rows](../../jobwatcher/tracked.py) | Save the list before the run state says that its companies are known. What can't be saved waits in the state. A change made in another program during a run counts more than the run's. |
+| Found companies | [company_changes](../../jobwatcher/company_changes.py), [commit_company_rows](../../jobwatcher/tracked.py) | What a run changed is in the state before the list is replaced, with the name of the file that replaces it. That file is gone exactly when the list was replaced (went_in), so a killed run is neither lost nor repeated. What can't be saved waits in the state. A change made in another program during a run counts more than the run's. |
 | Edit | [reading routes](../../jobwatcher/api_reading.py), [save_company_rows_with_edits](../../jobwatcher/tracked.py#L499) | Apply queued edits before saving. Acknowledge only after successful CSV replacement. |
 | Settings | [save](../../jobwatcher/settings.py#L379), [settings screen](../../ui/src/screens/Settings.tsx) | Preserve hand edits and unknown keys, draft state and the leave guard. |
 | AI and outreach | [consent](../../jobwatcher/ai.py#L254), [outreach routes](../../jobwatcher/api_outreach.py), [drafts](../../jobwatcher/outreach_app.py) | Separate automatic consent from interactive consent. Saving a draft must never send mail. |
@@ -133,8 +133,9 @@ flowchart LR
 | Which search found it? | merge_found_boards fills credit for every new board. A search is judged by that, not by new rows only. |
 | How did it go? | growth: found, saved, watched, read, with a match, and why the rest isn't read. |
 
-Order that protects found companies: the list (CSV) → what was searched and looked at (run state) → reading the boards.
-If the list can't be saved, company_changes_waiting goes into the run state in the same save.
+Order that protects found companies: count a search (run state) → send it → write the new list beside the old one →
+company_changes_waiting, with that file's name, and what was looked at (run state) → replace the list, which uses up
+the file → forget the changes (run state) → read the boards. If the list can't be replaced, the changes stay.
 
     python docs/architecture/graph.py --impact domain:company data:company-list
 
