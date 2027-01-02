@@ -980,12 +980,11 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         # Step 2: filter locally against everything saved.
         emit("phase", name="filter")
         if offline:
-            from .filters import prune_unacted, set_aside
-            removed = prune_unacted(store, state["jobs"], rules, now, max_age)
-            # Persist undo even when set_aside has no citizenship changes to commit.
-            with closing(connect(cfg)) as db, db:
-                if removed:
-                    set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+            from .filters import prune_unacted, set_aside, take_off
+            candidates = prune_unacted(store, state["jobs"], rules, now, max_age)
+            # The run has changed its copy of the jobs by now, so only what somebody did to a row counts.
+            with closing(connect(cfg)) as db:
+                removed = take_off(db, candidates, state["jobs"], now.isoformat(), as_read=False, add=True)
                 set_aside(db, store, state["jobs"], removed, rules, now)
             if removed:
                 log.info("Re-filter removed %d unacted matches that no longer pass your settings.", len(removed))

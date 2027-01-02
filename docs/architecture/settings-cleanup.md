@@ -42,5 +42,5 @@ These tests force specific interleavings. They do not establish that anyone lost
 The shared eligibility checks cover settings preview, the offline refilter after a save, and
 the older age and retired-feed cleanup paths. Explicit and automatic Old transitions share a
 timestamp field. Until their origin can be distinguished, both are retained when timestamped.
-This can keep some automatically aged rows in review. The independent offline scan save
-transaction remains outside this change.
+This can keep some automatically aged rows in review. The offline refilter uses the same check
+(`filters.take_off`), and adds to the batch that a settings change left, so Undo brings back both.

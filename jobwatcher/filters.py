@@ -767,6 +767,35 @@ def prune_unacted(store, jobs, rules, now, max_age):
     return removed
 
 
+def take_off(db, candidates, jobs, started, *, as_read=True, add=False):
+    """Delete the candidates of prune_unacted that nobody touched since `started`, together with the batch that Undo needs.
+    The others go back into jobs, as they are now. Returns what was deleted.
+    as_read: also keep a row that differs in any way from the candidate. add: to the batch that is there, for the refilter
+    that a settings change starts: Undo brings back what both took off."""
+    from .tracked import get_meta, set_meta
+    removed = {}
+    if not candidates:
+        return removed
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        protected = job_action_keys(db)
+        for key, candidate in candidates.items():
+            row = db.execute("SELECT data, edited FROM jobs WHERE key=?", (key,)).fetchone()
+            if row is None:
+                continue
+            current = json.loads(row["data"])
+            if ((row["edited"] or "") >= started or key in protected or not unacted(current)
+                    or (as_read and current != candidate)):
+                jobs[key] = current
+                continue
+            db.execute("DELETE FROM jobs WHERE key=?", (key,))
+            removed[key] = current
+        if removed:
+            before = json.loads(get_meta(db, "refilter_prune", "") or "{}") if add else {}
+            set_meta(db, "refilter_prune", json.dumps({**before, **removed}, default=str))
+    return removed
+
+
 SET_ASIDE = "citizenship_set_aside"  # meta: jobs taken off your list only because of your answers about yourself
 
 

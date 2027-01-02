@@ -203,3 +203,49 @@ def test_offline_legacy_cleanup_preserves_actions(cfg, offline_runner):
     jobs = tracked.load_jobs(cfg)
     assert set(jobs) == {"target", "control", "old", "jobicy:kept"}
     assert jobs["old"]["outreach"] == "Sent" and jobs["jobicy:kept"]["application_recorded"]
+
+
+@pytest.fixture
+def offline(cfg, offline_runner):
+    """Both are on the list as a run leaves them."""
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with closing(tracked.connect(cfg)) as db, db:
+        for key in ("target", "control"):
+            db.execute("UPDATE jobs SET data=? WHERE key=?", (json.dumps(dict(
+                key=key, open=True, status="New", title="Software Engineer", company="Example", provider="greenhouse",
+                region="Toronto", locations=["Toronto"], level="", stack=[], url="https://example.invalid/", allowed_age_h=48,
+                found=now, posted=now)), key))
+    return offline_runner
+
+
+def test_the_refilter_adds_to_the_undo_of_the_settings_change_that_started_it(cfg, offline):
+    tracked.edit_job(cfg, "target", {"notes": "mine"})
+    assert server._prune_after_settings(cfg) == 1  # only control
+    with closing(tracked.connect(cfg)) as db, db:
+        db.execute("UPDATE jobs SET data=json_remove(data, '$.notes'), edited=NULL WHERE key='target'")
+    offline.run_once(cfg, offline=True)  # and now target
+    assert set(undo_batch(cfg)) == {"target", "control"}
+    assert undo_endpoint(cfg)()["restored"] == 2
+
+
+@pytest.mark.parametrize("action", ["open", "draft", "edit"])
+def test_what_you_do_while_the_refilter_runs_stays(cfg, offline, monkeypatch, action):
+    original = filters.prune_unacted
+
+    def interleave(*args, **kwargs):
+        candidates = original(*args, **kwargs)
+        assert set(candidates) == {"target", "control"}
+        if action == "open":
+            tracked.log_open(cfg, "target", "jobs")
+        elif action == "edit":
+            tracked.edit_job(cfg, "target", {"status": "Applied", "notes": "Interview"})
+        else:
+            with closing(tracked.connect(cfg)) as db, db:
+                db.execute("INSERT INTO drafts (company, job_keys) VALUES ('Example', ?)", (json.dumps(["target"]),))
+        return candidates
+
+    monkeypatch.setattr(filters, "prune_unacted", interleave)
+    offline.run_once(cfg, offline=True)
+    jobs = tracked.load_jobs(cfg)
+    assert set(jobs) == {"target"} and set(undo_batch(cfg)) == {"control"}
+    assert action != "edit" or (jobs["target"]["status"], jobs["target"]["notes"]) == ("Applied", "Interview")
