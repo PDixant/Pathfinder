@@ -97,10 +97,11 @@ Keep local snapshots outside the checkout until the combined revision is authori
 ### Tracing storage changes
 
 The optional data overlay connects call sites to existing contracts.py identifiers.
-Read the source line on each direct edge before following reverse imports. The six
-STATE_EDIT_LOCK blocks cover server reads and edits, two discovery operations,
-the final tracked save and outreach credit persistence. A serializes edge denotes
-a local critical section. It says nothing about other processes or lock order.
+Read the source line on each direct edge before following reverse imports. The
+STATE_EDIT_LOCK blocks cover server edits, two discovery operations, the final
+tracked save and outreach credit persistence. Each holds other processes apart too.
+A server read takes only STATE_EDIT_LOCK.threads, which the overlay doesn't show.
+A serializes edge says nothing about lock order.
 
 The tool matches helper names and literal SQL prefixes. Aliases, interpolated table
 names, indirect file paths, CTEs and runtime migrations need manual review. Identically
