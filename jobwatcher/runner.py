@@ -20,8 +20,12 @@ from .filters import _shown_boards
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+<<<<<<< HEAD
 from .company_graph import known_boards as boards_in_list, run_figures
 from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, snapshot, went_in
+=======
+from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, replacement, snapshot, went_in
+>>>>>>> fix/discovery-keeps-going
 from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
@@ -897,7 +901,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     companies_added = summary.setdefault("companies_added", [])
     before = snapshot(all_rows)
     # Changes of an earlier run that couldn't be saved go in first, so this run reads those companies too.
-    if went_in(state.get(WAITING), companies_path(cfg).parent):
+    # The files with a new list that this run is responsible for: its own, and one that a killed run noted.
+    replacements = [f for f in [replacement(state.get(WAITING), companies_path(cfg))] if f]
+    if went_in(state.get(WAITING), companies_path(cfg)):
         state.pop(WAITING)  # the last run was killed right after it saved the list
     recovered = put_back(all_rows, state.get(WAITING), review=cfg["search"]["new_companies"] == "review")
     if recovered:
@@ -911,8 +917,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         nonlocal before
 
         def note(changes, file):
+            replacements.append(file)
             if changes:
-                state[WAITING] = {**changes, "at": now.isoformat(), "saving": file.name}
+                state[WAITING] = {**changes, "at": now.isoformat(), "saving": file.name, "list": str(companies_path(cfg))}
                 save_discovery(state)
 
         try:
@@ -929,9 +936,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             state.pop(WAITING, None)
         save_discovery(state)
         # Only now. Without its file, the changes would count as saved.
-        path = companies_path(cfg)
-        for file in path.parent.glob(f"{path.stem}.*.saving.csv"):
-            drop_prepared(file)
+        while replacements:
+            drop_prepared(replacements.pop())
         return saved
 
     counting = True

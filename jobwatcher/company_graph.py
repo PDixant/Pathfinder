@@ -10,7 +10,7 @@ import datetime as dt
 from .base import norm_name, parse_date
 from .boards import FETCHERS, board_key
 from .companies import is_enabled, is_manual
-from .company_changes import WAITING, names as waiting_names
+from .company_changes import WAITING, names as waiting_names, put_back
 
 # (from, relation, to, where it is saved: an id in contracts.py)
 RELATIONS = (
@@ -79,7 +79,11 @@ def growth(rows, state, jobs, runs, now=None):
     didn't save is None, never a guess."""
     graph = nodes(rows, state, jobs, now)
     found = [c for c in graph if c["source"] != "yours"]
-    unsaved = [r for r in (state.get(WAITING) or {}).get("added") or [] if r["company"] in names_waiting(state)]
+    # A crash after CSV replacement may leave its acknowledgement pending.
+    # Count only additions that replay would actually enroll, without changing rows.
+    waiting = state.get(WAITING) or {}
+    pending = None if waiting.get("saving") else waiting.get("added")
+    unsaved = put_back(list(rows), {"added": pending}) if pending else []
     steps = [("Found", len(found) + len(unsaved)), ("Saved in your list", len(found)),
              ("Watched", sum(c["enabled"] for c in found)),
              ("Read at least once", sum(c["enabled"] and bool(c["read"]) for c in found)),

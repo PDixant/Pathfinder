@@ -8,7 +8,7 @@ Without that, a company was found, marked as known, never saved, and never found
 No files and no network here. runner.py loads and saves."""
 from __future__ import annotations
 
-from pathlib import Path
+import re
 
 from .base import norm_name
 from .boards import FETCHERS, board_key
@@ -61,13 +61,23 @@ def names(waiting):
         c["company"] for c in (waiting or {}).get("changed", ())]
 
 
-def went_in(waiting, folder):
-    """Whether the list was replaced with these changes in it, by a run that ended before it could save that it did.
-    saving: the file with the new list, which takes the old one's place in one step (companies.save_company_rows).
-    Gone means that it did. Then these changes are in, and whatever you did to the list since, like removing a company
-    that was just added, isn't undone."""
+def replacement(waiting, path):
+    """The file with the new list that a run noted together with these changes, or None.
+    Only a name that companies.save_company_rows makes, and only for this list: nothing else is ever looked for or
+    deleted, whatever it's called."""
     name = waiting.get("saving") if isinstance(waiting, dict) else None
-    return bool(isinstance(name, str) and name and not (folder / Path(name).name).exists())
+    if isinstance(name, str) and waiting.get("list") == str(path) \
+            and re.fullmatch(re.escape(path.stem) + r"\.[0-9a-f]{8}\.saving\.csv", name):
+        return path.with_name(name)
+    return None
+
+
+def went_in(waiting, path):
+    """Whether the list was replaced with these changes in it, by a run that ended before it could save that it did.
+    The new list takes the old one's place in one step, which uses up its file. Gone means that it did. Then whatever
+    you did to the list since, like removing a company that was just added, isn't undone."""
+    file = replacement(waiting, path)
+    return file is not None and not file.exists()
 
 
 def put_back(rows, waiting, *, review=False):
