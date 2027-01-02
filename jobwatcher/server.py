@@ -168,7 +168,7 @@ class Files:
         return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], self.fresh_config)
 
     def state(self):
-        with STATE_EDIT_LOCK:
+        with STATE_EDIT_LOCK.threads:  # only reads: no need to wait for another process
             # External tools can replace or rewrite a file without changing size or mtime.
             # Compare the actual snapshot and reuse its parsed object on a hit.
             path = STATE_PATH
@@ -178,14 +178,17 @@ class Files:
                 self.forget("state")
                 return {}
             try:
-                return self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
-            except json.JSONDecodeError:
-                log.warning("%s is corrupted; starting fresh", path.name)
-                return {}
+                state = self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+                if isinstance(state, dict):
+                    return state
+            except ValueError:  # cut off, or not text at all
+                pass
+            log.warning("%s is corrupted; starting fresh", path.name)
+            return {}
 
     @contextmanager
     def edit_state(self):
-        """Serialize route edits across app instances in this process. Never mutate the cached reader snapshot."""
+        """Serialize route edits with every other writer. Never mutate the cached reader snapshot."""
         with STATE_EDIT_LOCK:
             path = STATE_PATH
             # A failed read must not turn the next edit into an empty replacement.
@@ -1021,6 +1024,11 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     app = FastAPI(title="Pathfinder", docs_url="/api/docs" if dev else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if dev else None, lifespan=lifespan)
     app.state.runs, app.state.hub, app.state.files, app.state.detach = runs, hub, files, detach
+
+    @app.exception_handler(Busy)
+    async def saved_state_is_busy(request, exc):
+        return JSONResponse({"detail": str(exc)}, 503)
+
     app.state.scheduler = scheduler
     app.state.events_token = events_token
     if schedule:

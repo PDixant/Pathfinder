@@ -115,13 +115,13 @@ def explore(cfg, state, rows, rules, now):
     start = int(st.get("next_board", 0)) % len(boards)
     for index, (provider, slug) in enumerate(boards[start:] + boards[:start], start):
         k = f"{provider}:{slug.lower()}"
-        last = checked.get(k)
+        last = parse_date(checked.get(k))
         if board_key(provider, slug) in watched or TEST_BOARD.search(slug):
             continue
         retry = parse_date(st.get("retry", {}).get(k))
         if retry and now < retry:
             continue
-        if last and now - dt.datetime.fromisoformat(last).replace(tzinfo=dt.timezone.utc) < again:
+        if last and now - last < again:
             continue
         todo.append((provider, slug))
         st["next_board"] = (index + 1) % len(boards)

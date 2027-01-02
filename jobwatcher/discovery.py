@@ -8,7 +8,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK
+from .tracked import STATE_EDIT_LOCK, latest_state
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -819,7 +819,7 @@ def add_company(cfg, link, name=None):
 def _add_company(cfg, link, name):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone().date().isoformat()
-    state = load_json(STATE_PATH, {"jobs": {}, "resolved": {}, "companies": {}})
+    state = latest_state(STATE_PATH) or {"jobs": {}, "resolved": {}, "companies": {}}
     state.setdefault("companies", {})
     rows = load_company_rows(cfg)
     b = board_from_url(link)
@@ -880,7 +880,7 @@ def site_candidates(state):
 
 def dismiss_site_candidate(url):
     with STATE_EDIT_LOCK:
-        state = load_json(STATE_PATH, {})
+        state = latest_state(STATE_PATH)
         if not (state.get("site_candidates") or {}).get(url):
             return False
         state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back

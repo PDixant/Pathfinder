@@ -10,6 +10,7 @@ where you edit and job_tracker.xlsx becomes a copy that is rewritten after every
 """
 from __future__ import annotations
 
+import secrets
 import shutil
 import threading
 
@@ -174,7 +175,7 @@ def _migrate(db, cfg):
         db.execute("BEGIN IMMEDIATE")
         if get_meta(db, "jobs_migrated"):
             return
-        state = load_json(STATE_PATH, {})
+        state = _read(STATE_PATH)[0]
         jobs = state.get("jobs") or {}
         if jobs:
             if not (BASE / BACKUP_NAME).exists():
@@ -200,7 +201,7 @@ def load_jobs(cfg):
 def load_state(cfg, excel_edits=True):
     """The saved state, with tracked jobs from the database. Applies Excel edits unless the app
     is where you edit (excel_edits=False skips them either way)."""
-    state = load_json(STATE_PATH, {})
+    state = saved_state()
     for k in ("resolved", "companies"):
         state.setdefault(k, {})
     state["jobs"] = load_jobs(cfg)
@@ -210,16 +211,246 @@ def load_state(cfg, excel_edits=True):
     return state
 
 
+class StateEditLock:
+    """Owned while the run state is read, changed and saved again, so that no writer undoes another one's change.
+
+    Nobody saves without owning it. When another process keeps it for too long, or its file can't be made, entering
+    raises Busy before anything was read. A small edit in the app is refused then. What can't be done again, like the
+    results of a scan, is kept in a file of its own (keep_for_later), which the next owner puts in first.
+
+    The lock file is the one thing that holds processes and threads apart. The operating system lets go of it when its
+    owner dies. Saving replaces the state in one step, so someone who only reads takes `threads` and never waits for
+    another process. The file is in .app_window, because copies on v1.10.0 refuse to update when they don't know a file
+    at the top."""
+    PATIENCE = 20.0  # longer than save_json waits for a program that is reading the file
+    NO_FILE_PATIENCE = 2.0  # for a lock file that can't be opened, which waiting seldom helps
+
+    def __init__(self):
+        self.threads = threading.Lock()
+        self._held = None
+
+    def __enter__(self):
+        held = self._own()
+        self.threads.acquire()
+        self._held = held
+        try:
+            put_in_what_waits()
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        held, self._held = self._held, None
+        self.threads.release()
+        held.release()
+
+    def _own(self):
+        path = BASE / ".app_window" / "run-state.lock"
+        start = time.monotonic()
+        while True:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                lock, problem = RunLock(path), None
+                if lock.acquire():
+                    return lock
+            except OSError as exc:
+                problem = exc
+            if time.monotonic() - start >= (self.NO_FILE_PATIENCE if problem else self.PATIENCE):
+                break
+            time.sleep(0.01)
+        if problem:
+            log.warning("Couldn't open %s, so nothing is saved without it: %s", path, problem)
+            raise Busy("Pathfinder can't save right now, because it can't open its lock file in the .app_window folder.")
+        log.warning("Another Pathfinder has kept the saved state busy for %d seconds.", self.PATIENCE)
+        raise Busy("Another Pathfinder is saving. Try again in a moment.")
+
+
 # Short JSON transactions only. Never hold this lock across a scan, network
 # request, RunLock acquisition or database transaction.
-STATE_EDIT_LOCK = threading.Lock()
+STATE_EDIT_LOCK = StateEditLock()
+
+# ----------------------------------------------------------------- what couldn't be saved in time
+# One file for each, next to the state: {"kind": "run", "state": {...}} or {"kind": "credits", "credits": {month: n}}.
+# Written by someone who doesn't own the lock, so it never touches the state itself. Their names sort by time.
+# The state remembers which ones went in (waiting_done), for as long as their file is there. So one that couldn't be
+# deleted isn't put in twice, however many came after it.
+DONE, DONE_KEPT = "waiting_done", 50
+
+
+def _waiting(path):
+    """[(id, file, what it holds)], oldest first."""
+    out = []
+    for file in sorted(path.parent.glob(f"{path.stem}.waiting-*.json")):
+        try:
+            entry = json.loads(file.read_text(encoding="utf-8"))
+            _check(entry)
+        except FileNotFoundError:
+            continue  # its owner has just put it in
+        except (OSError, ValueError) as exc:
+            log.warning("Left %s alone, it can't be used: %s", file.name, exc)
+            continue
+        out.append((file.stem.partition(".waiting-")[2], file, entry))
+    return out
+
+
+def _counts(value, kinds=(int, float)):
+    """Numbers that were counted: {month: 0 or more}. Hunter charges half a credit for some things."""
+    return isinstance(value, dict) and all(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) and isinstance(n, kinds)
+                                           and not isinstance(n, bool) and 0 <= n < float("inf")
+                                           for month, n in value.items())
+
+
+# What these fields of the state have to be. One of another kind would break whoever reads it next.
+OWNED = {"jobs": dict, "resolved": dict, "companies": dict, "search": dict, "explore": dict, "hunter": dict,
+         "site_candidates": dict, "additional_sources": dict, "career_page_lookups": dict, "missing_boards": dict,
+         "open_list_checked": dict, "open_list_retry": dict, "website_pages": dict, "site_candidates_limited": int,
+         DONE: list}
+
+
+OWNED_IN = {"explore": ("checked", "retry", "failures"), "search": ("scores", "retired", "asked"), "hunter": ()}
+
+
+def _owned(fields):
+    """Whether these fields of the state can be put in."""
+    if not isinstance(fields, dict) or any(not isinstance(fields[f], OWNED[f]) for f in fields.keys() & OWNED.keys()):
+        return False
+    if any(not isinstance(fields.get(f, {}).get(inner, {}), dict) for f, inside in OWNED_IN.items() for inner in inside):
+        return False
+    return (all(isinstance(name, str) for name in fields.get(DONE, ()))
+            and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
+            and _counts(fields.get("search", {}).get("queries_by_month", {}), int))
+
+
+def _check(entry):
+    """Raise ValueError for a file that can't be put in whole. Valid JSON isn't enough: an entry without its content
+    would stop everybody from saving."""
+    kind = entry.get("kind") if isinstance(entry, dict) else None
+    if not isinstance(kind, str) or kind not in _PUT_IN:
+        raise ValueError("unknown kind")
+    if kind == "credits" and not _counts(entry.get("credits")):
+        raise ValueError("no credits in it")
+    # It replaces the whole state, so it has to be one: load_state makes sure that every run has these two.
+    if kind == "run" and not (_owned(entry.get("state")) and {"companies", "resolved"} <= entry["state"].keys()):
+        raise ValueError("no run in it")
+
+
+def _put_in_run(latest, entry):
+    """A whole run's state over the latest one. What the app or another process owns stays as it is there."""
+    state = dict(entry["state"])
+    keep_hunter_usage(state, latest)
+    # These fields belong to the desktop routes. A long scan does not own the snapshot of them that it loaded.
+    for field in ("jobs_last_seen", "google_checks_opened"):
+        if field in latest:
+            state[field] = latest[field]
+    done = [*(latest.get(DONE) or []), *(state.get(DONE) or [])]
+    if done:
+        state[DONE] = sorted(set(done))  # the caller forgets the ones that it doesn't need any more
+    return state
+
+
+def _put_in_credits(latest, entry):
+    state = dict(latest)
+    keep_hunter_usage(state, {"hunter": {"credits_by_month": entry["credits"]}})
+    return state
+
+
+_PUT_IN = {"run": _put_in_run, "credits": _put_in_credits}
+
+
+def _with_waiting(latest, waiting):
+    """The latest state with what waits, and whether anything was new."""
+    new = [w for w in waiting if w[0] not in (latest.get(DONE) or ())]
+    for name, _, entry in new:
+        latest = _PUT_IN[entry["kind"]](latest, entry)
+        latest[DONE] = sorted({*(latest.get(DONE) or []), name})
+    return latest, bool(new)
+
+
+def _forget_done(state):
+    """Keep the ids of files that are still there, and the last few. A reader can hold one that was just deleted."""
+    if DONE in state:
+        there = {f.stem.partition(".waiting-")[2] for f in STATE_PATH.parent.glob(f"{STATE_PATH.stem}.waiting-*.json")}
+        last = set(sorted(state[DONE])[-DONE_KEPT:])
+        state[DONE] = [name for name in state[DONE] if name in there or name in last]
+    return state
+
+
+def _read(path):
+    """(the state in this file, None), or ({}, its bytes) when it is damaged: cut off, or full of something else."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return {}, None
+    try:
+        state = json.loads(raw.decode("utf-8"))
+        if isinstance(state, dict):
+            return state, None
+    except ValueError:  # not JSON, or not text
+        pass
+    return {}, raw
+
+
+def latest_state(path=None):
+    """The state for somebody who owns the lock and will save over it. A damaged file is copied first, once for each
+    content, so that what can still be read in it isn't lost. Raises when it can't be copied: then nobody saves."""
+    path = path or STATE_PATH
+    state, damaged = _read(path)
+    if damaged is not None:
+        copy = path.with_name(f"{path.stem}.damaged-{hashlib.sha256(damaged).hexdigest()[:12]}.json")
+        if not copy.exists():
+            tmp = copy.with_suffix(f".{secrets.token_hex(4)}.tmp")
+            try:
+                tmp.write_bytes(damaged)
+                replace_file(tmp, copy)
+            finally:
+                tmp.unlink(missing_ok=True)
+            log.warning("%s is damaged, so Pathfinder starts a new one. The old one is kept as %s.", path.name, copy.name)
+    return state
+
+
+def saved_state(path=None):
+    """The state as the next owner will find it: the file, with what waits. Reads only, and needs no lock."""
+    path = path or STATE_PATH
+    waiting = _waiting(path)  # before the state: put in meanwhile, it is in the state too, and marked as done
+    return _with_waiting(_read(path)[0], waiting)[0]
+
+
+def put_in_what_waits():
+    """Owning the lock, save what waits into the state, before the owner reads it. Killed after the save and before
+    the files are deleted, the next owner knows from waiting_done that they are in."""
+    waiting = _waiting(STATE_PATH)
+    if not waiting:
+        return
+    state, new = _with_waiting(latest_state(), waiting)
+    if new:
+        save_json(STATE_PATH, _forget_done(state))
+        log.info("Saved what waited for another Pathfinder: %s.", ", ".join(w[2]["kind"] for w in waiting))
+    _delete(w[1] for w in waiting)
+
+
+def _delete(files):
+    for file in files:
+        try:
+            file.unlink(missing_ok=True)
+        except OSError as exc:  # open in another program; marked as done, so it does no harm
+            log.debug("Couldn't delete %s: %s", file.name, exc)
+
+
+def keep_for_later(kind, **entry):
+    """Keep something that can't be done again until somebody owns the lock. Raises when even that can't be saved."""
+    file = STATE_PATH.with_name(f"{STATE_PATH.stem}.waiting-{time.time_ns():020d}-{secrets.token_hex(4)}.json")
+    save_json(file, {"kind": kind, **entry})
+    log.warning("The saved state is busy. Kept this %s in %s; it goes in with the next save.",
+                "run" if kind == "run" else kind, file.name)
+    return file
 
 
 def keep_hunter_usage(state, latest=None):
     """Hunter credits can be spent in the app while a run works from the count it loaded. Credits
     only ever go up, so the higher count of each month is the right one."""
     if latest is None:
-        latest = load_json(STATE_PATH, {})
+        latest = saved_state()
     on_disk = latest.get("hunter", {}).get("credits_by_month") or {}
     if on_disk:
         mine = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
@@ -253,15 +484,27 @@ def save_state(cfg, state, since):
             db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in gone])
     finally:
         db.close()
-    with STATE_EDIT_LOCK:
-        latest = load_json(STATE_PATH, {})
-        keep_hunter_usage(state, latest)
-        # These fields belong to the desktop routes. A long scan does not
-        # own the snapshot of them that it loaded when it started.
-        for field in ("jobs_last_seen", "google_checks_opened"):
-            if field in latest:
-                state[field] = latest[field]
-        save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
+    mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
+    try:
+        with STATE_EDIT_LOCK:
+            save_json(STATE_PATH, _forget_done(_put_in_run(latest_state(), mine)))
+    except (Busy, OSError) as exc:
+        if not isinstance(exc, Busy):
+            log.warning("Couldn't save the run state: %s", exc)
+        # This run was built on what waited when it started, so its file stands for those too.
+        built_on = [w for w in _waiting(STATE_PATH) if w[0] in (state.get(DONE) or ())]
+        keep_for_later("run", **mine)
+        _delete(w[1] for w in built_on)
+
+
+def save_hunter_usage(used):
+    """Credits are paid for, so the count is never dropped. Only ever up, whoever else counted meanwhile."""
+    try:
+        with STATE_EDIT_LOCK:
+            save_json(STATE_PATH, {k: v for k, v in _put_in_credits(latest_state(), {"credits": used}).items()
+                                   if k != "jobs"})
+    except (Busy, OSError):
+        keep_for_later("credits", credits=used)
 
 
 def add_found(cfg, jobs):
