@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from jobwatcher import discovery, openlists, outreach_app, server, tracked
-from jobwatcher.base import save_json
+from jobwatcher.base import load_json, save_json
 
 TESTS = Path(__file__).resolve().parent
 START = """
@@ -421,3 +421,18 @@ def test_a_bad_date_for_one_board_does_not_stop_the_open_list(monkeypatch):
     cfg = {**tracked.DEFAULTS, "explore": {"enabled": True, "boards_per_run": 5, "recheck_days": 60}}
     openlists.explore(cfg, state, [], None, now)
     assert read_now == ["acme"]
+
+
+@pytest.mark.parametrize("raw", DAMAGED)
+def test_a_damaged_state_stops_no_reader_and_is_left_as_it_is(folder, raw):
+    path = folder / "job_watcher_state.json"
+    path.write_bytes(raw)
+    assert server.Files().state() == tracked.saved_state() == {}
+    assert path.read_bytes() == raw and not list(folder.glob("*.damaged-*"))
+
+
+def test_other_damaged_files_still_stop_whoever_needs_them(tmp_path):
+    """The updater refuses to go on without what it noted. Only the run state starts again from nothing."""
+    (tmp_path / "update-seen.json").write_bytes(b"\xff\xfe")
+    with pytest.raises(UnicodeDecodeError):
+        load_json(tmp_path / "update-seen.json", {})
