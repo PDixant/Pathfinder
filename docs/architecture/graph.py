@@ -145,11 +145,17 @@ def main():
     parser.add_argument("--impact", nargs="+", metavar="PATH", help="report reverse reachability including tests")
     parser.add_argument("--output", type=Path, help="write an alternate snapshot, including for staged integration")
     parser.add_argument("--data", action="store_true", help="include direct storage calls and SQL prefixes")
+    parser.add_argument("--check", action="store_true", help="verify the tracked graph without writing it")
     args = parser.parse_args()
+    if args.check and (args.output or args.data or args.impact):
+        parser.error("--check verifies the default snapshot only.")
     files = set(git("ls-files").splitlines())
     py = {p for p in files if p.endswith(".py") and ("/" not in p or p.startswith(("jobwatcher/", "tests/")))}
     ui = {p for p in files if p.startswith("ui/src/") and p.endswith((".ts", ".tsx", ".css"))}
     modules = {p[:-3].replace("/", ".").removesuffix(".__init__"): p for p in py}
+    # Pytest places tests/ on the import path for these top-level test modules.
+    test_modules = modules | {name[6:]: path for name, path in modules.items()
+                              if name.startswith("tests.") and name.count(".") == 1}
     edges = set(ui_edges(ui))
     sizes = Counter()
     for path in sorted(py | ui):
@@ -157,7 +163,8 @@ def main():
         group = "tests" if path.startswith("tests/") else Path(path).suffix
         sizes[group] += len(source.splitlines())
         if path in py:
-            edges.update((path, *row) for row in python_edges(path, source, modules, args.data))
+            imports = test_modules if path.startswith("tests/") else modules
+            edges.update((path, *row) for row in python_edges(path, source, imports, args.data))
 
     # Explicit non-import relationships. Locate the declaration again on each run.
     for path, needle, kind, target in [
@@ -235,7 +242,14 @@ def main():
     header = json.dumps(summary, indent=2)[:-2]
     rows = ",\n".join("    " + json.dumps(row) for row in sorted(edges))
     output = header + ',\n  "edges": [\n' + rows + '\n  ]\n}\n'
-    json.loads(output)
+    generated = json.loads(output)
+    if args.check:
+        tracked = json.loads(reference.read_text(encoding="utf8"))
+        # A checkout can change branch names without changing the source snapshot.
+        if tracked | {"branch": generated["branch"]} != generated:
+            parser.error("Stale dependency graph. Follow docs/architecture/README.md.")
+        print(f"Verified {len(edges)} edges at {generated['sourceCommit']}")
+        return
     target.write_text(output, encoding="utf8", newline="\n")
 
 

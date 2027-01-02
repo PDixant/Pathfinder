@@ -259,8 +259,9 @@ def browser():
 def pages(browser):
     contexts = []
 
-    def new(app, size=(1366, 800)):
-        context = browser.new_context(viewport=dict(zip(("width", "height"), size)), service_workers="block")
+    def new(app, size=(1366, 800), *, touch=False):
+        context = browser.new_context(viewport=dict(zip(("width", "height"), size)), service_workers="block",
+                                      has_touch=touch)
         denied, errors = [], []
         contexts.append((context, denied, errors))
 
