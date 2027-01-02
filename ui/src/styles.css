@@ -13,6 +13,7 @@
 @import "./styles/jobs.css";
 @import "./screens/jobs/layout.css";
 @import "./styles/jobs-layout.css";
+@import "./screens/jobs/review.css";
 @import "./styles/companies.css";
 @import "./styles/pipeline.css";
 @import "./styles/outreach.css";
