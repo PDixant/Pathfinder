@@ -81,8 +81,8 @@ class OutreachError(Exception):
 class Hunter:
     """Small Hunter.io client that counts credits against your monthly limit."""
 
-    def __init__(self, key, state, limit, now):
-        self.key, self.limit = key, limit
+    def __init__(self, key, state, limit, now, meter=None):
+        self.key, self.limit, self.meter = key, limit, meter
         self.month = now.astimezone().strftime("%Y-%m")
         self.used = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
 
@@ -91,6 +91,12 @@ class Hunter:
 
     def _spend(self, credits):
         self.used[self.month] = round(self.used.get(self.month, 0) + credits, 1)
+        if self.meter:
+            try:
+                self.meter.add(self.month, credits)  # now, so that nothing that goes wrong later can lose it
+            except OSError as exc:
+                log.warning("Couldn't note a Hunter credit (%s), so no more are used now.", exc.__class__.__name__)
+                self.limit = 0
 
     def _get(self, path, params, polls=3):
         for attempt in range(polls):
@@ -524,7 +530,7 @@ def prepare(cfg, follow_ups=False):
         if not key:
             raise OutreachError(f"HUNTER_API_KEY is not set. Add it to {jw.ENV_PATH} "
                                 "(free key at hunter.io).")
-        hunter = Hunter(key, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
+        hunter = Hunter(key, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now, jw.Meter("hunter"))
 
     folder = OUT / (now.astimezone().strftime("%Y-%m-%d_%H%M") + ("_follow-ups" if follow_ups else ""))
     folder.mkdir(parents=True, exist_ok=True)
@@ -575,6 +581,11 @@ def prepare(cfg, follow_ups=False):
             log.info("  %s  %s: %s", "FOLLOW" if follow_ups else "READY ", company,
                      ", ".join(f"{c['name'] or c['email']} ({c['kind']})" for c in contacts) or "no contacts found")
     finally:
+        if hunter:
+            try:
+                hunter.meter.close()
+            except OSError as exc:
+                log.warning("Couldn't close the count of Hunter credits: %s", exc)
         if store:
             store.close()
         if not follow_ups:
@@ -777,7 +788,7 @@ def show_credits(cfg):
     if not key:
         raise OutreachError(f"HUNTER_API_KEY is not set in {jw.ENV_PATH}")
     now = dt.datetime.now(dt.timezone.utc)
-    state = jw.load_json(jw.STATE_PATH, {})
+    state = jw.saved_state()
     hunter = Hunter(key, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
     data = (hunter.account() or {}).get("data") or {}
     print(f"Counted by this script this month: {hunter.used.get(hunter.month, 0)} of {hunter.limit}.")

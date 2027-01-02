@@ -17,7 +17,7 @@ import threading
 from .base import *  # noqa: F401,F403
 from . import ai, contacts
 from .keys import open_verified_imap
-from .tracked import save_hunter_usage, saved_state, connect, load_jobs, edit_job, update_job
+from .tracked import Meter, saved_state, connect, load_jobs, edit_job, update_job
 
 EXECUTIVE = re.compile(r"\b(ceo|cto|cfo|coo|cio|cpo|cmo|chief|co-?founder|founder|president|chair(man|woman)?|"
                        r"board|vp|vice president|svp|evp|general manager|managing director)\b|talent intelligence", re.I)
@@ -194,8 +194,8 @@ def _find_contacts(cfg, company, auto):
     cache = _cache()
     domain = website_of(cfg, company)
     key = (domain or "company:" + company).lower()
-    state = load_json(STATE_PATH, {})
-    hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
+    state = saved_state(STATE_PATH)
+    hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now, Meter("hunter"))
     try:
         body = hunter.domain_search(domain=domain, company=None if domain else company,
                                     departments=cfg["outreach"]["departments"])
@@ -206,13 +206,14 @@ def _find_contacts(cfg, company, auto):
             body["pattern"] = body.get("pattern") or pattern
     except o.OutreachError as exc:
         raise OutreachProblem(f"Hunter: {exc}") from None
+    finally:
+        _save_hunter_usage(hunter)
     cache[key] = {"fetched": now.isoformat(), "domain": body.get("domain") or domain,
                   "organization": body.get("organization"), "pattern": body.get("pattern"),
                   "emails": body.get("emails") or [], "error": body.get("error"),
                   "company": company, "by_name": not domain, "auto": auto}
     o.OUT.mkdir(parents=True, exist_ok=True)
     save_json(o.CACHE_PATH, cache)
-    _save_hunter_usage(hunter)
     if not cache[key]["emails"]:
         for j in jobs:
             if j.get("outreach") == "Email":
@@ -400,12 +401,13 @@ def check_person(cfg, key, address):
         raise OutreachProblem("Add your Hunter key in Settings, under Connections then Keys and accounts, to check an address.")
     o = _out()
     hunter = o.Hunter(key_value, saved_state(STATE_PATH), float(cfg["outreach"]["monthly_hunter_credit_limit"]),
-                      dt.datetime.now(dt.timezone.utc))
+                      dt.datetime.now(dt.timezone.utc), Meter("hunter"))
     try:
         status = hunter.verify(address)
     except o.OutreachError as exc:
         raise OutreachProblem(f"Hunter: {exc}") from None
-    _save_hunter_usage(hunter)
+    finally:
+        _save_hunter_usage(hunter)
     if not status:
         raise OutreachProblem("Hunter couldn't check that address. Try again later.")
     db = connect(cfg)
@@ -454,7 +456,7 @@ def daily_share(cfg, now=None):
     split over the days left in it."""
     now = now or dt.datetime.now(dt.timezone.utc)
     local = now.astimezone()
-    used = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month", {}).get(local.strftime("%Y-%m"), 0)
+    used = saved_state(STATE_PATH).get("hunter", {}).get("credits_by_month", {}).get(local.strftime("%Y-%m"), 0)
     left = float(cfg["outreach"]["monthly_hunter_credit_limit"]) - used
     today = sum(1 for h in _cache().values() if h.get("auto") and h.get("emails")
                 and parse_date(h["fetched"]).astimezone().date() == local.date())
@@ -520,7 +522,7 @@ def _look_up(cfg, line, share, waiting, out, on_each):
 def credits(cfg):
     """What choosing who to look up needs to know: credits left, and a fair number for today."""
     month = dt.datetime.now().strftime("%Y-%m")
-    used = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month", {}).get(month, 0)
+    used = saved_state(STATE_PATH).get("hunter", {}).get("credits_by_month", {}).get(month, 0)
     limit = float(cfg["outreach"]["monthly_hunter_credit_limit"])
     return {"key_set": bool(os.environ.get("HUNTER_API_KEY", "").strip()), "left": int(max(0, limit - used)),
             "limit": int(limit), "today": daily_share(cfg), "auto": bool(cfg["outreach"]["find_after_runs"])}
@@ -636,8 +638,11 @@ def start_draft(cfg, key, address):
 
 
 def _save_hunter_usage(hunter):
-    """Hunter credits are counted in job_watcher_state.json, like outreach.py does."""
-    save_hunter_usage(hunter.used)
+    """Hunter credits are counted in job_watcher_state.json, like outreach.py does. Each was noted when it was spent."""
+    try:
+        hunter.meter.close()
+    except OSError as exc:
+        log.warning("Couldn't note the Hunter credits used (%s): %s", exc.__class__.__name__, hunter.meter.months)
 
 
 # ----------------------------------------------------------------- writing with Claude
@@ -774,16 +779,18 @@ def _verify(cfg, contacts, now):
     if not todo or not key_value:
         return
     o = _out()
-    state = load_json(STATE_PATH, {})
-    hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
-    for c in todo:
-        try:
-            status = hunter.verify(c["email"])
-        except o.OutreachError:
-            break
-        if status:
-            c["verification"] = status
-    _save_hunter_usage(hunter)
+    state = saved_state(STATE_PATH)
+    hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now, Meter("hunter"))
+    try:
+        for c in todo:
+            try:
+                status = hunter.verify(c["email"])
+            except o.OutreachError:
+                break
+            if status:
+                c["verification"] = status
+    finally:
+        _save_hunter_usage(hunter)
     bad = [c["email"] for c in contacts if c.get("verification") == "invalid"]
     if bad:
         raise OutreachProblem(f"Hunter says these addresses don't work: {', '.join(bad)}. Pick someone else.")

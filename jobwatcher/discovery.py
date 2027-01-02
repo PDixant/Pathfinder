@@ -1,6 +1,8 @@
 """Finding new companies: web search, careers-page lookup, --add and --import."""
 from __future__ import annotations
 
+import contextlib
+
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
@@ -8,7 +10,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK
+from .tracked import STATE_EDIT_LOCK, Meter
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -65,6 +67,41 @@ def resolve_google_links(key, links):
                 return out
     log.info("Web search: %d of %d result links stayed hidden behind Google redirects.", len(left), len(left) + len(out))
     return out
+
+
+_meter = None  # notes the paid searches of the run that looks for companies. Runs never overlap in one process.
+
+
+@contextlib.contextmanager
+def counted_searches():
+    """Note every paid search of a run as it is sent, so that a run that is killed has still counted it."""
+    global _meter
+    _meter = meter = Meter("search")
+    try:
+        yield
+    finally:
+        _meter = None
+        try:
+            meter.close()
+        except OSError as exc:  # each of them was noted when it was sent
+            log.warning("Couldn't close the count of searches: %s", exc)
+
+
+def paid_search(month, *request):
+    """search_page, counted before it is sent and taken back when the service refused it."""
+    meter = _meter
+    try:
+        if meter:
+            meter.add(month, before_sending=True)
+    except OSError as exc:
+        raise SearchError(f"couldn't note the search before paying for it ({exc.__class__.__name__})") from exc
+    try:
+        return search_page(*request)
+    except (SearchError, Stopped) as exc:
+        if meter and not getattr(exc, "sent", False):
+            with contextlib.suppress(OSError):  # then it stays counted
+                meter.add(month, -1)
+        raise
 
 
 def search_page(provider, key, query, page, look_back, country=""):
@@ -336,7 +373,7 @@ def run_search(cfg, state, rows, now, look_back=None):
                 turn += 1
                 asked[query] = turn  # also when it is refused, so that it can't hold up the others
             try:
-                results = search_page(provider, key, query, page, look_back, s.get("country", ""))
+                results = paid_search(month, provider, key, query, page, look_back, s.get("country", ""))
             except SearchError as exc:
                 failed = str(exc)
                 break
@@ -810,7 +847,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         board_only = bool(r.get("careers_url"))  # it has a careers page; look for its job board
         query = f'"{r["company"]}" ({board_sites})' if board_only else f'"{r["company"]}" careers jobs'
         try:
-            results = search_page(provider, key, query, 1, "any", cfg["search"].get("country", ""))
+            results = paid_search(month, provider, key, query, 1, "any", cfg["search"].get("country", ""))
         except SearchError as exc:
             stop.set()
             return r, None, None, str(exc)

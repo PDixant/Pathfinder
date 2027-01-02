@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from jobwatcher import company_changes as cc
+from jobwatcher.base import RunLock
+from jobwatcher.tracked import saved_state
 
 HERE = Path(__file__).resolve().parent
 START = dt.datetime(2026, 11, 2, 12, tzinfo=dt.timezone.utc)
@@ -60,6 +62,10 @@ class Home:
     def state(self):
         path = self.folder / "job_watcher_state.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def searches(self, month="2026-11"):
+        """Paid searches of the month, as the app shows them: with what nobody could put in the state yet."""
+        return saved_state(self.folder / "job_watcher_state.json").get("search", {}).get("queries_by_month", {}).get(month, 0)
 
     def run(self, *, search=(), dies=False, **world):
         """One run, a day after the last one."""
@@ -170,17 +176,39 @@ def test_a_company_is_not_lost_when_the_list_cannot_be_saved(home, trouble, way)
 
 
 @pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "career_pages", "explore",
-                                 "postings", "csv2:before", "csv2:after", "state2:before", "export", "save"])
+                                 "postings", "csv2:before", "csv2:after", "state2:before", "state2:after",
+                                 "state3:before", "state4:before", "export", "save"])
 def test_killed_at_any_point_nobody_is_lost_or_added_twice(home, die):
     """Acme comes from the search and Near from the open list. Wherever the process ends, one more ordinary run has both."""
     found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near"]}}
     home.run(**found, die=die, dies=True)
-    spent = home.state().get("search", {}).get("queries_by_month", {}).get("2026-11", 0)
-    # What went out is counted from the moment that the first step is saved.
-    assert spent == (0 if die in ("csv:before", "csv:after", "state:before") else 2)
+    # Two searches went out. They were counted as they were sent, so they count wherever the process ended.
+    assert home.searches() == 2
     out = home.run(**found)
     assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known", "Near"]
     assert {"greenhouse:acme", "greenhouse:near"} <= out["read"]
+    assert home.searches() == 2 + out["sent"]["search"]  # each once, also when the kill came between two files
+
+
+def test_a_run_that_cannot_own_the_state_keeps_everything(home):
+    """Another process hangs while it owns the run state. The run finishes, writes nothing over it, and the next run knows
+    its companies, its place in the open list and what it paid."""
+    found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near", "chefs"]}}
+    home.run()
+    before, searches = (home.folder / "job_watcher_state.json").read_bytes(), home.searches()
+    with RunLock(home.folder / ".app_window" / "run-state.lock"):
+        out = home.run(**found, patience=0.2)
+        assert out["error"] == "" and (home.folder / "job_watcher_state.json").read_bytes() == before
+        assert set(home.companies()) == {"Known", "Acme", "Near"}  # the list is another file
+        assert home.searches() == searches + out["sent"]["search"]
+        again = home.run(**found, patience=0.2)  # a second one in the same trouble starts from the first one's results
+        assert "greenhouse:chefs" not in again["read"] and again["summary"]["companies_added"] == []
+    out = home.run(**found)
+    assert "greenhouse:chefs" not in out["read"]
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known", "Near"]
+    saved = home.state()
+    assert saved["search"]["queries_by_month"]["2026-11"] == searches + 3 * out["sent"]["search"] == home.searches()
+    assert list(home.folder.glob("job_watcher_state.waiting-*")) == []
 
 
 def test_killed_while_companies_wait_keeps_them_waiting(home):

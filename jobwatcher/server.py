@@ -28,7 +28,7 @@ from .config import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
-from .tracked import STATE_EDIT_LOCK
+from .tracked import STATE_EDIT_LOCK, _waiting, _with_waiting
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
@@ -172,13 +172,17 @@ class Files:
             # External tools can replace or rewrite a file without changing size or mtime.
             # Compare the actual snapshot and reuse its parsed object on a hit.
             path = STATE_PATH
+            waiting = _waiting(path)  # before the state: put in meanwhile, it is in the state too, and marked
             try:
                 raw = path.read_bytes()
             except FileNotFoundError:
-                self.forget("state")
-                return {}
+                if not waiting:
+                    self.forget("state")
+                    return {}
+                raw = b"{}"
             try:
-                return self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+                return self._reuse("state", (path, raw, waiting),
+                                   lambda: _with_waiting(json.loads(raw.decode("utf-8")), waiting)[0])
             except json.JSONDecodeError:
                 log.warning("%s is corrupted; starting fresh", path.name)
                 return {}

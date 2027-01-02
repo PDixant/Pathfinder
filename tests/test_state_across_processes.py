@@ -135,6 +135,14 @@ def run(board, **more):
     tracked.save_state(cfg, state, since=dt.datetime.now(dt.timezone.utc))
 
 
+def spend(n, section="hunter", month="2026-12", close=True):
+    meter = tracked.Meter(section)
+    meter.add(month, n)
+    if close:
+        meter.close()
+    return meter
+
+
 def see_jobs(when="now"):
     with server.Files().edit_state() as state:
         state["jobs_last_seen"] = when
@@ -153,7 +161,7 @@ def blocked(request, folder):
     return lock.release
 
 
-def test_nobody_saves_without_owning_the_state(folder, blocked):
+def test_nobody_saves_without_owning_the_state(folder, blocked, monkeypatch):
     before = read(folder)
     with pytest.raises(tracked.Busy):
         see_jobs()
@@ -162,14 +170,24 @@ def test_nobody_saves_without_owning_the_state(folder, blocked):
     with pytest.raises(tracked.Busy):
         discovery.add_company({}, "https://jobs.lever.co/acme")
     run(2)
-    tracked.save_hunter_usage({"2026-12": 4})
+    spend(4)
+    spend(3, "search")
     assert read(folder) == before and not tracked.STATE_EDIT_LOCK.threads.locked()
-    assert len(waiting(folder)) == 2
+    assert len(waiting(folder)) == 3
+    # Whoever reads sees all of it. The screens and the monthly limits of Hunter looked at the old count.
+    for seen in (server.Files().state(), tracked.saved_state()):
+        assert seen["explore"] == {"next_board": 2} and seen["hunter"]["credits_by_month"] == {"2026-12": 4}
+    with monkeypatch.context() as m:
+        m.setattr(outreach_app.dt, "datetime", type("Then", (dt.datetime,), {
+            "now": classmethod(lambda cls, tz=None: cls(2026, 12, 15, 12, tzinfo=tz))}))
+        m.setattr(outreach_app, "_cache", dict)
+        assert outreach_app.credits({"outreach": {"monthly_hunter_credit_limit": 5, "find_after_runs": False}})["left"] == 1
     blocked()
     see_jobs()  # whoever owns it next puts both in first
     after = read(folder)
     assert after["explore"] == {"next_board": 2} and after["jobs_last_seen"] == "now"
     assert after["hunter"]["credits_by_month"] == {"2026-12": 4} and waiting(folder) == []
+    assert after["search"]["queries_by_month"] == {"2026-12": 3}
 
 
 def test_an_owner_that_was_suspended_cannot_undo_a_scan(tmp_path, folder):
@@ -249,13 +267,105 @@ def test_a_run_that_cannot_be_kept_anywhere_says_so(folder, blocked, monkeypatch
         run(2)
 
 
-def test_credits_only_go_up(folder, blocked):
-    save_json(folder / "job_watcher_state.json", {"hunter": {"credits_by_month": {"2026-11": 9, "2026-12": 3}}})
-    tracked.save_hunter_usage({"2026-11": 2, "2026-12": 5})
-    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}  # the limit counts them now
+@pytest.mark.parametrize("section", ["hunter", "search"])
+def test_a_run_never_lowers_a_count(folder, blocked, section):
+    """The app, or another process, paid while the run worked from the number that it had loaded."""
+    field = tracked.COUNTS[section]
+    save_json(folder / "job_watcher_state.json", {section: {field: {"2026-11": 9, "2026-12": 3}}})
+    state = tracked.load_state({}, excel_edits=False)
+    spend(2, section)
+    tracked.save_discovery(state)
+    tracked.save_state({"postings_db": "postings.db"}, state, since=dt.datetime.now(dt.timezone.utc))
+    for _ in range(2):
+        assert tracked.saved_state()[section][field] == {"2026-11": 9, "2026-12": 5}
     blocked()
+    for _ in range(2):
+        see_jobs()
+        assert read(folder)[section][field] == {"2026-11": 9, "2026-12": 5}
+
+
+def test_credits_of_several_processes_add_up(tmp_path, folder):
+    """Each saved the total that it knew, and the highest one won."""
+    spenders = [start(tmp_path, n, """
+go()
+for i in range(30):
+    meter = tracked.Meter("hunter")
+    meter.add("2026-12", 0.5)
+    meter.close()
+""") for n in range(3)]
+    release(tmp_path, spenders)
+    finish(spenders)
     see_jobs()
-    assert read(folder)["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}
+    assert read(folder)["hunter"]["credits_by_month"] == {"2026-12": 45} and waiting(folder) == []
+
+
+def test_a_process_killed_after_paying_has_counted_it_once(tmp_path, folder):
+    payer = start(tmp_path, 1, """
+tracked.Meter("search").add("2026-12", 3)
+go()
+os._exit(0)
+""")
+    release(tmp_path, [payer])
+    finish([payer])
+    for _ in range(3):
+        see_jobs()
+        assert read(folder)["search"]["queries_by_month"] == {"2026-12": 3} == tracked.saved_state()["search"]["queries_by_month"]
+    os.utime(waiting(folder)[0], (1, 1))  # nobody can know that its process is gone, so it stays for a month
+    for _ in range(3):
+        see_jobs()
+        assert read(folder)["search"]["queries_by_month"] == {"2026-12": 3}
+    assert waiting(folder) == []
+
+
+def test_a_count_goes_on_after_it_was_put_in(folder):
+    """The app puts in what a run has noted so far, while that run goes on. A refused search is taken back."""
+    meter = spend(1, "search", close=False)
+    for total, step in ((2, 1), (1, -1), (3, 2)):
+        meter.add("2026-12", step)
+        see_jobs()
+        assert read(folder)["search"]["queries_by_month"] == {"2026-12": total}
+    meter.close()
+    assert read(folder)["search"]["queries_by_month"] == {"2026-12": 3} and waiting(folder) == []
+
+
+@pytest.mark.parametrize("save", ["before", "after"])
+def test_killed_while_a_count_is_put_in_it_counts_once(tmp_path, folder, save):
+    lock = tracked.RunLock(folder / ".app_window" / "run-state.lock")
+    (folder / ".app_window").mkdir()
+    with lock:
+        run(2)
+        spend(4)
+    dies = start(tmp_path, 1, {
+        "before": "tracked.save_json = lambda *a: os._exit(0)", "after": "tracked._delete = lambda files: os._exit(0)",
+    }[save] + "\ngo()\nwith tracked.STATE_EDIT_LOCK:\n    pass\nos._exit(5)")
+    release(tmp_path, [dies])
+    finish([dies])
+    assert len(waiting(folder)) == 2
+    for _ in range(2):
+        see_jobs()
+        assert read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4} and read(folder)["explore"] == {"next_board": 2}
+    assert waiting(folder) == []
+
+
+def test_a_search_that_cannot_be_counted_is_not_sent(folder, monkeypatch):
+    monkeypatch.setattr(tracked, "save_json", lambda *args: (_ for _ in ()).throw(OSError(28, "No space left")))
+    monkeypatch.setattr(discovery, "search_page", lambda *args: pytest.fail("it was paid for"))
+    with discovery.counted_searches():
+        with pytest.raises(discovery.SearchError, match="note the search"):
+            discovery.paid_search("2026-12", "serper", "key", "query", 1, "day")
+        assert discovery._meter.months == {}
+
+
+def test_a_count_never_replaces_a_state_that_cannot_be_read(folder):
+    """Somebody may still repair it. A whole run may replace it, as before, and then the count is in once."""
+    path = folder / "job_watcher_state.json"
+    path.write_text('{"half": ', encoding="utf-8")
+    spend(4)
+    assert path.read_text(encoding="utf-8") == '{"half": ' and len(waiting(folder)) == 1
+    run(2)
+    for _ in range(2):
+        see_jobs()
+        assert read(folder)["explore"] == {"next_board": 2} and read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4}
 
 
 def test_what_a_run_found_is_kept_before_it_ends(folder, blocked):
@@ -281,7 +391,9 @@ def test_a_run_killed_after_that_has_counted_its_searches(folder, blocked):
     assert tracked.load_state({}, excel_edits=False)["search"]["queries_by_month"] == {"2026-12": 3}
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "from a later version"}'])
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "from a later version"}', '{"kind": "count"}',
+                                  '{"kind": "count", "section": "search", "months": {"2026-12": "3"}}',
+                                  '{"kind": "count", "section": [], "months": {}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")

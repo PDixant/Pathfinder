@@ -16,6 +16,7 @@ world.json:
   csv      "locked": another program has the company list open. "full": no room left on the disk
   die      where the process is killed: csv:before, csv:after, state:before, state:after (the first save of
            each), state2:before, state2:after (the second), or the name of a phase of the run
+  patience how many seconds a run waits for another process that owns the run state
   edit     {"phase": name, "rows": [{...}], "remove": [...], "set": {company: {...}}}: someone changes the company
            list in another program when that phase starts
 """
@@ -120,7 +121,11 @@ def main():
         return _real(tmp, path, *args, **kw)
 
     companies.replace_file = dying("csv", replace)
-    tracked.save_json = dying("state", tracked.save_json)
+    # The state itself. What waits beside it is saved with the same function.
+    save, save_state = tracked.save_json, dying("state", tracked.save_json)
+    tracked.save_json = lambda path, data: (save_state if path == tracked.STATE_PATH else save)(path, data)
+    if world.get("patience") is not None:
+        tracked.StateEditLock.PATIENCE = world["patience"]
 
     if world.get("patience"):  # for a state that another process keeps busy
         tracked.StateEditLock.PATIENCE = world["patience"]

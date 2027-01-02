@@ -933,20 +933,21 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages)))
         if only is None and cfg["explore"].get("enabled"):
             steps.append(("explore", lambda: explore(cfg, state, all_rows, rules, now)))
-        for name, find in steps:
-            if stopping():
-                break
-            # Once you stop the run, the steps left are skipped and what was found so far is saved.
-            emit("phase", name=name)
-            try:
-                csv_dirty = find() or csv_dirty
-            except Stopped:
-                csv_dirty = True
-            finally:
-                # The list first, then what was searched and looked at. Killed in between, the next run finds these
-                # companies in the list already. The other way round, it would skip them as known.
-                csv_dirty = not save_list(csv_dirty)
-                save_discovery(state)
+        with counted_searches():
+            for name, find in steps:
+                if stopping():
+                    break
+                # Once you stop the run, the steps left are skipped and what was found so far is saved.
+                emit("phase", name=name)
+                try:
+                    csv_dirty = find() or csv_dirty
+                except Stopped:
+                    csv_dirty = True
+                finally:
+                    # The list first, then what was searched and looked at. Killed in between, the next run finds these
+                    # companies in the list already. The other way round, it would skip them as known.
+                    csv_dirty = not save_list(csv_dirty)
+                    save_discovery(state)
         if only is None:
             # Requests so far went into finding companies. Reading the boards comes after this.
             summary["discovery"] = run_figures(state, all_rows, now, sum(LIMITER.counts.values()), listed_before)
