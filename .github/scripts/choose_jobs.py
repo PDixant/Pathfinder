@@ -1,6 +1,6 @@
 """Choose which jobs of tests.yml a change needs, and on which systems.
 
-    push to main, or started by hand with "full"   everything: every system on Python 3.12. A release needs this run
+    push to main, or started by hand with "full"   everything: every system and Python. A release needs this run
     each week, on main                             everything. No release, no sync: those need a push
     started by hand without "full"                 everything that runs on Linux
     pull request                                   what RULES says for each changed file, added together
@@ -25,16 +25,15 @@ import re
 import subprocess
 import sys
 
-PYTHON = "3.12"
-TESTS = {f"{system}-{PYTHON}": {"os": f"{system}-latest", "python": PYTHON}
-         for system in ("ubuntu", "windows", "macos")}
+TESTS = {name: {"os": f"{name.split('-')[0]}-latest", "python": name.split("-")[1]}
+         for name in ("ubuntu-3.10", "ubuntu-3.12", "windows-3.10", "windows-3.12", "macos-3.10", "macos-3.12")}
 UPGRADES = {f"upgrade-{system}-{variant}": {"os": f"{system}-latest", "variant": variant}
             for system in ("windows", "macos", "ubuntu") for variant in ("git", "download")}
 INSTALLS = {f"install-{system}": {"os": f"{system}-latest"} for system in ("ubuntu", "windows", "macos")}
 
-LINUX = {f"ubuntu-{PYTHON}"}
-QUICK = LINUX
-WINDOWS = {f"windows-{PYTHON}"}
+QUICK = {"ubuntu-3.12"}
+LINUX = {"ubuntu-3.10", "ubuntu-3.12"}
+WINDOWS = {"windows-3.10", "windows-3.12"}
 # A real update on ordinary changes to the app: both ways of updating, and Windows, where files in use can't be replaced.
 UPGRADE_SAMPLE = {"upgrade-windows-git", "upgrade-ubuntu-download"}
 APP = LINUX | WINDOWS | UPGRADE_SAMPLE | {"browser"}
@@ -148,7 +147,7 @@ def names(chosen):
             *(f"test ({row['os']}, {row['python']})" for name, row in TESTS.items() if name in chosen),
             *(f"upgrade-from-published ({row['os']}, {row['variant']})" for name, row in UPGRADES.items() if name in chosen),
             *(f"source-install ({row['os']})" for name, row in INSTALLS.items() if name in chosen),
-            *(f"tray-native ({system}-latest, {PYTHON})" for system in ("windows", "macos") if "tray" in chosen),
+            *(f"tray-native ({system}-latest, {python})" for system in ("windows", "macos") for python in ("3.10", "3.12") if "tray" in chosen),
             *(name for name in ("frontend", "browser") if name in chosen),
             *(["windows-candidate / candidate"] if "package" in chosen else []),
             *(["packaged-update / windows"] if PACKAGED_UPDATE & chosen else [])]

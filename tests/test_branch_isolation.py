@@ -311,7 +311,7 @@ def test_main_moved_on_to_a_commit_that_has_not_passed(world, capsys, event, end
     {"event": "workflow_dispatch", "title": "Everything, started by hand"}, {"event": "pull_request"}, {"event": "schedule"}, {"branch": "prod-beta"},
     {"head_repository": {"full_name": "someone/Pathfinder"}}, {"head_repository": None}, {"workflow": "fake.yml"},
     {"chosen": jobs.LEAN}, {"jobs": {}}, {"bad": ["all-checks"], "conclusion": "success", "jobs": {n: "success" for n in jobs.names(jobs.EVERYTHING) if n != "all-checks"}},
-    {"jobs": {**dict.fromkeys(jobs.names(jobs.EVERYTHING), "success"), "test (macos-latest, 3.12)": "skipped"}}])
+    {"jobs": {**dict.fromkeys(jobs.names(jobs.EVERYTHING), "success"), "test (macos-latest, 3.10)": "skipped"}}])
 def test_no_other_run_stands_in_for_the_push_to_main(world, other):
     world.main_passes = False
     world.ran(world.commit("main", {"shared.py": "2\n"}), **other)
@@ -1080,7 +1080,7 @@ def test_the_judge_wants_what_main_says_this_change_needs(world, judge):
     number, sha = opened(world, "fix/app", APP_FILE)
     assert judge(number)[0] == "pending", "nothing ran yet"
     world.ran(sha, "pull_request", title="#1 into main: x", chosen=jobs.QUICK)
-    assert judge(number) == ("failure", "Green, but 4 of the jobs that this needs did not pass, such as test (windows-latest, 3.12): skipped"), \
+    assert judge(number) == ("failure", "Green, but 6 of the jobs that this needs did not pass, such as test (ubuntu-latest, 3.10): skipped"), \
         "the pull request's own copy chose less"
     world.ran(sha, "pull_request", title="#1 into main: x", chosen=APP_JOBS)
     assert judge(number) == ("success", "Everything needed passed on exactly these files")

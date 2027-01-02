@@ -4,8 +4,6 @@ For whoever changes the workflows or wonders why a job did or didn't run. The nu
 
 ## Which jobs start
 
-All Python test and native tray matrices use Python 3.12, including scheduled and release-qualifying runs. Python 3.10 remains installable but is outside CI coverage.
-
 `.github/scripts/choose_jobs.py` decides. It has one rule for each kind of file, and a pull request gets the jobs of all its files together.
 
 | Change | Python tests | Also |
@@ -13,13 +11,13 @@ All Python test and native tray matrices use Python 3.12, including scheduled an
 | Documents, README, changelog | Linux 3.12 | |
 | Other workflows and their scripts | Linux 3.12 | The Windows candidate if its own workflow changed |
 | `ui/`, `jobwatcher/ui_dist/` | Linux 3.12 | Interface build, browser tests |
-| `docs/design/`, `tests/` | Linux and Windows, 3.12 | |
-| `packaging/` | Linux and Windows, 3.12 | The Windows candidate |
-| The app: `jobwatcher/`, `outreach.py`, `config.toml`, `companies.csv` | Linux and Windows, 3.12 | Browser tests, a real upgrade on Windows and on Linux |
-| Updater, maintenance, database | Linux and Windows, 3.12 | Browser tests, all six real upgrades |
-| Installer, requirements | Linux and Windows, 3.12 | Browser tests, all six real upgrades, native tray, source install on three systems |
-| Start-up, tray, icons, `pyproject.toml`, version | Linux and Windows, 3.12 | The same, and the Windows candidate |
-| `tests.yml`, `choose_jobs.py`, or a file without a rule | Linux, Windows and macOS, 3.12 | Everything |
+| `docs/design/`, `tests/` | Linux and Windows, 3.10 and 3.12 | |
+| `packaging/` | Linux and Windows, 3.10 and 3.12 | The Windows candidate |
+| The app: `jobwatcher/`, `outreach.py`, `config.toml`, `companies.csv` | Linux and Windows, 3.10 and 3.12 | Browser tests, a real upgrade on Windows and on Linux |
+| Updater, maintenance, database | Linux and Windows, 3.10 and 3.12 | Browser tests, all six real upgrades |
+| Installer, requirements | Linux and Windows, 3.10 and 3.12 | Browser tests, all six real upgrades, native tray, source install on three systems |
+| Start-up, tray, icons, `pyproject.toml`, version | Linux and Windows, 3.10 and 3.12 | The same, and the Windows candidate |
+| `tests.yml`, `choose_jobs.py`, or a file without a rule | Linux, Windows and macOS, 3.10 and 3.12 | Everything |
 
 Secrets, dependencies and `beta-stays-out` always run.
 
@@ -68,9 +66,11 @@ Most jobs test the pull request merged with its target, as GitHub prepared it. T
 
 It reads the pull request and target from the start of the run's name (`#161 into main: …`), so don't change `run-name` in `tests.yml` without changing it there. A run by hand tests a branch by itself, so it only counts if the branch already contains its target.
 
-## The two rounds of Python tests
+## Python coverage
 
-On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, which only the desktop app brings, then with everything. Elsewhere it runs once, with everything.
+On Linux with Python 3.12 the whole suite runs twice: first without `pypdf`, which only the desktop app brings, then with everything. Windows and macOS run the full suite once on 3.12 with development dependencies.
+
+On 3.10 each selected system compiles the application and runs compatibility tests for TOML settings, entry points, stored data, matching, discovery, concurrent usage limits and PDF handling. The separate Windows and macOS tray jobs still run on both versions. The job names and routing stay the same.
 
 ## Windows candidates
 
