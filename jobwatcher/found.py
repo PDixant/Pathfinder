@@ -6,7 +6,7 @@ missing here without a reason."""
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import cached_property
+from functools import cache, cached_property
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 import zlib
@@ -62,10 +62,15 @@ def _workday_id(name):
     return re.sub(r"(_[\w-]*\d)-\d{1,2}$", r"\1", name)
 
 
+class _UnreadableDescription(Exception):
+    """A saved posting has text, but the local copy cannot be decoded."""
+
+
 class Saved:
     """Index only boards referenced by a job link, for this response alone."""
 
-    def __init__(self, db):
+    def __init__(self, db, requested=None):
+        self.requested = requested
         self.db, self.rows = db, {}
 
     @cached_property
@@ -74,7 +79,9 @@ class Saved:
         for (board,) in self.db.execute("SELECT DISTINCT board FROM postings") if self.db else []:
             provider, _, slug = (board or "").partition(":")
             if slug and provider != "website":
-                names[board_key(provider, slug)].append(board)
+                identity = board_key(provider, slug)
+                if self.requested is None or identity in self.requested:
+                    names[identity].append(board)
         return names
 
     def find(self, board, job):
@@ -83,25 +90,40 @@ class Saved:
             if not names:
                 return None
             index = self.rows[board] = {}
-            for row in self.db.execute(
-                "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
-                f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(names))})"
-                " ORDER BY open DESC", names):
-                key = row["key"].lower()
-                ident = _workday_id(key.rsplit("/", 1)[-1]) if board[0] == "workday" else key.split(":", 2)[-1]
-                index.setdefault(ident, row)  # Prefer an open posting over an older repost.
+            wanted = self.requested[board] if self.requested is not None else None
+            for i in range(0, len(names), 500):
+                batch = names[i:i + 500]
+                for row in self.db.execute(
+                    "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
+                    f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(batch))})"
+                    " ORDER BY open DESC", batch):
+                    key = row["key"].lower()
+                    ident = _workday_id(key.rsplit("/", 1)[-1]) if board[0] == "workday" else key.split(":", 2)[-1]
+                    if wanted is not None and ident not in wanted:
+                        continue
+                    # A later alias batch may contain the open copy of a closed posting.
+                    if ident not in index or (row["open"] and not index[ident]["open"]):
+                        index[ident] = row
+                    if len(names) <= 500 and wanted is not None and len(index) == len(wanted):
+                        break
         return self.rows[board].get(job)
 
     def text_of(self, key):
         row = self.db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
-        return zlib.decompress(row[0]).decode("utf-8") if row and row[0] is not None else None
+        if row and row[0] is not None:
+            try:
+                return zlib.decompress(row[0]).decode("utf-8")
+            except (zlib.error, UnicodeDecodeError, TypeError) as exc:
+                raise _UnreadableDescription from exc
+        return None
 
 
 def found_on_google(history, db, tracked, rows, companies, rules, now):
     """[{title, company, url, at, kind, why, key}], newest search first, each job once.
     kind: "match" (it's in your matches, or will be), "filtered" (your settings left it out) or
     "unread" (Pathfinder couldn't look at it)."""
-    saved = Saved(db)
+    requested = defaultdict(set)
+    linked = []
     watched, named = {}, {}
     for r in rows:
         named.setdefault(norm_name(r["company"]), r)
@@ -126,7 +148,15 @@ def found_on_google(history, db, tracked, rows, companies, rules, now):
                 seen.add(same)
                 titles.add(title.lower())
                 entry = {"title": title or url, "company": "", "url": url, "at": run.get("at"), "key": None}
-                out.append({**entry, **_verdict(saved, board, job, tracked, watched, named, companies, rules, at, now)})
+                if board and job:
+                    requested[board].add(job)
+                linked.append((entry, board, job, at))
+
+    # Group requested IDs before touching SQLite. A large board may have just one hit.
+    saved = Saved(db, requested)
+    for entry, board, job, at in linked:
+        entry.update(_verdict(saved, board, job, tracked, watched, named, companies, rules, at, now))
+        out.append(entry)
     for url, title, at in hidden:  # Google hid the address; its title may also be on a result that has one
         if title.lower() not in titles:
             titles.add(title.lower())
@@ -149,9 +179,13 @@ def _verdict(saved, board, job, tracked, watched, named, companies, rules, at, n
         if not r["open"]:
             return {**known, "kind": "filtered", "why": "Taken down by the company"}
         # Judged as of its search, so a job that was fresh then isn't called old only because time passed.
-        code, detail, _ = check_posting(r, saved.text_of, rules, at, rules.max_age)
-        if code is None:
-            code, detail, _ = check_posting(r, saved.text_of, rules, now, rules.max_age)
+        text_of = cache(saved.text_of)  # At most one description, shared only between these two checks.
+        try:
+            code, detail, _ = check_posting(r, text_of, rules, at, rules.max_age)
+            if code is None and at != now:
+                code, detail, _ = check_posting(r, text_of, rules, now, rules.max_age)
+        except _UnreadableDescription:
+            return {**known, "kind": "unread", "why": "Pathfinder couldn't read its saved description"}
         if code is None:
             return {**known, "kind": "match", "why": "Fits your settings, so your next run adds it"}
         return {**known, "kind": "unread" if code == "no_text" else "filtered",
