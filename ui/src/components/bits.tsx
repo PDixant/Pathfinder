@@ -125,6 +125,11 @@ export function Tabs<T extends string>({ items, active, onPick, label }: {
     <nav className="tabs" aria-label={label}>
       {items.map((t) => (
         <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} className={t.id === active ? "tab is-active" : "tab"}
+          onFocus={({ currentTarget }) => {
+            if (currentTarget.matches(":focus-visible")) {
+              currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+          }}
           aria-current={t.id === active ? "page" : undefined} onClick={() => onPick(t.id)}>
           {t.short ? <><span className="tab-long">{t.label}</span><span className="tab-short">{t.short}</span></> : t.label}
           {t.count != null && t.count !== "" && <span className="num">{t.count}</span>}
