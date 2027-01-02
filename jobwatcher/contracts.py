@@ -81,7 +81,8 @@ DURABLE_OBJECTS = (
     ),
     DurableObject(
         "run-state", "json", "job_watcher_state.json", "shared",
-        "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it.",
+        "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it, each holding "
+        "tracked.STATE_EDIT_LOCK, which also holds other processes apart.",
     ),
     DurableObject(
         "excel-tracker", "xlsx", "job_tracker.xlsx", "tracker",

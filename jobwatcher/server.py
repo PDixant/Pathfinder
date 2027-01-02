@@ -168,7 +168,7 @@ class Files:
         return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], self.fresh_config)
 
     def state(self):
-        with STATE_EDIT_LOCK:
+        with STATE_EDIT_LOCK.threads:  # only reads: no need to wait for another process
             # External tools can replace or rewrite a file without changing size or mtime.
             # Compare the actual snapshot and reuse its parsed object on a hit.
             path = STATE_PATH

@@ -210,9 +210,58 @@ def load_state(cfg, excel_edits=True):
     return state
 
 
+class StateEditLock:
+    """Held while the run state is read, changed and saved again, so that no writer undoes another one's change.
+
+    Threads of this process wait for `threads`. Other processes (a scan from a terminal or the scheduled task while
+    the app is open) wait for a lock file, which the operating system lets go of when its holder dies. Saving
+    replaces the file in one step, so someone who only reads needs `threads` and never waits for another process.
+    The file is in .app_window, because copies on v1.10.0 refuse to update when they don't know a file at the top."""
+    PATIENCE = 20.0  # longer than save_json waits for a program that is reading the file
+
+    def __init__(self):
+        self.threads = threading.Lock()
+        self._held = None
+
+    def __enter__(self):
+        self.threads.acquire()
+        try:
+            self._held = self._other_processes()
+        except BaseException:
+            self.threads.release()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        held, self._held = self._held, None
+        try:
+            if held:
+                held.release()
+        finally:
+            self.threads.release()
+
+    def _other_processes(self):
+        path = BASE / ".app_window" / "run-state.lock"
+        deadline = time.monotonic() + self.PATIENCE
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lock = RunLock(path)
+            while not lock.acquire():
+                if time.monotonic() >= deadline:
+                    # Something holds it that never lets go. Losing a whole run would be worse than the small risk.
+                    log.warning("Another Pathfinder has kept the saved state busy for %d seconds; saving anyway.",
+                                self.PATIENCE)
+                    return None
+                time.sleep(0.01)
+            return lock
+        except OSError as exc:  # a folder that can't be written to, or a disk without file locks
+            log.debug("No lock between processes for the run state: %s", exc)
+            return None
+
+
 # Short JSON transactions only. Never hold this lock across a scan, network
 # request, RunLock acquisition or database transaction.
-STATE_EDIT_LOCK = threading.Lock()
+STATE_EDIT_LOCK = StateEditLock()
 
 
 def keep_hunter_usage(state, latest=None):
