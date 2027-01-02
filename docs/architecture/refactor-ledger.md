@@ -315,7 +315,7 @@ same files on main, prod-beta (7f8a08e) and the candidate with #215, so each fin
 | A failed save of the list lost found companies for good. Their board was cached as known, so the search and the open list skipped them from then on. The run said that they were added | #225. They wait in the run state and go in with the next run |
 | A run that was killed while it read the boards lost its companies and its count of paid searches | #225. Saved before the boards are read |
 | A run wrote the list back as it was when it started, over what another program changed meanwhile | #225. Only the run's own changes are put in |
-| A scan from a terminal and the open app undid each other's saves of the run state: 74 of 120 changes were left | #224. A lock file between processes |
+| A scan from a terminal and the open app undid each other's saves of the run state: 74 of 120 changes were left | #224. A lock file between processes, and nobody saves without owning it. A run or spent credits that can't wait are kept in a file of their own, which the next owner puts in first, once |
 | Every search was taken out in the end, and then no run searched | #226. One second chance each run, 14 to 112 days apart |
 | A limit too small for all searches always cut off the same ones | #226. Searches take turns |
 | A refusal or a stopped run moved the open list past boards that were never read | #226. No place in the list any more |
