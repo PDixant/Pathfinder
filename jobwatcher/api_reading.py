@@ -18,6 +18,7 @@ from .base import (
     LEVEL_COLORS, LOG_PATH, OUTREACH, OUTREACH_COLORS, RateLimited, RunLock, SETTINGS, STATUSES,
     STATUS_COLORS, TIER_COLORS, log, parse_date, replace_file,
 )
+from . import paid
 from .config import search_queries
 from .companies import CompanySaveError, entry_for, is_enabled, load_company_rows, require_company_rows_saved
 from .tracked import (
@@ -150,7 +151,7 @@ def register(app, ctx):
                 "last": latest.get(query)})
         return {"days": search_days(history, log_text=log_text), "last": history[-1] if history else None,
                 "last_skip": st.get("last_skip"), "unsaved": company_graph.names_waiting(state), "enabled": bool(cfg["search"]["enabled"]),
-                "used": (st.get("queries_by_month") or {}).get(month, 0),
+                "used": paid.used("search", month),
                 "limit": cfg["search"]["monthly_query_limit"],
                 "explore": explore_progress(state, cfg), "searches": searches,
                 "judge_after": int(cfg["search"].get("judge_after_runs", 6)),
@@ -254,10 +255,10 @@ def register(app, ctx):
             "postings": saved,
             "usage": {
                 "month": month,
-                "search": {"provider": provider, "used": state.get("search", {}).get("queries_by_month", {})
-                           .get(month, 0), "limit": s.get("monthly_query_limit"),
+                "search": {"provider": provider, "used": paid.used("search", month),
+                           "limit": s.get("monthly_query_limit"),
                            "key_set": bool(os.environ.get(key_names.get(provider, ""), ""))},
-                "hunter": {"used": state.get("hunter", {}).get("credits_by_month", {}).get(month, 0),
+                "hunter": {"used": paid.used("hunter", month),
                            "limit": o.get("monthly_hunter_credit_limit"),
                            "key_set": bool(os.environ.get("HUNTER_API_KEY"))},
             },

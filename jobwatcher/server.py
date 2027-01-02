@@ -44,7 +44,7 @@ from .counts import match_counts, your_matches_count
 from .filters import find_close_matches, prune_unacted, set_aside, level_for, inspect_posting, posting_facts_of, why_not
 from .spreadsheet import csv_text
 from . import analytics
-from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
+from . import ai, alerts, feedback, news, outreach_app, paid, referrals, signals, system, updates
 from . import telemetry
 from .alerts_api import alerts_router
 from . import __version__
@@ -197,7 +197,7 @@ class Files:
             except FileNotFoundError:
                 state = {}
             yield state
-            save_json(path, state)
+            save_json(path, paid.copy_into(state))
             self.forget("state")
 
     def company_rows(self, cfg):

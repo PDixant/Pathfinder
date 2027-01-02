@@ -162,14 +162,13 @@ def test_nobody_saves_without_owning_the_state(folder, blocked):
     with pytest.raises(tracked.Busy):
         discovery.add_company({}, "https://jobs.lever.co/acme")
     run(2)
-    tracked.save_hunter_usage({"2026-12": 4})
     assert read(folder) == before and not tracked.STATE_EDIT_LOCK.threads.locked()
-    assert len(waiting(folder)) == 2
+    assert len(waiting(folder)) == 1
     blocked()
-    see_jobs()  # whoever owns it next puts both in first
+    see_jobs()  # whoever owns it next puts that in first
     after = read(folder)
     assert after["explore"] == {"next_board": 2} and after["jobs_last_seen"] == "now"
-    assert after["hunter"]["credits_by_month"] == {"2026-12": 4} and waiting(folder) == []
+    assert waiting(folder) == []
 
 
 def test_an_owner_that_was_suspended_cannot_undo_a_scan(tmp_path, folder):
@@ -249,19 +248,10 @@ def test_a_run_that_cannot_be_kept_anywhere_says_so(folder, blocked, monkeypatch
         run(2)
 
 
-def test_credits_only_go_up(folder, blocked):
-    save_json(folder / "job_watcher_state.json", {"hunter": {"credits_by_month": {"2026-11": 9, "2026-12": 3}}})
-    tracked.save_hunter_usage({"2026-11": 2, "2026-12": 5})
-    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}  # the limit counts them now
-    blocked()
-    see_jobs()
-    assert read(folder)["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}
-
-
 def test_what_a_run_found_is_kept_before_it_ends(folder, blocked):
     """save_discovery, in the middle of a run: it waits too, and the end of the run still counts more."""
     state = tracked.load_state({}, excel_edits=False)
-    state.update(search={"queries_by_month": {"2026-12": 3}}, explore={"next_board": 2})
+    state.update(search={"asked": {"q": 3}}, explore={"next_board": 2})
     del state["site_candidates"]
     tracked.save_discovery(state)
     assert read(folder)["explore"] == {"next_board": 1}
@@ -270,23 +260,23 @@ def test_what_a_run_found_is_kept_before_it_ends(folder, blocked):
     blocked()
     see_jobs()
     after = read(folder)
-    assert after["explore"] == {"next_board": 3} and after["search"]["queries_by_month"] == {"2026-12": 3}
+    assert after["explore"] == {"next_board": 3} and after["search"]["asked"] == {"q": 3}
     assert "site_candidates" not in after and waiting(folder) == []
 
 
 def test_a_run_killed_after_that_has_counted_its_searches(folder, blocked):
     state = tracked.load_state({}, excel_edits=False)
-    state["search"] = {"queries_by_month": {"2026-12": 3}}
+    state["search"] = {"asked": {"q": 3}}
     tracked.save_discovery(state)
-    assert tracked.load_state({}, excel_edits=False)["search"]["queries_by_month"] == {"2026-12": 3}
+    assert tracked.load_state({}, excel_edits=False)["search"]["asked"] == {"q": 3}
 
 
 def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
     """Only the ids of the last 50 were kept. With more after it, a file that couldn't be deleted went in again, and
     put the search count and the place in the open list back to what they were."""
-    run(1, search={"queries_by_month": {"2026-12": 1}})
+    run(1, search={"asked": {"q": 1}})
     for n in range(tracked.DONE_KEPT + 10):
-        tracked.save_hunter_usage({"2026-12": n})
+        tracked.save_discovery({"explore": {"next_board": 1}, "search": {"asked": {"q": n}}})
     blocked()
     stuck = waiting(folder)[0]
     unlink = Path.unlink
@@ -297,11 +287,10 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
         return unlink(self, *args, **kw)
     monkeypatch.setattr(Path, "unlink", refuse)
     for board in range(12, 15):
-        run(board, search={"queries_by_month": {"2026-12": 9}})
+        run(board, search={"asked": {"q": 9}})
         see_jobs()
         after = read(folder)
-        assert after["explore"] == {"next_board": board} and after["search"]["queries_by_month"] == {"2026-12": 9}
-        assert after["hunter"]["credits_by_month"] == {"2026-12": tracked.DONE_KEPT + 9}
+        assert after["explore"] == {"next_board": board} and after["search"]["asked"] == {"q": 9}
     assert waiting(folder) == [stuck] and len(after[tracked.DONE]) <= tracked.DONE_KEPT + 1
     monkeypatch.undo()
 
@@ -315,22 +304,49 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
     '{"kind": "run", "state": []}', '{"kind": "run", "state": {"companies": {}, "resolved": {}, "hunter": 3}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "hunter": {"credits_by_month": {"2026-12": "x"}}}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "waiting_done": 3}}',
-    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "waiting_done": [3]}}', '{"kind": "credits"}', '{"kind": "credits", "credits": [1]}',
-    '{"kind": "credits", "credits": {"2026-12": null}}', '{"kind": "credits", "credits": {"2026-12": -3}}',
-    '{"kind": "credits", "credits": {"2026-12": NaN}}', '{"kind": "run", "state": {}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "waiting_done": [3]}}', '{"kind": "run", "state": {}}',
+    '{"kind": "fields", "fields": {"waiting_done": {"a": 1}}, "gone": []}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "explore": {"checked": []}}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "explore": []}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": -1}}}}',
-    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": 0.5}}}}',
-    '{"kind": "credits", "credits": {"2027-13": 1}}'])
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": 0.5}}}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")
-    tracked.keep_for_later("credits", credits={"2026-12": 4})  # a good one after it still goes in
-    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 4}
+    tracked.keep_for_later("fields", fields={"explore": {"next_board": 4}}, gone=[])  # a good one after it still goes in
+    assert tracked.saved_state()["explore"] == {"next_board": 4}
     see_jobs()
-    assert read(folder)["jobs_last_seen"] == "now" and read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4}
+    assert read(folder)["jobs_last_seen"] == "now" and read(folder)["explore"] == {"next_board": 4}
     assert file.read_text(encoding="utf-8") == text and waiting(folder) == [file]
+
+
+@pytest.mark.parametrize("done", [17, "1-a", {"1-a": 17}, [3], [["1-a"]], None])
+def test_a_list_of_what_went_in_that_cannot_be_read_stops_nobody(folder, done):
+    """Nobody could save then, and the good files beside it never went in."""
+    path = folder / "job_watcher_state.json"
+    save_json(path, {"explore": {"next_board": 1}, "last_run": "yesterday", tracked.DONE: done})
+    damaged = path.read_bytes()
+    for board in (2, 3):
+        tracked.keep_for_later("fields", fields={"explore": {"next_board": board}}, gone=[])
+    assert tracked.saved_state()["explore"] == {"next_board": 3}
+    for _ in range(2):
+        see_jobs()
+    after = read(folder)
+    assert after["explore"] == {"next_board": 3} and after["last_run"] == "yesterday" and waiting(folder) == []
+    assert all(isinstance(name, str) for name in after[tracked.DONE])
+    assert [f.read_bytes() for f in folder.glob("*.damaged-*.json")] == [damaged]
+
+
+def test_the_last_one_kept_counts_when_the_clock_stands_still(folder, monkeypatch):
+    """The clock of Windows does, for up to 16 ms. Then the random end of the name decided which one went in last."""
+    monkeypatch.setattr(tracked.time, "time_ns", lambda: 1_798_916_533_875_689_100)
+    ends = iter(f"{n:08x}" for n in range(99, 0, -1))  # the worst order
+    monkeypatch.setattr(tracked.secrets, "token_hex", lambda size: next(ends))
+    for board in range(2, 12):
+        tracked.keep_for_later("fields", fields={"explore": {"next_board": board}}, gone=[])
+        assert tracked.saved_state()["explore"] == {"next_board": board}
+    see_jobs()
+    assert read(folder)["explore"] == {"next_board": 11} and waiting(folder) == []
 
 
 def test_readers_do_not_wait_for_another_process(folder):
@@ -365,13 +381,13 @@ DAMAGED = [b'{"explore": {"next_board": 1', b"\0" * 300, b"\xff\xfe\x00broken", 
 
 
 @pytest.mark.parametrize("raw", DAMAGED)
-@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company", "discovery"])
+@pytest.mark.parametrize("writer", ["run", "waiting", "company", "discovery"])
 def test_a_damaged_state_is_kept_before_anybody_saves_over_it(folder, monkeypatch, raw, writer):
     """Cut off by a power failure, for example. Whoever saved next started with nothing, over the only copy."""
     if writer == "waiting":
         tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, "explore": {"next_board": 7}})
     (folder / "job_watcher_state.json").write_bytes(raw)
-    save = {"run": lambda: run(7), "credits": lambda: tracked.save_hunter_usage({"2026-12": 2}), "waiting": see_jobs,
+    save = {"run": lambda: run(7), "waiting": see_jobs,
             "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme"),
             "discovery": lambda: tracked.save_discovery({"explore": {}, "search": {}})}[writer]
     if writer == "company":
@@ -403,12 +419,6 @@ def test_every_damaged_state_has_a_copy_of_its_own(folder):
         (folder / "job_watcher_state.json").write_bytes(raw)
         run(7)
     assert {f.read_bytes() for f in folder.glob("job_watcher_state.damaged-*.json")} == set(DAMAGED[:3])
-
-
-def test_half_credits_are_real(folder):
-    tracked.keep_for_later("credits", credits={"2026-12": 2.5})
-    see_jobs()
-    assert read(folder)["hunter"]["credits_by_month"] == {"2026-12": 2.5} and not waiting(folder)
 
 
 def test_a_bad_date_for_one_board_does_not_stop_the_open_list(monkeypatch):

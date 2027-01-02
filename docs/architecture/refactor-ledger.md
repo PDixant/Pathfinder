@@ -316,8 +316,10 @@ same files on main, prod-beta (7f8a08e) and the candidate with #215, so each fin
 | A run that was killed while it read the boards lost its companies and its count of paid searches | #225. Saved before the boards are read |
 | A run that was killed between two searches lost what the paid ones had found | #225. Kept with the count, and added at the next start without asking again |
 | A run wrote the list back as it was when it started, over what another program changed meanwhile | #225. Only the run's own changes are put in |
-| A scan from a terminal and the open app undid each other's saves of the run state: 74 of 120 changes were left | #224. A lock file between processes, and nobody saves without owning it. A run or spent credits that can't wait are kept in a file of their own, which the next owner puts in first, once |
+| A scan from a terminal and the open app undid each other's saves of the run state: 74 of 120 changes were left | #224. A lock file between processes, and nobody saves without owning it. A run that can't wait is kept in a file of its own, which the next owner puts in first, once |
 | A run state that was cut off counted as empty and was saved over. One that wasn't text stopped every run | #224. Copied to job_watcher_state.damaged-*.json first. Nobody saves when that fails |
+| Searches and Hunter credits were counted after the answer, in the run state. Two processes went over the month's limit together, a killed one had paid for nothing, and a damaged state started the month at 0 | #258. One transaction in .app_window/paid.db before each request. A count that is lost stops paid requests for that month |
+| A run that was killed twice in a row lost what the first one had found | #258. Noted as waiting in the save that forgets it |
 | Every search was taken out in the end, and then no run searched | #226. One second chance each run, 14 to 112 days apart |
 | A limit too small for all searches always cut off the same ones | #226. Searches take turns |
 | A refusal or a stopped run moved the open list past boards that were never read | #226. No place in the list any more |

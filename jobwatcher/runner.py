@@ -943,13 +943,14 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             drop_prepared(replacements.pop())
         return saved
 
-    counting = True
+    keeping = True
 
     def charged():
-        """Count a web search on the disk before it is sent, so that a killed run has paid for it too, and keep what
-        the ones before it found (search.found). Given up for this run when the state is busy: waiting before every search would take longer than the searches."""
-        nonlocal counting
-        counting = counting and save_discovery(state, or_keep=False)
+        """Save that a web search was counted before it is sent, for older versions, and keep what the ones before it
+        found (search.found), so that a run that is killed doesn't lose it. Given up for this run when the state is
+        busy: waiting before every search would take longer than the searches."""
+        nonlocal keeping
+        keeping = keeping and save_discovery(state, or_keep=False)
 
     targeted = only is not None and only != "missing"
     if targeted:
@@ -957,14 +958,18 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
     listed_before = boards_in_list(state, all_rows)  # first: what is added next is new in this run
-    csv_dirty = add_found_earlier(cfg, state, all_rows, now) or bool(recovered)
+    csv_dirty = bool(recovered)
+    if add_found_earlier(cfg, state, all_rows, now):
+        csv_dirty = True
+        # They wait like other unsaved changes from the next save of the state on, which no longer has search.found.
+        # A run that is killed before it saves the list would lose them otherwise.
+        state[WAITING] = {**(state.get(WAITING) or {}), **made_by_run(before, all_rows), "at": now.isoformat()}
     if not offline:  # step 0: look for companies you are not watching yet
         steps = []
         if search is True or (search is None and search_due(cfg, state, now)):
             steps.append(("search", lambda: run_search(cfg, state, all_rows, now, look_back, charged=charged)))
         if find_pages or (only is None and search is not False):  # companies with no job board: find one
-            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages,
-                                                                   charged=charged)))
+            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages)))
         if only is None and cfg["explore"].get("enabled"):
             steps.append(("explore", lambda: explore(cfg, state, all_rows, rules, now)))
         for name, find in steps:
