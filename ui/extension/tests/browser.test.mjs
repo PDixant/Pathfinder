@@ -63,12 +63,21 @@ async function click(page) { // the toolbar button, on this tab
   await page.bringToFront();
   const find = async (type, test) => (await cdp.send('Target.getTargets', { filter: [{ type }] })).targetInfos.filter(test);
   const popups = () => find('page', (t) => t.url.endsWith('/popup.html'));
-  for (const old of await popups()) await cdp.send('Target.closeTarget', { targetId: old.targetId });
+  // closeTarget can return while the old popup is still visible to getTargets on Windows.
+  // Attaching to it would read the previous heading or lose the session during Save.
+  const prior = new Set((await popups()).map((t) => t.targetId));
+  for (const targetId of prior) await cdp.send('Target.closeTarget', { targetId });
+  if (prior.size) {
+    for (let i = 0; i < 100 && (await popups()).length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await popups()).length, 0, 'the previous popup did not close');
+    await page.bringToFront();
+  }
   const [tab] = await find('tab', (t) => t.url === page.url());
   await cdp.send('Extensions.triggerAction', { id, targetId: tab.targetId });
   for (let i = 0; i < 100; i++) {
     const [target] = await popups();
     if (target) {
+      assert.ok(!prior.has(target.targetId), 'attached to the previous popup');
       const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: false });
       const popup = new Popup(sessionId);
       await popup.until(() => document.readyState === 'complete' && (document.getElementById('status').textContent || !document.getElementById('form').hidden));
