@@ -420,7 +420,8 @@ def test_only_a_refusal_gives_a_paid_request_back(folder, monkeypatch, service, 
 
 @pytest.mark.parametrize("later, charged", [
     (requests.ConnectTimeout("nobody there"), 0.5), (reply(429, b"{}"), 0.5), (reply(401, b"{}"), 0.5),
-    (requests.ReadTimeout("no answer"), 0.5), (reply(200, b'{"data": {"status": "valid"}}'), 0.5)])
+    (requests.ReadTimeout("no answer"), 0.5), (reply(500, b"{}"), 0.5), (reply(503, b"<html>"), 0.5),
+    (reply(200, b"<html>"), 0.5), (reply(200, b'{"data": {"status": "valid"}}'), 0.5)])
 def test_a_refusal_after_hunter_accepted_the_check_gives_nothing_back(folder, monkeypatch, later, charged):
     """It said that the check is running (202). That a later question was refused doesn't make the check free."""
     answers = iter([reply(202, b"{}"), later])
@@ -462,7 +463,18 @@ def test_a_damaged_count_stops_paying_and_nothing_else(folder, monkeypatch, dama
     assert tracked.saved_state()["search"]["queries_by_month"]["2026-12"] == 1
 
 
-@pytest.mark.parametrize("replaced_by", ["a waiting run", "a run", "part of a run", "nobody"])
+def test_a_damaged_state_that_cannot_be_kept_is_not_replaced(folder, monkeypatch):
+    path = folder / "job_watcher_state.json"
+    path.write_text('{"half": ', encoding="utf-8")
+    with monkeypatch.context() as m:
+        m.setattr(tracked.shutil, "copyfile", lambda *args: (_ for _ in ()).throw(OSError(28, "No space left")))
+        run(4)
+    assert path.read_text(encoding="utf-8") == '{"half": ' and len(waiting(folder)) == 1
+    see_jobs()
+    assert read(folder)["explore"] == {"next_board": 4} and waiting(folder) == []
+
+
+@pytest.mark.parametrize("replaced_by", ["a waiting run", "a run", "part of a run", "a company that you add", "nobody"])
 def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replaced_by):
     """Its last bracket was missing. Whoever replaced it began the month at 0, and the limit was free again."""
     path = folder / "job_watcher_state.json"
@@ -477,6 +489,11 @@ def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replac
         run(4)
     elif replaced_by == "part of a run":
         tracked.save_discovery(fields)
+    elif replaced_by == "a company that you add":
+        tracked.keep_for_later("fields", fields=fields, gone=[])
+        monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
+        monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)
+        discovery.add_company({}, "https://jobs.lever.co/acme")
     else:  # an entry with a few fields mustn't replace a file that somebody may still repair
         tracked.keep_for_later("fields", fields=fields, gone=[])
     with tracked.STATE_EDIT_LOCK:
@@ -486,6 +503,9 @@ def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replac
     with discovery.counted_searches(), pytest.raises(discovery.SearchError, match="used up|isn't known"):
         discovery.paid_search("2026-12", 1, "serper")
     assert sent == []
+    # What was damaged isn't thrown away: somebody may still get something out of it.
+    aside = [f.read_text(encoding="utf-8") for f in (folder / ".app_window").glob("*.damaged-*.json")]
+    assert aside == ([] if replaced_by == "nobody" else [damaged])
     if replaced_by == "nobody":
         assert path.read_text(encoding="utf-8") == damaged
     seen = tracked.saved_state()

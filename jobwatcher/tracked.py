@@ -444,6 +444,16 @@ def _forget_done(state):
     return state
 
 
+def replace_state(state):
+    """Save the state, for whoever owns it. One that is damaged goes aside first, so that somebody can still get
+    something out of it. Raises OSError when that fails, and then it is still there."""
+    if _on_disk(STATE_PATH)[1]:
+        aside = BASE / ".app_window" / f"{STATE_PATH.stem}.damaged-{time.time_ns()}.json"
+        shutil.copyfile(STATE_PATH, aside)
+        log.warning("The damaged state is kept in %s.", aside)
+    save_json(STATE_PATH, _forget_done(state))
+
+
 def saved_state(path=None):
     """The state as the next owner will find it: the file, with what waits. Reads only, and needs no lock."""
     path = path or STATE_PATH
@@ -465,7 +475,7 @@ def put_in_what_waits():
     if there != (state.get(COUNTED) or {}):
         state, new = {**state, COUNTED: there}, True
     if new:
-        save_json(STATE_PATH, _forget_done(state))
+        replace_state(state)
         if kept := [w[2]["kind"] for w in waiting if w[2]["kind"] != "count"]:
             log.info("Saved what waited for another Pathfinder: %s.", ", ".join(kept))
     _delete(file for _, file, entry in waiting if entry["kind"] != "count" or entry.get("done") or _left_behind(file))
@@ -544,7 +554,7 @@ def save_state(cfg, state, since):
     mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _forget_done(_put_in_run(saved_state(), mine)))
+            replace_state(_put_in_run(saved_state(), mine))
     except (Busy, OSError) as exc:
         if not isinstance(exc, Busy):
             log.warning("Couldn't save the run state: %s", exc)
@@ -915,7 +925,7 @@ def save_discovery(state, *, or_keep=True):
              "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _put_in_fields(saved_state(), entry))
+            replace_state(_put_in_fields(saved_state(), entry))
         return True
     except (Busy, OSError):
         if or_keep:

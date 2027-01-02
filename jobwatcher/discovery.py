@@ -10,7 +10,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK, CountUnknown, Meter
+from .tracked import STATE_EDIT_LOCK, CountUnknown, Meter, replace_state, saved_state
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -925,7 +925,8 @@ def add_company(cfg, link, name=None):
 def _add_company(cfg, link, name):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone().date().isoformat()
-    state = load_json(STATE_PATH, {"jobs": {}, "resolved": {}, "companies": {}})
+    state = saved_state() or {"jobs": {}}
+    state.setdefault("resolved", {})
     state.setdefault("companies", {})
     rows = load_company_rows(cfg)
     b = board_from_url(link)
@@ -972,7 +973,7 @@ def _add_company(cfg, link, name):
                        "The next run checks whether it uses a job board and reads it.")
     state.get("site_candidates", {}).pop(clean_url(link), None)
     require_company_rows_saved(cfg, rows)
-    save_json(STATE_PATH, state)
+    replace_state(state)
     return message
 
 
@@ -986,11 +987,11 @@ def site_candidates(state):
 
 def dismiss_site_candidate(url):
     with STATE_EDIT_LOCK:
-        state = load_json(STATE_PATH, {})
+        state = saved_state()
         if not (state.get("site_candidates") or {}).get(url):
             return False
         state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
-        save_json(STATE_PATH, state)
+        replace_state(state)
         return True
 
 
