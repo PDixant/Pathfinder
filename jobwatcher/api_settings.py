@@ -105,9 +105,12 @@ def register(app, ctx, *, prune_after_settings):
 
     def _search_cost(cfg):
         s = cfg["search"]
+        retired = files.state().get("search", {}).get("retired")
+        # A run can also try one search again that was taken out, with one web search.
+        again = any(q.get("retired") is not None for q in search_queries(cfg, include_removed=True, retired=retired))
         long = [q["query"] for q in search_queries(cfg) if not query_fits(q["query"], s["provider"])]
         return {"pages_per_query": s["pages_per_query"], "all_results": bool(s.get("all_results")),
-                "queries": most_queries(s, len(search_queries(cfg, retired=files.state().get("search", {}).get("retired")))),
+                "queries": most_queries(s, len(search_queries(cfg, retired=retired))) + again,
                 "too_long": long}
 
     @app.post("/api/settings/preview")

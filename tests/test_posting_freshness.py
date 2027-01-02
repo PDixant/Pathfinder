@@ -235,6 +235,11 @@ def test_detail_fetches_learn_dates_and_refresh_within_the_cap(monkeypatch):
     assert calls == ["new"]
 
     calls.clear()
+    runner.fetch_board(row, {"resolved": {}}, _Rules(), state, NOW, dt.timedelta(days=1), None, set(), 1,
+                       catchup_shown=set())
+    assert calls == ["new"]
+
+    calls.clear()
     limited = jobs()
     limited[0]["load_detail"] = detail("limited")
     monkeypatch.setattr(runner, "load_company", lambda *args: ("greenhouse", {"slug": "acme", "jobs": limited,
@@ -286,10 +291,11 @@ def test_opaque_listings_need_identity_evidence_and_keep_query_ids():
         ("website:acme:a", "https://acme.example/job?id=1"),
         ("website:acme:b", "https://acme.example/job?id=2"),
         ("website:acme:c", "https://acme.example/job?id=1"),
+        ("website:acme:d", "https://acme.example/job?utm_source=mail&id=1&utm_medium=email"),
     )]
     groups = same_job_groups(jobs, {}, {j["key"]: "Identical boilerplate" for j in jobs})
     assert "website:acme:b" not in groups
-    assert groups["website:acme:a"] == groups["website:acme:c"]
+    assert groups["website:acme:a"] == groups["website:acme:c"] == groups["website:acme:d"]
 
 
 def test_dayforce_unverified_or_duplicate_pages_do_not_close_jobs(monkeypatch):

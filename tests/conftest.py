@@ -1,5 +1,6 @@
 """Every test runs against a throwaway Pathfinder folder, never your real one.
 JOBWATCHER_HOME has to be set before jobwatcher is imported, so it happens here."""
+import json
 import os
 import shutil
 import sys
@@ -31,6 +32,20 @@ config = config.replace("[explore]\n", "[explore]\nenabled = false\n", 1)
 (HOME / "my_settings.toml").write_text(config, encoding="utf-8")  # your own settings file
 for name in ("about_me.example.md",):
     shutil.copy(ROOT / name, HOME / name)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_paid_for_yet():
+    """Tests that share this folder would share the month's searches and credits too. Without the copy in the run state,
+    because paid.db missing beside that means that a count was lost."""
+    for file in (HOME / ".app_window").glob("paid.*"):
+        file.unlink()
+    path = HOME / "job_watcher_state.json"
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if state.pop("paid_copied", None):
+        for section, field in (("search", "queries_by_month"), ("hunter", "credits_by_month")):
+            state.get(section, {}).pop(field, None)
+        path.write_text(json.dumps(state), encoding="utf-8")
 
 
 def pytest_collection_finish(session):

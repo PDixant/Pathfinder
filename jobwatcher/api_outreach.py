@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import Body, HTTPException
 
 from .base import RunLock
-from . import outreach_app
+from . import outreach_app, paid
 from . import keys as keystore
 
 
@@ -31,7 +31,7 @@ def register(app, ctx):
     def outreach_overview(include_skipped: bool = False):
         cfg = config_or_fail()
         month = dt.datetime.now().strftime("%Y-%m")
-        used = files.state().get("hunter", {}).get("credits_by_month", {}).get(month, 0)
+        used = paid.used("hunter", month)
         companies, skipped = problem(outreach_app.overview, cfg, include_skipped)
         return {"companies": companies, "skipped": skipped,
                 "hunter": {"used": used, "limit": cfg["outreach"]["monthly_hunter_credit_limit"],
@@ -100,7 +100,7 @@ def register(app, ctx):
         """The Message window: who was found, drafts about this match, and who you've written to."""
         cfg = config_or_fail()
         month = dt.datetime.now().strftime("%Y-%m")
-        used = files.state().get("hunter", {}).get("credits_by_month", {}).get(month, 0)
+        used = paid.used("hunter", month)
         return {**outreach_app.for_job(cfg, tracked_key(cfg, key)),
                 "hunter": {"used": used, "limit": cfg["outreach"]["monthly_hunter_credit_limit"],
                            "key_set": bool(os.environ.get("HUNTER_API_KEY")), "auto": cfg["outreach"]["find_after_runs"]},

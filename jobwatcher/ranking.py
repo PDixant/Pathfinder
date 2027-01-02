@@ -271,7 +271,11 @@ def _norm_url(url):
     try:
         parsed = urlparse(url or "")
         if parsed.scheme in ("https", "http") and parsed.netloc:
-            return parsed.netloc.lower(), parsed.path.rstrip("/") or "/", parsed.params, parsed.query, parsed.fragment
+            # Ignore only campaign attribution. Selectors such as ?id= and fragments identify jobs.
+            query = "&".join(field for field in parsed.query.split("&")
+                             if field.partition("=")[0].casefold() not in
+                             {"utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"})
+            return parsed.netloc.lower(), parsed.path.rstrip("/") or "/", parsed.params, query, parsed.fragment
     except ValueError:
         pass
     return None
@@ -299,12 +303,14 @@ def _hamming(a, b):
     return (a ^ b).bit_count()
 
 
+def _location_keys(places):
+    # A shared work mode alone cannot join listings restricted to different countries.
+    return {p.strip().casefold() for p in places or [] if p and p.strip()} - {"remote"}
+
+
 def _locations_compatible(a, b):
-    left = {x.lower() for x in (a or []) if x}
-    right = {x.lower() for x in (b or []) if x}
-    if not left or not right:
-        return True
-    return bool(left & right) or any("remote" in x for x in left | right)
+    left, right = _location_keys(a), _location_keys(b)
+    return not left or not right or bool(left & right)
 
 
 def _scoped(job):
@@ -353,8 +359,7 @@ def same_job_groups(jobs, ranks, texts=None):
         providers = [identity[0][0] for j in bucket if (identity := _scoped(j))]
         if len(providers) != len(set(providers)):
             continue
-        locations = [{place.casefold() for place in j.get("locations") or [] if place} for j in bucket]
-        known = [places for places in locations if places and not any("remote" in p for p in places)]
+        known = [places for j in bucket if (places := _location_keys(j.get("locations")))]
         if known and not set.intersection(*known):
             continue
         clusters.append(bucket)

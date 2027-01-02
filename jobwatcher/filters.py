@@ -37,7 +37,10 @@ _CANADA = re.compile(
 _US = re.compile(
     r"\b(united states|usa|u\.s\.a?|california|san francisco|los angeles|san jose|"
     r"seattle|new york|washington|texas|bay area)\b", re.I)
-POLICY_VERSION = "review-v3"
+POLICY_VERSION = "review-v4"
+# A posting can be ahead of `now`, which is when the run began: published since then, or a local time without its zone. Those are
+# the newest ones there are. A day ahead or more is a date that says nothing about how fresh it is.
+AHEAD = dt.timedelta(days=1)
 POLICY_SETTINGS = ("titles_include", "titles_exclude", "title_aliases", "stack_keywords", "require_stack_match",
                    "regions", "locations_exclude", "onsite_cities", "remote_regions", "years_experience",
                    "years_over_ok", "too_many_years", "resume", "reject_clearance", "reject_no_sponsorship",
@@ -186,7 +189,8 @@ class Rules:
 
     def region_for(self, locations, facts=None):
         facts = facts or {}
-        if self.office or self.remote or facts.get("remote_regions"):
+        if (self.office or self.remote or facts.get("remote_regions")
+                or any(p.get("source") == "provider" for p in facts.get("locations") or ())):
             return self._alternative_region(locations, facts)
         return self._legacy_region(locations)
 
@@ -197,7 +201,8 @@ class Rules:
         for p in facts.get("locations") or ():
             if p.get("source") == "provider":
                 label = ", ".join(p.get(k) or "" for k in ("city", "subdivision", "country"))
-                alternatives.append((label, p.get("workplace")))
+                if label.strip(", "):
+                    alternatives.append((label, p.get("workplace")))
         if not alternatives:
             alternatives = [(p, None) for p in split_locations(locations)]
         explicit_remote = any(_REMOTE.search(p) for p, _ in alternatives)
@@ -308,7 +313,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     misses, missing = [], []
     title = (r["title"] or "").strip()
     posted = parse_date(r["posted"])
-    appeared = posted or (None if r["baseline"] and not catchup else parse_date(r["first_seen"]))
+    appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
     older = bool(appeared and (now - appeared > max_age or (window_start and appeared < window_start)))
     evidence = {"date_source": "posted" if posted else "first_seen" if appeared else "unknown"}
 
@@ -338,7 +343,10 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
         if appeared is None:
             missing.append("date")
             return result("undated")
-        if older and not catchup:
+        if appeared - now >= AHEAD:
+            return result("future", appeared)
+        # A first read can reach back before the previous scan, never beyond the age limit.
+        if older and (not catchup or now - appeared > max_age):
             return result("old", appeared)
     elif not appeared:
         missing.append("date")
@@ -365,6 +373,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if rules.reject_on_site and mode == "on-site" and not any(_REMOTE.search(p) for p in kept):
         return result("on_site", "The posting is on-site", hard=True)
     if not text and (review or rules.require_stack or rules.min_skills > 0 or
+                     (rules.skip_too_many_years and rules.my_years) or
                      rules.reject_clearance or rules.citizenship_jobs != "show" or rules.reject_no_sponsorship or rules.reject_on_site):
         missing.append("description")
         return result("no_text")
@@ -413,6 +422,8 @@ def why_not(code, detail, rules, max_age):
         return f'Its title has "{skipped}", which you skip' if skipped else "Its title has none of your job titles"
     if code == "undated":
         return "It has no posting date and was already up when Pathfinder first read this company"
+    if code == "future":
+        return "Its publication time has not arrived yet"
     if code == "old":
         when = detail.astimezone()
         return f"Posted {when:%b} {when.day}, past your {max_age.total_seconds() / 3600:g} hour limit"
@@ -536,7 +547,7 @@ def _close_evidence(rules, title, locations, text):
     elif rules.min_skills > 0 and len(skills) < rules.min_skills - 1:
         return None
     years = years_required(text)
-    if rules.too_many_years(years):
+    if rules.skip_too_many_years and rules.too_many_years(years):
         if rules.years_hard(years):
             return None
         misses.append(("years", f"Asks for {years:g}+ years; you set {rules.my_years:g}"))
@@ -563,7 +574,7 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
             continue
         posted = parse_date(r["posted"])
         appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
-        if appeared is None or now - appeared > window:
+        if appeared is None or appeared - now >= AHEAD or now - appeared > window:
             continue
         candidates.append((r, posted, appeared))
     texts = store.texts_of([r["key"] for r, _, _ in candidates if r["has_text"]]) if hasattr(store, "texts_of") else None
@@ -726,19 +737,37 @@ def unacted(job):
     status = job.get("status") or "New"
     if status not in ("New", "Old"):
         return False
-    if job.get("applied") or job.get("application_recorded") or job.get("notes") or job.get("outreach") or job.get("tailored"):
+    # A manual Old and automatic aging share the same timestamp field. Preserve both
+    # when the source of the transition cannot be established.
+    if job.get("status_changed"):
+        return False
+    if any(job.get(field) for field in ("applied", "application_recorded", "notes", "outreach",
+                                        "outreach_sent", "outreach_prepared", "outreach_followup", "fit", "tailored")):
         return False
     if job.get("match_origin") == "close_match" or job.get("nominated"):
         return False
     return True
 
 
+def job_action_keys(db):
+    """Activity stored outside jobs.data. Standalone posting stores may lack tracker tables."""
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    keys = set()
+    if "opens" in tables:
+        keys.update(k for (k,) in db.execute("SELECT DISTINCT key FROM opens"))
+    if "drafts" in tables:
+        for (raw,) in db.execute("SELECT job_keys FROM drafts WHERE job_keys IS NOT NULL"):
+            keys.update(json.loads(raw or "[]"))
+    return keys
+
+
 def prune_unacted(store, jobs, rules, now, max_age):
     """Drop unacted New/Old tracked jobs that now fail the filters. Returns the removed jobs."""
     removed = {}
+    protected = job_action_keys(store.db)
     rows = {r["key"]: r for r in store.open_postings()}
     for key, job in list(jobs.items()):
-        if not unacted(job) or not job.get("open"):
+        if key in protected or not unacted(job) or not job.get("open"):
             continue
         row = rows.get(key)
         if row is None:
@@ -746,6 +775,35 @@ def prune_unacted(store, jobs, rules, now, max_age):
         if check_posting(row, store.text_of, rules, now, max_age, catchup=bool(job.get("catchup")))[0]:
             removed[key] = job
             del jobs[key]
+    return removed
+
+
+def take_off(db, candidates, jobs, started, *, as_read=True, add=False):
+    """Delete the candidates of prune_unacted that nobody touched since `started`, together with the batch that Undo needs.
+    The others go back into jobs, as they are now. Returns what was deleted.
+    as_read: also keep a row that differs in any way from the candidate. add: to the batch that is there, for the refilter
+    that a settings change starts: Undo brings back what both took off."""
+    from .tracked import get_meta, set_meta
+    removed = {}
+    if not candidates:
+        return removed
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        protected = job_action_keys(db)
+        for key, candidate in candidates.items():
+            row = db.execute("SELECT data, edited FROM jobs WHERE key=?", (key,)).fetchone()
+            if row is None:
+                continue
+            current = json.loads(row["data"])
+            if ((row["edited"] or "") >= started or key in protected or not unacted(current)
+                    or (as_read and current != candidate)):
+                jobs[key] = current
+                continue
+            db.execute("DELETE FROM jobs WHERE key=?", (key,))
+            removed[key] = current
+        if removed:
+            before = json.loads(get_meta(db, "refilter_prune", "") or "{}") if add else {}
+            set_meta(db, "refilter_prune", json.dumps({**before, **removed}, default=str))
     return removed
 
 
@@ -785,6 +843,7 @@ def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):
     import time
     started = time.monotonic()
     rows = list(store.open_postings())
+    protected = job_action_keys(store.db)
     leaving, appearing = [], []
     leaving_n = appearing_n = 0
     complete = True
@@ -795,7 +854,7 @@ def preview_counts(store, jobs, rules, now, max_age, budget=2.0, show=5):
         key = r["key"]
         job = jobs.get(key)
         if job is not None:
-            if not unacted(job) or not job.get("open"):
+            if key in protected or not unacted(job) or not job.get("open"):
                 continue
             code, detail, _ = check_posting(r, store.text_of, rules, now, max_age, catchup=bool(job.get("catchup")))
             if code:

@@ -243,6 +243,9 @@ flowchart TB
 
 ## Development
 
+After every change, follow the [knowledge graph maintenance guide](docs/architecture/README.md). Verify freshness with
+`python docs/architecture/graph.py --check` and include any regenerated graph in the same pull request.
+
 Start in the repository root. Use **Python 3.10+** (CI tests 3.10 and 3.12) and **Node.js 22.24.0** for UI work, matching [CI](.github/workflows/tests.yml). The installer creates `.venv`. For a fresh clone, create it first.
 
 **Windows PowerShell**

@@ -8,7 +8,8 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK
+from . import paid
+from .tracked import STATE_EDIT_LOCK, count_paid, latest_state
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -67,13 +68,33 @@ def resolve_google_links(key, links):
     return out
 
 
+SEARCH_ENDPOINTS = {"serper": "https://google.serper.dev/search",
+                    "brave": "https://api.search.brave.com/res/v1/web/search",
+                    "serpapi": "https://serpapi.com/search.json"}
+
+
+def paid_search(limit, provider, *request, save=None):
+    """search_page, counted under the month's limit before it is sent. Taken back only when it certainly cost nothing.
+    save: saves the run state in between, see tracked.count_paid."""
+    LIMITER.wait(urlparse(SEARCH_ENDPOINTS[provider]).hostname)  # before it is counted: another month can begin meanwhile
+    try:
+        mine = count_paid("search", 1, limit, save)
+    except paid.CountUnknown as exc:
+        raise SearchError(f"what was paid for this month isn't known, so nothing more is: {exc}") from exc
+    if mine is None:
+        raise SearchError("this month's search limit is used up")
+    try:
+        return search_page(provider, *request)
+    except (SearchError, Stopped) as exc:
+        if not exc.sent:
+            paid.take_back(mine)
+        raise
+
+
 def search_page(provider, key, query, page, look_back, country=""):
     """One page of results as [(url, title)]."""
     tbs, freshness = LOOK_BACK[look_back]
-    endpoint = {"serper": "https://google.serper.dev/search",
-                "brave": "https://api.search.brave.com/res/v1/web/search",
-                "serpapi": "https://serpapi.com/search.json"}[provider]
-    LIMITER.wait(urlparse(endpoint).hostname)
+    endpoint = SEARCH_ENDPOINTS[provider]
     web = session()
     try:
         if provider == "serper":
@@ -100,17 +121,18 @@ def search_page(provider, key, query, page, look_back, country=""):
                 params["gl"] = country
             r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=45, allow_redirects=False))
     except requests.RequestException as exc:
-        raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})") from None
+        raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})", sent=not never_sent(exc)) from None
+    sent = not refused_for_free(provider, r.status_code)
     if r.status_code in (401, 403):
-        raise SearchError(f"{provider} rejected the API key; check {SEARCH_KEYS[provider]} in .env")
+        raise SearchError(f"{provider} rejected the API key; check {SEARCH_KEYS[provider]} in .env", sent=sent)
     if r.status_code in (402, 429):
-        raise SearchError(f"{provider} says the plan's query limit or rate limit was reached")
+        raise SearchError(f"{provider} says the plan's query limit or rate limit was reached", sent=sent)
     if r.status_code >= 300:
-        raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}")
+        raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}", sent=sent)
     try:
         data = r.json()
     except ValueError:
-        raise SearchError(f"{provider} sent a reply that is not JSON") from None
+        raise SearchError(f"{provider} sent a reply that is not JSON", sent=True) from None
     if provider == "serper":
         items = [(o.get("link"), o.get("title", "")) for o in data.get("organic") or []]
         try:
@@ -154,10 +176,13 @@ def _append_note(old, text):
 
 
 def merge_found_boards(state, rows, found, today, mode="watch", region="Found by search",
-                       how="search"):
+                       how="search", credit=None):
     """Add boards to the company list. found: [(provider, slug, title, link)].
     A board already watched is skipped. A company already listed without a working board
-    is given this one. Anything else becomes a new row. Returns (added, updated) rows."""
+    is given this one. Anything else becomes a new row. Returns (added, updated) rows.
+    credit: a dict that gets {board: company} for every board that is read from now on because of this, including
+    another board of a company that has one already (the row names only its first board)."""
+    credit = {} if credit is None else credit
     by_board, by_name = {}, {}
     for r in rows:
         b = (r.get("board") or "").lower()
@@ -193,11 +218,13 @@ def merge_found_boards(state, rows, found, today, mode="watch", region="Found by
             if has_board or (b == "website" and r.get("careers_url") and r.get("status") == "ok"):
                 if register_source(state, r, provider, slug, active=mode == "watch", origin=how):
                     updated.append(r)
+                    credit[k] = r["company"]
                 continue
             r.update(board=provider, slug=slug, status="", verified="")
             r["notes"] = _append_note(r.get("notes"), f"{provider.title()} board found by {how} {today}")
             state.get("companies", {}).pop(r["company"], None)  # forget an old NOT FOUND
             updated.append(r)
+            credit[k] = r["company"]
             emit("company_added", company=r["company"], board=provider, how=how, new=False)
             continue
         if norm_name(name) in names_taken:
@@ -208,6 +235,7 @@ def merge_found_boards(state, rows, found, today, mode="watch", region="Found by
         row["notes"] = row["notes"][:200]
         rows.append(row)
         added.append(row)
+        credit[k] = name
         emit("company_added", company=name, board=provider, how=how, new=True)
         by_board[k] = row
         if provider == "workday":
@@ -227,12 +255,8 @@ def _search_key(cfg):
     return provider, key
 
 
-def _queries_left(cfg, state, now):
-    month = now.astimezone().strftime("%Y-%m")
-    used = state.setdefault("search", {}).setdefault("queries_by_month", {})
-    for old in sorted(m for m in used if m < month)[:-2]:
-        used.pop(old, None)  # keep a few months of history
-    return int(cfg["search"]["monthly_query_limit"]) - used.get(month, 0), month, used
+def _queries_left(cfg):
+    return int(cfg["search"]["monthly_query_limit"]) - paid.used("search")
 
 
 def search_due(cfg, state, now):
@@ -257,35 +281,69 @@ def _skipped(state, now, reason):
 STOPPED_SEARCH = "you stopped the run"
 
 
-def run_search(cfg, state, rows, now, look_back=None):
+def add_found_earlier(cfg, state, rows, now):
+    """Add what a run had found when it was killed between two searches. They were paid for, so nothing is asked again.
+    Returns True if the company list changed."""
+    found = (state.get("search") or {}).get("found")
+    if not isinstance(found, list) or not found:
+        return False
+    boards = [b for b in found if isinstance(b, (list, tuple)) and len(b) == 4 and all(isinstance(part, str) for part in b)
+              and b[0] in FETCHERS and b[1]]
+    added, updated = merge_found_boards(state, rows, boards, now.astimezone().date().isoformat(),
+                                        mode=cfg["search"]["new_companies"])
+    state["search"].pop("found")
+    log.info("The last run ended during its web search. %d of the %d job boards it had found are new.",
+             len(added) + len(updated), len(boards))
+    return bool(added or updated)
+
+
+def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
     """Search for fresh postings and add their companies. Returns True if companies.csv changed.
     Each run is remembered (search.history): what every search found, so dead searches can be
-    removed with evidence and a drop in new companies shows at once."""
+    removed with evidence and a drop in new companies shows at once.
+    charged: called when a search was counted, before it is sent: saves that, and what the ones before it found."""
     s = cfg["search"]
     provider, key = _search_key(cfg)
     if not key:
         _skipped(state, now, "no_key")
         return False
-    left, month, used = _queries_left(cfg, state, now)
+    left = _queries_left(cfg)
     if left <= 0:
         log.info("Web search skipped: this month's limit of %s queries is used up "
                  "(Monthly search limit in Settings).", s["monthly_query_limit"])
         _skipped(state, now, "limit")
         return False
     look_back = look_back or s["look_back"]
-    found, queries, failed, started = {}, 0, None, time.monotonic()
+    queries, failed, started = 0, None, time.monotonic()
     _resolving["spent"] = 0.0
     retired = state.setdefault("search", {}).get("retired") or {}
     searches = search_queries(cfg, retired=retired)
-    if not searches:
-        log.info("Web search skipped: no searches to run (pick a job site under [search], or add my_queries).")
-        _skipped(state, now, "no_searches")
+    pages = int(s["pages_per_query"])
+    # One that was taken out gets another chance now and then, only with searches that the others leave over.
+    again = search_to_try_again(cfg, retired, now) if left > most_queries(s, len(searches)) else None
+    if not searches and not again:
+        if any(q.get("retired") is not None for q in search_queries(cfg, include_removed=True, retired=retired)):
+            log.info("Web search skipped: every search was taken out for not paying off. The next one is tried again "
+                     "by itself, and you can bring one back in Settings, Finding companies.")
+            _skipped(state, now, "all_retired")
+        else:
+            log.info("Web search skipped: no searches to run (pick a job site under [search], or add my_queries).")
+            _skipped(state, now, "no_searches")
         return False
+    # Longest ago first. In your order, a limit or a refusal would cut off the same last searches every time.
+    asked = state["search"].setdefault("asked", {})
+    wanted = [q["query"] for q in searches]
+    for gone in set(asked) - set(wanted):
+        del asked[gone]
+    searches = sorted(searches, key=lambda q: asked.get(q["query"], 0))
+    turn = max(asked.values(), default=0)
+    if again:
+        log.info("Trying a search again that was taken out: %s", again)
+        searches.append({"query": again, "mine": False, "again": True})
     for search in searches:
         if not query_fits(search["query"], provider):
             log.warning("This search is longer than %s reads, so the end of it is ignored. Shorten it in Settings, "
                         "Finding companies: %s", "Brave" if provider == "brave" else "Google", search["query"][:160])
-    pages = int(s["pages_per_query"])
     known = {board_key(r["board"], r["slug"]) for r in rows if r.get("board") and r.get("slug")}
 
     def read_on(page, results, fresh, waiting):
@@ -299,19 +357,26 @@ def run_search(cfg, state, rows, now, look_back=None):
         # never at the cost of the searches still waiting.
         return bool(s.get("all_results") and fresh and page < ALL_RESULTS_PAGES
                     and queries + waiting * pages < ALL_RESULTS_PER_RUN)
+    found, kept = {}, []
+    state["search"]["found"] = kept  # until it is in the company list (add_found_earlier)
     per_search = []  # what each search turned up: its queries, and the boards it saw first
     for nth, search in enumerate(searches, start=1):
         query = search["query"]
         mine = {"query": query, "mine": bool(search.get("mine")), "queries": 0, "boards": 0, "first": [],
                 "results": []}
         per_search.append(mine)
-        for page in range(1, max(pages, ALL_RESULTS_PAGES) + 1):
+        for page in range(1, 2 if search.get("again") else max(pages, ALL_RESULTS_PAGES) + 1):
             if queries >= left or failed:
                 break
+            if page == 1 and not search.get("again"):
+                turn += 1
+                asked[query] = turn  # also when it is refused, so that it can't hold up the others
             try:
-                results = search_page(provider, key, query, page, look_back, s.get("country", ""))
+                results = paid_search(s["monthly_query_limit"], provider, key, query, page, look_back,
+                                      s.get("country", ""), save=charged)
             except SearchError as exc:
                 failed = str(exc)
+                queries += exc.sent  # it may have been charged
                 break
             except Stopped as exc:
                 failed = STOPPED_SEARCH
@@ -326,7 +391,8 @@ def run_search(cfg, state, rows, now, look_back=None):
                 if b:
                     mine["boards"] += 1
                     if board_key(*b) not in found:
-                        found[board_key(*b)] = (b[0], b[1], title, link)
+                        found[board_key(*b)] = (b[0], b[1], title or "", link)
+                        kept.append(found[board_key(*b)])
                         mine["first"].append(board_key(*b))
                         fresh = fresh or board_key(*b) not in known
                     else:
@@ -347,7 +413,6 @@ def run_search(cfg, state, rows, now, look_back=None):
                     mine["results"].append(hit)
             if not read_on(page, results, fresh, len(searches) - nth):
                 break
-    used[month] = used.get(month, 0) + queries
     if failed:
         log.warning("Web search stopped: %s.", failed)
     if queries and failed != STOPPED_SEARCH:  # stopped part way: still due next run
@@ -355,11 +420,14 @@ def run_search(cfg, state, rows, now, look_back=None):
     log.info("Web search took %.0f s, %.0f s of it turning Google's hidden links back.",
              time.monotonic() - started, _resolving["spent"])
     today = now.astimezone().date().isoformat()
+    new_names = {}
     added, updated = merge_found_boards(state, rows, list(found.values()), today,
-                                        mode=s["new_companies"])
-    log.info("Web search (%s, past %s): %d queries, %d used in %s of %s allowed. %d job boards in "
+                                        mode=s["new_companies"], credit=new_names)
+    per_search.sort(key=lambda p: wanted.index(p["query"]) if p["query"] in wanted else len(wanted))  # your order again
+    state["search"].pop("found")
+    log.info("Web search (%s, past %s): %d queries, %d used this month of %s allowed. %d job boards in "
              "the results, %d new compan%s added, %d listed compan%s given a board.",
-             provider, look_back, queries, used[month], month, s["monthly_query_limit"], len(found),
+             provider, look_back, queries, paid.used("search"), s["monthly_query_limit"], len(found),
              len(added), "y" if len(added) == 1 else "ies", len(updated), "y" if len(updated) == 1 else "ies")
     for r in added:
         log.info("  ADDED  %s (%s: %s)%s", r["company"], r["board"], r["slug"],
@@ -367,7 +435,6 @@ def run_search(cfg, state, rows, now, look_back=None):
     for r in updated:
         log.info("  BOARD  %s now uses %s: %s", r["company"], r["board"], r["slug"])
     if queries or failed:
-        new_names = {board_key(r["board"], r["slug"]): r["company"] for r in added + updated}
         for p in per_search:
             for hit in p["results"]:
                 if "outcome" not in hit:
@@ -387,7 +454,8 @@ def run_search(cfg, state, rows, now, look_back=None):
             for p in old.get("searches", []):
                 p.pop("results", None)
         if not failed:  # a search cut short by an error isn't judged on that run
-            score_searches(state, per_search, new_names, now)
+            judge_second_chance(state, [p for p in per_search if p["query"] == again], new_names, now)
+            score_searches(state, [p for p in per_search if p["query"] not in retired], new_names, now)
             retire_weak_searches(cfg, state, now)
         state["search"].pop("last_skip", None)
     return bool(added or updated)
@@ -403,7 +471,7 @@ def score_searches(state, per_search, new_names, now):
         s = scores.setdefault(p["query"], {"runs": 0, "results": 0, "boards": 0, "new": 0, "overlap": 0,
                                            "recent": [], "companies": [], "first_run": now.isoformat()})
         outcomes = Counter(h["outcome"] for h in p["results"])
-        new = [h["company"] for h in p["results"] if h["outcome"] == "added" and h.get("company")]
+        new = [new_names[k] for k in p["first"] if k in new_names]  # also past the results that are kept to show
         s["runs"] += 1
         s["queries"] = s.get("queries", 0) + p["queries"]  # web searches it used, for what it cost
         s["results"] += len(p["results"])
@@ -478,6 +546,41 @@ def retire_weak_searches(cfg, state, now):
             gone.append(query)
             log.info("  REMOVED SEARCH  %s (%s)", query, reason)
     return gone
+
+
+TRY_AGAIN_AFTER = dt.timedelta(days=14)  # then 28, 56 and at most 112 days, while it keeps finding nothing
+
+
+def try_again_at(entry):
+    """When a search that was taken out gets its next chance, or None when that isn't known."""
+    last = parse_date(entry.get("tried") or entry.get("at"))
+    return last + TRY_AGAIN_AFTER * 2 ** min(3, int(entry.get("misses") or 0)) if last else None
+
+
+def search_to_try_again(cfg, retired, now):
+    """The search that was taken out and has waited longest past its time, or None. At most one each run, with one web
+    search. A search stops finding new companies once you watch all that it shows. New ones start hiring later, and
+    without this nothing looked for them: in the end every search was out, and no run searched again.
+    Searches that you took out yourself, or that your settings don't make any more, never come back this way."""
+    due = []
+    for q in search_queries(cfg, include_removed=True, retired=retired):
+        when = try_again_at(retired[q["query"]]) if q.get("retired") is not None else None
+        if when and when <= now:
+            due.append((when, q["query"]))
+    return min(due)[1] if due else None
+
+
+def judge_second_chance(state, tried, new_names, now):
+    """A search that found a new company runs again from now on. One that didn't waits twice as long."""
+    for p in tried:
+        if not p["queries"]:
+            continue
+        if any(k in new_names for k in p["first"]):
+            log.info("  SEARCH BACK  %s: it found a new company.", p["query"])
+            bring_back_search(state, p["query"])
+        else:
+            entry = state["search"]["retired"][p["query"]]
+            entry.update(tried=now.isoformat(), misses=int(entry.get("misses") or 0) + 1)
 
 
 def bring_back_search(state, query):
@@ -725,7 +828,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
     if not key:
         return changed
     limit = int(cfg["search"]["career_page_lookups_per_run"])
-    left, month, used = _queries_left(cfg, state, now)
+    left = _queries_left(cfg)
     waiting.sort(key=lambda r: tried.get(r["company"], ""))
     todo = [r for r in waiting
             if all_now or not ((last := parse_date(tried.get(r["company"]))) and now - last < dt.timedelta(days=7))]
@@ -745,10 +848,11 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         board_only = bool(r.get("careers_url"))  # it has a careers page; look for its job board
         query = f'"{r["company"]}" ({board_sites})' if board_only else f'"{r["company"]}" careers jobs'
         try:
-            results = search_page(provider, key, query, 1, "any", cfg["search"].get("country", ""))
+            results = paid_search(cfg["search"]["monthly_query_limit"], provider, key, query, 1, "any",
+                                  cfg["search"].get("country", ""))
         except SearchError as exc:
             stop.set()
-            return r, None, None, str(exc)
+            return r, "stopped", exc.sent, str(exc)
         except Stopped as exc:
             return r, "stopped", exc.sent, None
         except Exception as exc:
@@ -772,7 +876,6 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
                 pass
         return r, ("hit", hit, system), True, None
 
-    queries = 0
     with ThreadPoolExecutor(max_workers=4, initializer=part_of_run, initargs=(True, run_event_id())) as pool:
         for done, (r, outcome, searched, failed) in enumerate(pool.map(look_up, todo), 1):
             emit("step_progress", name="career_pages", done=done, total=len(todo))
@@ -780,7 +883,6 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
                 log.warning("Board lookup stopped: %s.", failed)
             if not searched:
                 continue
-            queries += 1
             if outcome == "stopped":
                 continue  # used a search, but its answer never came: looked up again next run
             tried[r["company"]] = today
@@ -805,7 +907,6 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
             state["companies"].pop(r["company"], None)
             missing.pop(r["company"], None)
             changed = True
-    used[month] = used.get(month, 0) + queries
     return changed
 
 
@@ -819,7 +920,8 @@ def add_company(cfg, link, name=None):
 def _add_company(cfg, link, name):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone().date().isoformat()
-    state = load_json(STATE_PATH, {"jobs": {}, "resolved": {}, "companies": {}})
+    state = latest_state(STATE_PATH) or {"jobs": {}}
+    state.setdefault("resolved", {})
     state.setdefault("companies", {})
     rows = load_company_rows(cfg)
     b = board_from_url(link)
@@ -866,7 +968,7 @@ def _add_company(cfg, link, name):
                        "The next run checks whether it uses a job board and reads it.")
     state.get("site_candidates", {}).pop(clean_url(link), None)
     require_company_rows_saved(cfg, rows)
-    save_json(STATE_PATH, state)
+    save_json(STATE_PATH, paid.copy_into(state))
     return message
 
 
@@ -880,11 +982,11 @@ def site_candidates(state):
 
 def dismiss_site_candidate(url):
     with STATE_EDIT_LOCK:
-        state = load_json(STATE_PATH, {})
+        state = latest_state(STATE_PATH)
         if not (state.get("site_candidates") or {}).get(url):
             return False
         state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
-        save_json(STATE_PATH, state)
+        save_json(STATE_PATH, paid.copy_into(state))
         return True
 
 

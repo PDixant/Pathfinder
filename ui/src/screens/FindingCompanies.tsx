@@ -20,7 +20,7 @@ type Day = { day: string; added: number; boards: number; queries: number; runs: 
 type Search = { query: string; mine: boolean; queries: number; boards: number; added: number };
 type Hit = { url: string; title: string; board: string; outcome: "added" | "watched" | "repeat" | "not_board" | "hidden"; company?: string };
 type Scored = {
-  query: string; retired: string | null; retired_at: string | null; runs: number; results: number; boards: number;
+  query: string; retired: string | null; retired_at: string | null; again_at?: string | null; runs: number; results: number; boards: number;
   new: number; overlap: number; matches: number; companies: string[]; last: { at: string; results: Hit[] } | null;
   queries: number; readable: number; open_matches: number; good: number; opened: number; applied: number;
   last_match: string | null; first_run: string | null;
@@ -30,10 +30,10 @@ type Missing = { company: string; region: string; reason: "no_page" | "no_jobs";
 type Discovery = {
   days: Day[];
   last: { at: string; provider: string; queries: number; boards: number; added: number; failed: string; searches: Search[] } | null;
-  last_skip: { at: string; reason: "no_key" | "limit" | "no_searches" } | null;
+  last_skip: { at: string; reason: "no_key" | "limit" | "no_searches" | "all_retired" } | null;
   enabled: boolean; used: number; limit: number;
   explore?: { enabled: boolean; per_run: number; checked: number; total: number; kept: number; last_run: string | null };
-  searches?: Scored[]; judge_after?: number; remove_weak?: boolean;
+  searches?: Scored[]; judge_after?: number; remove_weak?: boolean; unsaved?: string[];
 };
 
 const OUTCOME: Record<Hit["outcome"], string> = {
@@ -44,6 +44,7 @@ const SKIP: Record<string, string> = {
   no_key: "The last search didn't run: there's no search key. Add one in Settings, Connections.",
   limit: "The last search didn't run: this month's search limit is used up. Raise it in Settings, Finding companies.",
   no_searches: "The last search didn't run: there are no searches to send. Pick job sites in Settings, Finding companies.",
+  all_retired: "The last search didn't run: every search was taken out for not paying off. Each gets another chance by itself, or bring one back below.",
 };
 
 const plural = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
@@ -97,7 +98,17 @@ function PossibleSites() {
 }
 
 export function FindingCompanies() {
-  return <><FindingSummary /><PossibleSites /></>;
+  return <><UnsavedCompanies /><FindingSummary /><PossibleSites /></>;
+}
+
+/** Companies that a run found or changed while the list couldn't be saved. They're read already, and go in by themselves. */
+function UnsavedCompanies() {
+  const d = useQuery({ queryKey: ["discovery"], queryFn: () => api<Discovery>("discovery"), staleTime: 60_000 });
+  const waiting = d.data?.unsaved ?? [];
+  if (!waiting.length) return null;
+  const shown = waiting.slice(0, 5).join(", ");
+  return <p className="notice info finding-skip">{plural(waiting.length, "company isn't", "companies aren't")} saved in your company list yet: {shown}{waiting.length > 5 ? ` and ${n(waiting.length - 5)} more` : ""}.
+    {" "}The list couldn't be saved, often because it's open in another program. Close it there, and the next run tries again. Nothing is lost.</p>;
 }
 
 function FindingSummary() {
@@ -169,9 +180,9 @@ function FindingSummary() {
       </div>
       {skipNewer && <p className="notice info finding-skip">{SKIP[last_skip.reason]}</p>}
       <TimeSeriesChart label="New companies a day" unit="companies" first={days.length ? day(days[0].day) : undefined} last="Today"
-        note="A solid baseline mark means a search ran and added no companies. A dotted mark means no search was recorded."
+        note="A solid baseline mark means a search ran and added no companies. A cross means no search was recorded."
         items={days.map(x => ({ key: x.day, value: x.runs || x.added ? x.added : null, zeroMarker: x.runs > 0 && x.added === 0,
-          tip: x.runs ? <><strong>{plural(x.added, "new company", "new companies")}</strong>{plural(x.boards, "job board")} in the results · {plural(x.queries, "search", "searches")}</> : <>No search recorded</>,
+          tip: x.runs || x.added ? <><strong>{plural(x.added, "new company", "new companies")}</strong> · {plural(x.boards, "job board")} in the results · {plural(x.queries, "search", "searches")}</> : <>No search recorded</>,
         }))} />
       {last?.failed && <p className="hint">The last search stopped early: {last.failed}</p>}
       <SearchScores data={d.data} />
@@ -215,7 +226,7 @@ function SearchScores({ data }: { data: Discovery }) {
         can read jobs from. <strong>Good</strong>: matches scored Good or Strong. <strong>Opened</strong> and <strong>Applied</strong>:
         matches you opened from Pathfinder, and ones you marked Applied or later, so marking them keeps this honest.{" "}
         {data.remove_weak
-          ? `A search with no new companies in ${judge} runs, or whose companies haven't had a job for you in ${judge * 2}, is taken out. You can bring it back below.`
+          ? `A search with no new companies in ${judge} runs, or whose companies haven't had a job for you in ${judge * 2}, is taken out. Two weeks later it gets another chance with one web search, and comes back if that finds a new company. You can also bring it back below.`
           : "Searches aren't taken out automatically (Settings, Finding companies)."}
       </p>
       <div className="table-wrap">
@@ -249,7 +260,7 @@ function SearchScores({ data }: { data: Discovery }) {
             {retired.map((s) => (
               <li key={s.query}>
                 <code>{s.query}</code>
-                <span className="hint">{s.retired}{s.retired_at ? ` (${when(s.retired_at)})` : ""}.</span>
+                <span className="hint">{s.retired}{s.retired_at ? ` (${when(s.retired_at)})` : ""}.{s.again_at ? ` Another chance from ${new Date(s.again_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.` : ""}</span>
                 <button type="button" className="text-button" disabled={busy === s.query} onClick={() => bringBack(s.query)}>Bring back</button>
               </li>
             ))}

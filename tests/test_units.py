@@ -1593,7 +1593,8 @@ def test_each_search_is_measured_from_companies_added_to_jobs_applied_for():
     state = {"search": {}}
     hits = [{"outcome": "added", "company": "Nimbus"}, {"outcome": "added", "company": "Gone Co"},
             {"outcome": "added", "company": "Unread Co"}, {"outcome": "watched"}]
-    score_searches(state, [{"query": "q", "queries": 3, "results": hits, "boards": 3}], [], now)
+    score_searches(state, [{"query": "q", "queries": 3, "results": hits, "boards": 3, "first": ["n", "g", "u", "w"]}],
+                   {"n": "Nimbus", "g": "Gone Co", "u": "Unread Co"}, now)
     score = state["search"]["scores"]["q"]
     assert score["queries"] == 3 and score["new"] == 3
     rows = [{"company": "Nimbus", "enabled": "yes"}, {"company": "Unread Co", "enabled": "yes"},
@@ -1989,7 +1990,7 @@ def test_stop_ends_a_web_search_that_is_waiting(monkeypatch):
         discovery.run_search(cfg, state, [], now)
     never.set()
     assert stop.took < 3 and len(sent) == 1  # the searches after it are never sent, or paid for
-    assert discovery._queries_left(cfg, state, now)[2] and sum(discovery._queries_left(cfg, state, now)[2].values()) == 1
+    assert jw.paid.used("search") == 1
     assert "last_run" not in state["search"] and not state["search"].get("scores")  # still due, and nothing judged on it
 
 
@@ -2171,14 +2172,16 @@ def test_a_slow_site_doesnt_hold_up_the_others(tmp_path, monkeypatch):
     cfg, others, saved = jw.load_config(), threading.Event(), []
     monkeypatch.setattr(runner, "SAVE_EVERY", 0)
     quick = Counter()
+    count_lock = threading.Lock()
 
     def fake_board(row, *args):
         if row["board"] == "workday":
             assert others.wait(10), "the other sites waited for Workday"
         else:
-            quick[row["board"]] += 1
-            if quick["lever"] == 20:
-                others.set()
+            with count_lock:
+                quick[row["board"]] += 1
+                if quick["lever"] == 20:
+                    others.set()
         return {"row": row, "provider": row["board"], "res": {"slug": row["slug"]}, "details": 0, "postings": [
             {"key": f"{row['board']}:{row['slug']}:1", "title": "Dev", "url": "u", "locations": ["Toronto"]}]}
     monkeypatch.setattr(runner, "fetch_board", fake_board)
@@ -2248,6 +2251,7 @@ def _paged(monkeypatch, pages, **search):
         got = pages(query, page)
         return [(f"https://jobs.lever.co/{slug}/1", "Dev") for slug in got]
     monkeypatch.setattr(discovery, "search_page", search_page)
+    monkeypatch.setattr(discovery.LIMITER, "wait", lambda *args: None)
     monkeypatch.setenv("SERPER_API_KEY", "k")
     cfg = jw.load_config()
     cfg["search"] = {**cfg["search"], "provider": "serper", "built_queries": False, "pages_per_query": 3, "my_queries": ["site:jobs.lever.co a"], **search}
@@ -2265,7 +2269,7 @@ def test_result_pages_are_read_until_they_run_out(monkeypatch):
     assert len(_paged(monkeypatch, lambda q, p: ["a", "b", "c"], all_results=True)) == 1
     many = _paged(monkeypatch, new(50), all_results=True, my_queries=[f"site:jobs.lever.co {c}" for c in "abcdefgh"])
     assert len(many) <= 40 and {q[-1] for q, p in many if p == 3} == set("abcdefgh")  # every search still gets its own pages
-    assert len(_paged(monkeypatch, new(50), all_results=True, monthly_query_limit=4)) == 4
+    assert len(_paged(monkeypatch, new(50), all_results=True, monthly_query_limit=jw.paid.used("search") + 4)) == 4
 
 
 def test_a_search_too_long_to_be_read_says_so(monkeypatch, caplog):

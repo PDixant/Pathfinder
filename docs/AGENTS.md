@@ -1,5 +1,8 @@
 # For coding agents
 
+After every change, follow the [knowledge graph maintenance guide](architecture/README.md). Verify freshness with
+`python docs/architecture/graph.py --check` and include any regenerated graph in the same pull request.
+
 Read this before you change, push or merge anything here. It applies to every agent and every session, whatever tool it runs in.
 [CONTRIBUTING.md](../CONTRIBUTING.md) has the setup, the tests and the style. [Branches and releases](BRANCHING_AND_RELEASE_STRATEGY.md)
 explains `main` and `prod-beta`.

@@ -146,11 +146,14 @@ def test_ranking_prefers_skills_over_favourite_region_title():
     assert skip["score"] < b["score"]
 
 
-def test_first_read_of_a_new_company_shows_older_matches(tmp_path):
+def test_first_read_can_bridge_the_last_check_but_not_the_age_limit(tmp_path):
     store = PostingStore(tmp_path / "p.db")
     rules = Rules(_cfg(stack_keywords=["React"], require_stack_match=True, max_posted_age_hours=24))
     old = NOW - dt.timedelta(days=5)
     store.save_board("greenhouse:newco", "Newco", "greenhouse", [{
+        "key": "recent", "title": "Frontend Developer", "url": "https://x/recent",
+        "locations": ["Toronto"], "posted": NOW - rules.max_age, "text": "React",
+    }, {
         "key": "old-fit", "title": "Frontend Developer", "url": "https://x/old",
         "locations": ["Toronto"], "posted": old, "text": "Requirements:\nReact and TypeScript.\n",
     }, {
@@ -165,16 +168,19 @@ def test_first_read_of_a_new_company_shows_older_matches(tmp_path):
     jw.filters.prepare_catchup(state, store, NOW)
     assert "greenhouse:known" in state["catchup_shown"]
     assert "greenhouse:newco" not in state["catchup_shown"]
-    found = {m["key"]: m for m in jw.find_new_matches(store, state, rules, NOW, rules.max_age, None)}
-    assert "old-fit" in found and found["old-fit"].get("catchup")
+    since = NOW - dt.timedelta(hours=1)
+    found = {m["key"]: m for m in jw.find_new_matches(store, state, rules, NOW, rules.max_age, since)}
+    assert "old-fit" not in found
+    assert found["recent"]["catchup"]
+    assert "old-fit" in {row["key"] for row in store.open_postings()}
     assert "old-miss" not in found and "known-old" not in found
     jw.filters.mark_catchup_shown(state, ["greenhouse:newco"])
-    later = {m["key"] for m in jw.find_new_matches(store, {**state, "jobs": {}}, rules, NOW, rules.max_age, None)}
-    assert "old-fit" not in later
+    later = {m["key"] for m in jw.find_new_matches(store, {**state, "jobs": {}}, rules, NOW, rules.max_age, since)}
+    assert not later
     jobs = {"old-fit": {"key": "old-fit", "status": "New", "open": True, "notes": "", "catchup": True,
                         "title": "Frontend Developer"}}
-    assert prune_unacted(store, jobs, rules, NOW, rules.max_age) == {}
-    assert "old-fit" in jobs
+    assert set(prune_unacted(store, jobs, rules, NOW, rules.max_age)) == {"old-fit"}
+    assert not jobs
     store.close()
 
 
@@ -359,3 +365,52 @@ def test_turned_off_companies_do_not_use_up_the_close_matches_limit(tmp_path):
         assert [j["company"] for j in found] == ["On"]
     finally:
         store.close()
+
+
+def test_new_board_cannot_turn_a_baseline_or_future_date_into_a_fresh_match():
+    rules = Rules(_cfg(require_stack_match=False, resume={}, titles_include=["Developer"]))
+    for posted, reason in [(None, "undated"), ((NOW + dt.timedelta(days=1)).isoformat(), "future")]:
+        row = _row(posted=posted, baseline=1)
+        assert check_posting(row, lambda _: "React", rules, NOW, rules.max_age, catchup=True)[0] == reason
+
+
+def test_what_is_published_while_a_run_goes_on_is_as_fresh_as_it_gets():
+    """`now` is when the run began. And some boards give a local time without its zone, which is read as UTC."""
+    rules = Rules(_cfg(require_stack_match=False, resume={}, titles_include=["Developer"]))
+    for ahead in (dt.timedelta(minutes=3), dt.timedelta(hours=5)):
+        row = _row(posted=(NOW + ahead).isoformat(), baseline=0)
+        for catchup in (False, True):
+            assert check_posting(row, lambda _: "React", rules, NOW, rules.max_age, catchup=catchup)[0] is None
+
+
+def test_experience_cutoff_handles_long_requirements_and_a_preference_in_the_same_line():
+    rules = Rules(_cfg(require_stack_match=False, resume={}, titles_include=["Developer"],
+                       years_experience=4, years_over_ok=1, too_many_years="skip"))
+    for text in ("20+ years of experience required", "6 years of experience required, 8 preferred"):
+        assert check_posting(_row(), lambda _: text, rules, NOW, rules.max_age)[0] == "years"
+    assert check_posting(_row(), lambda _: "5 years of experience required, 8 preferred",
+                         rules, NOW, rules.max_age)[2]
+    assert check_posting(_row(has_text=0), lambda _: None, rules, NOW, rules.max_age)[0] == "no_text"
+    assert jw.signals.years_required("5 years of experience required, 8 preferred") == 5
+    assert jw.signals.years_required("6 years of experience not required, 8 preferred") is None
+    for years, mode in ((0, "skip"), (4, "flag")):
+        softer = Rules(_cfg(require_stack_match=False, resume={}, titles_include=["Developer"],
+                            years_experience=years, years_over_ok=1, too_many_years=mode))
+        assert check_posting(_row(), lambda _: "20+ years of experience required", softer, NOW, softer.max_age)[2]
+
+
+def test_structured_location_overrides_a_conflicting_display_label():
+    rules = Rules(_cfg(regions=[{"name": "Toronto", "match": ["Toronto"]}]))
+    facts = {"locations": [{"source": "provider", "city": "Berlin", "country": "Germany"}]}
+    assert rules.region_for(["Toronto"], facts) is None
+    assert rules.region_for(["Toronto"]) == "Toronto"
+
+
+def test_same_link_does_not_merge_distinct_remote_jurisdictions():
+    jobs = [dict(key=k, company="Acme", title="Developer", url="https://example.test/job/1",
+                 open=True, locations=[place]) for k, place in (("a", "Remote Canada"), ("b", "Remote US"))]
+    assert not same_job_groups(jobs, {})
+    jobs[0]["locations"], jobs[1]["locations"] = ["Remote", "Canada"], ["Remote", "US"]
+    assert not same_job_groups(jobs, {})
+    jobs[0]["locations"] = jobs[1]["locations"] = ["Remote Canada"]
+    assert set(same_job_groups(jobs, {})) == {"a", "b"}
