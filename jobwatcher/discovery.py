@@ -263,6 +263,22 @@ def _skipped(state, now, reason):
 STOPPED_SEARCH = "you stopped the run"
 
 
+def add_found_earlier(cfg, state, rows, now):
+    """Add what a run had found when it was killed between two searches. They were paid for, so nothing is asked again.
+    Returns True if the company list changed."""
+    found = (state.get("search") or {}).get("found")
+    if not isinstance(found, list) or not found:
+        return False
+    boards = [b for b in found if isinstance(b, (list, tuple)) and len(b) == 4 and all(isinstance(part, str) for part in b)
+              and b[0] in FETCHERS and b[1]]
+    added, updated = merge_found_boards(state, rows, boards, now.astimezone().date().isoformat(),
+                                        mode=cfg["search"]["new_companies"])
+    state["search"].pop("found")
+    log.info("The last run ended during its web search. %d of the %d job boards it had found are new.",
+             len(added) + len(updated), len(boards))
+    return bool(added or updated)
+
+
 def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
     """Search for fresh postings and add their companies. Returns True if companies.csv changed.
     Each run is remembered (search.history): what every search found, so dead searches can be
@@ -280,7 +296,7 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
         _skipped(state, now, "limit")
         return False
     look_back = look_back or s["look_back"]
-    found, queries, failed, started = {}, 0, None, time.monotonic()
+    queries, failed, started = 0, None, time.monotonic()
     used.setdefault(month, 0)
     _resolving["spent"] = 0.0
     retired = state.setdefault("search", {}).get("retired") or {}
@@ -324,6 +340,8 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
         # never at the cost of the searches still waiting.
         return bool(s.get("all_results") and fresh and page < ALL_RESULTS_PAGES
                     and queries + waiting * pages < ALL_RESULTS_PER_RUN)
+    found, kept = {}, []
+    state["search"]["found"] = kept  # until it is in the company list (add_found_earlier)
     per_search = []  # what each search turned up: its queries, and the boards it saw first
     for nth, search in enumerate(searches, start=1):
         query = search["query"]
@@ -358,7 +376,8 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
                 if b:
                     mine["boards"] += 1
                     if board_key(*b) not in found:
-                        found[board_key(*b)] = (b[0], b[1], title, link)
+                        found[board_key(*b)] = (b[0], b[1], title or "", link)
+                        kept.append(found[board_key(*b)])
                         mine["first"].append(board_key(*b))
                         fresh = fresh or board_key(*b) not in known
                     else:
@@ -390,6 +409,7 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
     added, updated = merge_found_boards(state, rows, list(found.values()), today,
                                         mode=s["new_companies"], credit=new_names)
     per_search.sort(key=lambda p: wanted.index(p["query"]) if p["query"] in wanted else len(wanted))  # your order again
+    state["search"].pop("found")
     log.info("Web search (%s, past %s): %d queries, %d used in %s of %s allowed. %d job boards in "
              "the results, %d new compan%s added, %d listed compan%s given a board.",
              provider, look_back, queries, used[month], month, s["monthly_query_limit"], len(found),

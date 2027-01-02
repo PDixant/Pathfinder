@@ -400,3 +400,50 @@ def test_saving_the_list_directly_keeps_every_other_file(tmp_path, monkeypatch):
         companies.require_company_rows_saved({}, [company("Beta")])
     assert taken.read_text(encoding="utf-8") == "also mine"
     assert {f.name for f in tmp_path.iterdir()} == {"my_companies.csv", notes.name, taken.name}
+
+
+@pytest.mark.parametrize("next_run", [{"search": False}, {"search": True}, {"offline": True}])
+def test_killed_between_two_searches_keeps_what_the_first_one_found(home, next_run):
+    """Both were counted, and only a later search could have found Acme again."""
+    home.run(search=["acme"], die="search2", dies=True)
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2} and set(home.companies()) == {"Known"}
+    out = home.run(run=next_run)
+    assert set(home.companies()) == {"Known", "Acme"} and out["summary"]["companies_added"]
+    assert ("greenhouse:acme" in out["read"]) == ("offline" not in next_run)
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2 + out["sent"].get("search", 0)}
+    assert "found" not in home.state()["search"]
+    home.write([r for r in home.rows() if r["company"] != "Acme"])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known"}  # added once, so your removal stays
+
+
+@pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "state2:before"])
+def test_killed_again_while_that_goes_in(home, die):
+    home.run(search=["acme"], die="search2", dies=True)
+    home.run(run={"search": False}, die=die, dies=True)
+    home.run(run={"search": False})
+    assert [r["company"] for r in home.rows()].count("Acme") == 1 and "found" not in home.state()["search"]
+
+
+def test_what_the_first_search_found_waits_for_your_yes_in_review_mode(home):
+    settings = {**LIST_OFF, "search": {"new_companies": "review"}}
+    home.run(search=["acme"], die="search2", dies=True, settings=settings)
+    out = home.run(run={"search": False}, settings=settings)
+    assert home.companies()["Acme"]["enabled"] == "no" and "greenhouse:acme" not in out["read"]
+
+
+@pytest.mark.parametrize("found", [{"a": 1}, 3, [None], [["nowhere", "x", "", ""]], [["greenhouse", 3, "", ""]],
+                                   [["greenhouse", "", "", ""]], [["greenhouse"]]])
+def test_what_cannot_be_a_board_is_not_added(found):
+    from jobwatcher import discovery
+    state, rows = {"search": {"found": found}, "companies": {}, "resolved": {}}, [company("Known")]
+    assert not discovery.add_found_earlier({"search": {"new_companies": "watch"}}, state, rows, START)
+    assert [r["company"] for r in rows] == ["Known"]
+
+
+def test_another_file_with_the_name_that_a_run_noted_is_not_deleted(home):
+    home.run(search=["acme"], die="csv:before", dies=True)
+    file, = home.folder.glob("*.saving.csv")
+    file.write_text("mine", encoding="utf-8")
+    home.run(run={"search": False})
+    assert file.read_text(encoding="utf-8") == "mine" and set(home.companies()) == {"Known", "Acme"}

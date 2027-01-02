@@ -8,6 +8,7 @@ Without that, a company was found, marked as known, never saved, and never found
 No files and no network here. runner.py loads and saves."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 
@@ -72,6 +73,19 @@ def replacement(waiting, path):
             and re.fullmatch(re.escape(same(path.stem)) + r"\.[0-9a-f]{8}\.saving\.csv", same(name)):
         return path.with_name(name)
     return None
+
+
+def checksum(file):
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def left_behind(waiting, path):
+    """That file, when it is still there just as the run wrote it, or None. Its name alone doesn't make it ours."""
+    file = replacement(waiting, path)
+    try:
+        return file if file is not None and checksum(file) == waiting.get("sum") else None
+    except OSError:  # gone, or open in another program
+        return None
 
 
 def went_in(waiting, path):
