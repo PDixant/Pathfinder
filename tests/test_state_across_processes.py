@@ -289,7 +289,9 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
     '{"kind": "run", "state": {"hunter": {"credits_by_month": {"2026-12": "x"}}}}',
     '{"kind": "run", "state": {"waiting_done": 3}}',
     '{"kind": "run", "state": {"waiting_done": [3]}}', '{"kind": "credits"}', '{"kind": "credits", "credits": [1]}',
-    '{"kind": "credits", "credits": {"2026-12": null}}'])
+    '{"kind": "credits", "credits": {"2026-12": null}}', '{"kind": "credits", "credits": {"2026-12": -3}}',
+    '{"kind": "credits", "credits": {"2026-12": NaN}}', '{"kind": "run", "state": {"explore": []}}',
+    '{"kind": "run", "state": {"search": {"queries_by_month": {"2026-12": -1}}}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")
