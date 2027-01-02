@@ -337,6 +337,18 @@ def test_a_list_of_what_went_in_that_cannot_be_read_stops_nobody(folder, done):
     assert [f.read_bytes() for f in folder.glob("*.damaged-*.json")] == [damaged]
 
 
+def test_the_last_one_kept_counts_when_the_clock_stands_still(folder, monkeypatch):
+    """The clock of Windows does, for up to 16 ms. Then the random end of the name decided which one went in last."""
+    monkeypatch.setattr(tracked.time, "time_ns", lambda: 1_798_916_533_875_689_100)
+    ends = iter(f"{n:08x}" for n in range(99, 0, -1))  # the worst order
+    monkeypatch.setattr(tracked.secrets, "token_hex", lambda size: next(ends))
+    for board in range(2, 12):
+        tracked.keep_for_later("fields", fields={"explore": {"next_board": board}}, gone=[])
+        assert tracked.saved_state()["explore"] == {"next_board": board}
+    see_jobs()
+    assert read(folder)["explore"] == {"next_board": 11} and waiting(folder) == []
+
+
 def test_readers_do_not_wait_for_another_process(folder):
     (folder / ".app_window").mkdir()
     with tracked.RunLock(folder / ".app_window" / "run-state.lock"):

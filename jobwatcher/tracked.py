@@ -482,9 +482,21 @@ def _delete(files):
             log.debug("Couldn't delete %s: %s", file.name, exc)
 
 
+_kept_at, _naming = 0, threading.Lock()
+
+
+def _in_order():
+    """A time for the next file's name, always later than the one before. The clock of Windows stands still for up to 16 ms, and
+    the random end of two names with the same time says nothing about which came first."""
+    global _kept_at
+    with _naming:
+        _kept_at = max(time.time_ns(), _kept_at + 1)
+        return _kept_at
+
+
 def keep_for_later(kind, **entry):
     """Keep something that can't be done again until somebody owns the lock. Raises when even that can't be saved."""
-    file = STATE_PATH.with_name(f"{STATE_PATH.stem}.waiting-{time.time_ns():020d}-{secrets.token_hex(4)}.json")
+    file = STATE_PATH.with_name(f"{STATE_PATH.stem}.waiting-{_in_order():020d}-{secrets.token_hex(4)}.json")
     save_json(file, {"kind": kind, **entry})
     log.warning("The saved state is busy. Kept this %s in %s; it goes in with the next save.",
                 "run" if kind == "run" else kind, file.name)
