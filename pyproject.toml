@@ -36,7 +36,7 @@ jobwatcher = "jobwatcher.desktop:main"
 jobwatcher-app = "jobwatcher.desktop:main"
 
 [tool.setuptools]
-packages = ["jobwatcher"]
+packages = ["jobwatcher", "jobwatcher.tray"]
 py-modules = ["job_watcher", "outreach", "app"]
 
 [tool.setuptools.package-data]
