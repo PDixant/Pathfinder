@@ -175,7 +175,7 @@ def _migrate(db, cfg):
         db.execute("BEGIN IMMEDIATE")
         if get_meta(db, "jobs_migrated"):
             return
-        state = load_json(STATE_PATH, {})
+        state = _read(STATE_PATH)[0]
         jobs = state.get("jobs") or {}
         if jobs:
             if not (BASE / BACKUP_NAME).exists():
@@ -450,7 +450,7 @@ def keep_hunter_usage(state, latest=None):
     """Hunter credits can be spent in the app while a run works from the count it loaded. Credits
     only ever go up, so the higher count of each month is the right one."""
     if latest is None:
-        latest = load_json(STATE_PATH, {})
+        latest = saved_state()
     on_disk = latest.get("hunter", {}).get("credits_by_month") or {}
     if on_disk:
         mine = state.setdefault("hunter", {}).setdefault("credits_by_month", {})

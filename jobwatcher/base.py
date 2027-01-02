@@ -592,13 +592,10 @@ def scan_note(pages, ordered, complete):
 # ----------------------------------------------------------------- state
 def load_json(path, default):
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(default, dict) and not isinstance(data, dict):
-            raise ValueError("not a table")
-        return data
+        return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return default
-    except ValueError:  # cut off, not text at all, or something else than was saved
+    except json.JSONDecodeError:
         log.warning("%s is corrupted; starting fresh", path.name)
         return default
 
