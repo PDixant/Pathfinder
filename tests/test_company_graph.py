@@ -95,3 +95,21 @@ def test_discovery_needs_only_board_links(world, monkeypatch):
     assert ("greenhouse", "off") in expected  # disabled primary
     rows[0]["slug"] = "new-slug"
     assert graph.known_boards(state, rows) == expected - {("greenhouse", "mine")} | {("greenhouse", "new-slug")}
+
+
+def test_waiting_after_csv_replacement_cannot_inflate_found(world):
+    rows, state, jobs = world
+    pending = state[company_changes.WAITING]["added"]
+    pending.extend([row("Acme", SEARCH), row("Alias", SEARCH, slug="acme"), row("Waits", LIST)])
+    before = json.dumps(world)
+    results = graph.growth(*world, [], NOW)
+    assert results["steps"][0]["value"] == 6
+    assert results["steps"][1]["value"] == 5
+    assert json.dumps(world) == before
+
+
+def test_known_share_uses_only_runs_recording_both_counts(world):
+    runs = [dict(status="finished", summary=dict(discovery=dict(requests=1, **d)))
+            for d in [dict(boards_seen=12), dict(boards_known=6), dict(boards_seen=4, boards_known=1)]]
+    assert graph.growth(*world, runs, NOW)["efficiency"]["known_share"] == 25
+    assert graph.growth(*world, runs[:2], NOW)["efficiency"]["known_share"] is None

@@ -10,7 +10,7 @@ import datetime as dt
 from .base import norm_name, parse_date
 from .boards import FETCHERS, board_key
 from .companies import is_enabled, is_manual
-from .company_changes import WAITING, names as waiting_names
+from .company_changes import WAITING, names as waiting_names, put_back
 
 # (from, relation, to, where it is saved: an id in contracts.py)
 RELATIONS = (
@@ -85,7 +85,10 @@ def growth(rows, state, jobs, runs, now=None):
     didn't save is None, never a guess."""
     graph = nodes(rows, state, jobs, now)
     found = [c for c in graph if c["source"] != "yours"]
-    unsaved = (state.get(WAITING) or {}).get("added") or []
+    # A crash after CSV replacement may leave its acknowledgement pending.
+    # Count only additions that replay would actually enroll, without changing rows.
+    pending = (state.get(WAITING) or {}).get("added")
+    unsaved = put_back(list(rows), {"added": pending}) if pending else []
     steps = [("Found", len(found) + len(unsaved)), ("Saved in your list", len(found)),
              ("Watched", sum(c["enabled"] for c in found)),
              ("Read at least once", sum(c["enabled"] and bool(c["read"]) for c in found)),
@@ -105,7 +108,8 @@ def growth(rows, state, jobs, runs, now=None):
     measured = [e for e in each if e["requests"] is not None]
     new = sum(e["added"] for e in measured)
     asked = sum(e["requests"] for e in measured)
-    seen = sum(e["boards_seen"] or 0 for e in measured)
+    coverage = [e for e in measured if e["boards_seen"] is not None and e["boards_known"] is not None]
+    seen = sum(e["boards_seen"] for e in coverage)
     return {"steps": [{"label": k, "value": v} for k, v in steps],
             "boards": sum(len(c["boards"]) for c in graph), "companies": len(graph),
             "unsaved": names_waiting(state),
@@ -113,7 +117,7 @@ def growth(rows, state, jobs, runs, now=None):
             "runs": each,
             "efficiency": {"runs": len(measured), "added": new, "requests": asked,
                            "requests_per_company": round(asked / new, 1) if new else None,
-                           "known_share": round(100 * sum(e["boards_known"] or 0 for e in measured) / seen) if seen else None}}
+                           "known_share": round(100 * sum(e["boards_known"] for e in coverage) / seen) if seen else None}}
 
 
 def names_waiting(state):
