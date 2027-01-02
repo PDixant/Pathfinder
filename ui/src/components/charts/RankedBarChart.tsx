@@ -47,6 +47,7 @@ export function RankedBarChart({ items, withGood = false, scale = "value", tones
       <ul className="hbars">
         {rows.map((b) => {
           const good = b.good ?? 0;
+          const mixed = withGood && scale === "value" && good > 0 && good < b.value;
           const yieldPct = withGood ? share(good, b.value) : null;
           const part = tones ? share(b.value, total) : null;
           return (
@@ -58,7 +59,7 @@ export function RankedBarChart({ items, withGood = false, scale = "value", tones
               )}
               <span className="hbar-track" aria-hidden="true">
                 {valid(b) && withGood && scale === "value" && <span className="hbar-fill is-total" style={{ width: widthOf(b.value) }} />}
-                {valid(b) && <span className={`hbar-fill ${withGood ? "is-yield" : toneFor(b.label, tones)}`}
+                {valid(b) && <span className={`hbar-fill ${withGood ? "is-yield" : toneFor(b.label, tones)}${mixed ? " has-remainder" : ""}`}
                   style={{ width: widthOf(withGood ? good : b.value) }} />}
               </span>
               <span className="hbar-value num">{!valid(b) ? "Unavailable" : withGood

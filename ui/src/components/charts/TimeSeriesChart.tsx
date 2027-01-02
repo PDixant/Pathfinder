@@ -28,13 +28,13 @@ type Props = {
 };
 
 function useInspection() {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ key: string | null; owner: string }>();
   const [hovered, preview] = useState<string | null>(null);
-  function pin(key: string | null) {
-    setSelected(key);
+  function select(key: string | null, owner: string) {
+    setSelection({ key, owner });
     preview(null);
   }
-  return { selected, hovered, pin, preview };
+  return { selected: selection?.key, owner: selection?.owner, hovered, select, preview };
 }
 
 const Inspection = createContext<ReturnType<typeof useInspection> | null>(null);
@@ -56,15 +56,13 @@ function Series({ items, label, first, last, unit = "count", note, compact = fal
   const [weekly, setWeekly] = useState(false);
   const local = useInspection();
   const shared = useContext(Inspection);
-  const { selected, hovered, preview } = shared ?? local;
-  const pin = (key: string | null) => {
-    local.pin(key);
-    shared?.pin(key);
-  };
+  const { selected, owner, hovered, preview, select } = shared ?? local;
+  const [focused, setFocused] = useState(false);
+  const id = useId();
+  const pin = (key: string | null) => select(key, id);
   const [tickWidth, setTickWidth] = useState(92);
   const [width, setWidth] = useState(0);
   const plot = useRef<HTMLDivElement>(null);
-  const id = useId();
   useEffect(() => {
     const el = plot.current;
     if (!el) return;
@@ -140,7 +138,7 @@ function Series({ items, label, first, last, unit = "count", note, compact = fal
               <div key={x.key} className={`chart-mark ${x.key === active.key ? "chart-active" : ""} ${x.current || x.partial ? "is-current" : ""}`}>
                 {valid(x) && (x.value as number) > 0 && <div className={`chart-bar ${subset ? "chart-other" : ""} ${x.current || x.partial ? "chart-current" : ""}`}
                   style={{ height: height(x.value as number) }}>
-                  {subset && validCount(x.good) && x.good > 0 && <span className="chart-good" style={{ height: `${x.good / (x.value as number) * 100}%` }} />}
+                  {subset && validCount(x.good) && x.good > 0 && <span className={x.good < x.value! ? "chart-good has-remainder" : "chart-good"} style={{ height: `${x.good / (x.value as number) * 100}%` }} />}
                 </div>}
                 {valid(x) && x.value === 0 && x.zeroMarker && <span className="chart-zero" />}
                 {!valid(x) && <span className="chart-unknown" />}
@@ -164,13 +162,15 @@ function Series({ items, label, first, last, unit = "count", note, compact = fal
         <div className="chart-actions">
           {!compact && <button type="button" className="text-button" aria-label="Previous observation" disabled={!index}
             onClick={() => pin(plotted[index - 1].key)}>‹</button>}
-          <select aria-label={weeklyMode ? "Inspect weekly sum" : "Inspect value"} value={active.key} onChange={e => pin(e.target.value)}>
+          <select aria-label={weeklyMode ? "Inspect weekly sum" : "Inspect value"} value={focused ? chosen.key : active.key}
+            onFocus={() => { setFocused(true); preview(null); }} onBlur={() => setFocused(false)}
+            onKeyDown={() => preview(null)} onChange={e => pin(e.target.value)}>
             {plotted.map((x, i) => <option key={x.key} value={x.key}>{compact ? `${labels[i]} · ${exact(x.value)}${x.current ? " (partial)" : ""}` : name(x) + period(x)}</option>)}
           </select>
           {!compact && <button type="button" className="text-button" aria-label="Next observation" disabled={index === plotted.length - 1}
             onClick={() => pin(plotted[index + 1].key)}>›</button>}
         </div>
-        <span className="sr-only" role="status">{local.selected && reading(plotted.find(x => x.key === local.selected) ?? chosen)}</span>
+        <span className="sr-only" role="status">{owner === id && selected && reading(chosen)}</span>
       </div>
       <button type="button" className="text-button an-numbers-toggle" aria-label={compact ? (numbers ? "Hide table" : "Show table") : undefined} aria-expanded={numbers} aria-controls={id}
         onClick={() => setNumbers(v => !v)}>{compact ? (numbers ? "Hide" : "Table") : numbers ? "Hide the numbers" : "Show the numbers"}</button>

@@ -1,7 +1,7 @@
 /* Local chart aliases inherit the active page paint and mode. No static palette. */
-.chart-series, .hbars, .chart-key, .chart-readout {
+.chart-series, .hbars, .an-legend, .chart-key, .chart-readout {
   --chart-series-primary: var(--info);
-  --chart-series-muted: color-mix(in srgb, var(--steel) 62%, var(--text-secondary));
+  --chart-series-muted: color-mix(in srgb, var(--steel) 40%, var(--text-secondary));
   --chart-highlight: var(--positive);
   --chart-axis-text: var(--text-secondary);
   --chart-grid: var(--line-hair);
@@ -41,6 +41,11 @@
 .chart-compact .chart-actions select { font-size: 13px; padding-inline: var(--s1); }
 .chart-compact .an-numbers-toggle { margin: 0; }
 .chart-compact .chart-readout { min-width: 0; }
+.chart-good.has-remainder::before, .hbar-fill.has-remainder::before {
+  content: ""; position: absolute; background: var(--surface);
+}
+.chart-good.has-remainder::before { inset: 0 0 auto; height: min(1px, 25%); }
+.hbar-fill.has-remainder::before { inset: 0 0 0 auto; width: min(1px, 25%); }
 .chart-active { background: var(--hover-bg); }
 .chart-zero { width: min(70%, 20px); border-top: 2px solid var(--chart-axis-text); }
 .chart-unknown { color: var(--text-secondary); font: 500 14px/14px var(--font-sans); }
@@ -92,9 +97,10 @@
 .hbars, .an-legend {
   --an-strong: var(--positive);
   /* Phase 2 UX (H-03): Match buckets are one ramp, strongest darkest; caution amber is kept for real warnings. */
-  --an-tier: color-mix(in srgb, var(--positive) 55%, var(--surface)); --an-fair: color-mix(in srgb, var(--steel) 80%, var(--surface));
-  --an-weak: color-mix(in srgb, var(--steel) 45%, var(--surface));
-  --an-count: var(--info); --an-total: color-mix(in srgb, var(--steel) 70%, var(--surface)); }
+  --an-tier: color-mix(in srgb, var(--positive) 70%, var(--text-secondary));
+  --an-fair: color-mix(in srgb, var(--steel) 20%, var(--text-secondary));
+  --an-weak: var(--chart-series-muted);
+  --an-count: var(--info); --an-total: var(--chart-series-muted); }
 .an-legend { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; text-align: left; gap: var(--s1) var(--s3); margin: 0;
   font: 400 13px/18px var(--font-sans); color: var(--text-secondary); }
 .an-swatch { display: inline-block; width: 12px; height: 8px; margin-right: var(--s2); border-radius: 0 2px 2px 0;
@@ -105,7 +111,7 @@
 .hbars { grid-template-columns: minmax(0, clamp(96px, 25%, 200px)) minmax(40px, 1fr) fit-content(46%); column-gap: var(--s3); }
 .hbars li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; cursor: default; }
 .hbars .hbar-label { min-width: 0; text-align: left; justify-self: stretch; font: 400 14px/18px var(--font-sans); color: var(--text-secondary); overflow-wrap: anywhere; }
-.hbar-track { position: relative; min-width: 0; height: 10px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 16%, transparent); }
+.hbar-track { position: relative; min-width: 0; height: 10px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 6%, transparent); }
 /* A narrow card gets readable labels and values above a full-width track, not a squeezed chart. */
 @container (max-width: 420px) {
   .hbars { grid-template-columns: minmax(0, 1fr) fit-content(55%); }

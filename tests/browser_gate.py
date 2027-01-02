@@ -2791,6 +2791,10 @@ def test_chart_touch_and_shared_run_selection(apps, pages):
     for card in charts.all():
         expect(card.locator(".chart-mark").first).to_have_class(re.compile("chart-active"))
     expect(charts.nth(2).locator(".chart-detail > span:visible")).to_contain_text("0.25 minutes")
+    expect(charts.first.get_by_role("status")).to_contain_text("#1")
+    charts.nth(1).locator(".chart-mark").last.tap()
+    expect(charts.first.get_by_role("status")).to_be_empty()
+    expect(charts.nth(1).get_by_role("status")).to_contain_text("#2")
 
 
 def test_shared_visualization_daily_values_and_keyboard(apps, pages):
@@ -2828,6 +2832,9 @@ def test_shared_visualization_daily_values_and_keyboard(apps, pages):
             assert chart.locator(".chart-swatch").evaluate_all(
                 "els => new Set(els.map(e => getComputedStyle(e).backgroundColor)).size === 2")
     selector.focus()
+    marks.nth(9).hover()
+    page.keyboard.press("ArrowLeft")
+    assert selector.evaluate("s => s.selectedIndex") == 3
     page.keyboard.press("Home")
     assert selector.evaluate("s => s.selectedIndex") == 0
     toggle = chart.get_by_role("button", name="Show the numbers")
