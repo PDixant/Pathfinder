@@ -15,7 +15,8 @@ import shutil
 import threading
 
 from .base import *  # noqa: F401,F403
-from .companies import save_company_rows
+from .companies import companies_path, load_company_rows, save_company_rows
+from .company_changes import WAITING, made_by_run, snapshot, take_in
 from .config import *  # noqa: F401,F403
 from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
@@ -305,7 +306,7 @@ def _counts(value, kinds=(int, float)):
 OWNED = {"jobs": dict, "resolved": dict, "companies": dict, "search": dict, "explore": dict, "hunter": dict,
          "site_candidates": dict, "additional_sources": dict, "career_page_lookups": dict, "missing_boards": dict,
          "open_list_checked": dict, "open_list_retry": dict, "website_pages": dict, "site_candidates_limited": int,
-         DONE: list}
+         WAITING: dict, DONE: list}
 
 
 OWNED_IN = {"explore": ("checked", "retry", "failures"), "search": ("scores", "retired", "asked"), "hunter": ()}
@@ -330,6 +331,9 @@ def _check(entry):
         raise ValueError("unknown kind")
     if kind == "credits" and not _counts(entry.get("credits")):
         raise ValueError("no credits in it")
+    if kind == "fields" and not (_owned(entry.get("fields")) and isinstance(entry.get("gone"), list)
+                                 and all(f in DISCOVERY_FIELDS for f in (*entry["fields"], *entry["gone"]))):
+        raise ValueError("no fields in it")
     # It replaces the whole state, so it has to be one: load_state makes sure that every run has these two.
     if kind == "run" and not (_owned(entry.get("state")) and {"companies", "resolved"} <= entry["state"].keys()):
         raise ValueError("no run in it")
@@ -355,7 +359,11 @@ def _put_in_credits(latest, entry):
     return state
 
 
-_PUT_IN = {"run": _put_in_run, "credits": _put_in_credits}
+def _put_in_fields(latest, entry):
+    return {**{k: v for k, v in latest.items() if k not in entry["gone"]}, **entry["fields"]}
+
+
+_PUT_IN = {"run": _put_in_run, "credits": _put_in_credits, "fields": _put_in_fields}
 
 
 def _with_waiting(latest, waiting):
@@ -739,29 +747,76 @@ def apply_company_edit(row, fields):
             row.pop("allow_public", None)
 
 
-def save_company_rows_with_edits(cfg, rows, *, dirty=False):
-    """With the run lock held, acknowledge only edits included in a successful CSV replacement.
+def commit_company_rows(cfg, rows, *, dirty=False, before=None, note=None):
+    """Save the company list with the edits that are queued for it, with the run lock held. Returns (saved, edits):
+    saved is False when the list needed saving and couldn't be, edits are the queued ones that went in with it.
+
+    before: the snapshot that rows were loaded as (company_changes.py). What another program changed in the list since
+    then is taken into rows first, and before becomes the list as it was found. Without it, rows replace the list.
+    note(file): save what the run changed, before the list is replaced (companies.save_company_rows, prepared).
 
     An edit queued during the write or whose company was removed stays pending. Replaying a
     snapshot after a crash between replace and acknowledgement is safe: edits assign fields.
     """
+    queued = pending_company_edits(cfg)
+    listed = {r["company"] for r in rows if r.get("region") != "From config file"}
+    if not dirty and not any(company in listed for _, company, _ in queued):
+        return True, []
+    if before is not None and companies_path(cfg).exists():
+        try:
+            now = load_company_rows({**cfg, "companies": []})
+            take_in(rows, before, now)
+            before.clear()  # so that what you added yourself never counts as a change of this run
+            before.update(snapshot(now))
+        except (OSError, ValueError, csv.Error) as exc:  # open in another program, or half written
+            log.warning("Couldn't read %s before saving it (%s).", companies_path(cfg).name, exc.__class__.__name__)
+            return False, []
+    # What the run changed, without your queued edits: those have a queue of their own.
+    note = partial(note, made_by_run(before, rows)) if note and before is not None else None
     by_name = {r["company"]: r for r in rows if r.get("region") != "From config file"}
     applied = []
-    for edit_id, company, fields in pending_company_edits(cfg):
+    for edit_id, company, fields in queued:
         if company not in by_name:
             continue
         apply_company_edit(by_name[company], fields)
         applied.append(edit_id)
-    if not (dirty or applied) or not save_company_rows(cfg, rows) or not applied:
-        return []
-    db = connect(cfg)
+    if not save_company_rows(cfg, rows, **({"prepared": note} if note else {})):
+        return False, []
+    if applied:
+        db = connect(cfg)
+        try:
+            with db:
+                db.executemany("DELETE FROM company_edits WHERE id = ?", ((edit_id,) for edit_id in applied))
+        finally:
+            db.close()
+        log.info("Saved %d pending company edit%s.", len(applied), "" if len(applied) == 1 else "s")
+    return True, applied
+
+
+def save_company_rows_with_edits(cfg, rows, *, dirty=False):
+    """Save the list, and return only the queued edits that a successful CSV replacement included."""
+    return commit_company_rows(cfg, rows, dirty=dirty)[1]
+
+
+# What finding companies writes in the run state. Saved together with the company list, before the boards are read:
+# a run that is killed while it reads has still counted its searches, and doesn't pay for the same ones again.
+DISCOVERY_FIELDS = ("search", "explore", "career_page_lookups", "missing_boards", "open_list_checked", "open_list_retry",
+                    "site_candidates", "site_candidates_limited", "additional_sources", WAITING)
+
+
+def save_discovery(state, *, or_keep=True):
+    """Save just those fields, and leave the rest of the file as the last finished run saved it. Returns whether they
+    are in it. or_keep: when they can't be, keep them for the next owner."""
+    entry = {"fields": {f: state[f] for f in DISCOVERY_FIELDS if f in state},
+             "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
-        with db:
-            db.executemany("DELETE FROM company_edits WHERE id = ?", ((edit_id,) for edit_id in applied))
-    finally:
-        db.close()
-    log.info("Saved %d pending company edit%s.", len(applied), "" if len(applied) == 1 else "s")
-    return applied
+        with STATE_EDIT_LOCK:
+            save_json(STATE_PATH, _put_in_fields(latest_state(), entry))
+        return True
+    except (Busy, OSError):
+        if or_keep:
+            keep_for_later("fields", **entry)  # the searches are paid for, and the run goes on
+        return False
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

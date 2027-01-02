@@ -33,7 +33,8 @@ DURABLE_OBJECTS = (
     ),
     DurableObject(
         "company-list", "csv", "my_companies.csv", "companies",
-        "companies.save_company_rows replaces the list. Queued edits live in their own table.",
+        "companies.save_company_rows replaces the list. Queued edits live in their own table. What a run couldn't "
+        "save waits in run-state (company_changes) and goes in with the next run.",
     ),
     DurableObject(
         "company-edit-queue", "sqlite", "postings.db#company_edits", "tracked",

@@ -258,6 +258,29 @@ def test_credits_only_go_up(folder, blocked):
     assert read(folder)["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}
 
 
+def test_what_a_run_found_is_kept_before_it_ends(folder, blocked):
+    """save_discovery, in the middle of a run: it waits too, and the end of the run still counts more."""
+    state = tracked.load_state({}, excel_edits=False)
+    state.update(search={"queries_by_month": {"2026-12": 3}}, explore={"next_board": 2})
+    del state["site_candidates"]
+    tracked.save_discovery(state)
+    assert read(folder)["explore"] == {"next_board": 1}
+    state["explore"] = {"next_board": 3}
+    tracked.save_state({"postings_db": "postings.db"}, state, since=dt.datetime.now(dt.timezone.utc))
+    blocked()
+    see_jobs()
+    after = read(folder)
+    assert after["explore"] == {"next_board": 3} and after["search"]["queries_by_month"] == {"2026-12": 3}
+    assert "site_candidates" not in after and waiting(folder) == []
+
+
+def test_a_run_killed_after_that_has_counted_its_searches(folder, blocked):
+    state = tracked.load_state({}, excel_edits=False)
+    state["search"] = {"queries_by_month": {"2026-12": 3}}
+    tracked.save_discovery(state)
+    assert tracked.load_state({}, excel_edits=False)["search"]["queries_by_month"] == {"2026-12": 3}
+
+
 def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
     """Only the ids of the last 50 were kept. With more after it, a file that couldn't be deleted went in again, and
     put the search count and the place in the open list back to what they were."""
@@ -284,6 +307,10 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
 
 
 @pytest.mark.parametrize("text", [
+    '{"kind": "fields", "fields": {"waiting_done": 17}, "gone": []}', '{"kind": "fields", "fields": {}, "gone": [[]]}',
+    '{"kind": "fields", "fields": {"search": 3}, "gone": []}', '{"kind": "fields", "fields": {}, "gone": ["jobs"]}',
+    '{"kind": "fields", "fields": {"search": {"queries_by_month": {"2026-12": -1}}}, "gone": []}',
+    '{"kind": "fields"}', '{"kind": "fields", "fields": {}}', '{"kind": "fields", "fields": [], "gone": []}',
     "", "{", "[]", "3", "null", '{"kind": "from a later version"}', '{"kind": []}', '{"kind": "run"}',
     '{"kind": "run", "state": []}', '{"kind": "run", "state": {"companies": {}, "resolved": {}, "hunter": 3}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "hunter": {"credits_by_month": {"2026-12": "x"}}}}',
@@ -338,14 +365,15 @@ DAMAGED = [b'{"explore": {"next_board": 1', b"\0" * 300, b"\xff\xfe\x00broken", 
 
 
 @pytest.mark.parametrize("raw", DAMAGED)
-@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company"])
+@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company", "discovery"])
 def test_a_damaged_state_is_kept_before_anybody_saves_over_it(folder, monkeypatch, raw, writer):
     """Cut off by a power failure, for example. Whoever saved next started with nothing, over the only copy."""
     if writer == "waiting":
         tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, "explore": {"next_board": 7}})
     (folder / "job_watcher_state.json").write_bytes(raw)
     save = {"run": lambda: run(7), "credits": lambda: tracked.save_hunter_usage({"2026-12": 2}), "waiting": see_jobs,
-            "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme")}[writer]
+            "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme"),
+            "discovery": lambda: tracked.save_discovery({"explore": {}, "search": {}})}[writer]
     if writer == "company":
         monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
         monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)
