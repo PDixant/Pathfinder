@@ -330,3 +330,46 @@ def test_the_app_says_that_another_process_is_saving(tmp_path, monkeypatch):
         refused = client.post("/api/jobs/seen", headers={"X-Token": "t"})
     assert refused.status_code == 503 and "saving" in refused.json()["detail"]
     assert client.post("/api/jobs/seen", headers={"X-Token": "t"}).status_code == 200
+
+
+DAMAGED = [b'{"explore": {"next_board": 1', b"\0" * 300, b"\xff\xfe\x00broken", b"[]", b""]
+
+
+@pytest.mark.parametrize("raw", DAMAGED)
+@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company"])
+def test_a_damaged_state_is_kept_before_anybody_saves_over_it(folder, monkeypatch, raw, writer):
+    """Cut off by a power failure, for example. Whoever saved next started with nothing, over the only copy."""
+    if writer == "waiting":
+        tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, "explore": {"next_board": 7}})
+    (folder / "job_watcher_state.json").write_bytes(raw)
+    save = {"run": lambda: run(7), "credits": lambda: tracked.save_hunter_usage({"2026-12": 2}), "waiting": see_jobs,
+            "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme")}[writer]
+    if writer == "company":
+        monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
+        monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)
+    save()
+    kept = list(folder.glob("job_watcher_state.damaged-*.json"))
+    assert [f.read_bytes() for f in kept] == [raw] and isinstance(read(folder), dict)
+    save()  # healthy again: no second copy
+    assert list(folder.glob("job_watcher_state.damaged-*.json")) == kept and not list(folder.glob("*.tmp"))
+
+
+def test_a_damaged_state_that_cannot_be_copied_is_not_replaced(folder, monkeypatch):
+    path = folder / "job_watcher_state.json"
+    path.write_bytes(DAMAGED[0])
+
+    def full(tmp, target, *args, **kw):
+        if ".damaged-" in target.name:
+            raise OSError(28, "No space left on device")
+        os.replace(tmp, target)
+    monkeypatch.setattr(tracked, "replace_file", full)
+    run(7)
+    assert path.read_bytes() == DAMAGED[0] and len(waiting(folder)) == 1
+    monkeypatch.undo()
+
+
+def test_every_damaged_state_has_a_copy_of_its_own(folder):
+    for raw in DAMAGED[:3]:
+        (folder / "job_watcher_state.json").write_bytes(raw)
+        run(7)
+    assert {f.read_bytes() for f in folder.glob("job_watcher_state.damaged-*.json")} == set(DAMAGED[:3])
