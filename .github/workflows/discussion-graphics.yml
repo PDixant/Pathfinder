@@ -1,0 +1,50 @@
+name: Discussion graphics
+on:
+  pull_request:
+    paths: ['engineering/**', '.github/workflows/discussion-graphics.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Update discussion introductions after backing them up
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  graphics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 engineering/check.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discussion-graphics
+          path: |
+            engineering/charts/
+            engineering/preview.md
+      - run: git diff --exit-code -- engineering && test -z "$(git ls-files --others --exclude-standard engineering)"
+  discussions:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'PDixant/Pathfinder'
+    needs: graphics
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      discussions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 engineering/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discussion-review
+          path: discussion-review/
+          retention-days: 30
+      - if: inputs.publish
+        run: python3 engineering/publish.py --apply --reviewed
+        env:
+          GH_TOKEN: ${{ github.token }}

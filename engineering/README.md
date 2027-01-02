@@ -1,16 +1,15 @@
-# Engineering evidence
+# Native Discussion graphics
 
-Run `python engineering/build.py` from the repository root. Open `engineering/public/index.html` locally. The January snapshot uses the public summaries from discussions 227 through 244. Edit studies.py to refresh the dataset. Each row compares one independent workload. Absolute values share a scale within each study.
+[Review all 18 graphics](preview.md) in GitHub light or dark mode. The source is the January 2027 snapshot of PathFinder Discussions #227–244. Each reduction compares one workload with its own baseline.
 
-## Publication
+## Refresh the graphics
 
-Select GitHub Actions under Settings → Pages. After integration into main, the engineering-pages workflow publishes only the generated directory. For manual runs select main. Check that https://pdixant.github.io/Pathfinder/ serves the expected build.
+Edit studies.py, run `python engineering/check.py` from the repository root and commit the generated charts and preview alongside the data. Pull requests regenerate and verify the files automatically. The graphics use the main branch and may be cached by GitHub. Update text alternatives and notes in existing posts when changing the underlying data.
 
-Run the following from the engineering directory with GitHub CLI authenticated as a discussion editor.
+## Publish after integration
 
-1. Run `python publish.py` to write previews and backup copies under discussion-review. Review the diffs. Keep the backups private.
-2. Run `python publish.py --number 244 --apply` and check the links, themes and disclosure on GitHub.
-3. Run `python publish.py --apply` for the remaining series. Existing markers are skipped. The script checks deployment bytes and rechecks discussion contents immediately before each edit. GitHub edits are separate operations. Avoid concurrent edits.
-4. To revert a post, compare its current source with the preview and restore its original Markdown while keeping any later edits. Restore posts before disabling Pages.
+1. On main, run Actions → Discussion graphics with publication unchecked. Review the discussion-review artifact containing original posts and previews. Confirm the same headings, measurements, links and narrative are retained.
+2. Run again on main with publication checked. The workflow saves fresh originals for 30 days and checks that the charts match main. Discussion changes are individual edits. Avoid concurrent editing. Existing markers are skipped.
+3. Verify the posts on desktop and mobile in both themes. To roll back, compare each current body with the saved preview, restore the original Markdown and preserve later edits.
 
-The original intro and diagrams remain collapsed. GitHub can still render them on expansion. Refresh snapshot text separately if the evidence changes.
+For a single post with authenticated GitHub CLI, run `python publish.py --number 244` from this directory, inspect discussion-review, then run `python publish.py --number 244 --reviewed --apply`. No credentials are required for generation.

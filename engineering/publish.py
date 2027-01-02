@@ -3,10 +3,12 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import re
+from html import escape
 import urllib.request
 from studies import studies
 
-site = "https://pdixant.github.io/Pathfinder/"
+site = "https://raw.githubusercontent.com/PDixant/Pathfinder/main/engineering/charts/"
 marker = "<!-- pathfinder-evidence -->"
 
 
@@ -35,24 +37,30 @@ def revise(n, body):
     lines = tail.splitlines(keepends=True)
     end = next(i for i,line in enumerate(lines) if i and (line.startswith("## ") or line.strip()=="---"))
     old = "".join(lines[:end])
+    old = re.sub(r"(?ms)^[ ]{0,3}(`{3,}|~{3,})mermaid[ \t]*\n.*?^[ ]{0,3}\1[ \t]*$", "", old)
+    if re.search(r"(?im)^[ \t]*(?:`{3,}|~{3,})\s*mermaid", old):
+        raise ValueError(f"Unexpected diagram in #{n}")
     if old.count("```")%2 or "Evidence status" not in old:
         raise ValueError(f"Unexpected intro in #{n}")
     alt = ". ".join(f"{k} {v[0]} to {v[1]} {u}" if u else f"{k} {v}" for k,v in rows.items())
+    old = old.replace("### Results, visualized", "### Source values")
+    alt = escape(alt)
+    remainder = "".join(lines[end:])
+    if re.search(r"(?im)^[ \t]*(?:`{3,}|~{3,})mermaid", remainder):
+        raise ValueError(f"Diagram outside summary in #{n}. Review before migration.")
     return head + marker + f"""
 ## {title}
 
 **{status}** · January 2027
 
-<a href="{site}#{n}">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="{site}{n}-dark.svg">
   <img src="{site}{n}-light.svg" alt="{alt}" width="720">
 </picture>
-</a>
 
 {note}
 
-[Explore interactive results ↗]({site}#{n})
+[Engineering discussions](https://github.com/PDixant/Pathfinder/discussions) · [Evidence index](https://github.com/PDixant/Pathfinder/discussions/244)
 
 <details>
 <summary>Original measurements and context</summary>
@@ -61,12 +69,13 @@ def revise(n, body):
 
 </details>
 
-""" + "".join(lines[end:])
+""" + remainder
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply",action="store_true")
+    parser.add_argument("--reviewed",action="store_true")
     parser.add_argument("--number",type=int,choices=range(227,245))
     args = parser.parse_args()
     pending = {}
@@ -80,14 +89,21 @@ def main():
         if new != d["body"]:
             pending[n] = d,new
             for suffix,body in [("original",d["body"]),("preview",new)]:
-                (folder/f"{n}-{suffix}.md").write_bytes(body.encode())
+                path = folder/f"{n}-{suffix}.md"
+                if args.reviewed:
+                    if path.read_bytes() != body.encode():
+                        raise RuntimeError(f"Changed since preview #{n}")
+                else:
+                    path.write_bytes(body.encode())
     print("Planned changes",list(pending))
     if not args.apply:
         return
-    for name in ["index.html"]+[f"{n}-{t}.svg" for n in pending for t in ["light","dark"]]:
+    if not args.reviewed:
+        parser.error("Run preview first and use --reviewed with --apply")
+    for name in [f"{n}-{t}.svg" for n in pending for t in ["light","dark"]]:
         with urllib.request.urlopen(site+name,timeout=15) as response:
-            if response.read() != (Path(__file__).parent/"public"/name).read_bytes():
-                raise RuntimeError(f"Deployment mismatch for {name}")
+            if response.read() != (Path(__file__).parent/"charts"/name).read_bytes():
+                raise RuntimeError(f"Chart mismatch on main for {name}")
     for n,(d,new) in pending.items():
         if read(n) != d:
             raise RuntimeError(f"Discussion #{n} changed")

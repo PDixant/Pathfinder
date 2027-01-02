@@ -1,12 +1,10 @@
 from pathlib import Path
 from html import escape
-import json
 from studies import studies
 
 root = Path(__file__).parent
-out = root / "public"
+out = root / "charts"
 out.mkdir(exist_ok=True)
-repo = "https://github.com/PDixant/Pathfinder"
 assert len(studies) == 18
 data = dict(enumerate(studies, 227))
 for n, (title, status, unit, rows, note, prs) in data.items():
@@ -39,6 +37,14 @@ for n, (title, status, unit, rows, note, prs) in data.items():
             else:
                 label(698,y,v,20,accent,"end")
         label(22,h-15,"Local synthetic workloads" if n==244 else "Engineering evidence",15,muted)
-        (out/f"{n}-{theme}.svg").write_text("".join(svg)+"</svg>",encoding="utf8")
-page = (root/"template.html").read_text(encoding="utf8")
-(out/"index.html").write_text(page.replace("STUDY_DATA",json.dumps(data).replace("<",r"\u003c")),encoding="utf8")
+        (out/f"{n}-{theme}.svg").write_bytes(("".join(svg)+"</svg>\n").encode())
+
+gallery = ["# Discussion previews", "", "January 2027 · Select a discussion number to read the source.", ""]
+for n, (title, status, unit, rows, note, prs) in reversed(data.items()):
+    gallery.extend([
+        f'## [#{n}](https://github.com/PDixant/Pathfinder/discussions/{n}) · {title}', '',
+        '<picture>', f'  <source media="(prefers-color-scheme: dark)" srcset="charts/{n}-dark.svg">',
+        f'  <img src="charts/{n}-light.svg" width="720" alt="{escape(title)}">',
+        '</picture>', '', note, ''
+    ])
+(root/'preview.md').write_bytes('\n'.join(gallery).encode())
