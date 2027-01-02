@@ -123,3 +123,11 @@ def test_in_progress_list_replacement_is_not_a_failed_enrollment(world):
     assert not results["unsaved"]
     assert results["steps"][0]["value"] == results["steps"][1]["value"]
     assert json.dumps(world) == before
+
+
+def test_removing_an_employer_drops_its_boards_even_with_stale_sources(world):
+    rows, state, _ = world
+    before = graph.known_boards(state, rows)
+    remaining = [r for r in rows if r["company"] != "Acme"]
+    assert before - graph.known_boards(state, remaining) == {("greenhouse", "acme"), ("ashby", "acme")}
+    assert graph.known_boards(state, rows) == before
