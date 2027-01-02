@@ -1,15 +1,17 @@
+import { JobFoot, OutreachSelect, StatusSelect, tailoringHelp } from "./JobActions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useJobsKeyboard } from "./useJobsKeyboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type JobDetailsData, type JobEdit, type Meta, type Tailored } from "../../api";
 import { ActiveFilterStrip, type FilterChip } from "../../components/ActiveFilterStrip";
-import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../../components/bits";
+import { Empty, ErrorNote, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../../components/bits";
 import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell } from "../../components/Recruiter";
 import { FitBadge, flagText, Flags, MatchCell, matchScore, WORKPLACES } from "../../components/Fit";
 import { cleanRange, inRange, rangeLabel, ScoreRange } from "./ScoreRange";
 import { toast, useLatestRun } from "../../live";
+import { newConversions } from "../../convert-queue";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
 import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroups, fromRun, n, postedAge, when } from "../../format";
@@ -211,7 +213,7 @@ export function Matches({ applied, view = "review", since }: {
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
     const pending = (convertState.key ? 1 : 0) + convertState.waiting;
-    const already = job.key === convertState.key || convertState.queuedKeys.includes(job.key);
+    const already = job.key === convertState.key || convertState.queuedKeys.has(job.key);
     if (!already && ai.data?.limit) {
       const left = Math.max(0, ai.data.limit - ai.data.used - pending);
       if (left < 1) {
@@ -233,7 +235,7 @@ export function Matches({ applied, view = "review", since }: {
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
     const pending = (convertState.key ? 1 : 0) + convertState.waiting;
-    const fresh = jobs.filter((job) => job.key !== convertState.key && !convertState.queuedKeys.includes(job.key));
+    const fresh = newConversions(jobs, convertState.key, convertState.queuedKeys);
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? fresh.length : ai.data.limit - ai.data.used - pending) : fresh.length;
     if (ai.data?.limit && left < fresh.length) {
       toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Connections → Models.`, "bad");
@@ -618,29 +620,12 @@ function ColumnsMenu({ visible, withFit, onChange }: { visible: string[]; withFi
   );
 }
 
-function StatusSelect({ job, meta, onEdit, reveal = true }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; reveal?: boolean }) {
-  return (
-    <ApplicationStatus variant="triage" reveal={reveal} title={job.title} status={job.status} choices={meta?.statuses}
-      onChange={(status) => onEdit({ status })} />
-  );
-}
-
-function OutreachSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; quiet?: boolean }) {
-  return (
-    <select className={quiet ? `inline-select ${job.outreach ? "" : "is-empty"}` : undefined} value={job.outreach}
-      aria-label={`Outreach for ${job.title}`} onChange={(e) => onEdit({ outreach: e.target.value })}>
-      <option value="">{quiet ? "None" : "No outreach"}</option>
-      {(meta?.outreach ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
-    </select>
-  );
-}
-
 type ConvertResume = {
   onConvert: (job: Job) => void;
   onOpen: (job: Job) => void;
   onPeek: (key: string) => void;
   convertingKey: string | null;
-  queuedKeys: string[];
+  queuedKeys: ReadonlySet<string>;
   ready: boolean;
   missingTex: boolean;
   missingAi: boolean;
@@ -777,7 +762,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;
-        const queued = convert.queuedKeys.includes(job.key);
+        const queued = convert.queuedKeys.has(job.key);
         const blocked = convert.missingTex || convert.missingAi;
         const convertLabel = busy ? "Tailoring" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Tailor resume";
         return (
@@ -792,11 +777,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               <BlockedAction
                 blocked={blocked && !busy && !queued}
                 className={`button small convert-resume ${blocked ? "needs-tex" : ""}`}
-                label={convert.missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
-                reason={convert.missingTex
-                  ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-                  : "Tailor resume needs an active AI. Set one under Settings, Connections."}
-                actionLabel={convert.missingTex ? "Add resume" : "Add key"}
+                {...tailoringHelp(convert.missingTex)}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
                 onClick={() => convert.onConvert(job)}
               >
@@ -810,48 +791,4 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
   ];
-}
-
-/** The sheet's foot: the one thing to do next, anchored low, and where the application stands. */
-/** D2: when you applied, for applications made outside Pathfinder. Follow-ups count from this date. */
-export function AppliedDate({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) => void }) {
-  const value = (job.applied ?? "").slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
-  return (
-    <label className="applied-date">
-      <span>Applied on</span>
-      <input type="date" value={value} max={today} aria-describedby={`applied-hint-${job.key}`}
-        onChange={(e) => { if (e.target.value && e.target.value !== value) onEdit({ applied: e.target.value }); }} />
-      <span id={`applied-hint-${job.key}`} className="sr-only">Follow-ups count from this date.</span>
-    </label>
-  );
-}
-
-export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
-  job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
-}) {
-  // Phase 2 UX (A3): while a job waits for a decision the footer is the decision only; outreach and the tailored resume
-  // belong to preparing an application, so they appear once the job is Interested or later (both stay in the panel body).
-  const deciding = job.status === "New" || job.status === "Old";
-  return (
-    <>
-      <External href={job.url} className="button primary" log={{ key: job.key, place: "job details" }}>Open the posting <Icon name="external" /></External>
-      <StatusSelect reveal job={job} meta={meta} onEdit={onEdit} />
-      {isApplication(job.status, job.applied, job.application_recorded) && job.applied && <AppliedDate job={job} onEdit={onEdit} />}
-      {!deciding && <OutreachSelect job={job} meta={meta} onEdit={onEdit} />}
-      {!deciding && <BlockedAction
-        blocked={convertBlocked}
-        className="button small"
-        label={missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
-        reason={missingTex
-          ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-          : "Tailor resume needs an active AI. Set one under Settings, Connections."}
-        actionLabel={missingTex ? "Add resume" : "Add key"}
-        onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
-        onClick={onConvert}
-      >
-        Tailor resume
-      </BlockedAction>}
-    </>
-  );
 }
