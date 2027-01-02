@@ -193,7 +193,7 @@ def test_a6_a_damaged_count_is_kept_beside_the_new_one(spent):
     assert [f.read_bytes() for f in spent.db.parent.glob("paid.damaged-*.db")] == [damaged]
 
 
-@pytest.mark.parametrize("state, db", [("8 bytes", "empty"), ("8 bytes", "missing"), ("empty", "half"), ("missing", "100 bytes")])
+@pytest.mark.parametrize("state, db", [("8 bytes", "empty"), ("8 bytes", "missing"), ("empty", "half"), ("missing", "100 bytes"), ("missing", "month 13")])
 def test_a7_both_are_damaged(spent, state, db):
     assert spent.do(f"try_every_writer(lambda: (STATE_TROUBLE[{state!r}](state), DB_TROUBLE[{db!r}](paid._file())), 99)") == "[] 2"
 
@@ -312,6 +312,15 @@ def test_a13_testing_a_key_counts_too(home):
         print(test("SERPER_API_KEY", 0), test("BRAVE_API_KEY", 0), test("SERPER_API_KEY", 2), test("BRAVE_API_KEY", 2),
               test("SERPER_API_KEY", 2))""") == "False False True True False"
     assert home.sent() == 2
+
+
+def test_a13_in_a_month_whose_count_was_lost_a_key_is_not_tested(spent):
+    spent.db.unlink()
+    assert spent.do("""
+        for name in ("SERPER_API_KEY", "BRAVE_API_KEY"):
+            ok, message = keys.test_key(name, {"search": {"monthly_query_limit": 99}})
+            print(ok, "isn't known" in message)""").split() == ["False", "True"] * 2
+    assert spent.sent() == 2
 
 
 def test_a14_back_to_an_older_version_and_forward_again(home):
