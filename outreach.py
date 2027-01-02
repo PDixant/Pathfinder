@@ -777,7 +777,7 @@ def show_credits(cfg):
     if not key:
         raise OutreachError(f"HUNTER_API_KEY is not set in {jw.ENV_PATH}")
     now = dt.datetime.now(dt.timezone.utc)
-    state = jw.load_json(jw.STATE_PATH, {})
+    state = jw.saved_state()
     hunter = Hunter(key, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
     data = (hunter.account() or {}).get("data") or {}
     print(f"Counted by this script this month: {hunter.used.get(hunter.month, 0)} of {hunter.limit}.")

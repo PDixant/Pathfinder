@@ -27,7 +27,8 @@ Arrows above describe operational flow. They include callbacks. For literal impo
 |---|---|---|
 | Startup | [package bootstrap](../../jobwatcher/__init__.py#L6), [desktop](../../jobwatcher/desktop.py#L146), [CLI](../../jobwatcher/cli.py#L16) | Finish pending maintenance before third-party imports. Preserve both script aliases and the legacy facade. |
 | Scan | [run_once](../../jobwatcher/runner.py#L737), _run_lifecycle, _run_once | One run lock, cancellation, partial results, event order, history and scheduler ownership. |
-| Search | [search_queries](../../jobwatcher/config.py#L1052), [discovery](../../jobwatcher/discovery.py), [open lists](../../jobwatcher/openlists.py) | Keep provider limits, removed queries and board attribution separate. |
+| Search | [search_queries](../../jobwatcher/config.py#L1052), [discovery](../../jobwatcher/discovery.py), [open lists](../../jobwatcher/openlists.py) | Keep provider limits, removed queries and board attribution separate. Searches take turns (search.asked), so a limit can't starve the same ones. The open list has no cursor: next_boards picks failed and due, then unread, then oldest. |
+| Found companies | [company_changes](../../jobwatcher/company_changes.py), [commit_company_rows](../../jobwatcher/tracked.py) | What a run changed is in the state before the list is replaced, with the name of the file that replaces it. That file is gone exactly when the list was replaced (went_in), so a killed run is neither lost nor repeated. What can't be saved waits in the state. A change made in another program during a run counts more than the run's. |
 | Edit | [reading routes](../../jobwatcher/api_reading.py), [save_company_rows_with_edits](../../jobwatcher/tracked.py#L499) | Apply queued edits before saving. Acknowledge only after successful CSV replacement. |
 | Settings | [save](../../jobwatcher/settings.py#L379), [settings screen](../../ui/src/screens/Settings.tsx) | Preserve hand edits and unknown keys, draft state and the leave guard. |
 | AI and outreach | [consent](../../jobwatcher/ai.py#L254), [outreach routes](../../jobwatcher/api_outreach.py), [drafts](../../jobwatcher/outreach_app.py) | Separate automatic consent from interactive consent. Saving a draft must never send mail. |
@@ -97,10 +98,11 @@ Keep local snapshots outside the checkout until the combined revision is authori
 ### Tracing storage changes
 
 The optional data overlay connects call sites to existing contracts.py identifiers.
-Read the source line on each direct edge before following reverse imports. The six
-STATE_EDIT_LOCK blocks cover server reads and edits, two discovery operations,
-the final tracked save and outreach credit persistence. A serializes edge denotes
-a local critical section. It says nothing about other processes or lock order.
+Read the source line on each direct edge before following reverse imports. The
+STATE_EDIT_LOCK blocks cover server edits, two discovery operations, the final
+tracked save and outreach credit persistence. Each holds other processes apart too.
+A server read takes only STATE_EDIT_LOCK.threads, which the overlay doesn't show.
+A serializes edge says nothing about lock order.
 
 The tool matches helper names and literal SQL prefixes. Aliases, interpolated table
 names, indirect file paths, CTEs and runtime migrations need manual review. Identically
@@ -149,7 +151,7 @@ flowchart LR
 | store and tracked | Posting keys associate openings with tracked jobs. Missing jobs can occur. Look up only touched keys. Retain transaction scope and avoid writes for unchanged content. The open/first_seen index supports daily counts. No new index or foreign key. |
 | server and rankings | Stream descriptions for the existing daily skill weights on a miss. Keep explicit detail reads. A copy uses scoped identity or a verified link, company, title and compatible locations. Rank changes the representative, never membership. Recompute on each request. |
 | counts | Unranked review and ranked visible/unread badges may choose different copies. Only repeat grouping if duplicates and ranks exist. A missing or invalid visit timestamp keeps unread unknown. No time-dependent badge cache. |
-| Files and route writers | tracked.STATE_EDIT_LOCK covers every reader and writer of the run state in one process: route edits, adding a company, dismissing a site, Hunter credits and the save at the end of a scan. That save keeps the newer visit and Google check marks. A reader compares the whole file, not its size and time. Another process, such as a scan from the command line, is not held apart: the last save wins, but each writer has its own temporary file, so the result is never a mix. |
+| Files and route writers | tracked.STATE_EDIT_LOCK covers every reader and writer of the run state in one process: route edits, adding a company, dismissing a site, Hunter credits and the save at the end of a scan. That save keeps the newer visit and Google check marks. A reader compares the whole file, not its size and time. A lock file in .app_window holds other processes apart too, such as a scan from the command line. Its holder's death releases it. Nobody saves without owning it. After 20 seconds, or when the lock file can't be made, a small edit is refused (503). A finished run and spent credits are kept in job_watcher_state.waiting-*.json, and the next owner puts them in before it reads the state. |
 | UI | Group counts are render-local. Only derive the active board. Keep query invalidation, deep links, Pipeline semantics, event order and reconnect handling. No new polling or persistent cache. |
 | ai_response and ai | Parse valid JSON before repair. Reuse vocabulary only within one upload. Keep consent, limits, provider selection and subprocess ownership outside the pure parser. |
 

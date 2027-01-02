@@ -1,8 +1,8 @@
 """Durable scan, attempt, refilter and report clocks, independent of the match cohort."""
 from contextlib import closing
 
-from .base import STATE_PATH, dt, json, load_json, parse_date
-from .tracked import connect, get_meta, set_meta
+from .base import STATE_PATH, dt, json, parse_date
+from .tracked import connect, get_meta, saved_state, set_meta
 
 UTC = dt.timezone.utc
 CLOCKS = ("last_scan", "last_attempt", "last_refilter", "last_check")
@@ -16,7 +16,7 @@ def _iso(value):
 
 def clocks(cfg, legacy=None):
     if legacy is None:
-        legacy = load_json(STATE_PATH, {})
+        legacy = saved_state(STATE_PATH)
     with closing(connect(cfg)) as db:
         saved = dict(db.execute("SELECT name, value FROM meta WHERE name IN (?, ?, ?, ?, ?)",
                                 (*CLOCKS, LEGACY_BASELINE)))
@@ -36,7 +36,7 @@ def record_attempt(cfg, started):
     with closing(connect(cfg)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if get_meta(db, LEGACY_BASELINE) is None:
-            baseline = load_json(STATE_PATH, {}).get("last_run")
+            baseline = saved_state(STATE_PATH).get("last_run")
             set_meta(db, LEGACY_BASELINE, _iso(baseline) or "")
         set_meta(db, "last_attempt", started.isoformat())
 

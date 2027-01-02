@@ -33,7 +33,8 @@ DURABLE_OBJECTS = (
     ),
     DurableObject(
         "company-list", "csv", "my_companies.csv", "companies",
-        "companies.save_company_rows replaces the list. Queued edits live in their own table.",
+        "companies.save_company_rows replaces the list. Queued edits live in their own table. What a run couldn't "
+        "save waits in run-state (company_changes) and goes in with the next run.",
     ),
     DurableObject(
         "company-edit-queue", "sqlite", "postings.db#company_edits", "tracked",
@@ -81,7 +82,10 @@ DURABLE_OBJECTS = (
     ),
     DurableObject(
         "run-state", "json", "job_watcher_state.json", "shared",
-        "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it.",
+        "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it, each holding "
+        "tracked.STATE_EDIT_LOCK, which also holds other processes apart. Nobody saves without it: a run or spent credits "
+        "that can't wait are kept in job_watcher_state.waiting-*.json until the next owner puts them in. "
+        "A damaged file is copied to job_watcher_state.damaged-*.json before it is replaced.",
     ),
     DurableObject(
         "excel-tracker", "xlsx", "job_tracker.xlsx", "tracker",

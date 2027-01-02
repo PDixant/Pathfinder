@@ -37,7 +37,7 @@ from .scheduler import Scheduler
 from .runstate import CLOCKS, clocks
 from . import searchbuilder
 from . import skills as skills_module
-from .filters import Rules, job_action_keys
+from .filters import Rules, take_off
 from .found import found_on_google
 from .ranking import Ranker, same_job_groups, skill_idf_table
 from .counts import match_counts, your_matches_count
@@ -168,7 +168,7 @@ class Files:
         return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], self.fresh_config)
 
     def state(self):
-        with STATE_EDIT_LOCK:
+        with STATE_EDIT_LOCK.threads:  # only reads: no need to wait for another process
             # External tools can replace or rewrite a file without changing size or mtime.
             # Compare the actual snapshot and reuse its parsed object on a hit.
             path = STATE_PATH
@@ -178,14 +178,17 @@ class Files:
                 self.forget("state")
                 return {}
             try:
-                return self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
-            except json.JSONDecodeError:
-                log.warning("%s is corrupted; starting fresh", path.name)
-                return {}
+                state = self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+                if isinstance(state, dict):
+                    return state
+            except ValueError:  # cut off, or not text at all
+                pass
+            log.warning("%s is corrupted; starting fresh", path.name)
+            return {}
 
     @contextmanager
     def edit_state(self):
-        """Serialize route edits across app instances in this process. Never mutate the cached reader snapshot."""
+        """Serialize route edits with every other writer. Never mutate the cached reader snapshot."""
         with STATE_EDIT_LOCK:
             path = STATE_PATH
             # A failed read must not turn the next edit into an empty replacement.
@@ -368,28 +371,11 @@ def _prune_after_settings(cfg):
         jobs = load_jobs(cfg)
         rules = Rules(cfg)
         candidates = prune_unacted(store, jobs, rules, now, rules.max_age)
-        removed = {}
         db = connect(cfg)
         try:
-            if candidates:
-                # Evaluate filters outside the write lock. Recheck each full row under the
-                # writer reservation so even edits without a timestamp win over this snapshot.
-                with db:
-                    db.execute("BEGIN IMMEDIATE")
-                    protected = job_action_keys(db)
-                    started = now.isoformat()
-                    for key, candidate in candidates.items():
-                        row = db.execute("SELECT data, edited FROM jobs WHERE key=?", (key,)).fetchone()
-                        if row is None:
-                            continue
-                        current = json.loads(row["data"])
-                        if current != candidate or (row["edited"] or "") >= started or key in protected:
-                            jobs[key] = current
-                            continue
-                        db.execute("DELETE FROM jobs WHERE key=?", (key,))
-                        removed[key] = current
-                    if removed:
-                        set_meta(db, "refilter_prune", json.dumps(removed, default=str))
+            # Evaluate filters outside the write lock. take_off rechecks each full row under the
+            # writer reservation so even edits without a timestamp win over this snapshot.
+            removed = take_off(db, candidates, jobs, now.isoformat())
             set_aside(db, store, jobs, removed, rules, now)
         finally:
             db.close()
@@ -1038,6 +1024,11 @@ def create_app(token, dev=False, schedule=False, events_token=None):
     app = FastAPI(title="Pathfinder", docs_url="/api/docs" if dev else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if dev else None, lifespan=lifespan)
     app.state.runs, app.state.hub, app.state.files, app.state.detach = runs, hub, files, detach
+
+    @app.exception_handler(Busy)
+    async def saved_state_is_busy(request, exc):
+        return JSONResponse({"detail": str(exc)}, 503)
+
     app.state.scheduler = scheduler
     app.state.events_token = events_token
     if schedule:
