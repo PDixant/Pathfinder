@@ -113,3 +113,13 @@ def test_known_share_uses_only_runs_recording_both_counts(world):
             for d in [dict(boards_seen=12), dict(boards_known=6), dict(boards_seen=4, boards_known=1)]]
     assert graph.growth(*world, runs, NOW)["efficiency"]["known_share"] == 25
     assert graph.growth(*world, runs[:2], NOW)["efficiency"]["known_share"] is None
+
+
+def test_in_progress_list_replacement_is_not_a_failed_enrollment(world):
+    rows, state, jobs = world
+    state[company_changes.WAITING]["saving"] = "my_companies.synthetic.saving.csv"
+    before = json.dumps(world)
+    results = graph.growth(rows, state, jobs, [], NOW)
+    assert not results["unsaved"]
+    assert results["steps"][0]["value"] == results["steps"][1]["value"]
+    assert json.dumps(world) == before

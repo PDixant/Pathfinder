@@ -87,7 +87,8 @@ def growth(rows, state, jobs, runs, now=None):
     found = [c for c in graph if c["source"] != "yours"]
     # A crash after CSV replacement may leave its acknowledgement pending.
     # Count only additions that replay would actually enroll, without changing rows.
-    pending = (state.get(WAITING) or {}).get("added")
+    waiting = state.get(WAITING) or {}
+    pending = None if waiting.get("saving") else waiting.get("added")
     unsaved = put_back(list(rows), {"added": pending}) if pending else []
     steps = [("Found", len(found) + len(unsaved)), ("Saved in your list", len(found)),
              ("Watched", sum(c["enabled"] for c in found)),
@@ -122,7 +123,8 @@ def growth(rows, state, jobs, runs, now=None):
 
 def names_waiting(state):
     """Companies whose changes aren't in the list yet, because it couldn't be saved."""
-    return waiting_names(state.get(WAITING))
+    waiting = state.get(WAITING) or {}
+    return [] if waiting.get("saving") else waiting_names(waiting)  # being saved at this moment
 
 
 def run_figures(state, rows, now, requests, known):
