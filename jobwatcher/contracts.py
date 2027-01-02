@@ -83,7 +83,8 @@ DURABLE_OBJECTS = (
         "run-state", "json", "job_watcher_state.json", "shared",
         "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it, each holding "
         "tracked.STATE_EDIT_LOCK, which also holds other processes apart. Nobody saves without it: a run or spent credits "
-        "that can't wait are kept in job_watcher_state.waiting-*.json until the next owner puts them in.",
+        "that can't wait are kept in job_watcher_state.waiting-*.json until the next owner puts them in. "
+        "A damaged file is copied to job_watcher_state.damaged-*.json before it is replaced.",
     ),
     DurableObject(
         "excel-tracker", "xlsx", "job_tracker.xlsx", "tracker",
