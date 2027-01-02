@@ -15,8 +15,8 @@ import requests
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 import outreach
-from jobwatcher import discovery, outreach_app, server, tracked
-from jobwatcher.base import save_json
+from jobwatcher import discovery, openlists, outreach_app, server, tracked
+from jobwatcher.base import load_json, save_json
 
 TESTS = Path(__file__).resolve().parent
 START = """
@@ -463,19 +463,8 @@ def test_a_damaged_count_stops_paying_and_nothing_else(folder, monkeypatch, dama
     assert tracked.saved_state()["search"]["queries_by_month"]["2026-12"] == 1
 
 
-def test_a_damaged_state_that_cannot_be_kept_is_not_replaced(folder, monkeypatch):
-    path = folder / "job_watcher_state.json"
-    path.write_text('{"half": ', encoding="utf-8")
-    with monkeypatch.context() as m:
-        m.setattr(tracked.shutil, "copyfile", lambda *args: (_ for _ in ()).throw(OSError(28, "No space left")))
-        run(4)
-    assert path.read_text(encoding="utf-8") == '{"half": ' and len(waiting(folder)) == 1
-    see_jobs()
-    assert read(folder)["explore"] == {"next_board": 4} and waiting(folder) == []
-
-
 @pytest.mark.parametrize("left", [-1, 8, 0])
-@pytest.mark.parametrize("replaced_by", ["a waiting run", "a run", "part of a run", "a company that you add", "nobody"])
+@pytest.mark.parametrize("replaced_by", ["a waiting run", "a run", "part of a run", "a company that you add", "a waiting part of a run"])
 def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replaced_by, left):
     """Only so many characters of it were left. Whoever replaced it began the month at 0, and the limit was free again."""
     path = folder / "job_watcher_state.json"
@@ -498,20 +487,16 @@ def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replac
         monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
         monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)
         discovery.add_company({}, "https://jobs.lever.co/acme")
-    else:  # an entry with a few fields mustn't replace a file that somebody may still repair
+    else:
         tracked.keep_for_later("fields", fields=fields, gone=[])
     with tracked.STATE_EDIT_LOCK:
         pass
     sent = []
     monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
-    with discovery.counted_searches(), pytest.raises(discovery.SearchError, match="used up|isn't known"):
+    with discovery.counted_searches(), pytest.raises(discovery.SearchError, match="used up"):
         discovery.paid_search("2026-12", 1, "serper")
     assert sent == []
-    # What was damaged isn't thrown away: somebody may still get something out of it.
-    aside = [f.read_text(encoding="utf-8") for f in (folder / ".app_window").glob("*.damaged-*.json")]
-    assert aside == ([] if replaced_by == "nobody" else [damaged])
-    if replaced_by == "nobody":
-        assert path.read_text(encoding="utf-8") == damaged
+    assert [f.read_text(encoding="utf-8") for f in folder.glob("*.damaged-*.json")] == [damaged]
     seen = tracked.saved_state()
     assert seen["explore"] == {"next_board": 4}
     assert seen["search"]["queries_by_month"] == {"2026-11": 1, "2026-12": 1}  # and the one that is still there, once
@@ -526,9 +511,45 @@ def test_the_copy_of_the_counts_is_only_read_when_the_state_is_damaged(folder):
     assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 2}
     for damage in ("{", '{"hunter": 3}'):
         copy.write_text(damage, encoding="utf-8")
-        assert tracked._on_disk(Path(folder / "job_watcher_state.json")) == ({"hunter": {"credits_by_month": {"2026-12": 2}}}, False)
+        assert tracked._read(folder / "job_watcher_state.json") == ({"hunter": {"credits_by_month": {"2026-12": 2}}}, None)
     spend(1)
     assert json.loads(copy.read_text(encoding="utf-8"))["hunter"] == {"credits_by_month": {"2026-12": 3}}
+
+
+@pytest.mark.parametrize("copy", ["none", "damaged"])
+@pytest.mark.parametrize("writer", ["run", "waiting run", "company", "discovery", "credits", "nobody"])
+def test_a_count_that_is_lost_stays_lost_for_its_month(folder, monkeypatch, writer, copy):
+    """The state is damaged, and so is the copy of the counts, or there is none yet. Nobody can know then what is left of
+    this month's limits. The new state said 0, and every limit was free again."""
+    path, month = folder / "job_watcher_state.json", dt.datetime.now().astimezone().strftime("%Y-%m")
+    counts = folder / ".app_window" / "paid-counts.json"
+    spend(1, "search", month=month)
+    spend(1, month=month)
+    sent = []
+    monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: sent.append(1))
+    monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
+    monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)
+    write = {"run": lambda: run(8), "waiting run": see_jobs, "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme"),
+             "discovery": lambda: tracked.save_discovery({**tracked.saved_state(), "explore": {"next_board": 8}}),
+             "credits": lambda: spend(0.5, month="2026-12"), "nobody": lambda: None}[writer]
+    if writer == "waiting run":
+        tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, "explore": {"next_board": 7}})
+    path.write_bytes(path.read_bytes()[:8])
+    counts.write_text("{", encoding="utf-8") if copy == "damaged" else counts.unlink()
+    for _ in range(2):  # and after one more save
+        write()
+        with discovery.counted_searches(), pytest.raises(discovery.SearchError, match="lost with a damaged file"):
+            discovery.paid_search(month, 50, "serper")
+        hunter = outreach.Hunter("key", tracked.saved_state(), 50, dt.datetime.now(dt.timezone.utc), tracked.Meter("hunter"))
+        with pytest.raises(outreach.OutreachError, match="lost with a damaged file"):
+            hunter.verify("a@b.example")
+        run(9)
+    path.write_bytes(path.read_bytes()[:8])  # damaged once more: the copy knows it too
+    assert tracked.saved_state()[tracked.LOST] == month and sent == []
+    with discovery.counted_searches():
+        discovery.paid_search("2099-01", 50, "serper")  # another month has a count of its own
+    assert sent == [1]
 
 
 @pytest.mark.parametrize("name", ["SERPER_API_KEY", "BRAVE_API_KEY"])
@@ -562,14 +583,12 @@ def test_checking_a_search_key_counts_and_stays_under_the_limit(folder, monkeypa
     assert not ok and "isn't known" in why and len(sent) == 4
 
 
-@pytest.mark.parametrize("trouble", ["another count", "the state", "a damaged state"])
+@pytest.mark.parametrize("trouble", ["another count", "the state"])
 def test_nothing_is_paid_for_while_nobody_knows_what_was_spent(folder, monkeypatch, trouble):
     """A count of another process that couldn't be read was left out, so there seemed to be room for one more.
     Reading and saving go on, and nothing of the count is lost."""
     other = spend(1, "search", close=False)
     state, real = folder / "job_watcher_state.json", tracked._read_steadily
-    if trouble == "a damaged state":
-        state.write_text('{"half": ', encoding="utf-8")
 
     def read_steadily(file):
         if file == {"another count": other.file, "the state": state}.get(trouble):
@@ -587,14 +606,13 @@ def test_nothing_is_paid_for_while_nobody_knows_what_was_spent(folder, monkeypat
         assert sent == []
         if trouble == "another count":
             see_jobs()
-    if trouble != "a damaged state":
-        see_jobs("later")
-        assert read(folder)["search"]["queries_by_month"] == {"2026-12": 1}
+    see_jobs("later")
+    assert read(folder)["search"]["queries_by_month"] == {"2026-12": 1}
     with discovery.counted_searches():
         for limit in (1, 2):
             with contextlib.suppress(discovery.SearchError):
                 discovery.paid_search("2026-12", limit, "serper")
-    assert sent == ([] if trouble == "a damaged state" else [1])
+    assert sent == [1]
 
 
 def test_two_that_start_from_the_same_count_never_go_over_the_limit(folder, monkeypatch):
@@ -642,18 +660,6 @@ hunter.verify("a@b.example")
     release(tmp_path, [dies])
     finish([dies])
     assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 0.5}
-
-
-def test_a_count_never_replaces_a_state_that_cannot_be_read(folder):
-    """Somebody may still repair it. A whole run may replace it, as before, and then the count is in once."""
-    path = folder / "job_watcher_state.json"
-    path.write_text('{"half": ', encoding="utf-8")
-    spend(4)
-    assert path.read_text(encoding="utf-8") == '{"half": ' and len(waiting(folder)) == 1
-    run(2)
-    for _ in range(2):
-        see_jobs()
-        assert read(folder)["explore"] == {"next_board": 2} and read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4}
 
 
 def test_what_a_run_found_is_kept_before_it_ends(folder, blocked):
@@ -722,7 +728,9 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
     '{"kind": "count", "section": "search", "months": {"2026-12": NaN}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "explore": {"checked": []}}}',
     '{"kind": "run", "state": {"companies": {}, "resolved": {}, "explore": []}}',
-    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": -1}}}}'])
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": -1}}}}',
+    '{"kind": "run", "state": {"companies": {}, "resolved": {}, "search": {"queries_by_month": {"2026-12": 0.5}}}}',
+    '{"kind": "count", "section": "hunter", "months": {"2027-13": 1}}', '{"kind": "count", "section": "search", "months": {"2026-12": 0.5}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")
@@ -761,3 +769,80 @@ def test_the_app_says_that_another_process_is_saving(tmp_path, monkeypatch):
         refused = client.post("/api/jobs/seen", headers={"X-Token": "t"})
     assert refused.status_code == 503 and "saving" in refused.json()["detail"]
     assert client.post("/api/jobs/seen", headers={"X-Token": "t"}).status_code == 200
+
+
+DAMAGED = [b'{"explore": {"next_board": 1', b"\0" * 300, b"\xff\xfe\x00broken", b"[]", b""]
+
+
+@pytest.mark.parametrize("raw", DAMAGED)
+@pytest.mark.parametrize("writer", ["run", "credits", "waiting", "company", "discovery"])
+def test_a_damaged_state_is_kept_before_anybody_saves_over_it(folder, monkeypatch, raw, writer):
+    """Cut off by a power failure, for example. Whoever saved next started with nothing, over the only copy."""
+    if writer == "waiting":
+        tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, "explore": {"next_board": 7}})
+    (folder / "job_watcher_state.json").write_bytes(raw)
+    save = {"run": lambda: run(7), "credits": lambda: spend(2), "waiting": see_jobs,
+            "company": lambda: discovery.add_company({}, "https://jobs.lever.co/acme"),
+            "discovery": lambda: tracked.save_discovery({"explore": {}, "search": {}})}[writer]
+    if writer == "company":
+        monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
+        monkeypatch.setattr(discovery, "require_company_rows_saved", lambda cfg, rows: None)
+    save()
+    kept = list(folder.glob("job_watcher_state.damaged-*.json"))
+    assert [f.read_bytes() for f in kept] == [raw] and isinstance(read(folder), dict)
+    save()  # healthy again: no second copy
+    assert list(folder.glob("job_watcher_state.damaged-*.json")) == kept and not list(folder.glob("*.tmp"))
+
+
+def test_a_damaged_state_that_cannot_be_copied_is_not_replaced(folder, monkeypatch):
+    path = folder / "job_watcher_state.json"
+    path.write_bytes(DAMAGED[0])
+
+    def full(tmp, target, *args, **kw):
+        if ".damaged-" in target.name:
+            raise OSError(28, "No space left on device")
+        os.replace(tmp, target)
+    monkeypatch.setattr(tracked, "replace_file", full)
+    run(7)
+    assert path.read_bytes() == DAMAGED[0] and len(waiting(folder)) == 1
+    monkeypatch.undo()
+
+
+def test_every_damaged_state_has_a_copy_of_its_own(folder):
+    for raw in DAMAGED[:3]:
+        (folder / "job_watcher_state.json").write_bytes(raw)
+        run(7)
+    assert {f.read_bytes() for f in folder.glob("job_watcher_state.damaged-*.json")} == set(DAMAGED[:3])
+
+
+def test_half_credits_are_real(folder):
+    spend(2.5)
+    assert read(folder)["hunter"]["credits_by_month"] == {"2026-12": 2.5} and not waiting(folder)
+
+
+def test_a_bad_date_for_one_board_does_not_stop_the_open_list(monkeypatch):
+    """Whatever it says, the board counts as never read. It raised ValueError, in every run."""
+    now = openlists.dt.datetime(2027, 1, 2, tzinfo=openlists.dt.timezone.utc)
+    read_now = []
+    monkeypatch.setattr(openlists, "load_list", lambda state, now: [("greenhouse", "acme"), ("greenhouse", "globex")])
+    monkeypatch.setitem(openlists.FETCHERS, "greenhouse", lambda slug, *a, **kw: read_now.append(slug) or [])
+    state = {"explore": {"checked": {"greenhouse:acme": "broken", "greenhouse:globex": now.isoformat()}}}
+    cfg = {**tracked.DEFAULTS, "explore": {"enabled": True, "boards_per_run": 5, "recheck_days": 60}}
+    openlists.explore(cfg, state, [], None, now)
+    assert read_now == ["acme"]
+
+
+@pytest.mark.parametrize("raw", DAMAGED)
+def test_a_damaged_state_stops_no_reader_and_is_left_as_it_is(folder, raw):
+    path = folder / "job_watcher_state.json"
+    path.write_bytes(raw)
+    lost = {tracked.LOST: dt.datetime.now().astimezone().strftime("%Y-%m")}
+    assert server.Files().state() == tracked.saved_state() == lost  # a new one that knows what it doesn't know
+    assert path.read_bytes() == raw and not list(folder.glob("*.damaged-*"))
+
+
+def test_other_damaged_files_still_stop_whoever_needs_them(tmp_path):
+    """The updater refuses to go on without what it noted. Only the run state starts again from nothing."""
+    (tmp_path / "update-seen.json").write_bytes(b"\xff\xfe")
+    with pytest.raises(UnicodeDecodeError):
+        load_json(tmp_path / "update-seen.json", {})

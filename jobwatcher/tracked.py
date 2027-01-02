@@ -177,7 +177,7 @@ def _migrate(db, cfg):
         db.execute("BEGIN IMMEDIATE")
         if get_meta(db, "jobs_migrated"):
             return
-        state = load_json(STATE_PATH, {})
+        state = _read(STATE_PATH)[0]
         jobs = state.get("jobs") or {}
         if jobs:
             if not (BASE / BACKUP_NAME).exists():
@@ -279,6 +279,7 @@ STATE_EDIT_LOCK = StateEditLock()
 # deleted isn't put in twice, however many came after it.
 # Of a count, the state remembers how much of it is in (waiting_counted), because it can go on afterwards.
 DONE, DONE_KEPT, COUNTED = "waiting_done", 50, "waiting_counted"
+LOST = "paid_counts_lost"  # the month whose count can't be known any more. Nothing more is paid for in it
 COUNTS = {"search": "queries_by_month", "hunter": "credits_by_month"}
 LEFT_BEHIND = 30 * 24 * 3600  # seconds after which a count that nobody closed is done: its process was killed
 
@@ -287,44 +288,14 @@ def _read_steadily(file):
     """On Windows, a file can't be opened for a moment while it is replaced."""
     for _ in range(50):
         try:
-            return file.read_text(encoding="utf-8")
+            return file.read_bytes()
         except PermissionError:
             time.sleep(0.01)
-    return file.read_text(encoding="utf-8")
+    return file.read_bytes()
 
 
 class CountUnknown(OSError):
     """What was paid for this month can't be read, so nothing more may be paid for. The message says what to do."""
-
-
-def _paid_copy(path):
-    """A second copy of what was paid for, for the day that the state is damaged."""
-    return path.parent / ".app_window" / "paid-counts.json"
-
-
-def _what_was_paid(state):
-    paid = {section: {field: state[section][field]} for section, field in COUNTS.items()
-            if (state.get(section) or {}).get(field)}
-    return {**paid, COUNTED: state[COUNTED]} if state.get(COUNTED) else paid
-
-
-def _on_disk(path):
-    """The state, and whether it was damaged. Then it starts over with only what was paid for, from the copy:
-    from 0, a whole month's searches would be allowed again."""
-    try:
-        text = _read_steadily(path)
-    except FileNotFoundError:
-        return {}, False
-    with contextlib.suppress(ValueError):
-        state = json.loads(text)
-        if isinstance(state, dict):
-            return state, False
-    log.warning("%s is corrupted; starting fresh", path.name)
-    with contextlib.suppress(OSError, ValueError):
-        paid = json.loads(_read_steadily(_paid_copy(path)))
-        if _owned(paid):
-            return paid, True
-    return {}, True
 
 
 def _waiting(path, *, all_of_it=False):
@@ -347,17 +318,18 @@ def _waiting(path, *, all_of_it=False):
     return out
 
 
-def _counts(value):
-    """Numbers that were counted: {month: 0 or more}."""
-    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool)
-                                           and 0 <= n < float("inf") for n in value.values())
+def _counts(value, kinds=(int, float)):
+    """Numbers that were counted: {month: 0 or more}. Hunter charges half a credit for some things."""
+    return isinstance(value, dict) and all(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) and isinstance(n, kinds)
+                                           and not isinstance(n, bool) and 0 <= n < float("inf")
+                                           for month, n in value.items())
 
 
 # What these fields of the state have to be. One of another kind would break whoever reads it next.
 OWNED = {"jobs": dict, "resolved": dict, "companies": dict, "search": dict, "explore": dict, "hunter": dict,
          "site_candidates": dict, "additional_sources": dict, "career_page_lookups": dict, "missing_boards": dict,
          "open_list_checked": dict, "open_list_retry": dict, "website_pages": dict, "site_candidates_limited": int,
-         WAITING: dict, DONE: list, COUNTED: dict}
+         WAITING: dict, DONE: list, COUNTED: dict, LOST: str}
 
 
 OWNED_IN = {"explore": ("checked", "retry", "failures"), "search": ("scores", "retired", "asked"), "hunter": ()}
@@ -371,7 +343,7 @@ def _owned(fields):
         return False
     return (all(isinstance(name, str) for name in fields.get(DONE, ()))
             and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
-            and _counts(fields.get("search", {}).get("queries_by_month", {})))
+            and _counts(fields.get("search", {}).get("queries_by_month", {}), int))
 
 
 def _check(entry):
@@ -380,7 +352,7 @@ def _check(entry):
     kind = entry.get("kind") if isinstance(entry, dict) else None
     if not isinstance(kind, str) or kind not in _PUT_IN:
         raise ValueError("unknown kind")
-    if kind == "count" and not (entry.get("section") in tuple(COUNTS) and _counts(entry.get("months"))):
+    if kind == "count" and not (entry.get("section") in tuple(COUNTS) and _counts(entry.get("months"), int if entry["section"] == "search" else (int, float))):
         raise ValueError("no count in it")
     if kind == "fields" and not (_owned(entry.get("fields")) and isinstance(entry.get("gone"), list)
                                  and all(f in DISCOVERY_FIELDS for f in (*entry["fields"], *entry["gone"]))):
@@ -392,9 +364,8 @@ def _check(entry):
 
 def _put_in_run(latest, entry):
     """A whole run's state over the latest one. What the app or another process owns stays as it is there."""
-    state = {k: v for k, v in entry["state"].items() if k != COUNTED}
-    if COUNTED in latest:
-        state[COUNTED] = latest[COUNTED]
+    state = {**{k: v for k, v in entry["state"].items() if k not in (COUNTED, LOST)},
+             **{k: latest[k] for k in (COUNTED, LOST) if k in latest}}
     keep_counts(state, latest)
     # These fields belong to the desktop routes. A long scan does not own the snapshot of them that it loaded.
     for field in ("jobs_last_seen", "google_checks_opened"):
@@ -452,19 +423,73 @@ def _forget_done(state):
     return state
 
 
-def replace_state(state):
-    """Save the state, for whoever owns it. One that is damaged goes aside first, so that somebody can still get
-    something out of it. Raises OSError when that fails, and then it is still there."""
-    if _on_disk(STATE_PATH)[1]:
-        aside = BASE / ".app_window" / f"{STATE_PATH.stem}.damaged-{time.time_ns()}.json"
-        shutil.copyfile(STATE_PATH, aside)
-        log.warning("The damaged state is kept in %s.", aside)
+def _paid_copy(path):
+    """A second copy of what was paid for, for the day that the state is damaged."""
+    return path.parent / ".app_window" / "paid-counts.json"
+
+
+def _what_was_paid(state):
+    paid = {section: {field: state[section][field]} for section, field in COUNTS.items()
+            if (state.get(section) or {}).get(field)}
+    return {**paid, **{k: state[k] for k in (COUNTED, LOST) if state.get(k)}}
+
+
+def _start_over(path):
+    """A new state for one that is damaged. It knows what was paid for, from the copy. Without that, it says that this
+    month's count is lost, and keeps saying so: from 0, a whole month's searches would be allowed again."""
+    try:
+        paid = json.loads(_read_steadily(_paid_copy(path)))
+        if _owned(paid):
+            return paid
+    except (FileNotFoundError, ValueError):
+        pass
+    return {LOST: dt.datetime.now().astimezone().strftime("%Y-%m")}
+
+
+def _read(path):
+    """(the state in this file, None), or (a new one, its bytes) when it is damaged: cut off, or full of something else."""
+    try:
+        raw = _read_steadily(path)
+    except FileNotFoundError:
+        return {}, None
+    try:
+        state = json.loads(raw.decode("utf-8"))
+        if isinstance(state, dict):
+            return state, None
+    except ValueError:  # not JSON, or not text
+        pass
+    return _start_over(path), raw
+
+
+def latest_state(path=None):
+    """The state for somebody who owns the lock and will save over it. A damaged file is copied first, once for each
+    content, so that what can still be read in it isn't lost. Raises when it can't be copied: then nobody saves."""
+    path = path or STATE_PATH
+    state, damaged = _read(path)
+    if damaged is not None:
+        copy = path.with_name(f"{path.stem}.damaged-{hashlib.sha256(damaged).hexdigest()[:12]}.json")
+        if not copy.exists():
+            tmp = copy.with_suffix(f".{secrets.token_hex(4)}.tmp")
+            try:
+                tmp.write_bytes(damaged)
+                replace_file(tmp, copy)
+            finally:
+                tmp.unlink(missing_ok=True)
+            log.warning("%s is damaged, so Pathfinder starts a new one. The old one is kept as %s.", path.name, copy.name)
+    return state
+
+
+def _save_state(state):
+    """Save the state, for whoever owns it and may have changed what was paid for. The copy goes first, so that it never
+    has less."""
     paid, copy = _what_was_paid(state), _paid_copy(STATE_PATH)
-    with contextlib.suppress(OSError, ValueError):
-        if json.loads(_read_steadily(copy)) == paid:
-            paid = None
-    if paid:
-        save_json(copy, paid)  # before the state, so that it never has less
+    try:
+        same = json.loads(_read_steadily(copy)) == paid
+    except (OSError, ValueError):
+        same = False
+    if not same:
+        copy.parent.mkdir(exist_ok=True)
+        save_json(copy, paid)
     save_json(STATE_PATH, _forget_done(state))
 
 
@@ -472,7 +497,7 @@ def saved_state(path=None):
     """The state as the next owner will find it: the file, with what waits. Reads only, and needs no lock."""
     path = path or STATE_PATH
     waiting = _waiting(path)  # before the state: put in meanwhile, it is in the state too, and marked as done
-    return _with_waiting(_on_disk(path)[0], waiting)[0]
+    return _with_waiting(_read(path)[0], waiting)[0]
 
 
 def put_in_what_waits():
@@ -481,15 +506,12 @@ def put_in_what_waits():
     waiting = _waiting(STATE_PATH)
     if not waiting:
         return
-    state, damaged = _on_disk(STATE_PATH)
-    if damaged and all(entry["kind"] != "run" for _, _, entry in waiting):
-        return  # only a whole run replaces a file that can't be read. Somebody may still repair it
-    state, new = _with_waiting(state, waiting)
+    state, new = _with_waiting(latest_state(), waiting)
     there = {name: m for name, m in (state.get(COUNTED) or {}).items() if _waiting_file(name).exists()}
     if there != (state.get(COUNTED) or {}):
         state, new = {**state, COUNTED: there}, True
     if new:
-        replace_state(state)
+        _save_state(state)
         if kept := [w[2]["kind"] for w in waiting if w[2]["kind"] != "count"]:
             log.info("Saved what waited for another Pathfinder: %s.", ", ".join(kept))
     _delete(file for _, file, entry in waiting if entry["kind"] != "count" or entry.get("done") or _left_behind(file))
@@ -568,7 +590,7 @@ def save_state(cfg, state, since):
     mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
     try:
         with STATE_EDIT_LOCK:
-            replace_state(_put_in_run(saved_state(), mine))
+            _save_state(_put_in_run(latest_state(), mine))
     except (Busy, OSError) as exc:
         if not isinstance(exc, Busy):
             log.warning("Couldn't save the run state: %s", exc)
@@ -621,11 +643,14 @@ class Meter:
     def _used(self, month):
         waiting = _waiting(STATE_PATH, all_of_it=True)
         try:
-            state, damaged = _on_disk(STATE_PATH)
+            state = _read(STATE_PATH)[0]
         except OSError as exc:
             raise CountUnknown(f"{STATE_PATH.name} can't be read right now") from exc
-        if damaged or not _owned(state):
-            raise CountUnknown(f"{STATE_PATH.name} is damaged. The next run makes a new one")
+        if not _owned(state):
+            raise CountUnknown(f"{STATE_PATH.name} is damaged")
+        if state.get(LOST) == month:
+            raise CountUnknown("it was lost with a damaged file. Searches and lookups that cost something start again "
+                               "next month")
         return _with_waiting(state, waiting)[0].get(self.section, {}).get(COUNTS[self.section], {}).get(month, 0)
 
     def take_back(self, month, n):
@@ -939,7 +964,7 @@ def save_discovery(state, *, or_keep=True):
              "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
         with STATE_EDIT_LOCK:
-            replace_state(_put_in_fields(saved_state(), entry))
+            _save_state(_put_in_fields(latest_state(), entry))
         return True
     except (Busy, OSError):
         if or_keep:

@@ -181,11 +181,15 @@ class Files:
                     return {}
                 raw = b"{}"
             try:
-                return self._reuse("state", (path, raw, waiting),
-                                   lambda: _with_waiting(json.loads(raw.decode("utf-8")), waiting)[0])
-            except json.JSONDecodeError:
+                def parsed():
+                    state = json.loads(raw.decode("utf-8"))
+                    if not isinstance(state, dict):
+                        raise ValueError("not a state")
+                    return _with_waiting(state, waiting)[0]
+                return self._reuse("state", (path, raw, waiting), parsed)
+            except ValueError:  # cut off, or not text at all
                 log.warning("%s is corrupted; starting fresh", path.name)
-                return {}
+                return saved_state(path)
 
     @contextmanager
     def edit_state(self):

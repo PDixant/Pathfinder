@@ -83,8 +83,9 @@ DURABLE_OBJECTS = (
     DurableObject(
         "run-state", "json", "job_watcher_state.json", "shared",
         "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it, each holding "
-        "tracked.STATE_EDIT_LOCK, which also holds other processes apart. Nobody saves without it: a run "
-        "that can't wait and paid requests as they are made are kept in job_watcher_state.waiting-*.json until the next owner puts them in.",
+        "tracked.STATE_EDIT_LOCK, which also holds other processes apart. Nobody saves without it: a run that can't wait, and "
+        "paid requests as they are made, are kept in job_watcher_state.waiting-*.json until the next owner puts them in. "
+        "A damaged file is copied to job_watcher_state.damaged-*.json before it is replaced.",
     ),
     DurableObject(
         "paid-counts", "json", ".app_window/paid-counts.json", "tracked",

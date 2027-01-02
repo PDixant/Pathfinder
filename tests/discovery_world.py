@@ -15,8 +15,8 @@ world.json:
   patience seconds to wait for a state that another process keeps busy
   csv      "locked": another program has the company list open. "full": no room left on the disk
   die      where the process is killed: csv:before, csv:after, state:before, state:after (the first save of
-           each), state2:before, state2:after (the second), or the name of a phase of the run
-  patience how many seconds a run waits for another process that owns the run state
+           each), state2:before, state2:after (the second), search2 (while the second search is out), or the
+           name of a phase of the run
   edit     {"phase": name, "rows": [{...}], "remove": [...], "set": {company: {...}}}: someone changes the company
            list in another program when that phase starts
 """
@@ -60,6 +60,8 @@ def main():
         host, path = urlparse(url).hostname, urlparse(url).path
         if host == "google.serper.dev":
             sent["search"] += 1
+            if world.get("die") == f"search{sent['search']}":
+                os._exit(9)
             found = world.get("search") or {}
             if found == "429":
                 return answer(429)

@@ -10,7 +10,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK, CountUnknown, Meter, replace_state, saved_state
+from .tracked import STATE_EDIT_LOCK, CountUnknown, Meter, latest_state
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -301,10 +301,27 @@ def _skipped(state, now, reason):
 STOPPED_SEARCH = "you stopped the run"
 
 
-def run_search(cfg, state, rows, now, look_back=None):
+def add_found_earlier(cfg, state, rows, now):
+    """Add what a run had found when it was killed between two searches. They were paid for, so nothing is asked again.
+    Returns True if the company list changed."""
+    found = (state.get("search") or {}).get("found")
+    if not isinstance(found, list) or not found:
+        return False
+    boards = [b for b in found if isinstance(b, (list, tuple)) and len(b) == 4 and all(isinstance(part, str) for part in b)
+              and b[0] in FETCHERS and b[1]]
+    added, updated = merge_found_boards(state, rows, boards, now.astimezone().date().isoformat(),
+                                        mode=cfg["search"]["new_companies"])
+    state["search"].pop("found")
+    log.info("The last run ended during its web search. %d of the %d job boards it had found are new.",
+             len(added) + len(updated), len(boards))
+    return bool(added or updated)
+
+
+def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
     """Search for fresh postings and add their companies. Returns True if companies.csv changed.
     Each run is remembered (search.history): what every search found, so dead searches can be
-    removed with evidence and a drop in new companies shows at once."""
+    removed with evidence and a drop in new companies shows at once.
+    charged: called before each search is sent, to keep what the ones before it found."""
     s = cfg["search"]
     provider, key = _search_key(cfg)
     if not key:
@@ -317,7 +334,7 @@ def run_search(cfg, state, rows, now, look_back=None):
         _skipped(state, now, "limit")
         return False
     look_back = look_back or s["look_back"]
-    found, queries, failed, started = {}, 0, None, time.monotonic()
+    queries, failed, started = 0, None, time.monotonic()
     used.setdefault(month, 0)
     _resolving["spent"] = 0.0
     retired = state.setdefault("search", {}).get("retired") or {}
@@ -361,6 +378,8 @@ def run_search(cfg, state, rows, now, look_back=None):
         # never at the cost of the searches still waiting.
         return bool(s.get("all_results") and fresh and page < ALL_RESULTS_PAGES
                     and queries + waiting * pages < ALL_RESULTS_PER_RUN)
+    found, kept = {}, []
+    state["search"]["found"] = kept  # until it is in the company list (add_found_earlier)
     per_search = []  # what each search turned up: its queries, and the boards it saw first
     for nth, search in enumerate(searches, start=1):
         query = search["query"]
@@ -373,6 +392,7 @@ def run_search(cfg, state, rows, now, look_back=None):
             if page == 1 and not search.get("again"):
                 turn += 1
                 asked[query] = turn  # also when it is refused, so that it can't hold up the others
+            charged()
             try:
                 results = paid_search(month, s["monthly_query_limit"], provider, key, query, page, look_back,
                                       s.get("country", ""))
@@ -396,7 +416,8 @@ def run_search(cfg, state, rows, now, look_back=None):
                 if b:
                     mine["boards"] += 1
                     if board_key(*b) not in found:
-                        found[board_key(*b)] = (b[0], b[1], title, link)
+                        found[board_key(*b)] = (b[0], b[1], title or "", link)
+                        kept.append(found[board_key(*b)])
                         mine["first"].append(board_key(*b))
                         fresh = fresh or board_key(*b) not in known
                     else:
@@ -428,6 +449,7 @@ def run_search(cfg, state, rows, now, look_back=None):
     added, updated = merge_found_boards(state, rows, list(found.values()), today,
                                         mode=s["new_companies"], credit=new_names)
     per_search.sort(key=lambda p: wanted.index(p["query"]) if p["query"] in wanted else len(wanted))  # your order again
+    state["search"].pop("found")
     log.info("Web search (%s, past %s): %d queries, %d used in %s of %s allowed. %d job boards in "
              "the results, %d new compan%s added, %d listed compan%s given a board.",
              provider, look_back, queries, used[month], month, s["monthly_query_limit"], len(found),
@@ -925,7 +947,7 @@ def add_company(cfg, link, name=None):
 def _add_company(cfg, link, name):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone().date().isoformat()
-    state = saved_state() or {"jobs": {}}
+    state = latest_state(STATE_PATH) or {"jobs": {}}
     state.setdefault("resolved", {})
     state.setdefault("companies", {})
     rows = load_company_rows(cfg)
@@ -973,7 +995,7 @@ def _add_company(cfg, link, name):
                        "The next run checks whether it uses a job board and reads it.")
     state.get("site_candidates", {}).pop(clean_url(link), None)
     require_company_rows_saved(cfg, rows)
-    replace_state(state)
+    save_json(STATE_PATH, state)
     return message
 
 
@@ -987,11 +1009,11 @@ def site_candidates(state):
 
 def dismiss_site_candidate(url):
     with STATE_EDIT_LOCK:
-        state = saved_state()
+        state = latest_state(STATE_PATH)
         if not (state.get("site_candidates") or {}).get(url):
             return False
         state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
-        replace_state(state)
+        save_json(STATE_PATH, state)
         return True
 
 
