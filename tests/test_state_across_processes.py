@@ -1,5 +1,6 @@
 """The run state is one JSON file that the app, a terminal and the scheduled task all change. Each of them here is a
 real process with a fresh interpreter, so nothing but the file system holds them apart."""
+import datetime as dt
 import json
 import os
 import subprocess
@@ -9,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from jobwatcher import server, tracked
+from jobwatcher import discovery, outreach_app, server, tracked
+from jobwatcher.base import save_json
 
 TESTS = Path(__file__).resolve().parent
 START = """
@@ -104,34 +106,172 @@ def test_a_killed_process_leaves_nothing_locked(tmp_path, monkeypatch):
     assert time.monotonic() - began < 5
 
 
-def test_a_process_that_never_lets_go_does_not_lose_a_run(tmp_path, monkeypatch):
-    holder = start(tmp_path, 1, HOLD.format(end="time.sleep(60)"))
-    try:
-        release(tmp_path, [holder])
-        monkeypatch.setattr(tracked, "BASE", tmp_path)
-        monkeypatch.setattr(tracked.StateEditLock, "PATIENCE", 0.2)
-        with tracked.STATE_EDIT_LOCK:
-            assert tracked.STATE_EDIT_LOCK.threads.locked()
-        assert not tracked.STATE_EDIT_LOCK.threads.locked()
-        # A small edit in the app gives way instead: its copy could be older than what the other one is saving.
-        path = tmp_path / "state.json"
-        path.write_text('{"explore": {"next_board": 7}}', encoding="utf-8")
-        monkeypatch.setattr(server, "STATE_PATH", path)
-        with pytest.raises(tracked.Busy), server.Files().edit_state() as state:
-            state["jobs_last_seen"] = "now"
-        assert json.loads(path.read_text(encoding="utf-8")) == {"explore": {"next_board": 7}}
-        assert not tracked.STATE_EDIT_LOCK.threads.locked()
-    finally:
-        holder.kill()
-        holder.communicate()
-
-
-def test_a_folder_without_locks_still_saves(tmp_path, monkeypatch):
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    """A Pathfinder folder of this process, with a state, and little patience."""
+    path = tmp_path / "job_watcher_state.json"
     monkeypatch.setattr(tracked, "BASE", tmp_path)
-    (tmp_path / ".app_window").write_text("a file where the folder should be")
+    for module in (tracked, server, discovery, outreach_app):
+        monkeypatch.setattr(module, "STATE_PATH", path)
+    monkeypatch.setattr(tracked.StateEditLock, "PATIENCE", 0.1)
+    monkeypatch.setattr(tracked.StateEditLock, "NO_FILE_PATIENCE", 0.05)
+    save_json(path, {"explore": {"next_board": 1}, "site_candidates": {"https://x.example": "2026-12-01"}})
+    return tmp_path
+
+
+def read(folder):
+    return json.loads((folder / "job_watcher_state.json").read_text(encoding="utf-8"))
+
+
+def waiting(folder):
+    return sorted(folder.glob("job_watcher_state.waiting-*.json"))
+
+
+def run(board, **more):
+    """A scan: it reads the state, changes it, and saves it."""
+    cfg = {"postings_db": "postings.db"}
+    state = tracked.load_state(cfg, excel_edits=False)
+    state.update(explore={"next_board": board}, **more)
+    tracked.save_state(cfg, state, since=dt.datetime.now(dt.timezone.utc))
+
+
+def see_jobs(when="now"):
+    with server.Files().edit_state() as state:
+        state["jobs_last_seen"] = when
+
+
+@pytest.fixture(params=["kept by another process", "no lock file"])
+def blocked(request, folder):
+    """Nobody here can own the state. Returns what ends that."""
+    place = folder / ".app_window"
+    if request.param == "no lock file":
+        place.write_text("a file where the folder should be")
+        return place.unlink
+    place.mkdir()
+    lock = tracked.RunLock(place / "run-state.lock")
+    assert lock.acquire()
+    return lock.release
+
+
+def test_nobody_saves_without_owning_the_state(folder, blocked):
+    before = read(folder)
+    with pytest.raises(tracked.Busy):
+        see_jobs()
+    with pytest.raises(tracked.Busy):
+        discovery.dismiss_site_candidate("https://x.example")
+    with pytest.raises(tracked.Busy):
+        discovery.add_company({}, "https://jobs.lever.co/acme")
+    run(2)
+    tracked.save_hunter_usage({"2026-12": 4})
+    assert read(folder) == before and not tracked.STATE_EDIT_LOCK.threads.locked()
+    assert len(waiting(folder)) == 2
+    blocked()
+    see_jobs()  # whoever owns it next puts both in first
+    after = read(folder)
+    assert after["explore"] == {"next_board": 2} and after["jobs_last_seen"] == "now"
+    assert after["hunter"]["credits_by_month"] == {"2026-12": 4} and waiting(folder) == []
+
+
+def test_an_owner_that_was_suspended_cannot_undo_a_scan(tmp_path, folder):
+    """It read the state, was put to sleep, and saves its old copy long after the scan ended."""
+    owner = start(tmp_path, 1, """
+with Files().edit_state() as state:
+    go()
+    while not (BASE / "wake").exists():
+        time.sleep(0.01)
+    state["jobs_last_seen"] = "by the owner"
+""")
+    release(tmp_path, [owner])
+    run(7, last_run="x")
+    assert read(folder)["explore"] == {"next_board": 1}
+    (tmp_path / "wake").write_text("")
+    finish([owner])
+    assert read(folder)["explore"] == {"next_board": 1}  # the old copy, with the scan still waiting beside it
     with tracked.STATE_EDIT_LOCK:
         pass
-    assert not tracked.STATE_EDIT_LOCK.threads.locked()
+    after = read(folder)
+    assert (after["explore"], after["jobs_last_seen"], after["last_run"]) == ({"next_board": 7}, "by the owner", "x")
+
+
+def test_the_next_run_builds_on_what_waits(folder, blocked):
+    """Also while nobody can own the state, and without a pile of files."""
+    for board in (2, 3, 4):
+        assert tracked.load_state({}, excel_edits=False)["explore"] == {"next_board": max(1, board - 1)}
+        run(board)
+        assert len(waiting(folder)) == 1
+    blocked()
+    run(5)
+    assert read(folder)["explore"] == {"next_board": 5} and waiting(folder) == []
+
+
+def test_killed_before_the_file_is_deleted_it_does_not_go_in_twice(folder, blocked, monkeypatch):
+    run(2)
+    blocked()
+    with monkeypatch.context() as m:
+        m.setattr(tracked, "_delete", lambda files: None)
+        see_jobs("first")
+        assert len(waiting(folder)) == 1 and read(folder)["explore"] == {"next_board": 2}
+        run(3)  # newer than the file that is still there
+    see_jobs("second")
+    assert read(folder)["explore"] == {"next_board": 3} and waiting(folder) == []
+
+
+def test_killed_before_it_is_saved_it_still_waits(folder, blocked, monkeypatch):
+    run(2)
+    blocked()
+    with monkeypatch.context() as m:
+        m.setattr(tracked, "save_json", lambda *args: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            see_jobs()
+    assert read(folder)["explore"] == {"next_board": 1} and len(waiting(folder)) == 1
+    see_jobs()
+    assert read(folder)["explore"] == {"next_board": 2}
+
+
+def test_a_state_file_that_cannot_be_replaced_does_not_lose_a_run(folder, monkeypatch):
+    real = tracked.save_json
+
+    def locked(path, data):
+        if path.name == "job_watcher_state.json":
+            raise PermissionError(13, "open in another program")
+        real(path, data)
+    with monkeypatch.context() as m:
+        m.setattr(tracked, "save_json", locked)
+        run(2)
+    assert read(folder)["explore"] == {"next_board": 1}
+    see_jobs()
+    assert read(folder)["explore"] == {"next_board": 2}
+
+
+def test_a_run_that_cannot_be_kept_anywhere_says_so(folder, blocked, monkeypatch):
+    monkeypatch.setattr(tracked, "save_json", lambda *args: (_ for _ in ()).throw(OSError(28, "No space left")))
+    with pytest.raises(OSError):
+        run(2)
+
+
+def test_credits_only_go_up(folder, blocked):
+    save_json(folder / "job_watcher_state.json", {"hunter": {"credits_by_month": {"2026-11": 9, "2026-12": 3}}})
+    tracked.save_hunter_usage({"2026-11": 2, "2026-12": 5})
+    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}  # the limit counts them now
+    blocked()
+    see_jobs()
+    assert read(folder)["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "from a later version"}'])
+def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
+    file = folder / "job_watcher_state.waiting-1-a.json"
+    file.write_text(text, encoding="utf-8")
+    see_jobs()
+    assert read(folder)["jobs_last_seen"] == "now" and file.read_text(encoding="utf-8") == text
+
+
+def test_readers_do_not_wait_for_another_process(folder):
+    (folder / ".app_window").mkdir()
+    with tracked.RunLock(folder / ".app_window" / "run-state.lock"):
+        began = time.monotonic()
+        assert server.Files().state()["explore"] == {"next_board": 1}
+        assert time.monotonic() - began < 0.1
 
 
 def test_an_error_while_editing_releases_both_locks(tmp_path, monkeypatch):

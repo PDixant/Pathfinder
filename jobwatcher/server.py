@@ -186,7 +186,7 @@ class Files:
     @contextmanager
     def edit_state(self):
         """Serialize route edits with every other writer. Never mutate the cached reader snapshot."""
-        with STATE_EDIT_LOCK.or_refuse():
+        with STATE_EDIT_LOCK:
             path = STATE_PATH
             # A failed read must not turn the next edit into an empty replacement.
             try:
