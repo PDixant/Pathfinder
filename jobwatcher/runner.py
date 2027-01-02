@@ -90,8 +90,6 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
     provider, res = loaded
     first_check = f"{provider}:{res['slug']}" not in known_boards
     catchup = catchup_shown is not None and f"{provider}:{res['slug']}" not in catchup_shown
-    if catchup:
-        detail_cap = max(detail_cap, 100)
     tracked = frozenset(tracked)
     from .filters import location_unclear
     retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
@@ -102,8 +100,8 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
             continue
         saved = detail_state.get(job["key"]) if isinstance(detail_state, dict) else None
         posted = job.get("posted") or (parse_date(saved[1]) if saved else None)
-        too_old = (not catchup) and posted is not None and (
-            now - posted > max_age or (window_start and posted < window_start))
+        too_old = posted is not None and (
+            now - posted > max_age or (not catchup and window_start and posted < window_start))
         first_seen = parse_date(saved[0]) if saved else None
         still_kept = first_seen is None or retain_for is None or now - first_seen <= retain_for
         close_window = posted is None or now - posted <= dt.timedelta(days=7)
@@ -1022,8 +1020,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             fresh = {}
             for m in find_new_matches(store, state, rules, now, max_age, window_start, boards):
                 age_h = round(max_age.total_seconds() / 3600, 1)
-                if m.get("catchup"):
-                    age_h = max(age_h, 24 * 365)
                 fresh[m["key"]] = state["jobs"][m["key"]] = {
                     **m, "found": now.isoformat(), "status": "New", "notes": "", "open": True,
                     "level": level_for(m["title"]), "posted": m["posted"].isoformat() if m["posted"] else None,
