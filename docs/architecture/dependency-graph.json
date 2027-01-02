@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "branch": "feat/chart-inspection",
-  "sourceCommit": "e4f4c289f3d9a18062063c4cf5bc83fd491a1d0e",
+  "sourceCommit": "297fed50660c97b36cb50b7a8614d5d5a50f8163",
   "lines": {
-    ".css": 3163,
+    ".css": 3169,
     ".py": 26275,
     ".ts": 4646,
-    ".tsx": 20591,
-    "tests": 22930
+    ".tsx": 20592,
+    "tests": 22937
   },
   "roots": [
     "app.py",
