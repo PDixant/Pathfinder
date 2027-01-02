@@ -295,10 +295,11 @@ def _waiting(path):
     return out
 
 
-def _counts(value):
-    """Numbers that were counted: {month: 0 or more}."""
-    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool)
-                                           and 0 <= n < float("inf") for n in value.values())
+def _counts(value, kinds=(int, float)):
+    """Numbers that were counted: {month: 0 or more}. Hunter charges half a credit for some things."""
+    return isinstance(value, dict) and all(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) and isinstance(n, kinds)
+                                           and not isinstance(n, bool) and 0 <= n < float("inf")
+                                           for month, n in value.items())
 
 
 # What these fields of the state have to be. One of another kind would break whoever reads it next.
@@ -319,7 +320,7 @@ def _owned(fields):
         return False
     return (all(isinstance(name, str) for name in fields.get(DONE, ()))
             and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
-            and _counts(fields.get("search", {}).get("queries_by_month", {})))
+            and _counts(fields.get("search", {}).get("queries_by_month", {}), int))
 
 
 def _check(entry):
@@ -383,11 +384,44 @@ def _forget_done(state):
     return state
 
 
+def _read(path):
+    """(the state in this file, None), or ({}, its bytes) when it is damaged: cut off, or full of something else."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return {}, None
+    try:
+        state = json.loads(raw.decode("utf-8"))
+        if isinstance(state, dict):
+            return state, None
+    except ValueError:  # not JSON, or not text
+        pass
+    return {}, raw
+
+
+def latest_state(path=None):
+    """The state for somebody who owns the lock and will save over it. A damaged file is copied first, once for each
+    content, so that what can still be read in it isn't lost. Raises when it can't be copied: then nobody saves."""
+    path = path or STATE_PATH
+    state, damaged = _read(path)
+    if damaged is not None:
+        copy = path.with_name(f"{path.stem}.damaged-{hashlib.sha256(damaged).hexdigest()[:12]}.json")
+        if not copy.exists():
+            tmp = copy.with_suffix(f".{secrets.token_hex(4)}.tmp")
+            try:
+                tmp.write_bytes(damaged)
+                replace_file(tmp, copy)
+            finally:
+                tmp.unlink(missing_ok=True)
+            log.warning("%s is damaged, so Pathfinder starts a new one. The old one is kept as %s.", path.name, copy.name)
+    return state
+
+
 def saved_state(path=None):
     """The state as the next owner will find it: the file, with what waits. Reads only, and needs no lock."""
     path = path or STATE_PATH
     waiting = _waiting(path)  # before the state: put in meanwhile, it is in the state too, and marked as done
-    return _with_waiting(load_json(path, {}), waiting)[0]
+    return _with_waiting(_read(path)[0], waiting)[0]
 
 
 def put_in_what_waits():
@@ -396,7 +430,7 @@ def put_in_what_waits():
     waiting = _waiting(STATE_PATH)
     if not waiting:
         return
-    state, new = _with_waiting(load_json(STATE_PATH, {}), waiting)
+    state, new = _with_waiting(latest_state(), waiting)
     if new:
         save_json(STATE_PATH, _forget_done(state))
         log.info("Saved what waited for another Pathfinder: %s.", ", ".join(w[2]["kind"] for w in waiting))
@@ -461,7 +495,7 @@ def save_state(cfg, state, since):
     mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _forget_done(_put_in_run(load_json(STATE_PATH, {}), mine)))
+            save_json(STATE_PATH, _forget_done(_put_in_run(latest_state(), mine)))
     except (Busy, OSError) as exc:
         if not isinstance(exc, Busy):
             log.warning("Couldn't save the run state: %s", exc)
@@ -475,7 +509,7 @@ def save_hunter_usage(used):
     """Credits are paid for, so the count is never dropped. Only ever up, whoever else counted meanwhile."""
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, {k: v for k, v in _put_in_credits(load_json(STATE_PATH, {}), {"credits": used}).items()
+            save_json(STATE_PATH, {k: v for k, v in _put_in_credits(latest_state(), {"credits": used}).items()
                                    if k != "jobs"})
     except (Busy, OSError):
         keep_for_later("credits", credits=used)
@@ -777,7 +811,7 @@ def save_discovery(state, *, or_keep=True):
              "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _put_in_fields(load_json(STATE_PATH, {}), entry))
+            save_json(STATE_PATH, _put_in_fields(latest_state(), entry))
         return True
     except (Busy, OSError):
         if or_keep:

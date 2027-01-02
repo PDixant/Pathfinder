@@ -21,7 +21,8 @@ from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
 from .company_graph import known_boards as boards_in_list, run_figures
-from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, replacement, snapshot, went_in
+from .company_changes import (WAITING, checksum, left_behind, made_by_run, names as waiting_names, put_back, snapshot,
+                              went_in)
 from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
@@ -898,7 +899,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     before = snapshot(all_rows)
     # Changes of an earlier run that couldn't be saved go in first, so this run reads those companies too.
     # The files with a new list that this run is responsible for: its own, and one that a killed run noted.
-    replacements = [f for f in [replacement(state.get(WAITING), companies_path(cfg))] if f]
+    replacements = [f for f in [left_behind(state.get(WAITING), companies_path(cfg))] if f]
     if went_in(state.get(WAITING), companies_path(cfg)):
         state.pop(WAITING)  # the last run was killed right after it saved the list
     recovered = put_back(all_rows, state.get(WAITING), review=cfg["search"]["new_companies"] == "review")
@@ -915,7 +916,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         def note(changes, file):
             replacements.append(file)
             if changes:
-                state[WAITING] = {**changes, "at": now.isoformat(), "saving": file.name, "list": str(companies_path(cfg))}
+                state[WAITING] = {**changes, "at": now.isoformat(), "saving": file.name,
+                                  "sum": checksum(file), "list": str(companies_path(cfg))}
                 save_discovery(state)
 
         try:
@@ -939,8 +941,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     counting = True
 
     def charged():
-        """Count a web search on the disk before it is sent, so that a killed run has paid for it too. Given up for
-        this run when the state is busy: waiting before every search would take longer than the searches."""
+        """Count a web search on the disk before it is sent, so that a killed run has paid for it too, and keep what
+        the ones before it found (search.found). Given up for this run when the state is busy: waiting before every search would take longer than the searches."""
         nonlocal counting
         counting = counting and save_discovery(state, or_keep=False)
 
@@ -949,7 +951,8 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
         search = False  # checking one company: no web search
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
-    csv_dirty, listed_before = bool(recovered), boards_in_list(state, all_rows)
+    listed_before = boards_in_list(state, all_rows)  # first: what is added next is new in this run
+    csv_dirty = add_found_earlier(cfg, state, all_rows, now) or bool(recovered)
     if not offline:  # step 0: look for companies you are not watching yet
         steps = []
         if search is True or (search is None and search_due(cfg, state, now)):
