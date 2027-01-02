@@ -101,7 +101,7 @@ Every result links to a company's job board, so new companies are added and read
 
 **Every job Google found.** **Jobs → Found on Google** lists each job from your latest web searches with what happened to it: in your matches, left out (and which of your settings left it out), or not read. Google hides the address of most results behind its own redirect; with a Serper key, Pathfinder asks Serper for the real one, which is free.
 
-**Searches that stop paying off are taken out.** A search gets 6 runs (**Runs before a search is judged**) to find a new company. One that finds none is taken out. One that finds companies, but none that ever has a job for you, gets twice as many runs. A search with any match from its companies stays. Taken-out searches wait under **Taken out for not paying off**, with the reason, both on Companies and in **Settings → Finding companies**. **Bring back** runs one again with a fresh start. Turn this off with **Take out weak searches**.
+**Searches that stop paying off are taken out.** A search gets 6 runs (**Runs before a search is judged**) to find a new company. One that finds none is taken out. One that finds companies, but none that ever has a job for you, gets twice as many runs. A search with any match from its companies stays. Taken-out searches wait under **Taken out for not paying off**, with the reason, both on Companies and in **Settings → Finding companies**. **Bring back** runs one again with a fresh start. Pathfinder also gives them another chance by itself: one of them each run, with a single web search, two weeks after it was taken out, and then after 4, 8 and 16 weeks while it finds nothing. It comes back when it finds a new company. This never uses a search that your other searches need, or goes past your monthly limit. Turn this off with **Take out weak searches**.
 
 ### Companies with no job board
 
@@ -192,6 +192,28 @@ python jobwatcher/update_archive.py
 If that file was itself being replaced, run the backup copy instead: `python .jobwatcher-update/old/jobwatcher/update_archive.py`.
 
 ---
+
+### Going back to an older version
+
+An older version counts your paid searches and Hunter credits in `job_watcher_state.json`, not in `.app_window/paid.db`. Pathfinder copies the numbers there before each request, but it can't while another program keeps that file busy. So check them first, or the older version may go over your monthly limit:
+
+1. Quit Pathfinder everywhere, and let a run that is still going end. Pause the scheduled runs.
+2. Copy the whole folder with your data, with `.app_window`, to a safe place.
+3. Open the version you have now, click **Jobs**, and quit it again. That copies the newest numbers, and puts in what was still waiting.
+4. Look at the folder. No file is called `job_watcher_state.waiting-...` any more. Open `job_watcher_state.json` in a text editor. For this month, `queries_by_month` has to say the same as **Web searches** in **Settings > Connections**, and `credits_by_month` the same as **People lookups**. No number there means 0. When a count was lost, both say `1000000`. That is right too: the older version then pays for nothing this month.
+5. Now put the older version in.
+
+**Is a number lower, is a waiting file left, or does this version not open?** Then the older version can't know what you used. Stay on this version if you can. If not, write this in `my_settings.toml` before you open the older one, and don't test a search key there. Take it out again next month:
+
+```toml
+[search]
+monthly_query_limit = 0
+
+[outreach]
+monthly_hunter_credit_limit = 0
+```
+
+Are these lines there already? Then change the numbers. The steps are the same for the Windows app, also when you use `Put Pathfinder back.cmd`. When an update puts the version before back by itself, there is nothing to check: a new version pays for nothing until it has opened your data once, and after that it is never taken out by itself.
 
 ## AI help (Claude, Gemini, OpenAI, or free Ollama)
 
@@ -378,6 +400,7 @@ Your own files are listed in `.gitignore`, so they never reach GitHub. Updates l
 | `about_me.md`, `resume/`, `resume_rules.md`, `resumes/` | You, your resumes and your tailoring rules | No |
 | `outreach/` | Email drafts and the contacts cache | No |
 | `postings.db`, `job_tracker.xlsx`, `all_postings.csv`, `job_watcher_state.json`, `job_watcher.log`, `open_company_list.json` | Saved postings, your tracker, run history and the log | No |
+| `.app_window/paid.db` | How many web searches and Hunter credits you used. Copy it too when you move your files. Without it, paid searches and lookups stop until next month, because nobody knows what is left of your limit | No |
 
 > [!NOTE]
 > `job_tracker.xlsx` is a read-only copy of your matches for Excel. Edit statuses and notes in the app.

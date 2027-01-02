@@ -18,9 +18,10 @@ export function chartScale(values: number[]) {
   return { ceiling, ticks: Array.from({ length: count + 1 }, (_, i) => i * step) };
 }
 
-export function tickIndices(length: number, width: number) {
+export function tickIndices(length: number, width: number, labelWidth = 92) {
   if (length <= 1) return length ? [0] : [];
-  const count = Math.min(length, Math.max(2, Math.floor(width / 92)));
+  if (width > 0 && width < labelWidth * 2) return [0];
+  const count = Math.min(length, Math.max(2, Math.floor(width / labelWidth)));
   return Array.from({ length: count }, (_, i) => Math.round(i * (length - 1) / (count - 1)));
 }
 

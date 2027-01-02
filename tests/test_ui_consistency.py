@@ -129,10 +129,9 @@ def test_pipeline_board_caps_follow_ups_and_keeps_empty_lanes():
 
 def test_analytics_chart_fills_stay_off_paper_white():
     """Dark Sumi sets --light to paper (#FCFAF0). Analytics bars must not use that token."""
-    css = styles_text()
-    start = css.index("/* analytics:")
-    # Shell moved the old "the run, small" block into the top bar, so the next section ends the analytics rules.
-    block = css[start:css.index("/* Jobs: found on Google */", start)].lower()
+    src = Path(__file__).resolve().parents[1] / "ui/src"
+    block = "".join((src / path).read_text(encoding="utf-8").lower()
+                    for path in ("styles/analytics.css", "components/charts/charts.css"))
     assert "var(--light)" not in block
     assert "#fcfaf0" not in block and "#fff" not in block
     assert "--an-count" in block and "is-yield" in block and "is-strong" in block

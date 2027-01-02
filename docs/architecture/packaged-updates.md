@@ -57,6 +57,12 @@ with the same id inside. Any other folder is left alone, whatever its name.
 version before can read it. It is never replaced by the backup, because that would lose what you did since. The Updates page says where
 the backup is.
 
+**Your paid searches and credits after going back.** `.app_window/paid.db` has the count, and versions before it read a copy in
+`job_watcher_state.json`. A new version pays for nothing until it is healthy (`paid._update_on_trial`), and the helper only puts the
+previous version back before that. So going back by itself never leaves the previous version with a count that is too low. When you go
+back by hand, also with `Put Pathfinder back.cmd`, check the copy first: see "Going back to an older version" in the
+[guide](../GUIDE.md#going-back-to-an-older-version). Source updates are undone only while they hold the run lock, before any new code runs.
+
 ## If it stops in the middle
 
 A journal, `<data>/.app_window/packaged-update.json`, says how far it got. The next start reads it, says in **Settings > Updates** what

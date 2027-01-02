@@ -4,65 +4,19 @@
 .an-ratio { display: block; margin-top: var(--s1); font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
 .an-section { margin: var(--s7) 0 var(--s4); font: 500 18px/24px var(--font-sans); color: var(--text); }
 .an-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--s3); }
-.an-card { display: grid; gap: var(--s2); align-content: start; min-width: 0; padding: var(--s5); container-type: inline-size;
-  --an-strong: var(--positive);
-  /* Phase 2 UX (H-03): Match buckets are one ramp, strongest darkest; caution amber is kept for real warnings. */
-  --an-tier: color-mix(in srgb, var(--positive) 55%, var(--surface)); --an-fair: color-mix(in srgb, var(--steel) 80%, var(--surface));
-  --an-weak: color-mix(in srgb, var(--steel) 45%, var(--surface));
-  --an-count: var(--info); --an-total: color-mix(in srgb, var(--steel) 70%, var(--surface)); }
+.an-card { display: grid; gap: var(--s2); align-content: start; min-width: 0; padding: var(--s5); container-type: inline-size; }
 .an-card.wide { grid-column: 1 / -1; }
 .an-card h3 { margin: 0; font: 500 15px/20px var(--font-sans); color: var(--text); }
 .an-card .hint { margin: 0; }
 .an-columns { position: relative; margin: var(--s2) 0 0; }
-.an-legend { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; text-align: left; gap: var(--s1) var(--s3); margin: 0;
-  font: 400 12px/16px var(--font-sans); color: var(--text-tertiary); }
-.an-swatch { display: inline-block; width: 12px; height: 8px; margin-right: var(--s2); border-radius: 0 2px 2px 0;
-  vertical-align: -1px; background: var(--an-count); }
-.an-swatch.is-yield { background: var(--an-strong); }
-.an-swatch.is-total { background: var(--an-total); }
-.hbars { display: grid; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
-.hbars li { display: grid; grid-template-columns: minmax(0, clamp(96px, 25%, 200px)) minmax(0, 1fr) auto; gap: var(--s3); align-items: center; cursor: default; }
-.hbars .hbar-label { min-width: 0; text-align: left; justify-self: stretch; font: 400 14px/18px var(--font-sans); color: var(--text-secondary); overflow-wrap: anywhere; }
-.hbar-track { position: relative; min-width: 0; height: 12px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--steel) 35%, transparent); }
-/* A narrow card gets readable labels and values above a full-width track, not a squeezed chart. */
-@container (max-width: 360px) {
-  .hbars li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); }
-  .hbar-track { grid-column: 1 / -1; grid-row: 2; }
-  .hbar-value { grid-column: 2; grid-row: 1; }
-}
-.hbar-fill { position: absolute; inset: 0 auto 0 0; height: 100%; border-radius: 0 4px 4px 0; background: var(--an-count);
-  transition: opacity var(--dur-control) var(--glide); }
-.hbar-fill.is-total { background: var(--an-total); }
-.hbar-fill.is-yield, .hbar-fill.is-strong { background: var(--an-strong); }
-.hbar-fill.is-tier { background: var(--an-tier); }
-.hbar-fill.is-fair { background: var(--an-fair); }
-.hbar-fill.is-weak, .hbar-fill.is-other { background: var(--an-weak); }
-.hbar-value { min-width: 3ch; text-align: right; font: 400 14px/20px var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hbar-value .quiet { font-weight: 400; }
 .an-foot { margin-top: var(--s6); }
 @media (max-width: 720px) {
   .an-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-
-/* R2 16: the range control sits on its own line on the right, with space above the tiles */
-.an-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s6); margin: 0 0 var(--s7); }
-.an-head .lede { margin: 0; }
-.an-range { display: inline-flex; align-items: center; gap: var(--s4); }
-.an-range-label { font: 400 13px/18px var(--font-sans); color: var(--text-tertiary); }
-/* B5: the numbers behind a column chart, on request */
-.an-numbers-toggle { margin-top: var(--s3); font: 500 13px/20px var(--font-sans); min-height: 24px; }
-.an-numbers { margin-top: var(--s3); border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--text); }
-.an-numbers th { text-align: left; font-weight: 400; color: var(--text-secondary); padding: 2px var(--s5) 2px 0; }
-.an-numbers td { text-align: right; padding: 2px 0; }
-.an-numbers tr + tr { border-top: 1px solid var(--line-hair); }
-/* B5 (1.4.11): the lighter ramp fills sit under 3:1 against the card, so each carries an edge that clears 3:1 in
-   both schemes and every paint. The values stay printed beside each bar and in the numbers table. */
-.an-card { --an-edge: color-mix(in srgb, var(--text) 62%, var(--surface)); }
-.hbar-fill.is-total, .hbar-fill.is-tier, .hbar-fill.is-fair, .hbar-fill.is-weak, .hbar-fill.is-other,
-.an-swatch.is-total { box-shadow: inset 0 0 0 1px var(--an-edge); }
-
-/* Ranked rows keep exact lengths and visible, keyboard-accessible values. */
-.hbars .hbar-label.text-button { min-height: 24px; }
-.hbar-value { white-space: normal; overflow-wrap: anywhere; }
-.an-grid .an-card { min-width: 0; }
+.an-head, .an-range { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.an-head { justify-content: space-between; }
+.an-head h2, .an-run-head h3 { margin: 0; font: 500 20px/26px var(--font-sans); }
+.an-range-label { font: 400 13px/18px var(--font-sans); color: var(--text-secondary); }
+.an-run-head { grid-column: 1 / -1; margin-top: var(--s5); }
+.an-run-head .hint { margin: var(--s1) 0 0; }
