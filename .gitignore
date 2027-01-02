@@ -121,3 +121,8 @@ companies_removed.csv
 
 # The installer workflow writes the beta's build number here
 jobwatcher/assets/build.json
+
+# Local discussion previews and unpublished exports
+/discussion-review/
+/docs/engineering/discussion-review/
+/docs/engineering/public/
