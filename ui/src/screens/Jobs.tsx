@@ -11,7 +11,7 @@ import { Postings } from "./jobs/Postings";
 import { Tabs } from "../components/bits";
 
 export { JobDetails } from "./jobs/JobDetails";
-export { JobFoot } from "./jobs/Matches";
+export { JobFoot } from "./jobs/JobActions";
 export { Postings } from "./jobs/Postings";
 
 /** Opening Jobs records the time (D3). The time before it stays for this visit, so "new since" still means something. */
