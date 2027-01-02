@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 # Direct source invocation must not finish a pending app update on package import.
@@ -27,16 +28,35 @@ def _identity(source):
     if not isinstance(source, dict):
         raise ValueError("Invalid board")
     provider, slug = source.get("provider"), source.get("slug")
-    if not isinstance(provider, str) or not isinstance(slug, str) or not slug.strip():
+    if not (isinstance(provider, str) and provider.strip() and isinstance(slug, str) and slug.strip()):
         raise ValueError("Incomplete board")
     return provider.strip().lower(), slug.strip()
 
+
+def check_local(path):
+    """Check each component before descending into an offline snapshot directory."""
+    if str(path).startswith(("//", "\\\\")) or ".." in path.parts or (path.drive and not path.root):
+        raise ValueError("Expected a local path")
+    for part in (*reversed(path.parents), path):
+        reserved = os.path.isreserved(part.name) if hasattr(os.path, "isreserved") else part.is_reserved()
+        if ":" in part.name or reserved:
+            raise ValueError("Expected an ordinary file name")
+        info = part.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Use an unlinked copy")
+    return info
+
+
+def _invalid_number(value):
+    raise ValueError("Not a JSON number")
 
 
 def missing_boards(rows, state):
     """Resolved boards without a matching CSV entry. Intent cannot be inferred."""
     if not isinstance(state, dict) or not isinstance(state.get("resolved"), dict):
         raise ValueError("Invalid run state")
+    if {"version", "schema_version", "state_version", "schema"} & state.keys():
+        raise ValueError("Only unversioned run snapshots are supported")
     known, entries = set(), set()
     for row in rows:
         entries.add(entry_for(row).casefold())
@@ -53,6 +73,8 @@ def missing_boards(rows, state):
 
     candidates = {}
     for entry, record in state["resolved"].items():
+        if not entry.strip():
+            raise ValueError("Missing entry")
         provider, slug = _identity(record)
         if provider not in FETCHERS or provider == "website":
             continue
@@ -78,24 +100,25 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         for path in (args.companies, args.state):
-            if str(path).startswith(("//", "\\\\")) or path.is_symlink() or not path.is_file():
+            if not stat.S_ISREG(check_local(path).st_mode):
                 raise ValueError("Expected local snapshot files")
         if args.companies.samefile(args.state):
             raise ValueError("Expected two snapshots")
-        prefix = args.state.stem + ".waiting-"
-        if any(f.name.startswith(prefix) and f.name.endswith(".json") for f in args.state.parent.iterdir()):
+        prefix = args.state.stem.casefold() + ".waiting-"
+        if any(f.name.casefold().startswith(prefix) and f.name.casefold().endswith(".json")
+               for f in args.state.parent.iterdir()):
             print("Deferred state writes found. Finish recovery in the app first.", file=sys.stderr)
             return 1
         with args.companies.open(encoding="utf-8-sig", newline="") as stream:
             reader = csv.DictReader(stream, strict=True)
             reader.fieldnames = [field.strip().lower() for field in reader.fieldnames or []]
-            if len(set(reader.fieldnames)) != len(reader.fieldnames):
+            if "" in reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
                 raise ValueError("Duplicate columns")
             if not {"company", "board", "slug"}.issubset(reader.fieldnames):
                 raise ValueError("Missing columns")
             rows = []
             for row in reader:
-                if None in row or None in row.values():
+                if None in row or any(v is None or "\x00" in v for v in row.values()):
                     raise ValueError("Unexpected column count")
                 rows.append({k: v.strip() for k, v in row.items()})
         if not rows or any(not row.get("company") for row in rows):
@@ -105,8 +128,9 @@ def main(argv=None):
             if provider.lower() not in FETCHERS or not slug.strip():
                 raise ValueError("Invalid configured board")
             rows.append({"company": extra, "board": provider, "slug": slug.strip()})
-        state = json.loads(args.state.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique)
-        if isinstance(state, dict) and state.get("company_changes_waiting"):
+        state = json.loads(args.state.read_text(encoding="utf-8-sig"),
+                           object_pairs_hook=_unique, parse_constant=_invalid_number)
+        if isinstance(state, dict) and "company_changes_waiting" in state:
             print("Pending company saves. Resolve those before comparing snapshots.", file=sys.stderr)
             return 1
         boards = missing_boards(rows, state)

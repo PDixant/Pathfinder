@@ -82,3 +82,42 @@ def test_direct_source_command_does_not_start_maintenance(tmp_path):
                           cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0 and "Nothing was added" in proc.stdout
     assert before == {p: p.read_bytes() for p in tmp_path.iterdir()}
+
+
+def test_unknown_versions_and_invalid_state_never_emit_candidates(tmp_path, capsys):
+    csv, state = tmp_path / "private.csv", tmp_path / "private.json"
+    csv.write_text("company,board,slug\nA,lever,a\n")
+    for invalid in ({"version": 99}, {"state_version": 1}, {"schema_version": None},
+                    {"company_changes_waiting": []}, {"unexpected": float("nan")},
+                    {"additional_sources": {"A": {"alt": {"provider": "", "slug": "b"}}}}):
+        state.write_text(json.dumps({"resolved": {"B": {"provider": "lever", "slug": "hidden"}}, **invalid}))
+        assert main([str(csv), str(state)]) == 1
+        output = capsys.readouterr()
+        assert not output.out and "private" not in output.err and "hidden" not in output.err
+    state.write_text('{"resolved":{}}')
+    csv.write_text("company,board,slug\nA,lever,a\x00\n")
+    assert main([str(csv), str(state)]) == 1
+
+
+def test_linked_directory_or_file_refused_before_reading(tmp_path, capsys, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    import stat
+
+    private = tmp_path / "private"
+    private.mkdir()
+    csv, state = private / "watch.csv", private / "state.json"
+    csv.write_text("company,board,slug\nA,lever,a\n")
+    state.write_text('{"resolved":{}}')
+    original = Path.lstat
+    for target, mode, attrs in ((state, stat.S_IFLNK, 0), (private, stat.S_IFLNK, 0),
+                                (private, stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT)):
+        def linked(path):
+            if path == target:
+                return SimpleNamespace(st_mode=mode, st_file_attributes=attrs)
+            return original(path)
+
+        monkeypatch.setattr(Path, "lstat", linked)
+        assert main([str(csv), str(state)]) == 1
+        output = capsys.readouterr()
+        assert not output.out and "private" not in output.err
