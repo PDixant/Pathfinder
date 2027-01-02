@@ -909,9 +909,16 @@ NOT_CAREER_SITES = ("linkedin.", "indeed.", "glassdoor.", "ziprecruiter.", "wiki
                     "remoteok", "weworkremotely")
 
 
+def refused_for_free(provider, status):
+    """Whether this answer certainly cost nothing. Brave: "only successful requests (non-error responses) are counted"
+    (api-dashboard.search.brave.com/documentation/guides/rate-limiting). SerpApi: errored and failed searches aren't
+    (serpapi.com/pricing). Serper doesn't say so where we could read it, and a 5xx can come after the work was done."""
+    return provider in ("brave", "serpapi") and 400 <= status < 500
+
+
 class SearchError(Exception):
     """The search service refused or failed; the message says why.
-    sent: it may have been charged, because the request went out and no refusal came back."""
+    sent: it may have been charged, because the request went out and no answer says that it was free."""
 
     def __init__(self, message="", sent=False):
         super().__init__(message)

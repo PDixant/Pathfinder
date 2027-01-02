@@ -623,6 +623,16 @@ def replace_file(tmp, path, wait=3.0):
             time.sleep(0.2)
 
 
+def read_steadily(file):
+    """Its bytes. On Windows, a file can't be opened for a moment while it is replaced."""
+    for _ in range(50):
+        try:
+            return file.read_bytes()
+        except PermissionError:
+            time.sleep(0.01)
+    return file.read_bytes()
+
+
 def save_json(path, data):
     # Every writer has a copy of its own. With one name for all, two saving at once (the app and a scan from the command
     # line, which no lock here can hold apart) could leave a mix of both, and the next start would begin with an empty state.

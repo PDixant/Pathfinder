@@ -941,9 +941,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     keeping = True
 
     def charged():
-        """Keep what the searches before this one found (search.found) before it is sent, so that a run that is killed
-        doesn't lose it. counted_searches counts them. Given up for this run when the state is busy: waiting before
-        every search would take longer than the searches."""
+        """Save that a web search was counted before it is sent, for older versions, and keep what the ones before it
+        found (search.found), so that a run that is killed doesn't lose it. Given up for this run when the state is
+        busy: waiting before every search would take longer than the searches."""
         nonlocal keeping
         keeping = keeping and save_discovery(state, or_keep=False)
 
@@ -953,7 +953,12 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
     listed_before = boards_in_list(state, all_rows)  # first: what is added next is new in this run
-    csv_dirty = add_found_earlier(cfg, state, all_rows, now) or bool(recovered)
+    csv_dirty = bool(recovered)
+    if add_found_earlier(cfg, state, all_rows, now):
+        csv_dirty = True
+        # They wait like other unsaved changes from the next save of the state on, which no longer has search.found.
+        # A run that is killed before it saves the list would lose them otherwise.
+        state[WAITING] = {**(state.get(WAITING) or {}), **made_by_run(before, all_rows), "at": now.isoformat()}
     if not offline:  # step 0: look for companies you are not watching yet
         steps = []
         if search is True or (search is None and search_due(cfg, state, now)):
@@ -962,18 +967,17 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages)))
         if only is None and cfg["explore"].get("enabled"):
             steps.append(("explore", lambda: explore(cfg, state, all_rows, rules, now)))
-        with counted_searches():
-            for name, find in steps:
-                if stopping():
-                    break
-                # Once you stop the run, the steps left are skipped and what was found so far is saved.
-                emit("phase", name=name)
-                try:
-                    csv_dirty = find() or csv_dirty
-                except Stopped:
-                    csv_dirty = True
-                finally:
-                    csv_dirty = not save_list(csv_dirty)
+        for name, find in steps:
+            if stopping():
+                break
+            # Once you stop the run, the steps left are skipped and what was found so far is saved.
+            emit("phase", name=name)
+            try:
+                csv_dirty = find() or csv_dirty
+            except Stopped:
+                csv_dirty = True
+            finally:
+                csv_dirty = not save_list(csv_dirty)
         if only is None:
             # Requests so far went into finding companies. Reading the boards comes after this.
             summary["discovery"] = run_figures(state, all_rows, now, sum(LIMITER.counts.values()), listed_before)

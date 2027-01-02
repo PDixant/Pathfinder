@@ -28,7 +28,7 @@ from .config import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
-from .tracked import STATE_EDIT_LOCK, _waiting, _with_waiting
+from .tracked import STATE_EDIT_LOCK
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
@@ -44,7 +44,7 @@ from .counts import match_counts, your_matches_count
 from .filters import find_close_matches, prune_unacted, set_aside, level_for, inspect_posting, posting_facts_of, why_not
 from .spreadsheet import csv_text
 from . import analytics
-from . import ai, alerts, feedback, news, outreach_app, referrals, signals, system, updates
+from . import ai, alerts, feedback, news, outreach_app, paid, referrals, signals, system, updates
 from . import telemetry
 from .alerts_api import alerts_router
 from . import __version__
@@ -172,24 +172,19 @@ class Files:
             # External tools can replace or rewrite a file without changing size or mtime.
             # Compare the actual snapshot and reuse its parsed object on a hit.
             path = STATE_PATH
-            waiting = _waiting(path)  # before the state: put in meanwhile, it is in the state too, and marked
             try:
                 raw = path.read_bytes()
             except FileNotFoundError:
-                if not waiting:
-                    self.forget("state")
-                    return {}
-                raw = b"{}"
+                self.forget("state")
+                return {}
             try:
-                def parsed():
-                    state = json.loads(raw.decode("utf-8"))
-                    if not isinstance(state, dict):
-                        raise ValueError("not a state")
-                    return _with_waiting(state, waiting)[0]
-                return self._reuse("state", (path, raw, waiting), parsed)
+                state = self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+                if isinstance(state, dict):
+                    return state
             except ValueError:  # cut off, or not text at all
-                log.warning("%s is corrupted; starting fresh", path.name)
-                return saved_state(path)
+                pass
+            log.warning("%s is corrupted; starting fresh", path.name)
+            return {}
 
     @contextmanager
     def edit_state(self):
@@ -202,7 +197,7 @@ class Files:
             except FileNotFoundError:
                 state = {}
             yield state
-            save_json(path, state)
+            save_json(path, paid.copy_into(state))
             self.forget("state")
 
     def company_rows(self, cfg):

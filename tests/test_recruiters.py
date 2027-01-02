@@ -10,10 +10,16 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import jobwatcher as jw  # noqa: E402
 import outreach  # noqa: E402
-from jobwatcher import outreach_app, tracked  # noqa: E402
+from jobwatcher import outreach_app, paid, tracked  # noqa: E402
 from jobwatcher.server import create_app  # noqa: E402
 
 NOW = dt.datetime.now(dt.timezone.utc)
+
+
+def spend(credits, limit):
+    """What Hunter's own methods do before they ask."""
+    if paid.reserve("hunter", credits, limit) is None:
+        raise outreach.OutreachError("used up")
 RITA = {"value": "rita@maple.example", "first_name": "Rita", "last_name": "Recruit", "position": "Technical Recruiter",
         "type": "personal", "confidence": 90, "verification": {"status": "valid"}}
 BOSS = {"value": "ada@maple.example", "first_name": "Ada", "last_name": "Boss", "position": "Chief Executive Officer",
@@ -41,7 +47,7 @@ def home(tmp_path, monkeypatch):
         asked.append(company or domain)
         if company == "Birch":
             return {"emails": []}
-        self._spend(1)
+        spend(1, self.limit)
         return {"emails": [BOSS, RITA], "domain": "maple.example"}
     monkeypatch.setattr(outreach.Hunter, "domain_search", search)
     return cfg, asked
@@ -67,7 +73,7 @@ def test_after_a_run_the_best_matches_are_looked_up_once_within_the_share(home, 
     asked.clear()
     outreach_app.find_after_run(cfg, lambda k: scores.get(k, 0))
     assert not {"Elm", "Birch", "Cedar"} & set(asked)  # never asked twice
-    assert json.loads(outreach_app.STATE_PATH.read_text())["hunter"]["credits_by_month"]
+    assert paid.used("hunter") == 4  # two in each of the two lookups
     cards = {c: outreach_app.best_contact(h) for c, h in outreach_app.looked_up(cfg).items()}
     assert cards["Elm"]["email"] == "rita@maple.example" and cards["Elm"]["by_name"]  # the recruiter, not the CEO
     assert cards["Birch"] == {"state": "none"} and outreach_app.best_contact(None) is None
@@ -242,7 +248,7 @@ def test_picked_companies_are_looked_up_in_order_until_hunter_refuses(home, monk
 def test_drafts_for_picked_matches_are_one_per_company_and_person(home, monkeypatch):
     cfg, _ = home
     monkeypatch.setattr(outreach_app, "_text_of", lambda cfg, key: "")
-    monkeypatch.setattr(outreach.Hunter, "domain_search", lambda self, **kw: (self._spend(1), {
+    monkeypatch.setattr(outreach.Hunter, "domain_search", lambda self, **kw: (spend(1, self.limit), {
         "emails": [{**RITA, "value": f"rita@{kw['company'].lower()}.example"}]})[1])
     tracked.add_job(cfg, "greenhouse:cedar:9", {"key": "greenhouse:cedar:9", "company": "Cedar", "title": "UI Engineer",
                                                 "status": "New", "open": True, "found": NOW.isoformat()})
@@ -287,7 +293,7 @@ def test_someone_you_found_yourself(home, monkeypatch):
     outreach_app.add_person(cfg, key, "Jane Doe", "Technical Recruiter", best["email"])
     person = outreach_app.for_job(cfg, key)["people"][0]
     assert (person["source"], person["kind"], person["verification"]) == ("you", "recruiter", "not checked")
-    monkeypatch.setattr(outreach.Hunter, "verify", lambda self, a: (self._spend(0.5), "valid")[1])
+    monkeypatch.setattr(outreach.Hunter, "verify", lambda self, a: (spend(0.5, self.limit), "valid")[1])
     assert outreach_app.check_person(cfg, key, best["email"]) == "valid"
     assert outreach_app.for_job(cfg, key)["people"][0]["verification"] == "valid"
     assert outreach_app.start_draft(cfg, key, best["email"])["body"].startswith("Hi Jane,")

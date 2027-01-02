@@ -83,14 +83,14 @@ DURABLE_OBJECTS = (
     DurableObject(
         "run-state", "json", "job_watcher_state.json", "shared",
         "Search, company, and Hunter counts. discovery, tracked, server, and outreach_app all save it, each holding "
-        "tracked.STATE_EDIT_LOCK, which also holds other processes apart. Nobody saves without it: a run that can't wait, and "
-        "paid requests as they are made, are kept in job_watcher_state.waiting-*.json until the next owner puts them in. "
+        "tracked.STATE_EDIT_LOCK, which also holds other processes apart. Nobody saves without it: a run that "
+        "can't wait is kept in job_watcher_state.waiting-*.json until the next owner puts it in. "
         "A damaged file is copied to job_watcher_state.damaged-*.json before it is replaced.",
     ),
     DurableObject(
-        "paid-counts", "json", ".app_window/paid-counts.json", "tracked",
-        "A copy of the search and Hunter counts of run-state. Read only when run-state is damaged, so that a month's "
-        "limit never starts over.",
+        "paid", "sqlite", ".app_window/paid.db", "paid",
+        "Searches and Hunter credits, each counted before it is sent (tracked.count_paid). Only the module paid opens it. "
+        "run-state has a copy of the counts for older versions.",
     ),
     DurableObject(
         "excel-tracker", "xlsx", "job_tracker.xlsx", "tracker",

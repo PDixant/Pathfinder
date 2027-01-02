@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 import subprocess
 import sys
 import time
@@ -14,7 +13,7 @@ def _worker(home, mode):
     from fixture_isolation import isolate_test_process
     isolate_test_process()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from jobwatcher import base, outreach_app, tracked
+    from jobwatcher import base, paid, tracked
     from jobwatcher.server import Files
 
     assert base.STATE_PATH.parent.resolve() == home.resolve()
@@ -28,15 +27,11 @@ def _worker(home, mode):
             assert sys.stdin.readline().strip() == "resume"
     elif mode == "scan":
         state = tracked.load_state({}, excel_edits=False)
-        state.update(search={"queries_by_month": {"2027-01": 1}}, explore={"next_board": 7})
+        state.update(explore={"next_board": 7})
+        # Paid requests are counted in a file of their own, which needs no owner of the run state.
+        paid.this_month = lambda: "2027-01"
+        assert paid.reserve("search", 1, 1) and paid.reserve("hunter", 3, 3)
         tracked.save_state({}, state, since="2027-01-01")
-        # The accounting follow-up journals per-process deltas instead of snapshots.
-        if hasattr(tracked, "Meter"):
-            meter = tracked.Meter("hunter")
-            meter.add("2027-01", 3)
-            meter.close()
-        else:
-            outreach_app._save_hunter_usage(SimpleNamespace(used={"2027-01": 3}))
     elif mode == "reopen":
         with tracked.STATE_EDIT_LOCK:
             assert tracked.saved_state() == json.loads(base.STATE_PATH.read_text(encoding="utf-8"))
@@ -81,7 +76,7 @@ def test_suspended_owner_then_killed_replayer_and_two_restarts(tmp_path):
             time.sleep(0.02)
         _finish(_start(tmp_path, "scan"))
         assert path.read_bytes() == b"{}"
-        assert len(list(tmp_path.glob("*.waiting-*.json"))) == 2
+        assert len(list(tmp_path.glob("*.waiting-*.json"))) == 1
     finally:
         _finish(owner, send="resume\n")
     _finish(_start(tmp_path, "crash"), 73)
@@ -91,7 +86,7 @@ def test_suspended_owner_then_killed_replayer_and_two_restarts(tmp_path):
     assert expected["explore"]["next_board"] == 7
     assert expected["search"]["queries_by_month"] == {"2027-01": 1}
     assert expected["hunter"]["credits_by_month"] == {"2027-01": 3}
-    assert len(list(tmp_path.glob("*.waiting-*.json"))) == 2
+    assert len(list(tmp_path.glob("*.waiting-*.json"))) == 1
     first, second = _start(tmp_path, "first"), _start(tmp_path, "second")
     try:
         _finish(first)

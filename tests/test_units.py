@@ -1990,7 +1990,7 @@ def test_stop_ends_a_web_search_that_is_waiting(monkeypatch):
         discovery.run_search(cfg, state, [], now)
     never.set()
     assert stop.took < 3 and len(sent) == 1  # the searches after it are never sent, or paid for
-    assert discovery._queries_left(cfg, state, now)[2] and sum(discovery._queries_left(cfg, state, now)[2].values()) == 1
+    assert jw.paid.used("search") == 1
     assert "last_run" not in state["search"] and not state["search"].get("scores")  # still due, and nothing judged on it
 
 
@@ -2266,7 +2266,7 @@ def test_result_pages_are_read_until_they_run_out(monkeypatch):
     assert len(_paged(monkeypatch, lambda q, p: ["a", "b", "c"], all_results=True)) == 1
     many = _paged(monkeypatch, new(50), all_results=True, my_queries=[f"site:jobs.lever.co {c}" for c in "abcdefgh"])
     assert len(many) <= 40 and {q[-1] for q, p in many if p == 3} == set("abcdefgh")  # every search still gets its own pages
-    assert len(_paged(monkeypatch, new(50), all_results=True, monthly_query_limit=4)) == 4
+    assert len(_paged(monkeypatch, new(50), all_results=True, monthly_query_limit=jw.paid.used("search") + 4)) == 4
 
 
 def test_a_search_too_long_to_be_read_says_so(monkeypatch, caplog):

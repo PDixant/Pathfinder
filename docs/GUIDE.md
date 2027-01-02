@@ -378,6 +378,7 @@ Your own files are listed in `.gitignore`, so they never reach GitHub. Updates l
 | `about_me.md`, `resume/`, `resume_rules.md`, `resumes/` | You, your resumes and your tailoring rules | No |
 | `outreach/` | Email drafts and the contacts cache | No |
 | `postings.db`, `job_tracker.xlsx`, `all_postings.csv`, `job_watcher_state.json`, `job_watcher.log`, `open_company_list.json` | Saved postings, your tracker, run history and the log | No |
+| `.app_window/paid.db` | How many web searches and Hunter credits you used. Copy it too when you move your files. Without it, paid searches and lookups stop until next month, because nobody knows what is left of your limit | No |
 
 > [!NOTE]
 > `job_tracker.xlsx` is a read-only copy of your matches for Excel. Edit statuses and notes in the app.

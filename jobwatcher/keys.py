@@ -10,7 +10,6 @@ A computer with no password store (or only one that keeps secrets in a plain fil
 """
 from __future__ import annotations
 
-import contextlib
 import imaplib
 import os
 import ssl
@@ -262,36 +261,29 @@ class _NotTested(Exception):
     """The key wasn't tried. The message says why."""
 
 
-def _paid_check(cfg, send):
+def _paid_check(cfg, provider, send):
     """Serper and Brave have no free way to check a key. So it costs one search, which counts and has to fit in your
     monthly limit like every other one."""
-    from .config import DEFAULTS
-    from .tracked import CountUnknown, Meter
-    month = dt.datetime.now().astimezone().strftime("%Y-%m")
+    from . import paid
+    from .config import DEFAULTS, refused_for_free
+    from .tracked import count_paid
     limit = ((cfg or {}).get("search") or {}).get("monthly_query_limit", DEFAULTS["search"]["monthly_query_limit"])
-    meter = Meter("search")
     try:
-        if not meter.reserve(month, 1, limit):
-            raise _NotTested("Not tested: a test uses one search, and this month's limit is used up. Raise it in Settings, "
-                             "Finding companies, or test the key next month.")
-        try:
-            r = send()
-        except requests.RequestException as exc:
-            if never_sent(exc):
-                meter.take_back(month, 1)
-            raise
-        if 300 <= r.status_code < 500:
-            meter.take_back(month, 1)
-        return r
-    except CountUnknown as exc:
-        raise _NotTested(f"Not tested: a test uses one search, and this month's count isn't known. {exc}.") from exc
-    except OSError as exc:
-        if isinstance(exc, requests.RequestException):
-            raise
-        raise _NotTested(f"Not tested: a test uses one search, and that couldn't be noted ({exc.__class__.__name__}).") from exc
-    finally:
-        with contextlib.suppress(OSError):  # it was noted before it was sent
-            meter.close()
+        mine = count_paid("search", 1, limit)
+    except paid.CountUnknown as exc:
+        raise _NotTested(f"Not tested: a test uses one search, and what was paid for this month isn't known. {exc}.") from exc
+    if mine is None:
+        raise _NotTested("Not tested: a test uses one search, and this month's limit is used up. Raise it in Settings, "
+                         "Finding companies, or test the key next month.")
+    try:
+        r = send()
+    except requests.RequestException as exc:
+        if never_sent(exc):
+            paid.take_back(mine)
+        raise
+    if refused_for_free(provider, r.status_code):
+        paid.take_back(mine)
+    return r
 
 
 def test_key(name, cfg=None):
@@ -338,14 +330,14 @@ def test_key(name, cfg=None):
                 return False, f"SerpApi refused the key ({r.status_code})."
             return True, f"Works. {r.json().get('total_searches_left', '?')} searches left."
         if name == "SERPER_API_KEY":
-            r = _paid_check(cfg, lambda: requests.post(
+            r = _paid_check(cfg, "serper", lambda: requests.post(
                 "https://google.serper.dev/search", allow_redirects=False, json={"q": "software engineer jobs", "num": 1},
                 headers={"X-API-KEY": value}, timeout=15))
             if r.status_code != 200:
                 return False, f"Serper refused the key ({r.status_code})."
             return True, "Works. The check used one search."
         if name == "BRAVE_API_KEY":
-            r = _paid_check(cfg, lambda: requests.get(
+            r = _paid_check(cfg, "brave", lambda: requests.get(
                 "https://api.search.brave.com/res/v1/web/search", allow_redirects=False, params={"q": "jobs", "count": 1},
                 headers={"X-Subscription-Token": value, "Accept": "application/json"}, timeout=15))
             if r.status_code != 200:

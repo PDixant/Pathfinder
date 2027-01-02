@@ -1,8 +1,6 @@
 """Finding new companies: web search, careers-page lookup, --add and --import."""
 from __future__ import annotations
 
-import contextlib
-
 from .base import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
@@ -10,7 +8,8 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK, CountUnknown, Meter, latest_state
+from . import paid
+from .tracked import STATE_EDIT_LOCK, count_paid, latest_state
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -69,39 +68,20 @@ def resolve_google_links(key, links):
     return out
 
 
-_meter = None  # notes the paid searches of the run that looks for companies. Runs never overlap in one process.
-
-
-@contextlib.contextmanager
-def counted_searches():
-    """Note every paid search of a run as it is sent, so that a run that is killed has still counted it."""
-    global _meter
-    _meter = meter = Meter("search")
+def paid_search(limit, *request, save=None):
+    """search_page, counted under the month's limit before it is sent. Taken back only when it certainly cost nothing.
+    save: saves the run state in between, see tracked.count_paid."""
     try:
-        yield
-    finally:
-        _meter = None
-        try:
-            meter.close()
-        except OSError as exc:  # each of them was noted when it was sent
-            log.warning("Couldn't close the count of searches: %s", exc)
-
-
-def paid_search(month, limit, *request):
-    """search_page, reserved under the month's limit before it is sent. Taken back only when it certainly cost nothing."""
-    meter = _meter
-    try:
-        if meter and not meter.reserve(month, 1, limit):
-            raise SearchError("this month's search limit is used up")
-    except CountUnknown as exc:
-        raise SearchError(f"this month's count isn't known: {exc}") from exc
-    except OSError as exc:
-        raise SearchError(f"couldn't note the search before paying for it ({exc.__class__.__name__})") from exc
+        mine = count_paid("search", 1, limit, save)
+    except paid.CountUnknown as exc:
+        raise SearchError(f"what was paid for this month isn't known, so nothing more is: {exc}") from exc
+    if mine is None:
+        raise SearchError("this month's search limit is used up")
     try:
         return search_page(*request)
     except (SearchError, Stopped) as exc:
-        if meter and not exc.sent:
-            meter.take_back(month, 1)
+        if not exc.sent:
+            paid.take_back(mine)
         raise
 
 
@@ -139,12 +119,13 @@ def search_page(provider, key, query, page, look_back, country=""):
             r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=45, allow_redirects=False))
     except requests.RequestException as exc:
         raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})", sent=not never_sent(exc)) from None
+    sent = not refused_for_free(provider, r.status_code)
     if r.status_code in (401, 403):
-        raise SearchError(f"{provider} rejected the API key; check {SEARCH_KEYS[provider]} in .env")
+        raise SearchError(f"{provider} rejected the API key; check {SEARCH_KEYS[provider]} in .env", sent=sent)
     if r.status_code in (402, 429):
-        raise SearchError(f"{provider} says the plan's query limit or rate limit was reached")
+        raise SearchError(f"{provider} says the plan's query limit or rate limit was reached", sent=sent)
     if r.status_code >= 300:
-        raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}", sent=r.status_code >= 500)
+        raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}", sent=sent)
     try:
         data = r.json()
     except ValueError:
@@ -271,12 +252,8 @@ def _search_key(cfg):
     return provider, key
 
 
-def _queries_left(cfg, state, now):
-    month = now.astimezone().strftime("%Y-%m")
-    used = state.setdefault("search", {}).setdefault("queries_by_month", {})
-    for old in sorted(m for m in used if m < month)[:-2]:
-        used.pop(old, None)  # keep a few months of history
-    return int(cfg["search"]["monthly_query_limit"]) - used.get(month, 0), month, used
+def _queries_left(cfg):
+    return int(cfg["search"]["monthly_query_limit"]) - paid.used("search")
 
 
 def search_due(cfg, state, now):
@@ -321,13 +298,13 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
     """Search for fresh postings and add their companies. Returns True if companies.csv changed.
     Each run is remembered (search.history): what every search found, so dead searches can be
     removed with evidence and a drop in new companies shows at once.
-    charged: called before each search is sent, to keep what the ones before it found."""
+    charged: called when a search was counted, before it is sent: saves that, and what the ones before it found."""
     s = cfg["search"]
     provider, key = _search_key(cfg)
     if not key:
         _skipped(state, now, "no_key")
         return False
-    left, month, used = _queries_left(cfg, state, now)
+    left = _queries_left(cfg)
     if left <= 0:
         log.info("Web search skipped: this month's limit of %s queries is used up "
                  "(Monthly search limit in Settings).", s["monthly_query_limit"])
@@ -335,7 +312,6 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
         return False
     look_back = look_back or s["look_back"]
     queries, failed, started = 0, None, time.monotonic()
-    used.setdefault(month, 0)
     _resolving["spent"] = 0.0
     retired = state.setdefault("search", {}).get("retired") or {}
     searches = search_queries(cfg, retired=retired)
@@ -392,22 +368,18 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
             if page == 1 and not search.get("again"):
                 turn += 1
                 asked[query] = turn  # also when it is refused, so that it can't hold up the others
-            charged()
             try:
-                results = paid_search(month, s["monthly_query_limit"], provider, key, query, page, look_back,
-                                      s.get("country", ""))
+                results = paid_search(s["monthly_query_limit"], provider, key, query, page, look_back,
+                                      s.get("country", ""), save=charged)
             except SearchError as exc:
                 failed = str(exc)
-                queries += exc.sent  # no refusal came back, so it may have been charged
-                used[month] += exc.sent
+                queries += exc.sent  # it may have been charged
                 break
             except Stopped as exc:
                 failed = STOPPED_SEARCH
                 queries += exc.sent  # it had gone out, so count it as used
-                used[month] += exc.sent
                 break
             queries += 1
-            used[month] += 1  # counted_searches has it on the disk already, from before it was sent
             mine["queries"] += 1
             fresh = False
             for link, title in results:
@@ -450,9 +422,9 @@ def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
                                         mode=s["new_companies"], credit=new_names)
     per_search.sort(key=lambda p: wanted.index(p["query"]) if p["query"] in wanted else len(wanted))  # your order again
     state["search"].pop("found")
-    log.info("Web search (%s, past %s): %d queries, %d used in %s of %s allowed. %d job boards in "
+    log.info("Web search (%s, past %s): %d queries, %d used this month of %s allowed. %d job boards in "
              "the results, %d new compan%s added, %d listed compan%s given a board.",
-             provider, look_back, queries, used[month], month, s["monthly_query_limit"], len(found),
+             provider, look_back, queries, paid.used("search"), s["monthly_query_limit"], len(found),
              len(added), "y" if len(added) == 1 else "ies", len(updated), "y" if len(updated) == 1 else "ies")
     for r in added:
         log.info("  ADDED  %s (%s: %s)%s", r["company"], r["board"], r["slug"],
@@ -853,7 +825,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
     if not key:
         return changed
     limit = int(cfg["search"]["career_page_lookups_per_run"])
-    left, month, used = _queries_left(cfg, state, now)
+    left = _queries_left(cfg)
     waiting.sort(key=lambda r: tried.get(r["company"], ""))
     todo = [r for r in waiting
             if all_now or not ((last := parse_date(tried.get(r["company"]))) and now - last < dt.timedelta(days=7))]
@@ -873,7 +845,8 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         board_only = bool(r.get("careers_url"))  # it has a careers page; look for its job board
         query = f'"{r["company"]}" ({board_sites})' if board_only else f'"{r["company"]}" careers jobs'
         try:
-            results = paid_search(month, cfg["search"]["monthly_query_limit"], provider, key, query, 1, "any", cfg["search"].get("country", ""))
+            results = paid_search(cfg["search"]["monthly_query_limit"], provider, key, query, 1, "any",
+                                  cfg["search"].get("country", ""))
         except SearchError as exc:
             stop.set()
             return r, "stopped", exc.sent, str(exc)
@@ -900,7 +873,6 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
                 pass
         return r, ("hit", hit, system), True, None
 
-    queries = 0
     with ThreadPoolExecutor(max_workers=4, initializer=part_of_run, initargs=(True, run_event_id())) as pool:
         for done, (r, outcome, searched, failed) in enumerate(pool.map(look_up, todo), 1):
             emit("step_progress", name="career_pages", done=done, total=len(todo))
@@ -908,7 +880,6 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
                 log.warning("Board lookup stopped: %s.", failed)
             if not searched:
                 continue
-            queries += 1
             if outcome == "stopped":
                 continue  # used a search, but its answer never came: looked up again next run
             tried[r["company"]] = today
@@ -933,7 +904,6 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
             state["companies"].pop(r["company"], None)
             missing.pop(r["company"], None)
             changed = True
-    used[month] = used.get(month, 0) + queries
     return changed
 
 
@@ -995,7 +965,7 @@ def _add_company(cfg, link, name):
                        "The next run checks whether it uses a job board and reads it.")
     state.get("site_candidates", {}).pop(clean_url(link), None)
     require_company_rows_saved(cfg, rows)
-    save_json(STATE_PATH, state)
+    save_json(STATE_PATH, paid.copy_into(state))
     return message
 
 
@@ -1013,7 +983,7 @@ def dismiss_site_candidate(url):
         if not (state.get("site_candidates") or {}).get(url):
             return False
         state["site_candidates"][url] = ""  # kept, so the next search doesn't bring it back
-        save_json(STATE_PATH, state)
+        save_json(STATE_PATH, paid.copy_into(state))
         return True
 
 

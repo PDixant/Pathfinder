@@ -6,7 +6,7 @@ from collections import Counter
 import pytest
 
 import jobwatcher as jw
-from jobwatcher import boards, discovery, openlists
+from jobwatcher import boards, discovery, openlists, paid
 from jobwatcher.filters import Rules
 
 NOW = dt.datetime(2026, 11, 2, 12, tzinfo=dt.timezone.utc)
@@ -28,6 +28,7 @@ class Searches:
                                    "my_queries": list(queries), "judge_after_runs": 2, **settings})
         monkeypatch.setenv("SERPER_API_KEY", "made-up")
         monkeypatch.setattr(discovery, "search_page", self.page)
+        monkeypatch.setattr(paid, "this_month", lambda: self.day.strftime("%Y-%m"))
 
     def page(self, provider, key, query, page, look_back, country=""):
         self.sent.append(query)
@@ -36,8 +37,8 @@ class Searches:
         return self.results[query]
 
     def run(self, day):
-        self.sent = []
-        discovery.run_search(self.cfg, self.state, self.rows, NOW + dt.timedelta(days=day))
+        self.sent, self.day = [], NOW + dt.timedelta(days=day)
+        discovery.run_search(self.cfg, self.state, self.rows, self.day)
         return self.sent
 
     @property
@@ -79,7 +80,7 @@ def test_a_second_chance_never_takes_from_the_others_or_the_limit(monkeypatch):
     s.state["search"]["retired"]["dry"].pop("tried")
     assert s.run(1) == ["good"]  # one left this month, and the good search needs it
     assert s.run(2) == [] and s.state["search"]["last_skip"]["reason"] == "limit"
-    assert s.state["search"]["queries_by_month"] == {"2026-11": 3}
+    assert paid.used("search") == 3
 
 
 def test_only_searches_that_pathfinder_took_out_come_back(monkeypatch):
