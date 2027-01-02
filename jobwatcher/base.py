@@ -721,6 +721,10 @@ class RunLock:
         self.release()
 
 
+class ConfigError(Exception):
+    """A setting the script cannot use. The message says what to fix."""
+
+
 class Busy(Exception):
     """A run already holds the lock."""
 
