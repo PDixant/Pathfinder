@@ -80,17 +80,33 @@ packaging, old clients, tests and other maintained branches before proposing rem
 
 ## Runtime dependencies across #203 to #214
 
-All of #203 to #214 is on main. The reference snapshot was made again from that source. From the checkout root after installing locked UI dependencies,
+All of #203 to #215 and #218 is on main. The reference snapshot was made again from that source. From the checkout root after installing locked UI dependencies,
 run the following commands. Impact follows reverse static edges, including tests.
 An empty result cannot rule out an indirect caller or a platform-specific hook.
 
     python docs/architecture/graph.py --impact jobwatcher/store.py
     python docs/architecture/graph.py --output ../candidate.json --impact "route:get /api/jobs"
+    python docs/architecture/graph.py --data --output ../storage.json --impact data:run-state data:board-readings
+    python -m doctest docs/architecture/graph.py
 
 The graph reads tracked working files. Stage new paths in an isolated checkout first.
 The second form records changes relative to HEAD in workingChanges. The sourceCommit
 field identifies the committed source ancestor only. Save the branch heads separately.
 Keep local snapshots outside the checkout until the combined revision is authorized.
+
+### Tracing storage changes
+
+The optional data overlay connects call sites to existing contracts.py identifiers.
+Read the source line on each direct edge before following reverse imports. The six
+STATE_EDIT_LOCK blocks cover server reads and edits, two discovery operations,
+the final tracked save and outreach credit persistence. A serializes edge denotes
+a local critical section. It says nothing about other processes or lock order.
+
+The tool matches helper names and literal SQL prefixes. Aliases, interpolated table
+names, indirect file paths, CTEs and runtime migrations need manual review. Identically
+named methods can also produce false positives. The overlay includes tests. It never
+opens a database or emits SQL text or values. Keep the overlay local and use the
+normal generator on the integrated source for the tracked reference.
 
 ### Runtime and data flow
 
@@ -107,6 +123,11 @@ flowchart LR
   Dispatch --> Postings
   Postings --> Rules --> Tracked
   Postings --> IDF[daily skill weights] --> Rank
+  Postings --> Stamp[reading stamp]
+  Reader[reader versions and skill terms] --> Stamp
+  Facts[title, place, pay and workplace source] --> Stamp
+  Stamp --> Readings[memory or persisted match, otherwise reread] --> Rank
+  Postings --> History[company and title history] --> Rank
   Tracked --> Rank
   Tracked --> Copies[identity and link groups]
   Rank --> Copies

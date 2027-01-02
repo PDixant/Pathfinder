@@ -98,7 +98,7 @@ The app still has one JS bundle and its existing 900 kB warning. No runtime spee
 ## Breadth-first follow-up
 
 These results were measured on drafts, relative to the reference above. See the [runtime map](code-map.md#runtime-dependencies-across-203-to-214).
-The tracked snapshot now represents main with #203 to #213 merged.
+The tracked snapshot now represents main with #203 to #215 and #218 merged.
 Never overwrite the reference with a synthetic integration revision.
 
 ### Ownership and ordering
@@ -218,5 +218,86 @@ with this page. Each was tested together with everything that went in before it.
 | Packaged Windows update | One run failed because the app deleted its last update check while its window read it. Older than this work. A prepared update now goes on. |
 | Reduced motion gate | One run counted a scroll step as animation. The answer about the resume came during the jump and made the page taller. Main does the same. The test now waits for that answer. |
 
-Still open: the order of tied explanation words, and two processes that save the run state at the same moment, where the last one
-wins. The timings above were not measured again.
+Open at that point: the order of tied explanation words, solved by #215 below, and two processes that save the run state at the
+same moment, where the last one wins. The timings above were not measured again.
+
+## Round 3 follow-up to the integrated baseline
+
+Both changes started from main at 758b65d58f90d17c8ecd43fa630f2f98feb41c28 and are merged, #218 first and then #215.
+The component tests below include the focus and state fixes of the first integration. The authoring session measured
+them on a local combination of both, Git tree fd55f117ab8711895e8d834707dfc3295d211811. What was checked again
+on the merged source is under [Round 3 integration](#round-3-integration).
+
+| Change | Scope and validation |
+|---|---|
+| [#215](https://github.com/PDixant/Pathfinder/pull/215) at 936cffbe186ec2c600f4d066b37e69ae3ac24bae | Originally based on e38d4d6. Its diff applies cleanly to the integrated ranking module. Skip unused text scans, delimit literal skill names, batch history queries, resolve ties only for displayed explanations. |
+| [#218](https://github.com/PDixant/Pathfinder/pull/218) at b52363bf9f861fcdfd4537621aeab278502d8c31 | Based on the integrated revision. Postpone fractional-second cleanup until ISO parsing fails. Keep timezone, epoch and legacy semantics. Recheck installer and update gates because base.py changed. |
+
+Either can be reverted independently. Neither changes the schema. A reader version
+change can cause a one-time rebuild of persisted readings on the next visit.
+The graph command in the [map](code-map.md) derives impact from the checkout under test.
+A repeated data overlay matched byte for byte. The reference before these two had 63 wildcard
+imports, now 59. Five nontrivial components remain. Python production lines
+26021 → 26055 and test lines 21972 → 22094. The extra lines include explicit imports,
+fallback handling and characterization tests. No new packages or frontend assets.
+
+### Evidence from the sweeps
+
+* In a 1k cold trace before the latest ranking changes, description reading accounted for
+  635 of 816 ms, including 406 ms in ranking text analysis. Decompression took 6 ms.
+  The same reader spent 4 ms on a warm request. The operations overlap, so do not add them.
+* A deliberately delayed setup answer removed a focused button on both the original
+  parent pair and the old UI draft. A separate instrumented pass observed one escape
+  in twelve openings. The integrated browser tests control that transition explicitly.
+  Fifteen repeated visual comparisons matched text, selected styles, bounds and
+  accessibility snapshots. Pixel variation also occurred when the baseline was
+  compared with itself. No tolerance or golden was changed.
+* State tests reproduced stale same-metadata reads and a missed change from inferred
+  to provider workplace data. Visit and search marks now survive a stale scan save.
+  The lock protects threads. Different processes can still race on whole snapshots.
+  Do not acquire a second scan lock inside the JSON section. Cross-process changes
+  need tests with separate scheduler, CLI and desktop writers and crash recovery.
+* The first integrated sweep passed 103 focused checks. Before the CI session finished
+  integration, the wider candidate passed 1037 Python tests and all 85 browser tests.
+  With the latest pair over integrated main, python -m pytest -q -rs --tb=short
+  passed 1055 with 268 skips on Windows Python 3.12.10. The skips include Linux-only
+  CI scripts, symlink privileges, unavailable timezone injection, cryptography,
+  gitleaks and macOS tray coverage. Historical updater history was required.
+* The refreshed UI passed 17 Node tests and type checking. A locked production build
+  from exact Git bytes reproduced all 34 assets. A Windows checkout with CRLF input
+  produced a different index.html line ending. The installed wheel loaded all three
+  desktop entry points from outside the checkout, and 119 ordered direct path, method
+  and status entries matched. This does not exercise a native window or installer.
+* Fixed-clock Jobs responses at 1k matched across Python hash seeds 1, 42 and 123
+  on the follow-up. Main produced two variants. The displayed text now breaks
+  equal-strength ties by token while the numeric calculation keeps its previous order.
+
+### Timestamp distribution
+
+Six samples per variant on an in-memory SQLite fixture of 50000 rows. All results
+equaled the old local-day counter. The plan scanned the existing postings_open_seen
+covering index. Values are median milliseconds. The stream used ordered rows with
+a one-entry timestamp cache. The original ungrouped query is shown for context.
+
+| Distinct timestamps | Original | Integrated grouping | Grouping with #218 | Stream with #218 |
+|---|---:|---:|---:|---:|
+| 50 | 312.81 | 4.66 | 4.53 | 30.73 |
+| 50000 | 303.20 | 333.05 | 274.50 | 250.77 |
+
+Keep grouping. Streaming adds a per-row Python transfer on common scan batches.
+No permanent cache or distribution-dependent query selector is needed.
+
+### Round 3 integration
+
+Merged on 1 January 2027: #218, #215, and this page with the snapshot made again from main.
+
+| Question | Answer |
+|---|---|
+| Timestamps on both Python versions | 52,823 generated values give the same result and offset as before, on Python 3.10 and on 3.13. The two versions accept different formats, before and after. |
+| Ranking | 12,000 generated descriptions, with other letter forms of I, S and K, give the same readings, scores and reasons on both versions. On 1,500 jobs with a fixed clock, main gave three results over five starts and the merged code gives one. Only tied words in an explanation differ from main. |
+| Saved readings | A data folder whose readings main had written gives the same answers. They are read again once after the update. One skill named Python\|SQL that became two skills kept its old empty reading on main, even after a restart. Now it is read again. |
+| Posting history | 3,000 records with empty and broken dates, over more than one batch of companies, are equal. |
+| Narrower imports | Every global name that any function in the 68 modules can use exists, on both versions. |
+| Installer and updates | The Windows installer, the packaged Windows update and real updates from v1.10.0 passed with #218, which changes base.py. |
+
+The timings in this round are from the authoring session and were not measured again.
