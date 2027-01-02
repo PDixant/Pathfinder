@@ -599,10 +599,12 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")
+    save_json(folder / "job_watcher_state.json", {**read(folder), "search": {"queries_by_month": {"2026-12": 3}}})
     spend(4, close=False)._note(done=True)  # a good one after it still goes in
     assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 4}
     see_jobs()
     assert read(folder)["jobs_last_seen"] == "now" and read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4}
+    assert read(folder)["search"]["queries_by_month"] == {"2026-12": 3}
     assert file.read_text(encoding="utf-8") == text and waiting(folder) == [file]
 
 
