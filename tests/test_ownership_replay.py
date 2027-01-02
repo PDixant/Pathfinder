@@ -30,7 +30,13 @@ def _worker(home, mode):
         state = tracked.load_state({}, excel_edits=False)
         state.update(search={"queries_by_month": {"2027-01": 1}}, explore={"next_board": 7})
         tracked.save_state({}, state, since="2027-01-01")
-        outreach_app._save_hunter_usage(SimpleNamespace(used={"2027-01": 3}))
+        # The accounting follow-up journals per-process deltas instead of snapshots.
+        if hasattr(tracked, "Meter"):
+            meter = tracked.Meter("hunter")
+            meter.add("2027-01", 3)
+            meter.close()
+        else:
+            outreach_app._save_hunter_usage(SimpleNamespace(used={"2027-01": 3}))
     elif mode == "crash":
         # Die after the atomic replacement but before acknowledging journal files.
         tracked._delete = lambda files: os._exit(73)
