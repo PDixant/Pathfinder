@@ -646,7 +646,7 @@ class Meter:
             state = _read(STATE_PATH)[0]
         except OSError as exc:
             raise CountUnknown(f"{STATE_PATH.name} can't be read right now") from exc
-        if not _owned(state):
+        if not _owned({k: state[k] for k in (*COUNTS, COUNTED, LOST) if k in state}):
             raise CountUnknown(f"{STATE_PATH.name} is damaged")
         if state.get(LOST) == month:
             raise CountUnknown("it was lost with a damaged file. Searches and lookups that cost something start again "

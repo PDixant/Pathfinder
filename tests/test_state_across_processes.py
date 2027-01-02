@@ -615,6 +615,19 @@ def test_nothing_is_paid_for_while_nobody_knows_what_was_spent(folder, monkeypat
     assert sent == [1]
 
 
+@pytest.mark.parametrize("state, known", [({"explore": []}, True), ({"website_pages": 3, "site_candidates": None}, True),
+                                          ({"search": {"queries_by_month": {"2026-12": -1}}}, False),
+                                          ({"hunter": []}, False)])
+def test_only_the_counts_decide_whether_something_can_be_paid(folder, monkeypatch, state, known):
+    """Something odd elsewhere in the state says nothing about this month's searches."""
+    sent = []
+    monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
+    save_json(folder / "job_watcher_state.json", state)
+    with discovery.counted_searches(), contextlib.nullcontext() if known else pytest.raises(discovery.SearchError, match="isn't known"):
+        discovery.paid_search("2026-12", 5, "serper")
+    assert len(sent) == known
+
+
 def test_two_that_start_from_the_same_count_never_go_over_the_limit(folder, monkeypatch):
     sent = []
     monkeypatch.setattr(requests, "get", lambda *a, **k: (sent.append(1), reply(200, b'{"data": {"emails": [{}]}}'))[1])
