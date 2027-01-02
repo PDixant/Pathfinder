@@ -38,6 +38,9 @@ _US = re.compile(
     r"\b(united states|usa|u\.s\.a?|california|san francisco|los angeles|san jose|"
     r"seattle|new york|washington|texas|bay area)\b", re.I)
 POLICY_VERSION = "review-v4"
+# A posting can be ahead of `now`, which is when the run began: published since then, or a local time without its zone. Those are
+# the newest ones there are. A day ahead or more is a date that says nothing about how fresh it is.
+AHEAD = dt.timedelta(days=1)
 POLICY_SETTINGS = ("titles_include", "titles_exclude", "title_aliases", "stack_keywords", "require_stack_match",
                    "regions", "locations_exclude", "onsite_cities", "remote_regions", "years_experience",
                    "years_over_ok", "too_many_years", "resume", "reject_clearance", "reject_no_sponsorship",
@@ -340,7 +343,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
         if appeared is None:
             missing.append("date")
             return result("undated")
-        if appeared > now:
+        if appeared - now >= AHEAD:
             return result("future", appeared)
         # A first read can reach back before the previous scan, never beyond the age limit.
         if older and (not catchup or now - appeared > max_age):
@@ -571,7 +574,7 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
             continue
         posted = parse_date(r["posted"])
         appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
-        if appeared is None or appeared > now or now - appeared > window:
+        if appeared is None or appeared - now >= AHEAD or now - appeared > window:
             continue
         candidates.append((r, posted, appeared))
     texts = store.texts_of([r["key"] for r, _, _ in candidates if r["has_text"]]) if hasattr(store, "texts_of") else None

@@ -374,6 +374,15 @@ def test_new_board_cannot_turn_a_baseline_or_future_date_into_a_fresh_match():
         assert check_posting(row, lambda _: "React", rules, NOW, rules.max_age, catchup=True)[0] == reason
 
 
+def test_what_is_published_while_a_run_goes_on_is_as_fresh_as_it_gets():
+    """`now` is when the run began. And some boards give a local time without its zone, which is read as UTC."""
+    rules = Rules(_cfg(require_stack_match=False, resume={}, titles_include=["Developer"]))
+    for ahead in (dt.timedelta(minutes=3), dt.timedelta(hours=5)):
+        row = _row(posted=(NOW + ahead).isoformat(), baseline=0)
+        for catchup in (False, True):
+            assert check_posting(row, lambda _: "React", rules, NOW, rules.max_age, catchup=catchup)[0] is None
+
+
 def test_experience_cutoff_handles_long_requirements_and_a_preference_in_the_same_line():
     rules = Rules(_cfg(require_stack_match=False, resume={}, titles_include=["Developer"],
                        years_experience=4, years_over_ok=1, too_many_years="skip"))
