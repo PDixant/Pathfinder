@@ -297,9 +297,20 @@ class CountUnknown(OSError):
     """What was paid for this month can't be read, so nothing more may be paid for. The message says what to do."""
 
 
+def _paid_copy(path):
+    """A second copy of what was paid for, for the day that the state is damaged."""
+    return path.parent / ".app_window" / "paid-counts.json"
+
+
+def _what_was_paid(state):
+    paid = {section: {field: state[section][field]} for section, field in COUNTS.items()
+            if (state.get(section) or {}).get(field)}
+    return {**paid, COUNTED: state[COUNTED]} if state.get(COUNTED) else paid
+
+
 def _on_disk(path):
-    """The state, and whether it was damaged. Then only what was paid for is taken from it, where that can still be
-    read: starting over from 0 would allow a whole month's searches again."""
+    """The state, and whether it was damaged. Then it starts over with only what was paid for, from the copy:
+    from 0, a whole month's searches would be allowed again."""
     try:
         text = _read_steadily(path)
     except FileNotFoundError:
@@ -309,14 +320,11 @@ def _on_disk(path):
         if isinstance(state, dict):
             return state, False
     log.warning("%s is corrupted; starting fresh", path.name)
-    state = {}
-    for section, field in COUNTS.items():
-        for found in re.findall(rf'"{field}"\s*:\s*(\{{[^{{}}]*\}})', text):
-            with contextlib.suppress(ValueError):
-                months = json.loads(found)
-                if _counts(months):
-                    state[section] = {field: months}
-    return state, True
+    with contextlib.suppress(OSError, ValueError):
+        paid = json.loads(_read_steadily(_paid_copy(path)))
+        if _owned(paid):
+            return paid, True
+    return {}, True
 
 
 def _waiting(path, *, all_of_it=False):
@@ -451,6 +459,12 @@ def replace_state(state):
         aside = BASE / ".app_window" / f"{STATE_PATH.stem}.damaged-{time.time_ns()}.json"
         shutil.copyfile(STATE_PATH, aside)
         log.warning("The damaged state is kept in %s.", aside)
+    paid, copy = _what_was_paid(state), _paid_copy(STATE_PATH)
+    with contextlib.suppress(OSError, ValueError):
+        if json.loads(_read_steadily(copy)) == paid:
+            paid = None
+    if paid:
+        save_json(copy, paid)  # before the state, so that it never has less
     save_json(STATE_PATH, _forget_done(state))
 
 

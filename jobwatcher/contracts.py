@@ -87,6 +87,11 @@ DURABLE_OBJECTS = (
         "that can't wait and paid requests as they are made are kept in job_watcher_state.waiting-*.json until the next owner puts them in.",
     ),
     DurableObject(
+        "paid-counts", "json", ".app_window/paid-counts.json", "tracked",
+        "A copy of the search and Hunter counts of run-state. Read only when run-state is damaged, so that a month's "
+        "limit never starts over.",
+    ),
+    DurableObject(
         "excel-tracker", "xlsx", "job_tracker.xlsx", "tracker",
         "Export, and the legacy place to edit Status, Notes, and Outreach until the app takes over.",
     ),

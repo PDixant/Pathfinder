@@ -474,17 +474,21 @@ def test_a_damaged_state_that_cannot_be_kept_is_not_replaced(folder, monkeypatch
     assert read(folder)["explore"] == {"next_board": 4} and waiting(folder) == []
 
 
+@pytest.mark.parametrize("left", [-1, 8, 0])
 @pytest.mark.parametrize("replaced_by", ["a waiting run", "a run", "part of a run", "a company that you add", "nobody"])
-def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replaced_by):
-    """Its last bracket was missing. Whoever replaced it began the month at 0, and the limit was free again."""
+def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replaced_by, left):
+    """Only so many characters of it were left. Whoever replaced it began the month at 0, and the limit was free again."""
     path = folder / "job_watcher_state.json"
     spend(1, "search")
     spend(2.5)
-    damaged = path.read_text(encoding="utf-8").rstrip()[:-1]
+    killed = spend(1, "search", month="2026-11", close=False).file  # its process is gone, and its file stays for a month
+    see_jobs()
+    damaged = path.read_text(encoding="utf-8").rstrip()[:left]
     path.write_text(damaged, encoding="utf-8")
     fields = {"explore": {"next_board": 4}}
     if replaced_by == "a waiting run":
         tracked.keep_for_later("run", state={"companies": {}, "resolved": {}, **fields})
+        assert killed.exists()
     elif replaced_by == "a run":
         run(4)
     elif replaced_by == "part of a run":
@@ -510,7 +514,52 @@ def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replac
         assert path.read_text(encoding="utf-8") == damaged
     seen = tracked.saved_state()
     assert seen["explore"] == {"next_board": 4}
-    assert seen["search"]["queries_by_month"] == {"2026-12": 1} and seen["hunter"]["credits_by_month"] == {"2026-12": 2.5}
+    assert seen["search"]["queries_by_month"] == {"2026-11": 1, "2026-12": 1}  # and the one that is still there, once
+    assert seen["hunter"]["credits_by_month"] == {"2026-12": 2.5}
+
+
+def test_the_copy_of_the_counts_is_only_read_when_the_state_is_damaged(folder):
+    """You can put an older state back. And a damaged copy is made again with the next count."""
+    spend(5)
+    copy = folder / ".app_window" / "paid-counts.json"
+    save_json(folder / "job_watcher_state.json", {"hunter": {"credits_by_month": {"2026-12": 2}}})
+    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 2}
+    for damage in ("{", '{"hunter": 3}'):
+        copy.write_text(damage, encoding="utf-8")
+        assert tracked._on_disk(Path(folder / "job_watcher_state.json")) == ({"hunter": {"credits_by_month": {"2026-12": 2}}}, False)
+    spend(1)
+    assert json.loads(copy.read_text(encoding="utf-8"))["hunter"] == {"credits_by_month": {"2026-12": 3}}
+
+
+@pytest.mark.parametrize("name", ["SERPER_API_KEY", "BRAVE_API_KEY"])
+def test_checking_a_search_key_counts_and_stays_under_the_limit(folder, monkeypatch, name):
+    """It used one search that nobody counted, also with the limit at 0."""
+    from jobwatcher import keys
+    monkeypatch.setenv(name, "key")
+    month = dt.datetime.now().astimezone().strftime("%Y-%m")
+    answers, sent = [], []
+
+    def send(*args, **kwargs):
+        sent.append(1)
+        answer = answers.pop()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(requests, "get", send)
+    monkeypatch.setattr(requests, "post", send)
+    counted = []
+    for answer, ok in ((reply(200, b"{}"), True), (reply(401, b"{}"), False), (requests.ReadTimeout(), False),
+                       (requests.ConnectTimeout(), False)):
+        answers.append(answer)
+        assert keys.test_key(name, {"search": {"monthly_query_limit": 3}})[0] is ok
+        counted.append(tracked.saved_state()["search"]["queries_by_month"][month])
+    assert counted == [1, 1, 2, 2] and len(sent) == 4 and waiting(folder) == []
+    for limit in (2, 0):
+        ok, why = keys.test_key(name, {"search": {"monthly_query_limit": limit}})
+        assert not ok and "limit is used up" in why
+    spend(1, "search", close=False).file.write_text("{", encoding="utf-8")
+    ok, why = keys.test_key(name, {"search": {"monthly_query_limit": 9}})
+    assert not ok and "isn't known" in why and len(sent) == 4
 
 
 @pytest.mark.parametrize("trouble", ["another count", "the state", "a damaged state"])
