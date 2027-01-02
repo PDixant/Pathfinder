@@ -293,9 +293,35 @@ def _read_steadily(file):
     return file.read_text(encoding="utf-8")
 
 
+class CountUnknown(OSError):
+    """What was paid for this month can't be read, so nothing more may be paid for. The message says what to do."""
+
+
+def _on_disk(path):
+    """The state, and whether it was damaged. Then only what was paid for is taken from it, where that can still be
+    read: starting over from 0 would allow a whole month's searches again."""
+    try:
+        text = _read_steadily(path)
+    except FileNotFoundError:
+        return {}, False
+    with contextlib.suppress(ValueError):
+        state = json.loads(text)
+        if isinstance(state, dict):
+            return state, False
+    log.warning("%s is corrupted; starting fresh", path.name)
+    state = {}
+    for section, field in COUNTS.items():
+        for found in re.findall(rf'"{field}"\s*:\s*(\{{[^{{}}]*\}})', text):
+            with contextlib.suppress(ValueError):
+                months = json.loads(found)
+                if _counts(months):
+                    state[section] = {field: months}
+    return state, True
+
+
 def _waiting(path, *, all_of_it=False):
-    """[(id, file, what it holds)], oldest first. One that can't be read is left out with a warning, so that it stops
-    nobody from saving. all_of_it: raise OSError for it, for whoever must know everything that was paid."""
+    """[(id, file, what it holds)], oldest first. One that can't be used is left out with a warning, so that it stops
+    nobody from saving. all_of_it: raise CountUnknown for it, for whoever must know everything that was paid."""
     out = []
     for file in sorted(path.parent.glob(f"{path.stem}.waiting-*.json")):
         try:
@@ -304,8 +330,9 @@ def _waiting(path, *, all_of_it=False):
         except FileNotFoundError:
             continue  # its owner has just put it in
         except (OSError, ValueError) as exc:
-            if all_of_it and isinstance(exc, OSError):
-                raise
+            if all_of_it:
+                raise CountUnknown(f"{file.name} can't be read, and it may count something that was paid for. If this "
+                                   "stays, move that file away") from exc
             log.warning("Left %s alone, it can't be used: %s", file.name, exc)
             continue
         out.append((file.stem.partition(".waiting-")[2], file, entry))
@@ -415,7 +442,7 @@ def saved_state(path=None):
     """The state as the next owner will find it: the file, with what waits. Reads only, and needs no lock."""
     path = path or STATE_PATH
     waiting = _waiting(path)  # before the state: put in meanwhile, it is in the state too, and marked as done
-    return _with_waiting(load_json(path, {}), waiting)[0]
+    return _with_waiting(_on_disk(path)[0], waiting)[0]
 
 
 def put_in_what_waits():
@@ -424,10 +451,10 @@ def put_in_what_waits():
     waiting = _waiting(STATE_PATH)
     if not waiting:
         return
-    state = load_json(STATE_PATH, None)
-    if state is None and STATE_PATH.exists() and all(entry["kind"] == "count" for _, _, entry in waiting):
-        return  # a count alone mustn't replace a file that can't be read, and that somebody may still repair
-    state, new = _with_waiting(state or {}, waiting)
+    state, damaged = _on_disk(STATE_PATH)
+    if damaged and all(entry["kind"] != "run" for _, _, entry in waiting):
+        return  # only a whole run replaces a file that can't be read. Somebody may still repair it
+    state, new = _with_waiting(state, waiting)
     there = {name: m for name, m in (state.get(COUNTED) or {}).items() if _waiting_file(name).exists()}
     if there != (state.get(COUNTED) or {}):
         state, new = {**state, COUNTED: there}, True
@@ -564,13 +591,11 @@ class Meter:
     def _used(self, month):
         waiting = _waiting(STATE_PATH, all_of_it=True)
         try:
-            state = json.loads(_read_steadily(STATE_PATH))
-        except FileNotFoundError:
-            state = {}
-        except ValueError:
-            state = None
-        if not _owned(state):
-            raise OSError(f"{STATE_PATH.name} is damaged")
+            state, damaged = _on_disk(STATE_PATH)
+        except OSError as exc:
+            raise CountUnknown(f"{STATE_PATH.name} can't be read right now") from exc
+        if damaged or not _owned(state):
+            raise CountUnknown(f"{STATE_PATH.name} is damaged. The next run makes a new one")
         return _with_waiting(state, waiting)[0].get(self.section, {}).get(COUNTS[self.section], {}).get(month, 0)
 
     def take_back(self, month, n):

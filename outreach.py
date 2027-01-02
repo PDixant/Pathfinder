@@ -102,8 +102,10 @@ class Hunter:
         try:
             if self.meter and not self.meter.reserve(self.month, credits, self.limit):
                 raise self._used_up()
+        except jw.CountUnknown as exc:
+            raise OutreachError(f"this month's count isn't known: {exc}") from exc
         except OSError as exc:
-            raise OutreachError(f"couldn't note the credit and check the limit before using it ({exc.__class__.__name__})") from exc
+            raise OutreachError(f"couldn't note the credit before using it ({exc.__class__.__name__})") from exc
         self._count(credits)
 
     def _paid(self, credits, path, params):

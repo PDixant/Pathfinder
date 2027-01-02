@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -439,6 +440,59 @@ def test_a_refusal_after_hunter_accepted_the_check_gives_nothing_back(folder, mo
     assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": charged}
 
 
+DAMAGED_COUNTS = ['{"kind": "count", "section": "search", "mon', "", '{"kind": "count"}',
+                  '{"kind": "count", "section": "search", "months": {"2026-12": 1, "2026-11": -1}}']
+
+
+@pytest.mark.parametrize("damage", DAMAGED_COUNTS)
+def test_a_damaged_count_stops_paying_and_nothing_else(folder, monkeypatch, damage):
+    """What it held isn't known. Saving goes on, and the message says which file it is."""
+    other = spend(1, "search", close=False).file
+    whole = other.read_text(encoding="utf-8")
+    other.write_text(damage, encoding="utf-8")
+    sent = []
+    monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
+    with discovery.counted_searches():
+        with pytest.raises(discovery.SearchError, match=re.escape(other.name)):
+            discovery.paid_search("2026-12", 5, "serper")
+    run(3)
+    see_jobs()
+    assert sent == [] and read(folder)["explore"] == {"next_board": 3} and other.read_text(encoding="utf-8") == damage
+    other.write_text(whole, encoding="utf-8")
+    assert tracked.saved_state()["search"]["queries_by_month"]["2026-12"] == 1
+
+
+@pytest.mark.parametrize("replaced_by", ["a waiting run", "a run", "part of a run", "nobody"])
+def test_a_damaged_state_never_starts_the_count_over(folder, monkeypatch, replaced_by):
+    """Its last bracket was missing. Whoever replaced it began the month at 0, and the limit was free again."""
+    path = folder / "job_watcher_state.json"
+    spend(1, "search")
+    spend(2.5)
+    damaged = path.read_text(encoding="utf-8").rstrip()[:-1]
+    path.write_text(damaged, encoding="utf-8")
+    fields = {"explore": {"next_board": 4}}
+    if replaced_by == "a waiting run":
+        tracked.keep_for_later("run", state=fields)
+    elif replaced_by == "a run":
+        run(4)
+    elif replaced_by == "part of a run":
+        tracked.save_discovery(fields)
+    else:  # an entry with a few fields mustn't replace a file that somebody may still repair
+        tracked.keep_for_later("fields", fields=fields, gone=[])
+    with tracked.STATE_EDIT_LOCK:
+        pass
+    sent = []
+    monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
+    with discovery.counted_searches(), pytest.raises(discovery.SearchError, match="used up|isn't known"):
+        discovery.paid_search("2026-12", 1, "serper")
+    assert sent == []
+    if replaced_by == "nobody":
+        assert path.read_text(encoding="utf-8") == damaged
+    seen = tracked.saved_state()
+    assert seen["explore"] == {"next_board": 4}
+    assert seen["search"]["queries_by_month"] == {"2026-12": 1} and seen["hunter"]["credits_by_month"] == {"2026-12": 2.5}
+
+
 @pytest.mark.parametrize("trouble", ["another count", "the state", "a damaged state"])
 def test_nothing_is_paid_for_while_nobody_knows_what_was_spent(folder, monkeypatch, trouble):
     """A count of another process that couldn't be read was left out, so there seemed to be room for one more.
@@ -452,15 +506,15 @@ def test_nothing_is_paid_for_while_nobody_knows_what_was_spent(folder, monkeypat
         if file == {"another count": other.file, "the state": state}.get(trouble):
             raise PermissionError(13, "open in another program")
         return real(file)
-    sent = []
+    sent, hunter = [], a_hunter()
     monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
     monkeypatch.setattr(requests, "get", lambda *args, **kwargs: sent.append(1))
     with monkeypatch.context() as m, discovery.counted_searches():
         m.setattr(tracked, "_read_steadily", read_steadily)
-        with pytest.raises(discovery.SearchError, match="check the limit"):
+        with pytest.raises(discovery.SearchError, match="isn't known"):
             discovery.paid_search("2026-12", 1, "serper")
-        with pytest.raises(outreach.OutreachError, match="check the limit"):
-            a_hunter().verify("a@b.example")
+        with pytest.raises(outreach.OutreachError, match="isn't known"):
+            hunter.verify("a@b.example")
         assert sent == []
         if trouble == "another count":
             see_jobs()

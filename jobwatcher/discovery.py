@@ -10,7 +10,7 @@ from .website import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .ranking import AGENCY_NAME
 from .sources import register_source
-from .tracked import STATE_EDIT_LOCK, Meter
+from .tracked import STATE_EDIT_LOCK, CountUnknown, Meter
 
 
 # ----------------------------------------------------------------- finding new companies
@@ -93,8 +93,10 @@ def paid_search(month, limit, *request):
     try:
         if meter and not meter.reserve(month, 1, limit):
             raise SearchError("this month's search limit is used up")
+    except CountUnknown as exc:
+        raise SearchError(f"this month's count isn't known: {exc}") from exc
     except OSError as exc:
-        raise SearchError(f"couldn't note the search and check the limit before paying for it ({exc.__class__.__name__})") from exc
+        raise SearchError(f"couldn't note the search before paying for it ({exc.__class__.__name__})") from exc
     try:
         return search_page(*request)
     except (SearchError, Stopped) as exc:
