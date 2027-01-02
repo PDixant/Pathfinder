@@ -172,10 +172,6 @@ CONFIG_LAYOUT = {
 }
 
 
-class ConfigError(Exception):
-    """A setting the script cannot use. The message says what to fix."""
-
-
 def _coerce(value, default, where):
     """Accept the forgiving forms people type: a single word where a list is expected,
     "yes"/"no" for true/false, "24" for 24."""

@@ -69,3 +69,36 @@ def test_csv_keeps_leading_markers_as_literal_text(value):
 def test_workbook_links_require_valid_web_ports(value):
     assert not web_link(value)
     assert web_link("https://example.com:443/jobs")
+
+
+def test_tracker_appends_without_repeated_dimension_scans(tmp_path, monkeypatch):
+    from openpyxl.worksheet.worksheet import Worksheet
+
+    calls = []
+    for name in ("max_row", "max_column"):
+        original = getattr(Worksheet, name)
+
+        def measure(sheet, prop=original):
+            calls.append(sheet.title)
+            return prop.fget(sheet)
+
+        monkeypatch.setattr(Worksheet, name, property(measure))
+
+    def export(count):
+        calls.clear()
+        companies = {f"Company {i:03}": {"result": "OK", "error": f"={i}"} for i in range(count)}
+        path = tmp_path / "companies.xlsx"
+        assert write_excel(path, {"jobs": {}, "companies": companies}, {"regions": []}, {})
+        return path, calls.count("Companies")
+
+    _, small = export(2)
+    path, large = export(100)
+    assert large == small
+    book = load_workbook(path)
+    try:
+        sheet = book["Companies"]
+        assert sheet["C101"].value == "Company 099"
+        assert sheet["L101"].value == "=99" and sheet["L101"].data_type == "s"
+        assert sheet.auto_filter.ref == "A1:L101"
+    finally:
+        book.close()

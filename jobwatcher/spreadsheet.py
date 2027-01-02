@@ -4,10 +4,16 @@ from .weblinks import is_web_url
 
 def append_values(sheet, values):
     """Keep string values as strings without changing numeric/date cells or trusted sheet formulas."""
-    sheet.append(values)
-    for cell in sheet[sheet.max_row]:
+    from openpyxl.cell import Cell
+
+    # Worksheet.append assigns coordinates to supplied cells. Reading max_row or
+    # indexing a whole row here rescans all prior cells for each new posting.
+    cells = [Cell(sheet, value=value) for value in values]
+    for cell in cells:
         if isinstance(cell.value, str):
             cell.data_type = "s"
+    sheet.append(cells)
+    return cells[0].row if cells else None
 
 
 def csv_text(value):
