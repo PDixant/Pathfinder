@@ -220,12 +220,14 @@ def test_first_run_finds_everything():
     assert got == {("Known GH", "Software Engineer"), ("Known GH", "Senior Full Stack Engineer"),
                    ("Clio", "Software Developer II"), ("EmbedCo", "Frontend Developer"),
                    ("JsonLD Co", "Senior Software Engineer, Frontend"), ("JsonLD Co", "Frontend Engineer"),
-                   ("JsonLD Co", "Software Developer"),
                    ("Sitemap Co", "Full Stack Developer"), ("NewGH", "Senior Software Developer"),
                    ("Fresh Startup", "Web Developer")}
-    first_look = next(j for j in state()["jobs"].values()
-                      if j["company"] == "JsonLD Co" and j["title"] == "Software Developer")
-    assert first_look.get("catchup")
+    # The ten-day-old first-read job stays available in the archive, outside the tracker.
+    from contextlib import closing
+    from jobwatcher.store import PostingStore
+    with closing(PostingStore(HOME / "postings.db")) as store:
+        assert any(r["company"] == "JsonLD Co" and r["title"] == "Software Developer"
+                   for r in store.open_postings())
     rows = companies()
     assert rows["Clio"]["board"] == "lever" and rows["Clio"]["status"] == "ok"
     assert rows["EmbedCo"]["board"] == "greenhouse" and rows["EmbedCo"]["slug"] == "embedco"
@@ -241,7 +243,7 @@ def test_first_run_finds_everything():
     assert ("jsonld", "/careers/jobs/1003-sales-manager") not in HITS
     assert ("blocked", "/careers") not in HITS
     assert events["run_started"] == events["run_finished"] == 1
-    assert events["board_done"] == events["boards_started"] * 9 and events["new_match"] == 10
+    assert events["board_done"] == events["boards_started"] * 9 and events["new_match"] == 9
     assert set(outcomes) <= {"read", "missing", "paused", "error"} and outcomes["read"] and not outcomes["error"]
     # after the boards, every step that takes time says so, in order
     after = phases[phases.index("postings"):]
@@ -252,13 +254,13 @@ def test_second_run_reads_no_job_page_twice():
     before = Counter(HITS)
     jw.run_once(jw.load_config())
     assert not [k for k in HITS if "/jobs/" in k[1] and HITS[k] > before.get(k, 0)]
-    assert len(state()["jobs"]) == 10
+    assert len(state()["jobs"]) == 9
 
 
 def test_refilter_and_tracker_columns():
     jw.run_once(jw.load_config(), offline=True)
     ws = load_workbook(HOME / "job_tracker.xlsx")["Jobs"]
-    assert [c.value for c in ws[1]][11:13] == ["Notes", "Outreach"] and ws.max_row == 11
+    assert [c.value for c in ws[1]][11:13] == ["Notes", "Outreach"] and ws.max_row == 10
 
 
 def test_a_second_run_waits_for_the_first():

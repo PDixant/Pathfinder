@@ -37,7 +37,7 @@ _CANADA = re.compile(
 _US = re.compile(
     r"\b(united states|usa|u\.s\.a?|california|san francisco|los angeles|san jose|"
     r"seattle|new york|washington|texas|bay area)\b", re.I)
-POLICY_VERSION = "review-v3"
+POLICY_VERSION = "review-v4"
 POLICY_SETTINGS = ("titles_include", "titles_exclude", "title_aliases", "stack_keywords", "require_stack_match",
                    "regions", "locations_exclude", "onsite_cities", "remote_regions", "years_experience",
                    "years_over_ok", "too_many_years", "resume", "reject_clearance", "reject_no_sponsorship",
@@ -186,7 +186,8 @@ class Rules:
 
     def region_for(self, locations, facts=None):
         facts = facts or {}
-        if self.office or self.remote or facts.get("remote_regions"):
+        if (self.office or self.remote or facts.get("remote_regions")
+                or any(p.get("source") == "provider" for p in facts.get("locations") or ())):
             return self._alternative_region(locations, facts)
         return self._legacy_region(locations)
 
@@ -197,7 +198,8 @@ class Rules:
         for p in facts.get("locations") or ():
             if p.get("source") == "provider":
                 label = ", ".join(p.get(k) or "" for k in ("city", "subdivision", "country"))
-                alternatives.append((label, p.get("workplace")))
+                if label.strip(", "):
+                    alternatives.append((label, p.get("workplace")))
         if not alternatives:
             alternatives = [(p, None) for p in split_locations(locations)]
         explicit_remote = any(_REMOTE.search(p) for p, _ in alternatives)
@@ -308,7 +310,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     misses, missing = [], []
     title = (r["title"] or "").strip()
     posted = parse_date(r["posted"])
-    appeared = posted or (None if r["baseline"] and not catchup else parse_date(r["first_seen"]))
+    appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
     older = bool(appeared and (now - appeared > max_age or (window_start and appeared < window_start)))
     evidence = {"date_source": "posted" if posted else "first_seen" if appeared else "unknown"}
 
@@ -338,7 +340,10 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
         if appeared is None:
             missing.append("date")
             return result("undated")
-        if older and not catchup:
+        if appeared > now:
+            return result("future", appeared)
+        # A first read can reach back before the previous scan, never beyond the age limit.
+        if older and (not catchup or now - appeared > max_age):
             return result("old", appeared)
     elif not appeared:
         missing.append("date")
@@ -365,6 +370,7 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if rules.reject_on_site and mode == "on-site" and not any(_REMOTE.search(p) for p in kept):
         return result("on_site", "The posting is on-site", hard=True)
     if not text and (review or rules.require_stack or rules.min_skills > 0 or
+                     (rules.skip_too_many_years and rules.my_years) or
                      rules.reject_clearance or rules.citizenship_jobs != "show" or rules.reject_no_sponsorship or rules.reject_on_site):
         missing.append("description")
         return result("no_text")
@@ -413,6 +419,8 @@ def why_not(code, detail, rules, max_age):
         return f'Its title has "{skipped}", which you skip' if skipped else "Its title has none of your job titles"
     if code == "undated":
         return "It has no posting date and was already up when Pathfinder first read this company"
+    if code == "future":
+        return "Its publication time has not arrived yet"
     if code == "old":
         when = detail.astimezone()
         return f"Posted {when:%b} {when.day}, past your {max_age.total_seconds() / 3600:g} hour limit"
@@ -536,7 +544,7 @@ def _close_evidence(rules, title, locations, text):
     elif rules.min_skills > 0 and len(skills) < rules.min_skills - 1:
         return None
     years = years_required(text)
-    if rules.too_many_years(years):
+    if rules.skip_too_many_years and rules.too_many_years(years):
         if rules.years_hard(years):
             return None
         misses.append(("years", f"Asks for {years:g}+ years; you set {rules.my_years:g}"))
@@ -563,7 +571,7 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
             continue
         posted = parse_date(r["posted"])
         appeared = posted or (None if r["baseline"] else parse_date(r["first_seen"]))
-        if appeared is None or now - appeared > window:
+        if appeared is None or appeared > now or now - appeared > window:
             continue
         candidates.append((r, posted, appeared))
     texts = store.texts_of([r["key"] for r, _, _ in candidates if r["has_text"]]) if hasattr(store, "texts_of") else None
