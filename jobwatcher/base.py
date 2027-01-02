@@ -269,13 +269,17 @@ def parse_date(value):
     if isinstance(value, (int, float)):
         return dt.datetime.fromtimestamp(value / 1000 if value > 1e11 else value, tz=dt.timezone.utc)
     s = str(value).strip().replace("Z", "+00:00")
-    for candidate in (s, re.sub(r"\.\d+", "", s)):
+    try:
+        d = dt.datetime.fromisoformat(s)
+    except ValueError:
+        # Older Python versions accept fewer fractional second formats.
+        if "." not in s:
+            return None
         try:
-            d = dt.datetime.fromisoformat(candidate)
-            return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+            d = dt.datetime.fromisoformat(re.sub(r"\.\d+", "", s))
         except ValueError:
-            continue
-    return None
+            return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
 
 
 def parse_relative(text):
