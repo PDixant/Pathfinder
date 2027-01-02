@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { regionFilter, hashFilters, matchQuality, NO_FILTERS, postedWithin } from "../src/screens/jobs/match-filters.ts";
+import { updatePicks, regionFilter, hashFilters, matchQuality, NO_FILTERS, postedWithin } from "../src/screens/jobs/match-filters.ts";
 
 test("unrelated links leave saved filters alone", () => {
   assert.equal(hashFilters(new URLSearchParams("tab=list&q="), NO_FILTERS), null);
@@ -40,4 +40,13 @@ test("indexed region filtering preserves explicit and grouped nominations", () =
       assert.equal(keep(region), !regions.length || regions.includes(region) || regions.includes(place));
     }
   }
+});
+
+test("row and page picks preserve off-page selections, order and previous snapshots", () => {
+  const selected = new Set(["hidden", "b", "a"]);
+  assert.deepEqual(updatePicks(selected, ["a", "b", "d", "c", "d"], true), ["hidden", "b", "a", "d", "c"]);
+  assert.deepEqual(updatePicks(selected, ["a", "b", "d", "c", "d"], false), ["hidden"]);
+  assert.deepEqual(updatePicks(selected, ["b"], false), ["hidden", "a"]);
+  assert.deepEqual(updatePicks(selected, [], true), [...selected]);
+  assert.deepEqual([...selected], ["hidden", "b", "a"]);
 });

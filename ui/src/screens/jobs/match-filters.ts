@@ -99,3 +99,13 @@ export function regionFilter(regions: readonly string[]) {
   return (region: string) => !selected.size || selected.has(region)
     || ((!region || region === "Nominated") && selected.has("Other places"));
 }
+
+/** Update one row or an entire page while retaining off-page picks and selection order. */
+export function updatePicks(current: ReadonlySet<string>, keys: readonly string[], checked: boolean) {
+  const next = new Set(current);
+  for (const key of keys) {
+    if (checked) next.add(key);
+    else next.delete(key);
+  }
+  return [...next];
+}

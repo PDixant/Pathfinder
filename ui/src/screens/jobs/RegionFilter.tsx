@@ -4,9 +4,10 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popov
 type Props = { regions: string[]; value: string[]; onChange: (v: string[]) => void };
 
 export function RegionChecks({ regions, value, onChange }: Props) {
+  const selected = new Set(value);
   return regions.map((r) => (
     <label key={r} className="check">
-      <input type="checkbox" checked={value.includes(r)}
+      <input type="checkbox" checked={selected.has(r)}
         onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))} />
       {r}
     </label>

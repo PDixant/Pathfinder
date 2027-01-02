@@ -31,7 +31,7 @@ import { matchesSearch, searchWords } from "../applications/search";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import {
-  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, regionFilter, hashFilters, matchQuality, postedWithin, type Filters,
+  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, regionFilter, updatePicks, hashFilters, matchQuality, postedWithin, type Filters,
 } from "./match-filters";
 
 export { NO_FILTERS, postedWithin, type Filters } from "./match-filters";
@@ -58,7 +58,8 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   }
   for (const region of filters.regions) {
     if (!defaults.regions.includes(region)) {
-      add(`region-${region}`, `Region: ${region}`, { regions: filters.regions.filter((item) => item !== region) });
+      chips.push({ id: `region-${region}`, label: `Region: ${region}`,
+        onRemove: () => set({ regions: filters.regions.filter((item) => item !== region) }) });
     }
   }
   if (filters.fit !== defaults.fit) add("fit", `Fit: ${FIT_CHOICES[filters.fit] ?? filters.fit}`, { fit: defaults.fit });
@@ -195,6 +196,7 @@ export function Matches({ applied, view = "review", since }: {
     search: searchRef,
   });
   const [picks, setPicks] = useState<string[]>([]); // ticked, to look up or write to together
+  const selectedKeys = useMemo(() => new Set(picks), [picks]);
   const [writing, setWriting] = useState<string | null>(null); // the match the Message window is about
   // Convert state lives in convert.ts so leaving Jobs (Settings, etc.) does not drop the run.
   const convertState = useConvert();
@@ -275,7 +277,7 @@ export function Matches({ applied, view = "review", since }: {
   const [visibleCols, setVisibleCols] = useState<string[]>(() => loadPrefs("jobColumns", { cols: DEFAULT_JOB_COLUMNS }).cols);
   useEffect(() => savePrefs("jobColumns", { cols: visibleCols }), [visibleCols]);
   const columns = useMemo(
-    () => jobColumns(meta.data, lastRun, editStatus, setWriting, withFit, picks, setPicks, {
+    () => jobColumns(meta.data, lastRun, editStatus, setWriting, withFit, selectedKeys, setPicks, {
       onConvert: convertResume,
       onOpen: openTailoredResume,
       onPeek: openJob,
@@ -285,13 +287,12 @@ export function Matches({ applied, view = "review", since }: {
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
       missingAi: Boolean(ai.data && !ai.data.key_set),
     }, order === "found", applied ? next : undefined),
-    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
+    [meta.data, lastRun, editStatus, withFit, selectedKeys, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
   );
   const pickedJobs = useMemo(() => {
-    if (!picks.length) return [];
-    const selectedKeys = new Set(picks);
+    if (!selectedKeys.size) return [];
     return shown.filter((j) => selectedKeys.has(j.key));
-  }, [shown, picks]);
+  }, [shown, selectedKeys]);
   const job = selected == null ? null : jobs.data?.find((j) => j.key === selected) ?? null;
   // UX-JOBS-001: columns leave the table in code, not by CSS, so a group row's colSpan never counts hidden columns.
   const geometry = useJobsGeometry(Boolean(job));
@@ -601,19 +602,19 @@ type ConvertResume = {
 };
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
-  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void,
+  onMessage: (key: string) => void, withFit: boolean, picks: ReadonlySet<string>, setPicks: (keys: string[]) => void,
   convert: ConvertResume, byDay = false, next?: Map<string, NextDate>): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
       header: ({ table }) => {
         const keys = table.getRowModel().rows.map((r) => r.original.key);
-        const on = keys.filter((k) => picks.includes(k)).length;
+        const on = keys.reduce((n, key) => n + Number(picks.has(key)), 0);
         return (
           <label className="pick" title="Tick every job on this page">
             <input type="checkbox" aria-label="Tick every job on this page" checked={on > 0 && on === keys.length}
               ref={(box) => { if (box) box.indeterminate = on > 0 && on < keys.length; }}
-              onChange={(e) => setPicks(e.target.checked ? [...new Set([...picks, ...keys])] : picks.filter((k) => !keys.includes(k)))} />
+              onChange={(e) => setPicks(updatePicks(picks, keys, e.target.checked))} />
           </label>
         );
       },
@@ -621,8 +622,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
         const { key, title, company } = c.row.original;
         return (
           <label className="pick">
-            <input type="checkbox" aria-label={`Tick ${title} at ${company}`} checked={picks.includes(key)}
-              onChange={(e) => setPicks(e.target.checked ? [...picks, key] : picks.filter((k) => k !== key))} />
+            <input type="checkbox" aria-label={`Tick ${title} at ${company}`} checked={picks.has(key)}
+              onChange={(e) => setPicks(updatePicks(picks, [key], e.target.checked))} />
           </label>
         );
       },
