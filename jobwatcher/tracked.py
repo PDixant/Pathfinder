@@ -273,7 +273,8 @@ STATE_EDIT_LOCK = StateEditLock()
 # ----------------------------------------------------------------- what couldn't be saved in time
 # One file for each, next to the state: {"kind": "run", "state": {...}} or {"kind": "credits", "credits": {month: n}}.
 # Written by someone who doesn't own the lock, so it never touches the state itself. Their names sort by time.
-# The state remembers the last ones that went in (waiting_done), so a file that couldn't be deleted isn't put in twice.
+# The state remembers which ones went in (waiting_done), for as long as their file is there. So one that couldn't be
+# deleted isn't put in twice, however many came after it.
 DONE, DONE_KEPT = "waiting_done", 50
 
 
@@ -283,15 +284,35 @@ def _waiting(path):
     for file in sorted(path.parent.glob(f"{path.stem}.waiting-*.json")):
         try:
             entry = json.loads(file.read_text(encoding="utf-8"))
-            if entry.get("kind") not in _PUT_IN:
-                raise ValueError("unknown kind")
+            _check(entry)
         except FileNotFoundError:
             continue  # its owner has just put it in
-        except (OSError, ValueError, AttributeError) as exc:
-            log.warning("Left %s alone, it can't be read: %s", file.name, exc)
+        except (OSError, ValueError) as exc:
+            log.warning("Left %s alone, it can't be used: %s", file.name, exc)
             continue
         out.append((file.stem.partition(".waiting-")[2], file, entry))
     return out
+
+
+def _counts(value):
+    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in value.values())
+
+
+def _check(entry):
+    """Raise ValueError for a file that can't be put in whole. Valid JSON isn't enough: an entry without its content
+    would stop everybody from saving."""
+    kind = entry.get("kind") if isinstance(entry, dict) else None
+    if not isinstance(kind, str) or kind not in _PUT_IN:
+        raise ValueError("unknown kind")
+    if kind == "credits" and not _counts(entry.get("credits")):
+        raise ValueError("no credits in it")
+    if kind == "run":
+        state = entry.get("state")
+        hunter = state.get("hunter", {}) if isinstance(state, dict) else None
+        if not isinstance(hunter, dict) or not _counts(hunter.get("credits_by_month", {})) \
+                or not isinstance(state.get(DONE, []), list) \
+                or not all(isinstance(name, str) for name in state.get(DONE, [])):
+            raise ValueError("no run in it")
 
 
 def _put_in_run(latest, entry):
@@ -304,7 +325,7 @@ def _put_in_run(latest, entry):
             state[field] = latest[field]
     done = [*(latest.get(DONE) or []), *(state.get(DONE) or [])]
     if done:
-        state[DONE] = sorted(set(done))[-DONE_KEPT:]
+        state[DONE] = sorted(set(done))  # the caller forgets the ones that it doesn't need any more
     return state
 
 
@@ -322,8 +343,17 @@ def _with_waiting(latest, waiting):
     new = [w for w in waiting if w[0] not in (latest.get(DONE) or ())]
     for name, _, entry in new:
         latest = _PUT_IN[entry["kind"]](latest, entry)
-        latest[DONE] = sorted({*(latest.get(DONE) or []), name})[-DONE_KEPT:]
+        latest[DONE] = sorted({*(latest.get(DONE) or []), name})
     return latest, bool(new)
+
+
+def _forget_done(state):
+    """Keep the ids of files that are still there, and the last few. A reader can hold one that was just deleted."""
+    if DONE in state:
+        there = {f.stem.partition(".waiting-")[2] for f in STATE_PATH.parent.glob(f"{STATE_PATH.stem}.waiting-*.json")}
+        last = set(sorted(state[DONE])[-DONE_KEPT:])
+        state[DONE] = [name for name in state[DONE] if name in there or name in last]
+    return state
 
 
 def saved_state(path=None):
@@ -341,7 +371,7 @@ def put_in_what_waits():
         return
     state, new = _with_waiting(load_json(STATE_PATH, {}), waiting)
     if new:
-        save_json(STATE_PATH, state)
+        save_json(STATE_PATH, _forget_done(state))
         log.info("Saved what waited for another Pathfinder: %s.", ", ".join(w[2]["kind"] for w in waiting))
     _delete(w[1] for w in waiting)
 
@@ -404,7 +434,7 @@ def save_state(cfg, state, since):
     mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _put_in_run(load_json(STATE_PATH, {}), mine))
+            save_json(STATE_PATH, _forget_done(_put_in_run(load_json(STATE_PATH, {}), mine)))
     except (Busy, OSError) as exc:
         if not isinstance(exc, Busy):
             log.warning("Couldn't save the run state: %s", exc)

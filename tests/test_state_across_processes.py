@@ -258,12 +258,46 @@ def test_credits_only_go_up(folder, blocked):
     assert read(folder)["hunter"]["credits_by_month"] == {"2026-11": 9, "2026-12": 5}
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "from a later version"}'])
+def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
+    """Only the ids of the last 50 were kept. With more after it, a file that couldn't be deleted went in again, and
+    put the search count and the place in the open list back to what they were."""
+    run(1, search={"queries_by_month": {"2026-12": 1}})
+    for n in range(tracked.DONE_KEPT + 10):
+        tracked.save_hunter_usage({"2026-12": n})
+    blocked()
+    stuck = waiting(folder)[0]
+    unlink = Path.unlink
+
+    def refuse(self, *args, **kw):
+        if self == stuck:
+            raise PermissionError(13, "open in another program")
+        return unlink(self, *args, **kw)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    for board in range(12, 15):
+        run(board, search={"queries_by_month": {"2026-12": 9}})
+        see_jobs()
+        after = read(folder)
+        assert after["explore"] == {"next_board": board} and after["search"]["queries_by_month"] == {"2026-12": 9}
+        assert after["hunter"]["credits_by_month"] == {"2026-12": tracked.DONE_KEPT + 9}
+    assert waiting(folder) == [stuck] and len(after[tracked.DONE]) <= tracked.DONE_KEPT + 1
+    monkeypatch.undo()
+
+
+@pytest.mark.parametrize("text", [
+    "", "{", "[]", "3", "null", '{"kind": "from a later version"}', '{"kind": []}', '{"kind": "run"}',
+    '{"kind": "run", "state": []}', '{"kind": "run", "state": {"hunter": 3}}',
+    '{"kind": "run", "state": {"hunter": {"credits_by_month": {"2026-12": "x"}}}}',
+    '{"kind": "run", "state": {"waiting_done": 3}}',
+    '{"kind": "run", "state": {"waiting_done": [3]}}', '{"kind": "credits"}', '{"kind": "credits", "credits": [1]}',
+    '{"kind": "credits", "credits": {"2026-12": null}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")
+    tracked.keep_for_later("credits", credits={"2026-12": 4})  # a good one after it still goes in
+    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 4}
     see_jobs()
-    assert read(folder)["jobs_last_seen"] == "now" and file.read_text(encoding="utf-8") == text
+    assert read(folder)["jobs_last_seen"] == "now" and read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4}
+    assert file.read_text(encoding="utf-8") == text and waiting(folder) == [file]
 
 
 def test_readers_do_not_wait_for_another_process(folder):
