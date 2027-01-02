@@ -5,6 +5,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -23,20 +25,22 @@ NAMES = ("Pathfinder Beta/Pathfinder Beta.exe", "Pathfinder Beta/pathfinder-beta
 
 @pytest.fixture
 def beta(tmp_path, monkeypatch):
-    before = packaged.BETA
-    packaged.flavour(False)  # the shared harness makes a stable release first
-    made = Release(tmp_path, monkeypatch)
-    packaged.flavour(True)
-    (made.dir / "PathfinderBetaSetup-unsigned.exe").write_bytes(b"MZ beta setup" * 500)
-    (made.dir / "PathfinderBetaPortable.zip").write_bytes(portable(names=NAMES))
-    for name in ("Pathfinder Beta.exe", "pathfinder-beta.exe"):
-        (made.app / name).write_text("old " + name)
-    made.sign("2.0.0.7")
-    publish(made, ("beta-v2.0.0-7", {}))
-    yield made
-    packaged.flavour(before)
-    made.server.shutdown()
-    made.server.server_close()
+    with ExitStack() as stack:
+        stack.callback(packaged.flavour, packaged.BETA)
+        packaged.flavour(False)  # the shared harness makes a stable release first
+        made = Release(tmp_path, monkeypatch, stack)
+        packaged.flavour(True)
+        (made.dir / "PathfinderBetaSetup-unsigned.exe").write_bytes(b"MZ beta setup" * 500)
+        (made.dir / "PathfinderBetaPortable.zip").write_bytes(portable(names=NAMES))
+        for name in ("Pathfinder Beta.exe", "pathfinder-beta.exe"):
+            (made.app / name).write_text("old " + name)
+        made.sign("2.0.0.7")
+        publish(made, ("beta-v2.0.0-7", {}))
+        worker = threading.Thread(target=made.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        worker.start()
+        stack.callback(worker.join)
+        stack.callback(made.server.shutdown)
+        yield made
 
 
 def publish(release, *releases):
