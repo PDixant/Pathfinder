@@ -46,7 +46,7 @@ class NtfyAlerts:
         return service_base(alerts.get("ntfy_server"), what="The phone alert server", default="https://ntfy.sh")
 
     def delivery(self, cfg: Mapping, title: str, message: str, url: str | None = None) -> AlertDelivery | None:
-        from .config import ConfigError
+        from .base import ConfigError
         from .destinations import ntfy_topic
         try:
             topic = ntfy_topic(self.topic_of(cfg))
