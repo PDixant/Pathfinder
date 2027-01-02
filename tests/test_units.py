@@ -2172,14 +2172,16 @@ def test_a_slow_site_doesnt_hold_up_the_others(tmp_path, monkeypatch):
     cfg, others, saved = jw.load_config(), threading.Event(), []
     monkeypatch.setattr(runner, "SAVE_EVERY", 0)
     quick = Counter()
+    count_lock = threading.Lock()
 
     def fake_board(row, *args):
         if row["board"] == "workday":
             assert others.wait(10), "the other sites waited for Workday"
         else:
-            quick[row["board"]] += 1
-            if quick["lever"] == 20:
-                others.set()
+            with count_lock:
+                quick[row["board"]] += 1
+                if quick["lever"] == 20:
+                    others.set()
         return {"row": row, "provider": row["board"], "res": {"slug": row["slug"]}, "details": 0, "postings": [
             {"key": f"{row['board']}:{row['slug']}:1", "title": "Dev", "url": "u", "locations": ["Toronto"]}]}
     monkeypatch.setattr(runner, "fetch_board", fake_board)
