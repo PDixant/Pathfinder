@@ -26,7 +26,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HUNTER_API_KEY", "h-key")
     monkeypatch.setattr(outreach, "OUT", tmp_path / "outreach")
     monkeypatch.setattr(outreach, "CACHE_PATH", tmp_path / "outreach" / "contacts_cache.json")
-    for module in (outreach_app, jw.base):
+    for module in (outreach_app, jw.base, tracked):
         monkeypatch.setattr(module, "STATE_PATH", tmp_path / "state.json")
     cfg = jw.load_config()
     cfg = {**cfg, "postings_db": str(tmp_path / "postings.db"),
