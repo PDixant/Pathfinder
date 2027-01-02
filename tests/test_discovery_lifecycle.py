@@ -4,13 +4,16 @@ import csv
 import datetime as dt
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from jobwatcher import company_changes as cc
+from jobwatcher.base import RunLock
 
 HERE = Path(__file__).resolve().parent
 START = dt.datetime(2026, 11, 2, 12, tzinfo=dt.timezone.utc)
@@ -61,8 +64,16 @@ class Home:
         path = self.folder / "job_watcher_state.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
+    def searches(self, month="2026-11"):
+        """Paid searches of this month, as they are on the disk."""
+        path = self.folder / ".app_window" / "paid.db"
+        if not path.exists():
+            return 0
+        with closing(sqlite3.connect(path)) as db:
+            return db.execute("SELECT coalesce(sum(amount), 0) FROM paid WHERE service='search' AND month=? AND free=0", (month,)).fetchone()[0]
+
     def run(self, *, search=(), dies=False, **world):
-        """One run, a day after the last one."""
+        """One run, a day after the last one. dies=None: it can end before it gets to where it would be killed."""
         world = {"now": (START + dt.timedelta(days=self.runs)).isoformat(), "boards": BOARDS, "settings": LIST_OFF,
                  "run": {"search": True}, "search": search if isinstance(search, (dict, str)) else hits(*search), **world}
         self.runs += 1
@@ -70,7 +81,7 @@ class Home:
         path.write_text(json.dumps(world), encoding="utf-8")
         done = subprocess.run([sys.executable, str(HERE / "discovery_world.py"), str(path)], cwd=self.folder, text=True,
                               env={**os.environ, "JOBWATCHER_HOME": str(self.folder)}, capture_output=True, timeout=120)
-        if dies:
+        if dies or (dies is None and done.returncode == 9):
             assert done.returncode == 9, done.stderr
             return {}
         assert done.returncode == 0, done.stderr
@@ -178,12 +189,34 @@ def test_killed_at_any_point_nobody_is_lost_or_added_twice(home, die):
     """Acme comes from the search and Near from the open list. Wherever the process ends, one more ordinary run has both."""
     found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near"]}}
     home.run(**found, die=die, dies=True)
-    spent = home.state().get("search", {}).get("queries_by_month", {}).get("2026-11", 0)
-    # The state is saved before each of the two searches is sent.
-    assert spent == {"state:before": 0, "state:after": 1, "state2:before": 1}.get(die, 2)
+    # Each of the two searches is counted, then the state is saved with that, and then it is sent.
+    spent = {"state:before": 1, "state:after": 1}.get(die, 2)
+    assert home.searches() == spent
     out = home.run(**found)
+    assert home.searches() == spent + out["sent"]["search"]
     assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known", "Near"]
     assert {"greenhouse:acme", "greenhouse:near"} <= out["read"]
+
+
+def test_a_run_that_cannot_own_the_state_keeps_everything(home):
+    """Another process hangs while it owns the run state. The run finishes, writes nothing over it, and the next run knows
+    its companies, its place in the open list and what it paid."""
+    found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near", "chefs"]}}
+    home.run()
+    before, searches = (home.folder / "job_watcher_state.json").read_bytes(), home.searches()
+    with RunLock(home.folder / ".app_window" / "run-state.lock"):
+        out = home.run(**found, patience=0.2)
+        assert out["error"] == "" and (home.folder / "job_watcher_state.json").read_bytes() == before
+        assert set(home.companies()) == {"Known", "Acme", "Near"}  # the list is another file
+        assert home.searches() == searches + out["sent"]["search"]
+        again = home.run(**found, patience=0.2)  # a second one in the same trouble starts from the first one's results
+        assert "greenhouse:chefs" not in again["read"] and again["summary"]["companies_added"] == []
+    out = home.run(**found)
+    assert "greenhouse:chefs" not in out["read"]
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known", "Near"]
+    saved = home.state()
+    assert saved["search"]["queries_by_month"]["2026-11"] == searches + 3 * out["sent"]["search"] == home.searches()
+    assert list(home.folder.glob("job_watcher_state.waiting-*")) == []
 
 
 def test_killed_while_companies_wait_keeps_them_waiting(home):
@@ -339,9 +372,11 @@ def test_a_company_that_you_add_while_the_list_is_locked_is_yours(home):
     assert set(home.companies()) == {"Known", "Acme"}
 
 
-def test_a_refused_search_is_not_counted(home):
-    home.run(search="429")
-    assert home.state()["search"]["queries_by_month"] == {"2026-11": 0}
+@pytest.mark.parametrize("provider, counted", [("brave", 0), ("serper", 1)])
+def test_a_refused_search_is_free_only_where_the_provider_says_so(home, provider, counted):
+    home.run(search="429", settings={**LIST_OFF, "search": {"provider": provider}})
+    assert home.searches() == counted
+    assert home.state()["search"].get("queries_by_month", {}).get("2026-11", 0) == counted
 
 
 @pytest.mark.parametrize("trouble", [{}, {"csv": "locked"}, {"die": "csv:before", "dies": True}])
@@ -406,7 +441,7 @@ def test_saving_the_list_directly_keeps_every_other_file(tmp_path, monkeypatch):
 def test_killed_between_two_searches_keeps_what_the_first_one_found(home, next_run):
     """Both were counted, and only a later search could have found Acme again."""
     home.run(search=["acme"], die="search2", dies=True)
-    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2} and set(home.companies()) == {"Known"}
+    assert home.searches() == 2 and set(home.companies()) == {"Known"}
     out = home.run(run=next_run)
     assert set(home.companies()) == {"Known", "Acme"} and out["summary"]["companies_added"]
     assert ("greenhouse:acme" in out["read"]) == ("offline" not in next_run)
@@ -415,6 +450,36 @@ def test_killed_between_two_searches_keeps_what_the_first_one_found(home, next_r
     home.write([r for r in home.rows() if r["company"] != "Acme"])
     home.run(run={"search": False})
     assert set(home.companies()) == {"Known"}  # added once, so your removal stays
+
+
+@pytest.mark.parametrize("trouble", [{}, {"csv": "locked"}])
+@pytest.mark.parametrize("again", [
+    ["search2"], ["search2"] * 5, ["state:before", "state:after", "state2:before", "state2:after", "state3:before"],
+    ["csv:before", "csv:after"], ["career_pages", "explore", "postings", "save"], ["search1", "csv:before", "search2"]])
+def test_killed_again_and_again_while_later_runs_find_nothing(home, again, trouble):
+    """The second run began with an empty list of what it found, and saved that in the place of what the first had found.
+    One interruption went well, and two lost a company that only a search of the first run had seen."""
+    home.run(search=["acme"], die="search2", dies=True)
+    for die in again:
+        out = home.run(search=[], die=die, dies=None, settings=LIST_ON, listing={"greenhouse": []}, **trouble)
+    assert home.searches() >= 2
+    out = home.run(run={"search": False}, **trouble)
+    if trouble:  # still waiting, and read all the same
+        assert set(home.companies()) == {"Known"} and "greenhouse:acme" in out["read"]
+        out = home.run(run={"search": False})
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known"] and "greenhouse:acme" in out["read"]
+    home.write([r for r in home.rows() if r["company"] != "Acme"])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known"}
+
+
+def test_a_run_over_midnight_counts_in_the_month_it_sends(home):
+    """It took the month from when the run began, so the first run of the new month had the whole limit again."""
+    limit = {"search": {"monthly_query_limit": 2}}
+    home.run(search=["acme"], now="2026-11-30T23:59:00+00:00", clock="2026-12-01T12:00:00+00:00", settings=limit)
+    assert (home.searches("2026-11"), home.searches("2026-12")) == (0, 2)
+    out = home.run(search=["acme"], now="2026-12-02T12:00:00+00:00", settings=limit)
+    assert not out["sent"].get("search") and home.searches("2026-12") == 2
 
 
 @pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "state2:before"])
@@ -447,3 +512,52 @@ def test_another_file_with_the_name_that_a_run_noted_is_not_deleted(home):
     file.write_text("mine", encoding="utf-8")
     home.run(run={"search": False})
     assert file.read_text(encoding="utf-8") == "mine" and set(home.companies()) == {"Known", "Acme"}
+
+
+@pytest.mark.parametrize("last", [{"search": False}, {"offline": True}])
+def test_two_crashes_in_a_row(home, last):
+    home.run(search=["acme"], die="search2", dies=True)
+    home.run(search=[], die="search2", dies=True)
+    out = home.run(run=last)
+    assert set(home.companies()) == {"Known", "Acme"}
+    assert home.searches() == 4 and home.state()["search"]["queries_by_month"] == {"2026-11": 4}
+    assert ("greenhouse:acme" in out["read"]) == ("offline" not in last)
+    home.write([r for r in home.rows() if r["company"] != "Acme"])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known"}
+
+
+@pytest.mark.parametrize("third", ["search2", "csv:before", "csv:after", "state:after", "state2:before"])
+def test_a_third_crash(home, third):
+    home.run(search=["acme"], die="search2", dies=True)
+    home.run(search=["globex"], die="search2", dies=True)
+    home.run(search=[], die=third, dies=True)
+    home.run(run={"search": False})
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Globex", "Known"]
+    assert not list(home.folder.glob("*.saving.csv"))
+
+
+def test_two_crashes_in_review_mode(home):
+    settings = {**LIST_OFF, "search": {"new_companies": "review"}}
+    home.run(search=["acme"], die="search2", dies=True, settings=settings)
+    home.run(search=[], die="search2", dies=True, settings=settings)
+    home.run(run={"search": False}, settings=settings)
+    assert home.companies()["Acme"]["enabled"] == "no"
+
+
+def test_two_crashes_after_a_list_that_was_noted_but_not_replaced(home):
+    home.run(search=["acme"], die="csv:before", dies=True)
+    home.run(search=["globex"], die="search2", dies=True)
+    home.run(search=[], die="search2", dies=True)
+    home.run(run={"search": False})
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Globex", "Known"]
+    assert not list(home.folder.glob("*.saving.csv"))
+
+
+def test_a_locked_list_with_crashes_in_between(home):
+    home.run(search=["acme"], die="search2", dies=True)
+    home.run(search=[], csv="locked")
+    home.run(search=[], die="search2", dies=True, csv="locked")
+    home.run(run={"search": False}, csv="locked")
+    home.run(run={"search": False})
+    assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known"]

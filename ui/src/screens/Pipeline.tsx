@@ -384,13 +384,13 @@ function Stats({ p }: { p: PipelineData }) {
       <Stat label="Heard back" value={p.response_rate == null ? "None" : `${p.response_rate}%`} quiet={!p.response_rate}
         note={`${plural(p.heard_back, "reply", "replies")} so far`} />
       <Stat label="Interviewing" value={n(interviewing)} note="right now" quiet={interviewing === 0} />
-      <TimeSeriesChart compact label="Dated applications per week" unit="applications"
+      <TimeSeriesChart compact label="Weekly applications" unit="applications"
         items={p.applied_weeks.map((w, index) => ({
           key: w.week, tick: week(w.week), name: `Week of ${w.week}`, value: w.applied,
           current: index === p.applied_weeks.length - 1,
           tip: <>{plural(w.applied, "application")}</>,
         }))}
-        note="Current week is incomplete. Applications without a date are excluded." />
+        note="Undated excluded · ● Partial" />
     </section>
   );
 }

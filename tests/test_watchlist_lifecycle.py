@@ -12,9 +12,10 @@ from fixture_isolation import isolate_test_process, sanitized_environment
 
 def _run(number):
     import jobwatcher as jw
-    from jobwatcher import companies, discovery, openlists, runner, tracked
+    from jobwatcher import companies, discovery, openlists, paid, runner, tracked
 
     now = dt.datetime(2026, 12, number, 16, tzinfo=dt.timezone.utc)
+    paid.this_month = lambda: "2026-12"  # the month that the searches go out in
     cfg = jw.load_config()
     cfg.update(companies=[], companies_file="watch.csv", parallel_requests=1)
     cfg["search"].update(enabled=True, provider="serper", built_queries=False,

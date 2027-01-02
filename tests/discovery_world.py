@@ -8,6 +8,7 @@ The last line printed is the report. test_discovery_lifecycle.py and discovery_p
 
 world.json:
   now      when the run starts
+  clock    when its paid requests go out, if that is later
   search   {part of a query: [[link, title], ...]}, or "429" to refuse every search
   boards   {"greenhouse:acme": [[id, title, place], ...]}, or a number for the HTTP status of that board
   listing  the open company list: {provider: [slug, ...]}
@@ -31,18 +32,23 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
 
-sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
+# PATHFINDER_CODE: the checkout to run, for comparing two with the same made-up internet (discovery_profile.py).
+sys.path[:0] = [str(Path(__file__).resolve().parent),
+                os.environ.get("PATHFINDER_CODE") or str(Path(__file__).resolve().parent.parent)]
 
 
 def main():
     world = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     from fixture_isolation import isolate_test_process
     isolate_test_process()
-    os.environ["SERPER_API_KEY"] = "" if world.get("no_key") else "made-up"
+    os.environ["SERPER_API_KEY"] = os.environ["BRAVE_API_KEY"] = "" if world.get("no_key") else "made-up"
 
     import requests
     import jobwatcher as jw
-    from jobwatcher import base, companies, runner, tracked
+    from jobwatcher import base, companies, paid, runner, tracked
+
+    clock = dt.datetime.fromisoformat(world.get("clock") or world["now"])  # when its requests go out
+    paid.this_month = lambda: clock.astimezone().strftime("%Y-%m")
 
     sent, boards = Counter(), world.get("boards") or {}
 
@@ -56,7 +62,7 @@ def main():
 
     def request(self, method, url, **kw):
         host, path = urlparse(url).hostname, urlparse(url).path
-        if host == "google.serper.dev":
+        if host in ("google.serper.dev", "api.search.brave.com"):
             sent["search"] += 1
             if world.get("die") == f"search{sent['search']}":
                 os._exit(9)

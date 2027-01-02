@@ -20,6 +20,7 @@ from .filters import _shown_boards
 from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from .company_graph import known_boards as boards_in_list, run_figures
 from .company_changes import (WAITING, checksum, left_behind, made_by_run, names as waiting_names, put_back, snapshot,
                               went_in)
 from .countries import scoping_countries
@@ -89,8 +90,6 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
     provider, res = loaded
     first_check = f"{provider}:{res['slug']}" not in known_boards
     catchup = catchup_shown is not None and f"{provider}:{res['slug']}" not in catchup_shown
-    if catchup:
-        detail_cap = max(detail_cap, 100)
     tracked = frozenset(tracked)
     from .filters import location_unclear
     retain_for = dt.timedelta(days=keep_days) if keep_days and keep_days > 0 else None
@@ -101,8 +100,8 @@ def fetch_board(row, state, rules, detail_state, now, max_age, window_start, kno
             continue
         saved = detail_state.get(job["key"]) if isinstance(detail_state, dict) else None
         posted = job.get("posted") or (parse_date(saved[1]) if saved else None)
-        too_old = (not catchup) and posted is not None and (
-            now - posted > max_age or (window_start and posted < window_start))
+        too_old = posted is not None and (
+            now - posted > max_age or (not catchup and window_start and posted < window_start))
         first_seen = parse_date(saved[0]) if saved else None
         still_kept = first_seen is None or retain_for is None or now - first_seen <= retain_for
         close_window = posted is None or now - posted <= dt.timedelta(days=7)
@@ -942,27 +941,33 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             drop_prepared(replacements.pop())
         return saved
 
-    counting = True
+    keeping = True
 
     def charged():
-        """Count a web search on the disk before it is sent, so that a killed run has paid for it too, and keep what
-        the ones before it found (search.found). Given up for this run when the state is busy: waiting before every search would take longer than the searches."""
-        nonlocal counting
-        counting = counting and save_discovery(state, or_keep=False)
+        """Save that a web search was counted before it is sent, for older versions, and keep what the ones before it
+        found (search.found), so that a run that is killed doesn't lose it. Given up for this run when the state is
+        busy: waiting before every search would take longer than the searches."""
+        nonlocal keeping
+        keeping = keeping and save_discovery(state, or_keep=False)
 
     targeted = only is not None and only != "missing"
     if targeted:
         search = False  # checking one company: no web search
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
-    csv_dirty = add_found_earlier(cfg, state, all_rows, now) or bool(recovered)
+    listed_before = boards_in_list(state, all_rows)  # first: what is added next is new in this run
+    csv_dirty = bool(recovered)
+    if add_found_earlier(cfg, state, all_rows, now):
+        csv_dirty = True
+        # They wait like other unsaved changes from the next save of the state on, which no longer has search.found.
+        # A run that is killed before it saves the list would lose them otherwise.
+        state[WAITING] = {**(state.get(WAITING) or {}), **made_by_run(before, all_rows), "at": now.isoformat()}
     if not offline:  # step 0: look for companies you are not watching yet
         steps = []
         if search is True or (search is None and search_due(cfg, state, now)):
             steps.append(("search", lambda: run_search(cfg, state, all_rows, now, look_back, charged=charged)))
         if find_pages or (only is None and search is not False):  # companies with no job board: find one
-            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages,
-                                                                   charged=charged)))
+            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages)))
         if only is None and cfg["explore"].get("enabled"):
             steps.append(("explore", lambda: explore(cfg, state, all_rows, rules, now)))
         for name, find in steps:
@@ -976,6 +981,9 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
                 csv_dirty = True
             finally:
                 csv_dirty = not save_list(csv_dirty)
+        if only is None:
+            # Requests so far went into finding companies. Reading the boards comes after this.
+            summary["discovery"] = run_figures(state, all_rows, now, sum(LIMITER.counts.values()), listed_before)
     csv_dirty = rescore(all_rows) or csv_dirty
     scores = {r["company"]: (r.get("score", ""), r.get("tier", "")) for r in all_rows}
     rows = sorted((r for r in all_rows if is_enabled(r)),
@@ -1012,8 +1020,6 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             fresh = {}
             for m in find_new_matches(store, state, rules, now, max_age, window_start, boards):
                 age_h = round(max_age.total_seconds() / 3600, 1)
-                if m.get("catchup"):
-                    age_h = max(age_h, 24 * 365)
                 fresh[m["key"]] = state["jobs"][m["key"]] = {
                     **m, "found": now.isoformat(), "status": "New", "notes": "", "open": True,
                     "level": level_for(m["title"]), "posted": m["posted"].isoformat() if m["posted"] else None,

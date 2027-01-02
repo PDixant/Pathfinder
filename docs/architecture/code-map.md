@@ -65,7 +65,7 @@ The script reads tracked paths and current files without importing the applicati
 It uses Python AST, the Rolldown parser installed by the UI lockfile, the configured
 @ alias, and simple CSS import lines. No service or additional package is needed.
 
-Schema 1 uses paths as module IDs and route: and data: prefixes for virtual nodes.
+Schema 1 uses paths as module IDs and route:, data: and domain: prefixes for virtual nodes.
 Each row gives source, target, kind and one-based source line. Branch identifies the
 checkout. sourceCommit is the latest commit touching the analyzed Python or UI sources.
 Imports include local and conditional references. Type-only declarations are labeled
@@ -110,6 +110,36 @@ named methods can also produce false positives. The overlay includes tests. It n
 opens a database or emits SQL text or values. Keep the overlay local and use the
 normal generator on the integrated source for the tracked reference.
 
+### Companies, boards and matches
+
+[company_graph](../../jobwatcher/company_graph.py) works these out when they are read. It stores nothing and there is no
+graph database. Its RELATIONS are the domain: edges of the snapshot, each with the storage that it comes from.
+
+~~~mermaid
+flowchart LR
+  Source[web search, open list or you] -- finds --> Company
+  Company -- reads --> Board[job board]
+  Company -- also reads --> Board
+  Company -. waits to be saved .-> Waiting[run state]
+  Board -- last read in --> Scan
+  Board -- lists --> Posting --> Match --> Company
+  Scan -- adds --> Company
+~~~
+
+| Question | Answered by |
+|---|---|
+| Is it the same company? | Its name without case, spaces and signs, or a board that it has already. One Workday tenant is one company, and each of its sites is a board. |
+| Is this board read already? | known_boards: first boards, other boards (also ones that wait for your yes). The open list skips them. Boards known from earlier runs (resolved) are skipped too, so a company that you removed stays away. |
+| Which search found it? | merge_found_boards fills credit for every new board. A search is judged by that, not by new rows only. |
+| How did it go? | growth: found, saved, watched, read, with a match, and why the rest isn't read. |
+
+Order that protects found companies: count a search, with what the ones before it found (run state) → send it → write
+the new list beside the old one → company_changes_waiting, with that file's name and checksum, and what was looked at
+(run state) → replace the list, which uses up the file → forget the changes (run state) → read the boards. If the list
+can't be replaced, the changes stay.
+
+    python docs/architecture/graph.py --impact domain:company data:company-list
+
 ### Runtime and data flow
 
 The arrows below show data dependencies observed in code. They imply neither a
@@ -151,7 +181,8 @@ flowchart LR
 | store and tracked | Posting keys associate openings with tracked jobs. Missing jobs can occur. Look up only touched keys. Retain transaction scope and avoid writes for unchanged content. The open/first_seen index supports daily counts. No new index or foreign key. |
 | server and rankings | Stream descriptions for the existing daily skill weights on a miss. Keep explicit detail reads. A copy uses scoped identity or a verified link, company, title and compatible locations. Rank changes the representative, never membership. Recompute on each request. |
 | counts | Unranked review and ranked visible/unread badges may choose different copies. Only repeat grouping if duplicates and ranks exist. A missing or invalid visit timestamp keeps unread unknown. No time-dependent badge cache. |
-| Files and route writers | tracked.STATE_EDIT_LOCK covers every reader and writer of the run state in one process: route edits, adding a company, dismissing a site, Hunter credits and the save at the end of a scan. That save keeps the newer visit and Google check marks. A reader compares the whole file, not its size and time. A lock file in .app_window holds other processes apart too, such as a scan from the command line. Its holder's death releases it. Nobody saves without owning it. After 20 seconds, or when the lock file can't be made, a small edit is refused (503). A finished run and spent credits are kept in job_watcher_state.waiting-*.json, and the next owner puts them in before it reads the state. |
+| Files and route writers | tracked.STATE_EDIT_LOCK covers every reader and writer of the run state in one process: route edits, adding a company, dismissing a site and the save at the end of a scan. That save keeps the newer visit and Google check marks. A reader compares the whole file, not its size and time. A lock file in .app_window holds other processes apart too, such as a scan from the command line. Its holder's death releases it. Nobody saves without owning it. After 20 seconds, or when the lock file can't be made, a small edit is refused (503). A finished run is kept in job_watcher_state.waiting-*.json, and the next owner puts it in before it reads the state. |
+| Paid requests | Web searches and Hunter credits are counted in .app_window/paid.db, in one transaction with the check of the month's limit, before each request goes out (tracked.count_paid, paid.reserve). Only the module paid opens that file. Everybody who saves the run state copies the counts into it (paid.copy_into), for older versions. A count that is damaged or missing is never 0: nothing more is paid for in that month. |
 | UI | Group counts are render-local. Only derive the active board. Keep query invalidation, deep links, Pipeline semantics, event order and reconnect handling. No new polling or persistent cache. |
 | ai_response and ai | Parse valid JSON before repair. Reuse vocabulary only within one upload. Keep consent, limits, provider selection and subprocess ownership outside the pure parser. |
 

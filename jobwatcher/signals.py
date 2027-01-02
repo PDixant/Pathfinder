@@ -248,12 +248,17 @@ def _years_in(text):
             continue
         if not re.search(r"experience|\bexp\b|background in|track record", sentence, re.I):
             continue
+        # "6 years required, 8 preferred" still has a mandatory minimum.
         if WANTED_ONLY.search(sentence):
-            continue
+            required = re.match(r"(.+?\b(?:required|mandatory))\s*,", sentence, re.I)
+            if not required or WANTED_ONLY.search(required[1]):
+                continue
+            sentence = required[1]
         for m in YEARS.finditer(sentence):
             n = m.group(1).lower()
             years = NUMBER_WORDS.get(n, None) if not n.isdigit() else int(n)
-            if years and 1 <= years <= 15:
+            # Large numbers need explicit experience context, not the age of the employer.
+            if years and (years <= 15 or re.match(r"\s+(?:of\s+)?experience\b", sentence[m.end():], re.I)):
                 most = years if most is None else max(most, years)
     return most
 

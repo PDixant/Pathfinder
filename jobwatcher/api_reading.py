@@ -18,6 +18,7 @@ from .base import (
     LEVEL_COLORS, LOG_PATH, OUTREACH, OUTREACH_COLORS, RateLimited, RunLock, SETTINGS, STATUSES,
     STATUS_COLORS, TIER_COLORS, log, parse_date, replace_file,
 )
+from . import paid
 from .config import search_queries
 from .companies import CompanySaveError, entry_for, is_enabled, load_company_rows, require_company_rows_saved
 from .tracked import (
@@ -37,7 +38,7 @@ from .counts import FAILED_RESULTS, issue_count, needs_you_count, summary_counts
 from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
 from .sources import summarize
 from .spreadsheet import csv_text
-from . import analytics
+from . import analytics, company_graph
 from . import ai, outreach_app, referrals
 from . import telemetry
 from .alerts_api import alerts_router
@@ -149,8 +150,8 @@ def register(app, ctx):
                 "first_run": sc.get("first_run"), "companies": (sc.get("companies") or [])[-8:],
                 "last": latest.get(query)})
         return {"days": search_days(history, log_text=log_text), "last": history[-1] if history else None,
-                "last_skip": st.get("last_skip"), "enabled": bool(cfg["search"]["enabled"]),
-                "used": (st.get("queries_by_month") or {}).get(month, 0),
+                "last_skip": st.get("last_skip"), "unsaved": company_graph.names_waiting(state), "enabled": bool(cfg["search"]["enabled"]),
+                "used": paid.used("search", month),
                 "limit": cfg["search"]["monthly_query_limit"],
                 "explore": explore_progress(state, cfg), "searches": searches,
                 "judge_after": int(cfg["search"].get("judge_after_runs", 6)),
@@ -254,10 +255,10 @@ def register(app, ctx):
             "postings": saved,
             "usage": {
                 "month": month,
-                "search": {"provider": provider, "used": state.get("search", {}).get("queries_by_month", {})
-                           .get(month, 0), "limit": s.get("monthly_query_limit"),
+                "search": {"provider": provider, "used": paid.used("search", month),
+                           "limit": s.get("monthly_query_limit"),
                            "key_set": bool(os.environ.get(key_names.get(provider, ""), ""))},
-                "hunter": {"used": state.get("hunter", {}).get("credits_by_month", {}).get(month, 0),
+                "hunter": {"used": paid.used("hunter", month),
                            "limit": o.get("monthly_hunter_credit_limit"),
                            "key_set": bool(os.environ.get("HUNTER_API_KEY"))},
             },
@@ -280,8 +281,10 @@ def register(app, ctx):
         finally:
             if db is not None:
                 db.close()
-        return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
-                               files.state().get("companies") or {}, files.company_rows(cfg), days=days)
+        state, rows, runs = files.state(), files.company_rows(cfg), run_history(cfg, 20)
+        return {**analytics.build(tracked, ranks, opens_since(cfg, days), per_day, runs,
+                                  state.get("companies") or {}, rows, days=days),
+                "growth": company_graph.growth(rows, state, tracked, runs)}
 
     @app.get("/api/jobs/today")
     def jobs_today():

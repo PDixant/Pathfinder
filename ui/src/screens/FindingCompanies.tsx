@@ -33,7 +33,7 @@ type Discovery = {
   last_skip: { at: string; reason: "no_key" | "limit" | "no_searches" | "all_retired" } | null;
   enabled: boolean; used: number; limit: number;
   explore?: { enabled: boolean; per_run: number; checked: number; total: number; kept: number; last_run: string | null };
-  searches?: Scored[]; judge_after?: number; remove_weak?: boolean;
+  searches?: Scored[]; judge_after?: number; remove_weak?: boolean; unsaved?: string[];
 };
 
 const OUTCOME: Record<Hit["outcome"], string> = {
@@ -98,7 +98,17 @@ function PossibleSites() {
 }
 
 export function FindingCompanies() {
-  return <><FindingSummary /><PossibleSites /></>;
+  return <><UnsavedCompanies /><FindingSummary /><PossibleSites /></>;
+}
+
+/** Companies that a run found or changed while the list couldn't be saved. They're read already, and go in by themselves. */
+function UnsavedCompanies() {
+  const d = useQuery({ queryKey: ["discovery"], queryFn: () => api<Discovery>("discovery"), staleTime: 60_000 });
+  const waiting = d.data?.unsaved ?? [];
+  if (!waiting.length) return null;
+  const shown = waiting.slice(0, 5).join(", ");
+  return <p className="notice info finding-skip">{plural(waiting.length, "company isn't", "companies aren't")} saved in your company list yet: {shown}{waiting.length > 5 ? ` and ${n(waiting.length - 5)} more` : ""}.
+    {" "}The list couldn't be saved, often because it's open in another program. Close it there, and the next run tries again. Nothing is lost.</p>;
 }
 
 function FindingSummary() {
@@ -170,9 +180,9 @@ function FindingSummary() {
       </div>
       {skipNewer && <p className="notice info finding-skip">{SKIP[last_skip.reason]}</p>}
       <TimeSeriesChart label="New companies a day" unit="companies" first={days.length ? day(days[0].day) : undefined} last="Today"
-        note="A solid baseline mark means a search ran and added no companies. A dotted mark means no search was recorded."
+        note="A solid baseline mark means a search ran and added no companies. A cross means no search was recorded."
         items={days.map(x => ({ key: x.day, value: x.runs || x.added ? x.added : null, zeroMarker: x.runs > 0 && x.added === 0,
-          tip: x.runs ? <><strong>{plural(x.added, "new company", "new companies")}</strong>{plural(x.boards, "job board")} in the results · {plural(x.queries, "search", "searches")}</> : <>No search recorded</>,
+          tip: x.runs || x.added ? <><strong>{plural(x.added, "new company", "new companies")}</strong> · {plural(x.boards, "job board")} in the results · {plural(x.queries, "search", "searches")}</> : <>No search recorded</>,
         }))} />
       {last?.failed && <p className="hint">The last search stopped early: {last.failed}</p>}
       <SearchScores data={d.data} />

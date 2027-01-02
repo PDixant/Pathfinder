@@ -14,6 +14,7 @@ import secrets
 import shutil
 import threading
 
+from . import paid
 from .base import *  # noqa: F401,F403
 from .companies import companies_path, load_company_rows, save_company_rows
 from .company_changes import WAITING, made_by_run, snapshot, take_in
@@ -272,7 +273,7 @@ class StateEditLock:
 STATE_EDIT_LOCK = StateEditLock()
 
 # ----------------------------------------------------------------- what couldn't be saved in time
-# One file for each, next to the state: {"kind": "run", "state": {...}} or {"kind": "credits", "credits": {month: n}}.
+# One file for each, next to the state: {"kind": "run", "state": {...}} or {"kind": "fields", ...} for a part of one.
 # Written by someone who doesn't own the lock, so it never touches the state itself. Their names sort by time.
 # The state remembers which ones went in (waiting_done), for as long as their file is there. So one that couldn't be
 # deleted isn't put in twice, however many came after it.
@@ -280,11 +281,12 @@ DONE, DONE_KEPT = "waiting_done", 50
 
 
 def _waiting(path):
-    """[(id, file, what it holds)], oldest first."""
+    """[(id, file, what it holds)], oldest first. One that can't be used is left out with a warning, so that it stops
+    nobody from saving."""
     out = []
     for file in sorted(path.parent.glob(f"{path.stem}.waiting-*.json")):
         try:
-            entry = json.loads(file.read_text(encoding="utf-8"))
+            entry = json.loads(read_steadily(file))
             _check(entry)
         except FileNotFoundError:
             continue  # its owner has just put it in
@@ -329,8 +331,6 @@ def _check(entry):
     kind = entry.get("kind") if isinstance(entry, dict) else None
     if not isinstance(kind, str) or kind not in _PUT_IN:
         raise ValueError("unknown kind")
-    if kind == "credits" and not _counts(entry.get("credits")):
-        raise ValueError("no credits in it")
     if kind == "fields" and not (_owned(entry.get("fields")) and isinstance(entry.get("gone"), list)
                                  and all(f in DISCOVERY_FIELDS for f in (*entry["fields"], *entry["gone"]))):
         raise ValueError("no fields in it")
@@ -342,7 +342,6 @@ def _check(entry):
 def _put_in_run(latest, entry):
     """A whole run's state over the latest one. What the app or another process owns stays as it is there."""
     state = dict(entry["state"])
-    keep_hunter_usage(state, latest)
     # These fields belong to the desktop routes. A long scan does not own the snapshot of them that it loaded.
     for field in ("jobs_last_seen", "google_checks_opened"):
         if field in latest:
@@ -353,17 +352,11 @@ def _put_in_run(latest, entry):
     return state
 
 
-def _put_in_credits(latest, entry):
-    state = dict(latest)
-    keep_hunter_usage(state, {"hunter": {"credits_by_month": entry["credits"]}})
-    return state
-
-
 def _put_in_fields(latest, entry):
     return {**{k: v for k, v in latest.items() if k not in entry["gone"]}, **entry["fields"]}
 
 
-_PUT_IN = {"run": _put_in_run, "credits": _put_in_credits, "fields": _put_in_fields}
+_PUT_IN = {"run": _put_in_run, "fields": _put_in_fields}
 
 
 def _with_waiting(latest, waiting):
@@ -385,15 +378,18 @@ def _forget_done(state):
 
 
 def _read(path):
-    """(the state in this file, None), or ({}, its bytes) when it is damaged: cut off, or full of something else."""
+    """(the state in this file, None), or (what can be used of it, its bytes) when it is damaged: nothing when it is cut
+    off or full of something else, and the rest when only the list of what went in can't be read."""
     try:
-        raw = path.read_bytes()
+        raw = read_steadily(path)
     except FileNotFoundError:
         return {}, None
     try:
         state = json.loads(raw.decode("utf-8"))
         if isinstance(state, dict):
-            return state, None
+            if _owned({DONE: state.get(DONE, [])}):
+                return state, None
+            return {k: v for k, v in state.items() if k != DONE}, raw
     except ValueError:  # not JSON, or not text
         pass
     return {}, raw
@@ -417,6 +413,47 @@ def latest_state(path=None):
     return state
 
 
+def _save_state(state):
+    """Save the state, for whoever owns it, with a copy of what was paid for."""
+    save_json(STATE_PATH, _forget_done(paid.copy_into(state)))
+
+
+_copy_again = 0.0  # when _copy_count tries again to save the run state, after it was busy
+
+
+def count_paid(service, amount, limit, save=None):
+    """paid.reserve for a request that goes out next, so wait for anything else before this. The run state has the new
+    count before that, because an older version only looks there. save: does that, when there is more to save.
+    Saving can take a while. When another month began meanwhile, the request counts in that one."""
+    for _ in range(3):
+        month = paid.this_month()
+        mine = paid.reserve(service, amount, limit)
+        if mine is None:
+            return None
+        _copy_count(save)
+        if paid.this_month() == month:
+            return mine
+        paid.take_back(mine)
+    raise paid.CountUnknown("the clock of this computer keeps changing")
+
+
+def _copy_count(save):
+    """When the state is busy or can't be written, the request goes out all the same: paid.db has the count, and the next
+    save copies it."""
+    global _copy_again
+    if save is None and time.monotonic() < _copy_again:
+        return
+    try:
+        if save:
+            save()
+        else:
+            with STATE_EDIT_LOCK:
+                _save_state(latest_state())
+    except (Busy, OSError) as exc:
+        _copy_again = time.monotonic() + 60  # waiting before every request would take longer than the requests
+        log.debug("The run state doesn't have the newest count yet: %s", exc)
+
+
 def saved_state(path=None):
     """The state as the next owner will find it: the file, with what waits. Reads only, and needs no lock."""
     path = path or STATE_PATH
@@ -432,7 +469,7 @@ def put_in_what_waits():
         return
     state, new = _with_waiting(latest_state(), waiting)
     if new:
-        save_json(STATE_PATH, _forget_done(state))
+        _save_state(state)
         log.info("Saved what waited for another Pathfinder: %s.", ", ".join(w[2]["kind"] for w in waiting))
     _delete(w[1] for w in waiting)
 
@@ -445,25 +482,25 @@ def _delete(files):
             log.debug("Couldn't delete %s: %s", file.name, exc)
 
 
+_kept_at, _naming = 0, threading.Lock()
+
+
+def _in_order():
+    """A time for the next file's name, always later than the one before. The clock of Windows stands still for up to 16 ms, and
+    the random end of two names with the same time says nothing about which came first."""
+    global _kept_at
+    with _naming:
+        _kept_at = max(time.time_ns(), _kept_at + 1)
+        return _kept_at
+
+
 def keep_for_later(kind, **entry):
     """Keep something that can't be done again until somebody owns the lock. Raises when even that can't be saved."""
-    file = STATE_PATH.with_name(f"{STATE_PATH.stem}.waiting-{time.time_ns():020d}-{secrets.token_hex(4)}.json")
+    file = STATE_PATH.with_name(f"{STATE_PATH.stem}.waiting-{_in_order():020d}-{secrets.token_hex(4)}.json")
     save_json(file, {"kind": kind, **entry})
     log.warning("The saved state is busy. Kept this %s in %s; it goes in with the next save.",
                 "run" if kind == "run" else kind, file.name)
     return file
-
-
-def keep_hunter_usage(state, latest=None):
-    """Hunter credits can be spent in the app while a run works from the count it loaded. Credits
-    only ever go up, so the higher count of each month is the right one."""
-    if latest is None:
-        latest = saved_state()
-    on_disk = latest.get("hunter", {}).get("credits_by_month") or {}
-    if on_disk:
-        mine = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
-        for month, used in on_disk.items():
-            mine[month] = max(used, mine.get(month, 0))
 
 
 def save_state(cfg, state, since):
@@ -495,7 +532,7 @@ def save_state(cfg, state, since):
     mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _forget_done(_put_in_run(latest_state(), mine)))
+            _save_state(_put_in_run(latest_state(), mine))
     except (Busy, OSError) as exc:
         if not isinstance(exc, Busy):
             log.warning("Couldn't save the run state: %s", exc)
@@ -503,16 +540,6 @@ def save_state(cfg, state, since):
         built_on = [w for w in _waiting(STATE_PATH) if w[0] in (state.get(DONE) or ())]
         keep_for_later("run", **mine)
         _delete(w[1] for w in built_on)
-
-
-def save_hunter_usage(used):
-    """Credits are paid for, so the count is never dropped. Only ever up, whoever else counted meanwhile."""
-    try:
-        with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, {k: v for k, v in _put_in_credits(latest_state(), {"credits": used}).items()
-                                   if k != "jobs"})
-    except (Busy, OSError):
-        keep_for_later("credits", credits=used)
 
 
 def add_found(cfg, jobs):
@@ -811,7 +838,7 @@ def save_discovery(state, *, or_keep=True):
              "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _put_in_fields(latest_state(), entry))
+            _save_state(_put_in_fields(latest_state(), entry))
         return True
     except (Busy, OSError):
         if or_keep:
