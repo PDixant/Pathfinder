@@ -1,15 +1,18 @@
+import { RegionChecks, RegionFilter } from "./RegionFilter";
+import { JobFoot, OutreachSelect, StatusSelect, tailoringHelp } from "./JobActions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useJobsKeyboard } from "./useJobsKeyboard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send, type Job, type JobDetailsData, type JobEdit, type Meta, type Tailored } from "../../api";
 import { ActiveFilterStrip, type FilterChip } from "../../components/ActiveFilterStrip";
-import { Empty, ErrorNote, External, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../../components/bits";
+import { Empty, ErrorNote, Icon, LineProgress, PillSelect, QuickView, SearchInput } from "../../components/bits";
 import { BlockedAction } from "../../components/BlockedAction";
 import { useClaudeConsent } from "../../components/ClaudeConsent";
 import { LookingUp, MessageDialog, PickBar, RecruiterCell } from "../../components/Recruiter";
 import { FitBadge, flagText, Flags, MatchCell, matchScore, WORKPLACES } from "../../components/Fit";
 import { cleanRange, inRange, rangeLabel, ScoreRange } from "./ScoreRange";
 import { toast, useLatestRun } from "../../live";
+import { newConversions } from "../../convert-queue";
 import { convertMany, convertOne, convertProgressLabel, useConvert } from "../../convert";
 import { AppColumnDef, Table, TableSkeleton } from "../../components/Table";
 import { ago, formatCompactPay, foundAt, foundShort, FOUND_GROUPS, foundGroups, fromRun, n, postedAge, when } from "../../format";
@@ -28,7 +31,7 @@ import { matchesSearch, searchWords } from "../applications/search";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import {
-  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, hashFilters, matchQuality, postedWithin, type Filters,
+  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, regionFilter, updatePicks, hashFilters, matchQuality, postedWithin, type Filters,
 } from "./match-filters";
 
 export { NO_FILTERS, postedWithin, type Filters } from "./match-filters";
@@ -55,7 +58,8 @@ function filterChips(filters: Filters, defaults: Filters, set: (patch: Partial<F
   }
   for (const region of filters.regions) {
     if (!defaults.regions.includes(region)) {
-      add(`region-${region}`, `Region: ${region}`, { regions: filters.regions.filter((item) => item !== region) });
+      chips.push({ id: `region-${region}`, label: `Region: ${region}`,
+        onRemove: () => set({ regions: filters.regions.filter((item) => item !== region) }) });
     }
   }
   if (filters.fit !== defaults.fit) add("fit", `Fit: ${FIT_CHOICES[filters.fit] ?? filters.fit}`, { fit: defaults.fit });
@@ -137,6 +141,7 @@ export function Matches({ applied, view = "review", since }: {
     // Phase 2 UX completion: search, closed, repeats and the found window use the rule the Board uses
     // (screens/applications/filters.ts); the rest are the List's own filters.
     const words = searchWords(filters.text);
+    const acceptsRegion = regionFilter(filters.regions);
     const ctx = { keep: picked, lastRun, recentApplies: !interestedView && !skippedView, withStage: applied };
     // Each job has one first hiding reason so the totals reconcile even when filters overlap.
     const hidden = { closed: 0, repeats: 0, date: 0, status: 0, filters: 0 };
@@ -144,10 +149,7 @@ export function Matches({ applied, view = "review", since }: {
     const shown = cohort.filter((j) => {
       const shared = sharedMiss(j, filters, ctx, []);
       if (shared) return hide(shared);
-      if (filters.regions.length) {
-        const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
-        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return hide("filters");
-      }
+      if (!acceptsRegion(j.region)) return hide("filters");
       if (filters.level && (j.level || "Unlabelled") !== filters.level) return hide("filters");
       if (filters.company && j.company !== filters.company) return hide("filters");
       if (filters.score && matchQuality(j.rank?.score) !== filters.score) return hide("filters");
@@ -194,6 +196,7 @@ export function Matches({ applied, view = "review", since }: {
     search: searchRef,
   });
   const [picks, setPicks] = useState<string[]>([]); // ticked, to look up or write to together
+  const selectedKeys = useMemo(() => new Set(picks), [picks]);
   const [writing, setWriting] = useState<string | null>(null); // the match the Message window is about
   // Convert state lives in convert.ts so leaving Jobs (Settings, etc.) does not drop the run.
   const convertState = useConvert();
@@ -211,7 +214,7 @@ export function Matches({ applied, view = "review", since }: {
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
     const pending = (convertState.key ? 1 : 0) + convertState.waiting;
-    const already = job.key === convertState.key || convertState.queuedKeys.includes(job.key);
+    const already = job.key === convertState.key || convertState.queuedKeys.has(job.key);
     if (!already && ai.data?.limit) {
       const left = Math.max(0, ai.data.limit - ai.data.used - pending);
       if (left < 1) {
@@ -233,7 +236,7 @@ export function Matches({ applied, view = "review", since }: {
     if (warnConvertSetup()) return;
     if (!(await consent.ensure())) return;
     const pending = (convertState.key ? 1 : 0) + convertState.waiting;
-    const fresh = jobs.filter((job) => job.key !== convertState.key && !convertState.queuedKeys.includes(job.key));
+    const fresh = newConversions(jobs, convertState.key, convertState.queuedKeys);
     const left = ai.data ? Math.max(0, (ai.data.limit || 0) === 0 ? fresh.length : ai.data.limit - ai.data.used - pending) : fresh.length;
     if (ai.data?.limit && left < fresh.length) {
       toast(`Only ${left} AI request${left === 1 ? "" : "s"} left this month. Tick fewer jobs, or raise the limit under Settings → Connections → Models.`, "bad");
@@ -274,7 +277,7 @@ export function Matches({ applied, view = "review", since }: {
   const [visibleCols, setVisibleCols] = useState<string[]>(() => loadPrefs("jobColumns", { cols: DEFAULT_JOB_COLUMNS }).cols);
   useEffect(() => savePrefs("jobColumns", { cols: visibleCols }), [visibleCols]);
   const columns = useMemo(
-    () => jobColumns(meta.data, lastRun, editStatus, setWriting, withFit, picks, setPicks, {
+    () => jobColumns(meta.data, lastRun, editStatus, setWriting, withFit, selectedKeys, setPicks, {
       onConvert: convertResume,
       onOpen: openTailoredResume,
       onPeek: openJob,
@@ -284,13 +287,12 @@ export function Matches({ applied, view = "review", since }: {
       missingTex: Boolean(ai.data && !ai.data.resume_tex_found),
       missingAi: Boolean(ai.data && !ai.data.key_set),
     }, order === "found", applied ? next : undefined),
-    [meta.data, lastRun, editStatus, withFit, picks, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
+    [meta.data, lastRun, editStatus, withFit, selectedKeys, convertResume, openTailoredResume, openJob, converting, convertState.queuedKeys, ai.data, order, applied, next],
   );
   const pickedJobs = useMemo(() => {
-    if (!picks.length) return [];
-    const selectedKeys = new Set(picks);
+    if (!selectedKeys.size) return [];
     return shown.filter((j) => selectedKeys.has(j.key));
-  }, [shown, picks]);
+  }, [shown, selectedKeys]);
   const job = selected == null ? null : jobs.data?.find((j) => j.key === selected) ?? null;
   // UX-JOBS-001: columns leave the table in code, not by CSS, so a group row's colSpan never counts hidden columns.
   const geometry = useJobsGeometry(Boolean(job));
@@ -473,30 +475,6 @@ export function Matches({ applied, view = "review", since }: {
   );
 }
 
-/** Regions are several at once, so they get their own small menu of checkboxes. */
-function RegionFilter({ regions, value, onChange }: { regions: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={`button small jobs-filter ${value.length ? "is-set" : ""}`}>
-        Region: {value.length === 0 ? "Any" : value.length === 1 ? value[0] : `${value.length} regions`}
-      </PopoverTrigger>
-      <PopoverPopup align="start">
-        <div className="checks" role="group" aria-label="Regions">
-          {regions.map((r) => (
-            <label key={r} className="check">
-              <input type="checkbox" checked={value.includes(r)}
-                onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))} />
-              {r}
-            </label>
-          ))}
-        </div>
-        {value.length > 0 && <button className="text-button" onClick={() => onChange([])}>Any region</button>}
-      </PopoverPopup>
-    </Popover>
-  );
-}
-
 function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
   filters: Filters; set: (p: Partial<Filters>) => void; applied: boolean; statuses: string[]; outreach: string[];
   /** With the job panel open the toolbar is narrow: Found and Region move in here and the button reads "Filters (n)". */
@@ -526,13 +504,7 @@ function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
             {compact.regions.length > 0 && (
               <fieldset className="field-stack more-filters-regions">
                 <legend>Region</legend>
-                {compact.regions.map((r) => (
-                  <label key={r} className="check">
-                    <input type="checkbox" checked={filters.regions.includes(r)}
-                      onChange={(e) => set({ regions: e.target.checked ? [...filters.regions, r] : filters.regions.filter((x) => x !== r) })} />
-                    {r}
-                  </label>
-                ))}
+                <RegionChecks regions={compact.regions} value={filters.regions} onChange={(regions) => set({ regions })} />
               </fieldset>
             )}
           </>}
@@ -618,48 +590,31 @@ function ColumnsMenu({ visible, withFit, onChange }: { visible: string[]; withFi
   );
 }
 
-function StatusSelect({ job, meta, onEdit, reveal = true }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; reveal?: boolean }) {
-  return (
-    <ApplicationStatus variant="triage" reveal={reveal} title={job.title} status={job.status} choices={meta?.statuses}
-      onChange={(status) => onEdit({ status })} />
-  );
-}
-
-function OutreachSelect({ job, meta, onEdit, quiet }: { job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; quiet?: boolean }) {
-  return (
-    <select className={quiet ? `inline-select ${job.outreach ? "" : "is-empty"}` : undefined} value={job.outreach}
-      aria-label={`Outreach for ${job.title}`} onChange={(e) => onEdit({ outreach: e.target.value })}>
-      <option value="">{quiet ? "None" : "No outreach"}</option>
-      {(meta?.outreach ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
-    </select>
-  );
-}
-
 type ConvertResume = {
   onConvert: (job: Job) => void;
   onOpen: (job: Job) => void;
   onPeek: (key: string) => void;
   convertingKey: string | null;
-  queuedKeys: string[];
+  queuedKeys: ReadonlySet<string>;
   ready: boolean;
   missingTex: boolean;
   missingAi: boolean;
 };
 
 function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key: string, c: JobEdit) => void,
-  onMessage: (key: string) => void, withFit: boolean, picks: string[], setPicks: (keys: string[]) => void,
+  onMessage: (key: string) => void, withFit: boolean, picks: ReadonlySet<string>, setPicks: (keys: string[]) => void,
   convert: ConvertResume, byDay = false, next?: Map<string, NextDate>): AppColumnDef<Job, any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   return [
     {
       id: "pick", size: 40, enableSorting: false,
       header: ({ table }) => {
         const keys = table.getRowModel().rows.map((r) => r.original.key);
-        const on = keys.filter((k) => picks.includes(k)).length;
+        const on = keys.reduce((n, key) => n + Number(picks.has(key)), 0);
         return (
           <label className="pick" title="Tick every job on this page">
             <input type="checkbox" aria-label="Tick every job on this page" checked={on > 0 && on === keys.length}
               ref={(box) => { if (box) box.indeterminate = on > 0 && on < keys.length; }}
-              onChange={(e) => setPicks(e.target.checked ? [...new Set([...picks, ...keys])] : picks.filter((k) => !keys.includes(k)))} />
+              onChange={(e) => setPicks(updatePicks(picks, keys, e.target.checked))} />
           </label>
         );
       },
@@ -667,8 +622,8 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
         const { key, title, company } = c.row.original;
         return (
           <label className="pick">
-            <input type="checkbox" aria-label={`Tick ${title} at ${company}`} checked={picks.includes(key)}
-              onChange={(e) => setPicks(e.target.checked ? [...picks, key] : picks.filter((k) => k !== key))} />
+            <input type="checkbox" aria-label={`Tick ${title} at ${company}`} checked={picks.has(key)}
+              onChange={(e) => setPicks(updatePicks(picks, [key], e.target.checked))} />
           </label>
         );
       },
@@ -777,7 +732,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       cell: (c) => {
         const job = c.row.original;
         const busy = convert.convertingKey === job.key;
-        const queued = convert.queuedKeys.includes(job.key);
+        const queued = convert.queuedKeys.has(job.key);
         const blocked = convert.missingTex || convert.missingAi;
         const convertLabel = busy ? "Tailoring" : queued ? "Queued" : job.tailored ? "Ready: Open PDF" : "Tailor resume";
         return (
@@ -792,11 +747,7 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
               <BlockedAction
                 blocked={blocked && !busy && !queued}
                 className={`button small convert-resume ${blocked ? "needs-tex" : ""}`}
-                label={convert.missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
-                reason={convert.missingTex
-                  ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-                  : "Tailor resume needs an active AI. Set one under Settings, Connections."}
-                actionLabel={convert.missingTex ? "Add resume" : "Add key"}
+                {...tailoringHelp(convert.missingTex)}
                 onAction={() => go("settings", { tab: convert.missingTex ? "jobs" : "keys" })}
                 onClick={() => convert.onConvert(job)}
               >
@@ -810,48 +761,4 @@ function jobColumns(meta: Meta | undefined, lastRun: string | null, onEdit: (key
       },
     },
   ];
-}
-
-/** The sheet's foot: the one thing to do next, anchored low, and where the application stands. */
-/** D2: when you applied, for applications made outside Pathfinder. Follow-ups count from this date. */
-export function AppliedDate({ job, onEdit }: { job: Job; onEdit: (c: JobEdit) => void }) {
-  const value = (job.applied ?? "").slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
-  return (
-    <label className="applied-date">
-      <span>Applied on</span>
-      <input type="date" value={value} max={today} aria-describedby={`applied-hint-${job.key}`}
-        onChange={(e) => { if (e.target.value && e.target.value !== value) onEdit({ applied: e.target.value }); }} />
-      <span id={`applied-hint-${job.key}`} className="sr-only">Follow-ups count from this date.</span>
-    </label>
-  );
-}
-
-export function JobFoot({ job, meta, onEdit, onConvert, convertBlocked, missingTex }: {
-  job: Job; meta?: Meta; onEdit: (c: JobEdit) => void; onConvert: () => void; convertBlocked: boolean; missingTex: boolean;
-}) {
-  // Phase 2 UX (A3): while a job waits for a decision the footer is the decision only; outreach and the tailored resume
-  // belong to preparing an application, so they appear once the job is Interested or later (both stay in the panel body).
-  const deciding = job.status === "New" || job.status === "Old";
-  return (
-    <>
-      <External href={job.url} className="button primary" log={{ key: job.key, place: "job details" }}>Open the posting <Icon name="external" /></External>
-      <StatusSelect reveal job={job} meta={meta} onEdit={onEdit} />
-      {isApplication(job.status, job.applied, job.application_recorded) && job.applied && <AppliedDate job={job} onEdit={onEdit} />}
-      {!deciding && <OutreachSelect job={job} meta={meta} onEdit={onEdit} />}
-      {!deciding && <BlockedAction
-        blocked={convertBlocked}
-        className="button small"
-        label={missingTex ? "Tailor resume needs your .tex resume" : "Tailor resume needs an active AI"}
-        reason={missingTex
-          ? "Pathfinder tailors your LaTeX resume to each job. Upload it once in Search setup."
-          : "Tailor resume needs an active AI. Set one under Settings, Connections."}
-        actionLabel={missingTex ? "Add resume" : "Add key"}
-        onAction={() => (missingTex ? go("setup") : go("settings", { tab: "connections" }))}
-        onClick={onConvert}
-      >
-        Tailor resume
-      </BlockedAction>}
-    </>
-  );
 }

@@ -378,7 +378,7 @@ def test_review_inventory_add_skip_and_undo(app):
 
 def test_possible_site_is_forgotten_once_added(tmp_path, monkeypatch):
     state = {"jobs": {}, "site_candidates": {"https://jobs.example.test": NOW.isoformat()}}
-    monkeypatch.setattr(discovery, "load_json", lambda *_a: state)
+    monkeypatch.setattr(discovery, "latest_state", lambda *_a: state)
     monkeypatch.setattr(discovery, "load_company_rows", lambda cfg: [])
     monkeypatch.setattr(discovery, "require_company_rows_saved", lambda *_a: None)
     monkeypatch.setattr(discovery, "save_json", lambda *_a: None)

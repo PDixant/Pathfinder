@@ -21,7 +21,8 @@ from .discovery import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
 from .company_graph import known_boards as boards_in_list, run_figures
-from .company_changes import WAITING, made_by_run, names as waiting_names, put_back, snapshot
+from .company_changes import (WAITING, checksum, left_behind, made_by_run, names as waiting_names, put_back, snapshot,
+                              went_in)
 from .countries import scoping_countries
 from .openlists import explore
 from .runstate import clocks, complete_run, record_attempt, scan_baseline
@@ -897,16 +898,30 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
     companies_added = summary.setdefault("companies_added", [])
     before = snapshot(all_rows)
     # Changes of an earlier run that couldn't be saved go in first, so this run reads those companies too.
+    # The files with a new list that this run is responsible for: its own, and one that a killed run noted.
+    replacements = [f for f in [left_behind(state.get(WAITING), companies_path(cfg))] if f]
+    if went_in(state.get(WAITING), companies_path(cfg)):
+        state.pop(WAITING)  # the last run was killed right after it saved the list
     recovered = put_back(all_rows, state.get(WAITING), review=cfg["search"]["new_companies"] == "review")
     if recovered:
         log.info("Adding %d change%s to the company list that couldn't be saved earlier: %s.", len(recovered),
                  "" if len(recovered) == 1 else "s", ", ".join(recovered[:10]))
 
     def save_list(dirty):
-        """Save the company list, or keep this run's changes in the state until one can."""
+        """Save the company list, and what was searched and looked at. Killed at any point, the next run has each
+        company once: what changed is in the state before the list is replaced, with the name of the file that
+        replaces it (went_in). A list that can't be saved leaves its changes there."""
         nonlocal before
+
+        def note(changes, file):
+            replacements.append(file)
+            if changes:
+                state[WAITING] = {**changes, "at": now.isoformat(), "saving": file.name,
+                                  "sum": checksum(file), "list": str(companies_path(cfg))}
+                save_discovery(state)
+
         try:
-            saved, _ = commit_company_rows(cfg, all_rows, dirty=dirty, before=before)
+            saved, _ = commit_company_rows(cfg, all_rows, dirty=dirty, before=before, note=note)
         except OSError as exc:  # the disk is full, or the folder can't be written to
             log.warning("Couldn't save the company list: %s", exc)
             saved = False
@@ -917,20 +932,34 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             state[WAITING] = {**waiting, "at": now.isoformat()}
         else:
             state.pop(WAITING, None)
+        save_discovery(state)
+        # Only now. Without its file, the changes would count as saved.
+        while replacements:
+            drop_prepared(replacements.pop())
         return saved
+
+    counting = True
+
+    def charged():
+        """Count a web search on the disk before it is sent, so that a killed run has paid for it too, and keep what
+        the ones before it found (search.found). Given up for this run when the state is busy: waiting before every search would take longer than the searches."""
+        nonlocal counting
+        counting = counting and save_discovery(state, or_keep=False)
 
     targeted = only is not None and only != "missing"
     if targeted:
         search = False  # checking one company: no web search
     if only is not None:
         SETTINGS["guess_every"] = None  # asked for by name: guess board names now, not once a day
-    csv_dirty, listed_before = bool(recovered), boards_in_list(state, all_rows)
+    listed_before = boards_in_list(state, all_rows)  # first: what is added next is new in this run
+    csv_dirty = add_found_earlier(cfg, state, all_rows, now) or bool(recovered)
     if not offline:  # step 0: look for companies you are not watching yet
         steps = []
         if search is True or (search is None and search_due(cfg, state, now)):
-            steps.append(("search", lambda: run_search(cfg, state, all_rows, now, look_back)))
+            steps.append(("search", lambda: run_search(cfg, state, all_rows, now, look_back, charged=charged)))
         if find_pages or (only is None and search is not False):  # companies with no job board: find one
-            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages)))
+            steps.append(("career_pages", lambda: find_career_pages(cfg, state, all_rows, now, all_now=find_pages,
+                                                                   charged=charged)))
         if only is None and cfg["explore"].get("enabled"):
             steps.append(("explore", lambda: explore(cfg, state, all_rows, rules, now)))
         for name, find in steps:
@@ -943,10 +972,7 @@ def _run_once(cfg, since_check=False, hours=None, verify=False, offline=False,
             except Stopped:
                 csv_dirty = True
             finally:
-                # The list first, then what was searched and looked at. Killed in between, the next run finds these
-                # companies in the list already. The other way round, it would skip them as known.
                 csv_dirty = not save_list(csv_dirty)
-                save_discovery(state)
         if only is None:
             # Requests so far went into finding companies. Reading the boards comes after this.
             summary["discovery"] = run_figures(state, all_rows, now, sum(LIMITER.counts.values()), listed_before)
