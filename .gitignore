@@ -118,3 +118,8 @@ companies_removed.csv
 # Dedicated local workspace for future experiments and private research
 /.scratch/
 /.local-research/
+
+# Local discussion previews and unpublished exports
+/discussion-review/
+/docs/engineering/discussion-review/
+/docs/engineering/public/
