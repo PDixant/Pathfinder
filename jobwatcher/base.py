@@ -211,6 +211,15 @@ def pause(seconds):
         raise Stopped
 
 
+def never_sent(exc):
+    """Whether a failed request certainly didn't reach the service. After any other failure it may have been charged:
+    a timeout while waiting for the answer says nothing about that."""
+    cause = getattr(exc.args[0] if exc.args else None, "reason", None)
+    return (isinstance(exc, (requests.ConnectTimeout, requests.exceptions.ProxyError))
+            or type(cause).__name__ in ("NewConnectionError", "NameResolutionError", "ConnectTimeoutError")
+            or "CERTIFICATE_VERIFY_FAILED" in str(exc))
+
+
 def unless_stopped(request):
     """What request() returns, without waiting for a slow site once you stop the run: the request is
     left to end by itself and its answer is thrown away."""

@@ -87,20 +87,19 @@ def counted_searches():
             log.warning("Couldn't close the count of searches: %s", exc)
 
 
-def paid_search(month, *request):
-    """search_page, counted before it is sent and taken back when the service refused it."""
+def paid_search(month, limit, *request):
+    """search_page, reserved under the month's limit before it is sent. Taken back only when it certainly cost nothing."""
     meter = _meter
     try:
-        if meter:
-            meter.add(month, before_sending=True)
+        if meter and not meter.reserve(month, 1, limit):
+            raise SearchError("this month's search limit is used up")
     except OSError as exc:
         raise SearchError(f"couldn't note the search before paying for it ({exc.__class__.__name__})") from exc
     try:
         return search_page(*request)
     except (SearchError, Stopped) as exc:
-        if meter and not getattr(exc, "sent", False):
-            with contextlib.suppress(OSError):  # then it stays counted
-                meter.add(month, -1)
+        if meter and not exc.sent:
+            meter.take_back(month, 1)
         raise
 
 
@@ -137,17 +136,17 @@ def search_page(provider, key, query, page, look_back, country=""):
                 params["gl"] = country
             r = unless_stopped(lambda: web.get(endpoint, params=params, timeout=45, allow_redirects=False))
     except requests.RequestException as exc:
-        raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})") from None
+        raise SearchError(f"could not reach {provider} ({exc.__class__.__name__})", sent=not never_sent(exc)) from None
     if r.status_code in (401, 403):
         raise SearchError(f"{provider} rejected the API key; check {SEARCH_KEYS[provider]} in .env")
     if r.status_code in (402, 429):
         raise SearchError(f"{provider} says the plan's query limit or rate limit was reached")
     if r.status_code >= 300:
-        raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}")
+        raise SearchError(f"{provider} answered HTTP {r.status_code}: {r.text[:150]}", sent=r.status_code >= 500)
     try:
         data = r.json()
     except ValueError:
-        raise SearchError(f"{provider} sent a reply that is not JSON") from None
+        raise SearchError(f"{provider} sent a reply that is not JSON", sent=True) from None
     if provider == "serper":
         items = [(o.get("link"), o.get("title", "")) for o in data.get("organic") or []]
         try:
@@ -373,9 +372,11 @@ def run_search(cfg, state, rows, now, look_back=None):
                 turn += 1
                 asked[query] = turn  # also when it is refused, so that it can't hold up the others
             try:
-                results = paid_search(month, provider, key, query, page, look_back, s.get("country", ""))
+                results = paid_search(month, s["monthly_query_limit"], provider, key, query, page, look_back, s.get("country", ""))
             except SearchError as exc:
                 failed = str(exc)
+                queries += exc.sent  # no refusal came back, so it may have been charged
+                used[month] += exc.sent
                 break
             except Stopped as exc:
                 failed = STOPPED_SEARCH
@@ -847,10 +848,10 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
         board_only = bool(r.get("careers_url"))  # it has a careers page; look for its job board
         query = f'"{r["company"]}" ({board_sites})' if board_only else f'"{r["company"]}" careers jobs'
         try:
-            results = paid_search(month, provider, key, query, 1, "any", cfg["search"].get("country", ""))
+            results = paid_search(month, cfg["search"]["monthly_query_limit"], provider, key, query, 1, "any", cfg["search"].get("country", ""))
         except SearchError as exc:
             stop.set()
-            return r, None, None, str(exc)
+            return r, "stopped", exc.sent, str(exc)
         except Stopped as exc:
             return r, "stopped", exc.sent, None
         except Exception as exc:

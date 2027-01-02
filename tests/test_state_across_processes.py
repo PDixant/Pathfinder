@@ -9,7 +9,10 @@ import time
 from pathlib import Path
 
 import pytest
+import requests
+from urllib3.exceptions import MaxRetryError, NewConnectionError
 
+import outreach
 from jobwatcher import discovery, outreach_app, server, tracked
 from jobwatcher.base import save_json
 
@@ -352,8 +355,112 @@ def test_a_search_that_cannot_be_counted_is_not_sent(folder, monkeypatch):
     monkeypatch.setattr(discovery, "search_page", lambda *args: pytest.fail("it was paid for"))
     with discovery.counted_searches():
         with pytest.raises(discovery.SearchError, match="note the search"):
-            discovery.paid_search("2026-12", "serper", "key", "query", 1, "day")
+            discovery.paid_search("2026-12", 100, "serper", "key", "query", 1, "day")
         assert discovery._meter.months == {}
+    hunter = a_hunter()
+    monkeypatch.setattr(hunter, "_get", lambda *args: pytest.fail("it was paid for"))
+    with pytest.raises(outreach.OutreachError, match="note the credit"):
+        hunter.verify("a@b.example")
+    assert hunter.used == {}
+
+
+def a_hunter(limit=10):
+    return outreach.Hunter("key", tracked.saved_state(), limit, dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc),
+                           tracked.Meter("hunter"))
+
+
+def reply(status, body):
+    r = requests.Response()
+    r.status_code, r._content = status, body
+    return r
+
+
+NOT_SENT = requests.ConnectionError(MaxRetryError(None, "/", NewConnectionError(None, "refused")))
+ANSWERS = [  # what came back, and whether it may have been charged
+    (requests.ReadTimeout("no answer"), True), (requests.ConnectionError("reset while reading"), True),
+    (reply(200, b"<html>"), True), (reply(502, b"bad gateway"), True), (reply(502, b"{}"), True),
+    (requests.ConnectTimeout("nobody there"), False), (NOT_SENT, False),
+    (requests.exceptions.SSLError("CERTIFICATE_VERIFY_FAILED"), False),
+    (reply(401, b"{}"), False), (reply(402, b"{}"), False), (reply(429, b"{}"), False),
+]
+
+
+@pytest.mark.parametrize("answer, charged", ANSWERS)
+@pytest.mark.parametrize("service", ["serper", "hunter"])
+def test_only_a_refusal_gives_a_paid_request_back(folder, monkeypatch, service, answer, charged):
+    """A timeout after the request went out, or an answer that makes no sense, says nothing about the bill."""
+    noted = []
+
+    def send(*args, **kwargs):
+        noted.append({s: tracked.saved_state().get(s, {}).get(f) for s, f in tracked.COUNTS.items()})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    if service == "serper":
+        monkeypatch.setattr(requests.Session, "request", send)
+        with discovery.counted_searches(), pytest.raises(discovery.SearchError) as problem:
+            discovery.paid_search("2026-12", 10, "serper", "key", "query", 1, "day")
+        section, n = "search", 1
+        assert problem.value.sent is charged
+    else:
+        monkeypatch.setattr(requests, "get", send)
+        hunter, section, n = a_hunter(), "hunter", 1
+        try:
+            hunter.domain_search(domain="b.example")
+        except outreach.OutreachError as problem:
+            assert problem.sent is charged
+        hunter.meter.close()
+        assert hunter.used["2026-12"] == charged
+    assert noted == [{"search": None, "hunter": None, section: {"2026-12": n}}]  # before it went out
+    assert tracked.saved_state()[section][tracked.COUNTS[section]] == {"2026-12": n * charged}
+
+
+def test_two_that_start_from_the_same_count_never_go_over_the_limit(folder, monkeypatch):
+    sent = []
+    monkeypatch.setattr(requests, "get", lambda *a, **k: (sent.append(1), reply(200, b'{"data": {"emails": [{}]}}'))[1])
+    both = [a_hunter(limit=1), a_hunter(limit=1)]
+    assert both[0].domain_search(domain="b.example")["emails"]
+    with pytest.raises(outreach.OutreachError, match="used up"):
+        both[1].domain_search(domain="b.example")
+    assert sent == [1] and tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 1}
+    monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(2))
+    with discovery.counted_searches():
+        discovery.paid_search("2026-12", 1, "serper")
+        with pytest.raises(discovery.SearchError, match="used up"):
+            discovery.paid_search("2026-12", 1, "serper")
+    assert sent == [1, 2] and tracked.saved_state()["search"]["queries_by_month"] == {"2026-12": 1}
+
+
+def test_processes_that_ask_at_once_stay_under_the_limit(tmp_path, folder):
+    """Real processes, and far more that want a credit than there are."""
+    asking = [start(tmp_path, n, """
+meter, got = tracked.Meter("hunter"), 0
+go()
+for i in range(30):
+    got += meter.reserve("2026-12", 1, 20)
+meter.close()
+(BASE / ("got" + sys.argv[1])).write_text(str(got))
+""") for n in range(4)]
+    release(tmp_path, asking)
+    finish(asking)
+    got = sum(int((tmp_path / f"got{n}").read_text()) for n in range(4))
+    see_jobs()
+    assert 0 < got <= 20 and read(folder)["hunter"]["credits_by_month"] == {"2026-12": got}
+
+
+def test_killed_while_hunter_answers_it_counts(tmp_path, folder):
+    """Hunter credits were noted after the answer."""
+    dies = start(tmp_path, 1, """
+import outreach, requests
+requests.get = lambda *a, **k: os._exit(0)
+hunter = outreach.Hunter("key", {}, 10, dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc), tracked.Meter("hunter"))
+go()
+hunter.verify("a@b.example")
+""")
+    release(tmp_path, [dies])
+    finish([dies])
+    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 0.5}
 
 
 def test_a_count_never_replaces_a_state_that_cannot_be_read(folder):

@@ -914,7 +914,12 @@ NOT_CAREER_SITES = ("linkedin.", "indeed.", "glassdoor.", "ziprecruiter.", "wiki
 
 
 class SearchError(Exception):
-    """The search service refused or failed; the message says why."""
+    """The search service refused or failed; the message says why.
+    sent: it may have been charged, because the request went out and no refusal came back."""
+
+    def __init__(self, message="", sent=False):
+        super().__init__(message)
+        self.sent = sent
 
 
 ALL_RESULTS_PAGES = 10  # with all_results on, the most pages one search reads

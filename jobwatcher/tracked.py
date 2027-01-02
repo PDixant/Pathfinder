@@ -282,12 +282,23 @@ COUNTS = {"search": "queries_by_month", "hunter": "credits_by_month"}
 LEFT_BEHIND = 30 * 24 * 3600  # seconds after which a count that nobody closed is done: its process was killed
 
 
+def _read_steadily(file):
+    """On Windows, a file can't be opened for a moment while it is replaced. A count that is skipped would leave too
+    much room under a limit."""
+    for _ in range(50):
+        try:
+            return file.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(0.01)
+    return file.read_text(encoding="utf-8")
+
+
 def _waiting(path):
     """[(id, file, what it holds)], oldest first."""
     out = []
     for file in sorted(path.parent.glob(f"{path.stem}.waiting-*.json")):
         try:
-            entry = json.loads(file.read_text(encoding="utf-8"))
+            entry = json.loads(_read_steadily(file))
             if entry.get("kind") not in _PUT_IN:
                 raise ValueError("unknown kind")
             if entry["kind"] == "count" and not _is_count(entry):
@@ -495,6 +506,22 @@ class Meter:
                 if before_sending:
                     self.months = was
                 raise
+
+    def reserve(self, month, n, limit):
+        """Count n before it is paid for, if the month's limit has room. Returns whether it has.
+        It is counted first and the newest total is looked at after that. So two processes that ask for the last one
+        at the same moment may both be refused, but never both get it. Raises OSError when it can't be noted."""
+        self.add(month, n, before_sending=True)
+        used = (saved_state().get(self.section) or {}).get(COUNTS[self.section]) or {}
+        if used.get(month, 0) <= limit:
+            return True
+        self.take_back(month, n)
+        return False
+
+    def take_back(self, month, n):
+        """It certainly cost nothing. When that can't be noted, it stays counted."""
+        with contextlib.suppress(OSError):
+            self.add(month, -n)
 
     def close(self):
         """No more will come. Puts it in the state now, if that can be owned. If not, it waits like a run does."""

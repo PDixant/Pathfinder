@@ -74,7 +74,12 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
 class OutreachError(Exception):
-    """Something the user needs to fix; the message says what."""
+    """Something the user needs to fix; the message says what.
+    sent: a request went out and no refusal came back, so it may have been charged."""
+
+    def __init__(self, message="", sent=False):
+        super().__init__(message)
+        self.sent = sent
 
 
 # ----------------------------------------------------------------- Hunter.io
@@ -89,14 +94,36 @@ class Hunter:
     def left(self):
         return self.limit - self.used.get(self.month, 0)
 
+    def _used_up(self):
+        return OutreachError(f"this month's Hunter limit ({self.limit} credits) is used up")
+
     def _spend(self, credits):
+        """Reserve credits under the month's limit, before the request that uses them goes out."""
+        try:
+            if self.meter and not self.meter.reserve(self.month, credits, self.limit):
+                raise self._used_up()
+        except OSError as exc:
+            raise OutreachError(f"couldn't note the credit before using it ({exc.__class__.__name__})") from exc
+        self._count(credits)
+
+    def _paid(self, credits, path, params):
+        """Ask for something that costs credits. They are taken back only when it certainly cost nothing: a process that
+        is killed, or an answer that never comes, may have been charged."""
+        self._spend(credits)
+        try:
+            return self._get(path, params)
+        except OutreachError as exc:
+            if not exc.sent:
+                self._free(credits)
+            raise
+
+    def _count(self, credits):
         self.used[self.month] = round(self.used.get(self.month, 0) + credits, 1)
+
+    def _free(self, credits):
+        self._count(-credits)
         if self.meter:
-            try:
-                self.meter.add(self.month, credits)  # now, so that nothing that goes wrong later can lose it
-            except OSError as exc:
-                log.warning("Couldn't note a Hunter credit (%s), so no more are used now.", exc.__class__.__name__)
-                self.limit = 0
+            self.meter.take_back(self.month, credits)
 
     def _get(self, path, params, polls=3):
         for attempt in range(polls):
@@ -104,14 +131,14 @@ class Hunter:
                 r = requests.get(f"{HUNTER}/{path}", params={**params, "api_key": self.key}, timeout=40,
                                  allow_redirects=False)
             except requests.RequestException as exc:
-                raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})") from None
+                raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})", sent=not jw.never_sent(exc)) from None
             if r.status_code == 202 and attempt < polls - 1:  # verification still running
                 time.sleep(5)
                 continue
             try:
                 data = r.json()
             except ValueError:
-                raise OutreachError(f"Hunter answered HTTP {r.status_code} without JSON") from None
+                raise OutreachError(f"Hunter answered HTTP {r.status_code} without JSON", sent=r.status_code < 300 or r.status_code >= 500) from None
             if r.status_code == 401:
                 raise OutreachError("Hunter rejected the key; check HUNTER_API_KEY in .env")
             if r.status_code in (402, 403, 429):
@@ -120,24 +147,26 @@ class Hunter:
                                     "(usually the plan's monthly credits are used up)")
             if r.status_code >= 300:
                 detail = "; ".join(e.get("details", "") for e in data.get("errors", []))
-                return {"error": detail or f"HTTP {r.status_code}"}
+                return {"error": detail or f"HTTP {r.status_code}", "sent": r.status_code >= 500}
             return data
         return {}
 
     def domain_search(self, domain=None, company=None, departments=None):
         """People with addresses at a company. Calls that find nobody are free."""
         if self.left() < 1:
-            raise OutreachError(f"this month's Hunter limit ({self.limit} credits) is used up")
+            raise self._used_up()
         params = {"limit": 10}
         params.update({"domain": domain} if domain else {"company": company})
         if departments:
             params["department"] = ",".join(departments)
-        data = self._get("domain-search", params)
+        data = self._paid(1, "domain-search", params)
         if data.get("error"):
+            if not data.get("sent"):
+                self._free(1)
             return {"emails": [], "error": data["error"]}
         body = data.get("data") or {}
-        if body.get("emails"):
-            self._spend(1)
+        if not body.get("emails"):
+            self._free(1)
         return body
 
     def count(self, domain=None, company=None):
@@ -162,8 +191,7 @@ class Hunter:
     def verify(self, address):
         if self.left() < 0.5:
             return None
-        data = self._get("email-verifier", {"email": address})
-        self._spend(0.5)
+        data = self._paid(0.5, "email-verifier", {"email": address})
         return (data.get("data") or {}).get("status")
 
     def account(self):
