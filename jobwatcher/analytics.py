@@ -3,7 +3,10 @@ and how the runs and job boards are doing. Everything is counted from files alre
 computer; nothing here asks a website for anything."""
 from __future__ import annotations
 
-from .base import *  # noqa: F401,F403
+import datetime as dt
+from collections import Counter
+
+from .base import parse_date
 from .counts import applications_count
 from .ranking import same_job_groups
 
@@ -137,8 +140,12 @@ def postings_by_day(db, now=None, days=30):
     now = now or dt.datetime.now(dt.timezone.utc)
     since = (now - dt.timedelta(days=days + 1)).isoformat()
     out = Counter()
-    for (first,) in db.execute("SELECT first_seen FROM postings WHERE first_seen >= ?", (since,)):
+    # A scan stamps many postings at once. Group in postings_open_seen index
+    # order to avoid a temporary sort. Both open and closed groups contribute
+    # to the same local dates, with offsets and DST still handled in Python.
+    for first, count in db.execute(
+            "SELECT first_seen, COUNT(*) FROM postings WHERE first_seen >= ? GROUP BY open, first_seen", (since,)):
         d = _local_day(first)
         if d:
-            out[d] += 1
+            out[d] += count
     return out

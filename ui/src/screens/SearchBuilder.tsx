@@ -8,7 +8,7 @@ import { Card, CardPanel } from "../components/ui/card";
 import { Fieldset, FieldsetLegend } from "../components/ui/fieldset";
 import { n } from "../format";
 import { toast } from "../live";
-import { SITE_IDS, SiteGrid } from "./Settings";
+import { SITE_IDS, SiteGrid } from "./settings/fields";
 
 // The search builder: pick job boards, titles and places, and get searches that fit Google's limit,
 // with what they cost and what would waste them. The server writes them, so they match the built ones.

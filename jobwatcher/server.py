@@ -18,7 +18,7 @@ import hmac
 import secrets
 import sqlite3
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -28,6 +28,7 @@ from .config import *  # noqa: F401,F403
 from .companies import *  # noqa: F401,F403
 from .tracker import *  # noqa: F401,F403
 from .tracked import *  # noqa: F401,F403
+from .tracked import STATE_EDIT_LOCK
 from .discovery import (add_company, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
@@ -133,13 +134,21 @@ class Files:
         self._cache = {}
         self._lock = threading.Lock()
 
+    @property
+    def home(self):
+        return BASE
+
     def _cached(self, key, paths, loader):
         stamp = []
         for p in paths:
             try:
-                stamp.append(p.stat().st_mtime_ns)
+                info = p.stat()
+                stamp.append((p, info.st_mtime_ns, info.st_size))
             except FileNotFoundError:
-                stamp.append(None)
+                stamp.append((p, None))
+        return self._reuse(key, stamp, loader)
+
+    def _reuse(self, key, stamp, loader):
         with self._lock:
             hit = self._cache.get(key)
             if hit and hit[0] == stamp:
@@ -149,16 +158,44 @@ class Files:
             self._cache[key] = (stamp, value)
         return value
 
+    def fresh_config(self):
+        try:
+            return load_config(), None
+        except ConfigError as exc:
+            return None, str(exc)
+
     def config(self):
-        def load():
-            try:
-                return load_config(), None
-            except ConfigError as exc:
-                return None, str(exc)
-        return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], load)
+        return self._cached("config", [CONFIG_PATH, BASE / "config.toml"], self.fresh_config)
 
     def state(self):
-        return self._cached("state", [STATE_PATH], lambda: load_json(STATE_PATH, {}))
+        with STATE_EDIT_LOCK:
+            # External tools can replace or rewrite a file without changing size or mtime.
+            # Compare the actual snapshot and reuse its parsed object on a hit.
+            path = STATE_PATH
+            try:
+                raw = path.read_bytes()
+            except FileNotFoundError:
+                self.forget("state")
+                return {}
+            try:
+                return self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+            except json.JSONDecodeError:
+                log.warning("%s is corrupted; starting fresh", path.name)
+                return {}
+
+    @contextmanager
+    def edit_state(self):
+        """Serialize route edits across app instances in this process. Never mutate the cached reader snapshot."""
+        with STATE_EDIT_LOCK:
+            path = STATE_PATH
+            # A failed read must not turn the next edit into an empty replacement.
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                state = {}
+            yield state
+            save_json(path, state)
+            self.forget("state")
 
     def company_rows(self, cfg):
         path = companies_path(cfg)
@@ -228,24 +265,22 @@ def handoff_after_update(cfg, runs):
         db.close()
 
 
-def theme_choice(cfg):
+def _appearance_choice(cfg, key, choices, default):
     if cfg is None:
-        return "system"
+        return default
     try:
-        value = meta_value(cfg, "theme", "system")
+        value = meta_value(cfg, key, default)
     except sqlite3.Error:
-        return "system"
-    return value if value in THEMES else "system"
+        return default
+    return value if value in choices else default
+
+
+def theme_choice(cfg):
+    return _appearance_choice(cfg, "theme", THEMES, "system")
 
 
 def paint_choice(cfg):
-    if cfg is None:
-        return "screen"
-    try:
-        value = meta_value(cfg, "paint", "screen")
-    except sqlite3.Error:
-        return "screen"
-    return value if value in PAINTS else "screen"
+    return _appearance_choice(cfg, "paint", PAINTS, "screen")
 
 
 def postings_db(cfg):
@@ -269,17 +304,21 @@ def _skill_idf(cfg):
         skills = (cfg.get("resume") or {}).get("skills") or []
         if not skills:
             return {}
-        texts = []
         since = (now - dt.timedelta(days=7)).isoformat()
         titles = Rules(cfg)
-        for row in db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL AND first_seen >= ?", (since,)):
-            if not titles.title_ok(row["title"] or ""):
-                continue
-            try:
-                texts.append(zlib.decompress(row["text"]).decode("utf-8", "replace"))
-            except Exception:
-                continue
-        table = skill_idf_table(texts, skills, now)
+
+        def descriptions():
+            # Keep only the current description while counting skill occurrences.
+            rows = db.execute("SELECT title, text FROM postings WHERE open=1 AND text IS NOT NULL "
+                              "AND first_seen >= ?", (since,))
+            for row in rows:
+                if titles.title_ok(row["title"] or ""):
+                    try:
+                        yield zlib.decompress(row["text"]).decode("utf-8", "replace")
+                    except Exception:
+                        continue
+
+        table = skill_idf_table(descriptions(), skills, now)
         set_meta(db, "skill_idf", json.dumps(table))
         db.commit()
         return table["weights"]
@@ -669,9 +708,9 @@ class Runs:
 # ----------------------------------------------------------------- signals from descriptions
 def _readers_version():
     """Changes whenever the code that reads descriptions does, so an update never shows old readings."""
-    from . import base, contacts, ranking, skills
+    from . import base, contacts, countries, eligibility, ranking, skills
     seen = zlib.crc32(__version__.encode() if getattr(sys, "frozen", False) else b"")
-    for module in (signals, contacts, ranking, skills, base):
+    for module in (signals, contacts, countries, eligibility, ranking, skills, base):
         try:
             seen = zlib.crc32(Path(module.__file__).read_bytes(), seen)
         except (OSError, TypeError):
@@ -711,19 +750,24 @@ class Signals:
         for i in range(0, len(keys), 500):
             chunk = keys[i:i + 500]
             marks = ",".join("?" * len(chunk))
-            saved = {r["key"]: (r["stamp"], r["value"])
-                     for r in db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)}
+            saved = None
             for r in db.execute(f"SELECT key, text{extra} FROM postings WHERE key IN ({marks})", chunk):
                 key, blob, job = r["key"], r["text"], jobs[r["key"]]
                 facts = posting_facts_of(r)
                 about = json.dumps([job.get("title"), job.get("region"), job.get("locations"),
-                                    *([facts.get("compensation"), facts.get("workplace")] if facts else [])])
+                                    *([facts.get("compensation"), facts.get("workplace"),
+                                       facts.get("workplace_source")] if facts else [])])
                 stamp = f"{sign}.{zlib.crc32(about.encode())}.{zlib.crc32(blob) if blob is not None else ''}"
                 with self._lock:
                     hit = self._cache.get(key)
                 if hit and hit[0] == stamp:
                     out[key] = hit[1]
                     continue
+                # A fully warm batch needs no persisted readings. On the first miss
+                # fetch the batch once, still checking each stamp against live inputs.
+                if saved is None:
+                    rows = db.execute(f"SELECT key, stamp, value FROM readings WHERE key IN ({marks})", chunk)
+                    saved = {row["key"]: (row["stamp"], row["value"]) for row in rows}
                 value = None
                 if key in saved and saved[key][0] == stamp:
                     try:
@@ -913,14 +957,25 @@ def code_stamp():
     """How many of Pathfinder's own files there are and when the newest changed: its Python code and
     the built interface. A change means the running app is out of date until it restarts."""
     count, newest = 0, 0.0
-    for folder, pattern in ((Path(__file__).resolve().parent, "*.py"), (UI_DIR, "*")):
-        for f in folder.rglob(pattern):
-            if f.is_file() and "__pycache__" not in f.parts:
-                count += 1
-                try:
-                    newest = max(newest, f.stat().st_mtime)
-                except OSError:
-                    pass
+    # DirEntry shares metadata between is_file and stat (already supplied by Windows).
+    pending = [(Path(__file__).resolve().parent, ".py"), (UI_DIR, "")]
+    while pending:
+        folder, suffix = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.name == "__pycache__":
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append((entry.path, suffix))
+                        elif os.path.normcase(entry.name).endswith(suffix) and entry.is_file():
+                            count += 1
+                            newest = max(newest, entry.stat().st_mtime)
+                    except OSError:
+                        continue  # a file can disappear during an update
+        except OSError:
+            continue
     return count, newest
 
 
@@ -1012,10 +1067,14 @@ def create_app(token, dev=False, schedule=False, events_token=None):
         pass
     ctx = Ctx()
     ctx.files, ctx.companies_file, ctx.runs = files, companies_file, runs
-    ctx.job_signals, ctx.hub, ctx.scheduler = job_signals, hub, scheduler
+    ctx.hub, ctx.scheduler = hub, scheduler
     ctx.imports, ctx.reviewed_update = imports, reviewed_update
-    ctx.config_or_fail, ctx.started_on = config_or_fail, code_stamp()
-    ctx.token = token
+    ctx.config_or_fail = config_or_fail
+    ctx.ui_dir = UI_DIR
+    ctx.theme_choice, ctx.paint_choice = theme_choice, paint_choice
+    ctx.themes, ctx.paints = THEMES, PAINTS
+    ctx.meta_value, ctx.set_meta_value = meta_value, set_meta_value
+    ctx.after_update_modes = AFTER_UPDATE_MODES
 
     def ranked(cfg, tracked):
         """Signals, history, how many times each was opened, and the Match score, for tracked jobs."""
@@ -1035,7 +1094,7 @@ def create_app(token, dev=False, schedule=False, events_token=None):
 
     from . import api_reading, api_settings, api_runs, api_outreach, api_system, api_telemetry, api_ui
     api_reading.register(app, ctx)
-    api_settings.register(app, ctx)
+    api_settings.register(app, ctx, prune_after_settings=_prune_after_settings)
     api_runs.register(app, ctx)
     api_outreach.register(app, ctx)
     api_system.register(app, ctx)

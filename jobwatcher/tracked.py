@@ -11,6 +11,7 @@ where you edit and job_tracker.xlsx becomes a copy that is rewritten after every
 from __future__ import annotations
 
 import shutil
+import threading
 
 from .base import *  # noqa: F401,F403
 from .companies import save_company_rows
@@ -100,20 +101,22 @@ def opens_report(cfg, days=30, now=None):
     since = (now - dt.timedelta(days=days)).isoformat()
     db = connect(cfg)
     try:
-        rows = [dict(r) for r in db.execute("SELECT key, at, place, company, title FROM opens WHERE at >= ? ORDER BY at",
-                                            (since,))]
-        jobs = {r["key"]: json.loads(r["data"]) for r in db.execute("SELECT key, data FROM jobs")}
+        by_day, by_place, by_company, postings = Counter(), Counter(), Counter(), {}
+        for r in db.execute("SELECT key, at, place, company, title FROM opens WHERE at >= ? ORDER BY at", (since,)):
+            by_day[parse_date(r["at"]).astimezone().date().isoformat()] += 1
+            by_place[r["place"] or ""] += 1
+            by_company[r["company"] or ""] += 1
+            postings.setdefault(r["key"], r)
+        # Let SQLite deduplicate the keys and look them up in the jobs primary index.
+        # Read the current status once per opened job, including legacy rows with no status.
+        still_new = {key for key, data in db.execute(
+            "SELECT key, data FROM jobs WHERE key IN (SELECT key FROM opens WHERE at >= ?)", (since,))
+            if (json.loads(data).get("status") or "New") == "New"}
     finally:
         db.close()
-    by_day, by_place, by_company, postings = Counter(), Counter(), Counter(), {}
-    for r in rows:
-        by_day[parse_date(r["at"]).astimezone().date().isoformat()] += 1
-        by_place[r["place"] or ""] += 1
-        by_company[r["company"] or ""] += 1
-        postings.setdefault(r["key"], r)
     unmarked = [{"key": k, "company": r["company"], "title": r["title"], "opened": r["at"]}
-                for k, r in postings.items() if k in jobs and (jobs[k].get("status") or "New") == "New"]
-    return {"days": days, "opens": len(rows), "postings": len(postings), "by_day": dict(sorted(by_day.items())),
+                for k, r in postings.items() if k in still_new]
+    return {"days": days, "opens": sum(by_day.values()), "postings": len(postings), "by_day": dict(sorted(by_day.items())),
             "by_place": dict(by_place.most_common()), "by_company": dict(by_company.most_common(15)),
             "still_new": unmarked[::-1]}
 
@@ -207,10 +210,17 @@ def load_state(cfg, excel_edits=True):
     return state
 
 
-def keep_hunter_usage(state):
+# Short JSON transactions only. Never hold this lock across a scan, network
+# request, RunLock acquisition or database transaction.
+STATE_EDIT_LOCK = threading.Lock()
+
+
+def keep_hunter_usage(state, latest=None):
     """Hunter credits can be spent in the app while a run works from the count it loaded. Credits
     only ever go up, so the higher count of each month is the right one."""
-    on_disk = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month") or {}
+    if latest is None:
+        latest = load_json(STATE_PATH, {})
+    on_disk = latest.get("hunter", {}).get("credits_by_month") or {}
     if on_disk:
         mine = state.setdefault("hunter", {}).setdefault("credits_by_month", {})
         for month, used in on_disk.items():
@@ -243,8 +253,15 @@ def save_state(cfg, state, since):
             db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in gone])
     finally:
         db.close()
-    keep_hunter_usage(state)
-    save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
+    with STATE_EDIT_LOCK:
+        latest = load_json(STATE_PATH, {})
+        keep_hunter_usage(state, latest)
+        # These fields belong to the desktop routes. A long scan does not
+        # own the snapshot of them that it loaded when it started.
+        for field in ("jobs_last_seen", "google_checks_opened"):
+            if field in latest:
+                state[field] = latest[field]
+        save_json(STATE_PATH, {k: v for k, v in state.items() if k != "jobs"})
 
 
 def add_found(cfg, jobs):

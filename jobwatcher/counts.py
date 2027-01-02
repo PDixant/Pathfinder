@@ -27,20 +27,25 @@ def _kept_in_found_window(job, cutoff):
     return found >= cutoff
 
 
+def _repeat_keys(jobs, ranks, texts=None):
+    groups = same_job_groups(jobs.values(), ranks or {}, texts)
+    return {key for key, (first, _) in groups.items() if key != first}
+
+
 def your_matches_count(jobs, ranks=None, texts=None, now=None):
     """Rows the default Your matches table shows, Applied included.
 
     Open, repeats folded, Found in the last 5 days unless notes, outreach, or a
     tailored resume keep the row. Closed postings stay out.
     """
-    ranks = ranks or {}
+    return _visible_count(jobs, _repeat_keys(jobs, ranks, texts), now)
+
+
+def _visible_count(jobs, repeats, now):
     now = now or dt.datetime.now(dt.timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
     cutoff = now - dt.timedelta(days=YOUR_MATCHES_DAYS)
-    repeats = set()
-    if jobs:
-        repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks, texts).items() if first != k}
     return sum(
         1 for k, j in jobs.items()
         if k not in repeats and j.get("open") and _kept_in_found_window(j, cutoff)
@@ -81,18 +86,31 @@ def new_since(jobs, seen, ranks=None, texts=None):
     when = parse_date(seen)
     if when is None:
         return None
-    repeats = set()
-    if jobs:
-        repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks or {}, texts).items() if first != k}
+    return _new_count(jobs, when, _repeat_keys(jobs, ranks, texts))
+
+
+def _new_count(jobs, when, repeats):
     return sum(1 for k, j in jobs.items() if k not in repeats and open_unacted(j) and (parse_date(j.get("found")) or when) > when)
 
 
 def match_counts(jobs, ranks=None, texts=None, now=None):
     """Canonical counts: open unacted matches (deduped), applications, and tracked totals."""
-    ranks = ranks or {}
-    repeats = set()
-    if jobs:
-        repeats = {k for k, (first, _) in same_job_groups(jobs.values(), ranks, texts).items() if first != k}
+    repeats = _repeat_keys(jobs, ranks, texts)
+    return _counts(jobs, repeats, repeats, now)
+
+
+def summary_counts(jobs, ranks, seen, now):
+    """Preserve the unranked review total and ranked visible and unread badges."""
+    review = _repeat_keys(jobs, None)
+    visible = _repeat_keys(jobs, ranks) if ranks and review else review
+    counts = _counts(jobs, review, visible, now)
+    when = parse_date(seen)
+    counts["last_seen"] = seen
+    counts["new_since_seen"] = _new_count(jobs, when, visible) if when is not None else None
+    return counts
+
+
+def _counts(jobs, repeats, visible_repeats, now):
     open_matches = sum(1 for k, j in jobs.items() if k not in repeats and open_unacted(j))
     applications = applications_count(jobs)
     return {
@@ -103,5 +121,5 @@ def match_counts(jobs, ranks=None, texts=None, now=None):
         "matches": open_matches,
         "applications": applications,
         "open_including_applications": sum(1 for j in jobs.values() if j.get("open")),
-        "your_matches": your_matches_count(jobs, ranks, texts, now),
+        "your_matches": _visible_count(jobs, visible_repeats, now),
     }

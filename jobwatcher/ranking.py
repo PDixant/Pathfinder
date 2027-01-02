@@ -128,10 +128,12 @@ class Ranker:
         yes, no = Counter(), Counter()
         for j in jobs:
             status = j.get("status") or "New"
-            stamp = parse_date(j.get("status_changed") or j.get("applied") or j.get("found"))
-            age = (now - stamp).days if stamp else 0
-            decay = 0.5 ** (age / LEARN_DAYS) if age > 0 else 1.0
-            weight = decay if status in WANTED or status in NOT_WANTED else OPENED if j.get("key") in opened else 0
+            if status in WANTED or status in NOT_WANTED:
+                stamp = parse_date(j.get("status_changed") or j.get("applied") or j.get("found"))
+                age = (now - stamp).days if stamp else 0
+                weight = 0.5 ** (age / LEARN_DAYS) if age > 0 else 1.0
+            else:
+                weight = OPENED if OPENED and j.get("key") in opened else 0
             if weight:
                 bucket = no if status in NOT_WANTED else yes
                 for t in self.tokens(j, words_of(j)):
@@ -374,12 +376,15 @@ def same_job_groups(jobs, ranks, texts=None):
 def skill_idf_table(texts, skills, now=None):
     """Local IDF multipliers from recent descriptions. Common skills shrink toward 0.25."""
     compiled = patterns(skills)
-    docs = [t for t in texts if t]
-    n = max(1, len(docs))
+    n = 0
     counts = Counter()
-    for text in docs:
+    for text in texts:
+        if not text:
+            continue
+        n += 1
         for skill in mentioned(compiled, text):
             counts[skill] += 1
+    n = max(1, n)
     table = {}
     for skill, _ in compiled:
         df = counts.get(skill, 0)

@@ -269,13 +269,17 @@ def parse_date(value):
     if isinstance(value, (int, float)):
         return dt.datetime.fromtimestamp(value / 1000 if value > 1e11 else value, tz=dt.timezone.utc)
     s = str(value).strip().replace("Z", "+00:00")
-    for candidate in (s, re.sub(r"\.\d+", "", s)):
+    try:
+        d = dt.datetime.fromisoformat(s)
+    except ValueError:
+        # Older Python versions accept fewer fractional second formats.
+        if "." not in s:
+            return None
         try:
-            d = dt.datetime.fromisoformat(candidate)
-            return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+            d = dt.datetime.fromisoformat(re.sub(r"\.\d+", "", s))
         except ValueError:
-            continue
-    return None
+            return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
 
 
 def parse_relative(text):
@@ -611,9 +615,14 @@ def replace_file(tmp, path, wait=3.0):
 
 
 def save_json(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
-    replace_file(tmp, path, wait=15.0)  # losing the state file would lose a whole run
+    # Every writer has a copy of its own. With one name for all, two saving at once (the app and a scan from the command
+    # line, which no lock here can hold apart) could leave a mix of both, and the next start would begin with an empty state.
+    tmp = path.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        replace_file(tmp, path, wait=15.0)  # losing the state file would lose a whole run
+    finally:
+        tmp.unlink(missing_ok=True)  # only still there when saving failed
 
 
 def to_local_naive(iso):
