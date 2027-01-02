@@ -583,12 +583,15 @@ def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
 
 
 @pytest.mark.parametrize("text", [
+    '{"kind": "fields", "fields": {"waiting_done": 17}, "gone": []}', '{"kind": "fields", "fields": {}, "gone": [[]]}',
+    '{"kind": "fields", "fields": {"search": 3}, "gone": []}', '{"kind": "fields", "fields": {}, "gone": ["jobs"]}',
+    '{"kind": "fields", "fields": {"search": {"queries_by_month": {"2026-12": -1}}}, "gone": []}',
     '{"kind": "fields"}', '{"kind": "fields", "fields": {}}', '{"kind": "fields", "fields": [], "gone": []}',
     "", "{", "[]", "3", "null", '{"kind": "from a later version"}', '{"kind": []}', '{"kind": "run"}',
     '{"kind": "run", "state": []}', '{"kind": "run", "state": {"hunter": 3}}',
     '{"kind": "run", "state": {"hunter": {"credits_by_month": {"2026-12": "x"}}}}',
     '{"kind": "run", "state": {"waiting_done": 3}}',
-    '{"kind": "run", "state": {"waiting_done": [3]}}',
+    '{"kind": "run", "state": {"waiting_done": [3]}}', '{"kind": "run", "state": {"explore": []}}',
     '{"kind": "run", "state": {"search": []}}', '{"kind": "run", "state": {"search": {"queries_by_month": {"2026-12": -3}}}}',
     '{"kind": "fields", "fields": {"waiting_done": 17}, "gone": []}', '{"kind": "fields", "fields": {"search": 3}, "gone": []}',
     '{"kind": "fields", "fields": {"search": {"queries_by_month": {"2026-12": -3}}}, "gone": []}',

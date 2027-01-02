@@ -369,3 +369,33 @@ def test_a_company_that_you_add_while_the_list_is_locked_is_yours(home):
 def test_a_refused_search_is_not_counted(home):
     home.run(search="429")
     assert home.state()["search"]["queries_by_month"] == {"2026-11": 0}
+
+
+@pytest.mark.parametrize("trouble", [{}, {"csv": "locked"}, {"die": "csv:before", "dies": True}])
+def test_no_other_file_is_ever_deleted(home, trouble):
+    """Only the file that a run made and noted. Anything else beside the list is yours, whatever it's called."""
+    yours = {home.folder / name: f"mine: {name}" for name in (
+        "my_companies.notes.saving.csv", "my_companies.0a1b2c3d.saving.csv", "my_companies.saving.backup.csv",
+        "my_companies.deadbeef.saving.csv.txt", "other.0a1b2c3d.saving.csv")}
+    for file, text in yours.items():
+        file.write_text(text, encoding="utf-8")
+    home.run(search=["acme"], **trouble)
+    home.run(run={"search": False})
+    home.run(run={"offline": True})
+    assert {f: f.read_text(encoding="utf-8") for f in yours} == yours
+    assert set(home.companies()) == {"Known", "Acme"}
+    assert len(list(home.folder.glob("*.saving.csv"))) == 3  # the three of yours that end like that
+
+
+@pytest.mark.parametrize("name", ["my_companies.csv", "my_companies.notes.saving.csv", "../x.0a1b2c3d.saving.csv", "", 3, None])
+def test_only_names_that_a_run_makes_are_looked_at(tmp_path, name):
+    path = tmp_path / "my_companies.csv"
+    waiting = {"saving": name, "list": str(path)}
+    assert cc.replacement(waiting, path) is None and not cc.went_in(waiting, path)
+
+
+def test_a_list_in_another_place_says_nothing_about_this_one(tmp_path):
+    """You chose another company list after the crash. Its folder has no such file, which must not count as saved."""
+    path = tmp_path / "my_companies.csv"
+    waiting = {"saving": "my_companies.0a1b2c3d.saving.csv", "list": str(path)}
+    assert cc.went_in(waiting, path) and not cc.went_in(waiting, tmp_path / "other" / "my_companies.csv")

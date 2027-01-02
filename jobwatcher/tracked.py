@@ -313,17 +313,25 @@ def _waiting(path, *, all_of_it=False):
 
 
 def _counts(value):
-    """Nobody can have paid for less than nothing."""
-    return isinstance(value, dict) and all(
-        isinstance(n, (int, float)) and not isinstance(n, bool) and 0 <= n < float("inf") for n in value.values())
+    """Numbers that were counted: {month: 0 or more}."""
+    return isinstance(value, dict) and all(isinstance(n, (int, float)) and not isinstance(n, bool)
+                                           and 0 <= n < float("inf") for n in value.values())
 
 
-def _owned(state):
-    """Whether the parts of a state that are worked with here have their shape."""
-    done = state.get(DONE, [])
-    return isinstance(done, list) and all(isinstance(name, str) for name in done) and all(
-        isinstance(state.get(section, {}), dict) and _counts(state.get(section, {}).get(field, {}))
-        for section, field in COUNTS.items())
+# What these fields of the state have to be. One of another kind would break whoever reads it next.
+OWNED = {"jobs": dict, "resolved": dict, "companies": dict, "search": dict, "explore": dict, "hunter": dict,
+         "site_candidates": dict, "additional_sources": dict, "career_page_lookups": dict, "missing_boards": dict,
+         "open_list_checked": dict, "open_list_retry": dict, "website_pages": dict, "site_candidates_limited": int,
+         WAITING: dict, DONE: list, COUNTED: dict}
+
+
+def _owned(fields):
+    """Whether these fields of the state can be put in."""
+    if not isinstance(fields, dict) or any(not isinstance(fields[f], OWNED[f]) for f in fields.keys() & OWNED.keys()):
+        return False
+    return (all(isinstance(name, str) for name in fields.get(DONE, ()))
+            and _counts(fields.get("hunter", {}).get("credits_by_month", {}))
+            and _counts(fields.get("search", {}).get("queries_by_month", {})))
 
 
 def _check(entry):
@@ -334,10 +342,10 @@ def _check(entry):
         raise ValueError("unknown kind")
     if kind == "count" and not (entry.get("section") in tuple(COUNTS) and _counts(entry.get("months"))):
         raise ValueError("no count in it")
-    if kind == "fields" and not (isinstance(entry.get("fields"), dict) and isinstance(entry.get("gone"), list)
-                                 and _owned(entry["fields"])):
+    if kind == "fields" and not (_owned(entry.get("fields")) and isinstance(entry.get("gone"), list)
+                                 and all(f in DISCOVERY_FIELDS for f in (*entry["fields"], *entry["gone"]))):
         raise ValueError("no fields in it")
-    if kind == "run" and not (isinstance(entry.get("state"), dict) and _owned(entry["state"])):
+    if kind == "run" and not _owned(entry.get("state")):
         raise ValueError("no run in it")
 
 
@@ -561,7 +569,7 @@ class Meter:
             state = {}
         except ValueError:
             state = None
-        if not isinstance(state, dict) or not _owned(state):
+        if not _owned(state):
             raise OSError(f"{STATE_PATH.name} is damaged")
         return _with_waiting(state, waiting)[0].get(self.section, {}).get(COUNTS[self.section], {}).get(month, 0)
 
