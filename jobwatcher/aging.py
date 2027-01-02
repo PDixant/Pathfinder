@@ -19,7 +19,7 @@ two days becomes Old immediately.
 from __future__ import annotations
 
 from . import tracked
-from .base import dt, json, load_json, parse_date
+from .base import dt, json, parse_date
 
 NEW_FOR = dt.timedelta(days=2)
 LAST_RUN_HOLD = dt.timedelta(hours=24)
@@ -71,7 +71,7 @@ def age_saved_jobs(cfg, *, present, now=None, last_run=None):
     """Apply the rules to every tracked job and return them. present=True is a tracker pull."""
     now = now or dt.datetime.now(dt.timezone.utc)
     if last_run is None:
-        last_run = load_json(tracked.STATE_PATH, {}).get("last_run")
+        last_run = tracked.saved_state(tracked.STATE_PATH).get("last_run")
     db = tracked.connect(cfg)
     try:
         with db:
