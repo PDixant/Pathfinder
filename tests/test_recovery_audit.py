@@ -23,9 +23,12 @@ def test_refuse_ambiguous_snapshots(tmp_path, capsys):
         state.write_text(raw)
         assert main([str(csv), str(state)]) == 1
         assert not capsys.readouterr().out
-    state.write_text("{}")
     csv.write_text("company\nA\n")
-    assert main([str(csv), str(state)]) == 1
+    # Include valid state so a second input error cannot mask missing CSV columns.
+    for raw in ("{}", '{"resolved":{}}'):
+        state.write_text(raw)
+        assert main([str(csv), str(state)]) == 1
+        assert not capsys.readouterr().out
 
 
 def test_historical_snapshots_and_private_identifiers(tmp_path, capsys):
@@ -37,7 +40,10 @@ def test_historical_snapshots_and_private_identifiers(tmp_path, capsys):
     state.write_text(json.dumps({"resolved": {str(i): dict(provider=p, slug=s)
                                              for i, (p, s) in enumerate(entries)}}), encoding="utf-8-sig")
     assert main([str(csv), str(state), "--configured", "lever:added"]) == 0
-    assert capsys.readouterr().out.splitlines()[1:] == ['["workday", "acme/wd5/Other"]']
+    output = capsys.readouterr()
+    for _, private_slug in entries[3:]:
+        assert private_slug not in output.out + output.err
+    assert output.out.splitlines()[1:] == ['["workday", "acme/wd5/Other"]']
 
 
 def test_deferred_or_incomplete_data_never_yields_partial_results(tmp_path, capsys):
@@ -109,8 +115,24 @@ def test_linked_directory_or_file_refused_before_reading(tmp_path, capsys, monke
     csv, state = private / "watch.csv", private / "state.json"
     csv.write_text("company,board,slug\nA,lever,a\n")
     state.write_text('{"resolved":{}}')
+    opened = []
+    original_open = Path.open
+
+    def observe_open(path, *args, **kwargs):
+        if path in (csv, state):
+            opened.append(path)
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", observe_open)
+    # Verify the observer sees both real input reads before simulating unsafe metadata.
+    assert main([str(csv), str(state)]) == 0
+    assert set(opened) == {csv, state}
+    opened.clear()
+    capsys.readouterr()
+
     original = Path.lstat
-    for target, mode, attrs in ((state, stat.S_IFLNK, 0), (private, stat.S_IFLNK, 0),
+    for target, mode, attrs in ((csv, stat.S_IFLNK, 0), (state, stat.S_IFLNK, 0),
+                                (private, stat.S_IFLNK, 0),
                                 (private, stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT)):
         def linked(path):
             if path == target:
@@ -121,3 +143,4 @@ def test_linked_directory_or_file_refused_before_reading(tmp_path, capsys, monke
         assert main([str(csv), str(state)]) == 1
         output = capsys.readouterr()
         assert not output.out and "private" not in output.err
+        assert not opened
