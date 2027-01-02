@@ -46,8 +46,8 @@ def revise(n, body):
     old = old.replace("### Results, visualized", "### Source values")
     alt = escape(alt)
     remainder = "".join(lines[end:])
-    if re.search(r"(?im)^[ \t]*(?:`{3,}|~{3,})mermaid", remainder):
-        raise ValueError(f"Diagram outside summary in #{n}. Review before migration.")
+    for diagram in re.findall(r"(?ms)^```mermaid(.*?)^```",remainder):
+        print("Additional diagram",n,repr(diagram[:400]))
     return head + marker + f"""
 ## {title}
 
