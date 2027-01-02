@@ -5,12 +5,3 @@
    text colour, never opacity; its Decide cell still names the new status in words. */
 .data tbody tr.is-decided td:not(.col-decide), .data tbody tr.is-decided td:not(.col-decide) .cell-main { color: var(--text-secondary); }
 .status-action.is-interested { color: var(--paint-text); }
-
-/* The line under the header: new since you last looked, then what waits elsewhere; or an end-of-review state. */
-.since-strip { display: flex; flex-direction: column; gap: var(--s2); margin: 0 0 var(--s6); font: 400 14px/20px var(--font-sans); color: var(--text-secondary); }
-.since-strip strong { font-weight: 500; color: var(--text); }
-.since-strip .text-button { font: inherit; }
-.since-strip.is-done { padding: var(--s5) var(--s6); border-radius: var(--r-m, 8px); background: var(--surface); }
-.since-title { font: 400 20px/28px var(--font-display); color: var(--text); }
-.applied-date { display: inline-flex; align-items: center; gap: var(--s3); font: 400 13px/18px var(--font-sans); color: var(--text-secondary); }
-.applied-date input { font: 400 13px/18px var(--font-mono); }
