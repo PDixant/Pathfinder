@@ -1,0 +1,32 @@
+name: Engineering evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['engineering/**', '.github/workflows/engineering-pages.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'PDixant/Pathfinder'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 engineering/build.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: engineering/public
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
