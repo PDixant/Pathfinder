@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hashFilters, matchQuality, NO_FILTERS, postedWithin } from "../src/screens/jobs/match-filters.ts";
+import { updatePicks, regionFilter, hashFilters, matchQuality, NO_FILTERS, postedWithin } from "../src/screens/jobs/match-filters.ts";
 
 test("unrelated links leave saved filters alone", () => {
   assert.equal(hashFilters(new URLSearchParams("tab=list&q="), NO_FILTERS), null);
@@ -28,4 +28,25 @@ test("posting windows include the boundary and allow a day for date-only listing
 
 test("score bands include their lower cutoffs", () => {
   assert.deepEqual([null, 1.49, 1.5, 4.5, 7].map(matchQuality), ["Weak", "Weak", "Fair", "Good", "Strong"]);
+});
+
+test("indexed region filtering preserves explicit and grouped nominations", () => {
+  const rows = ["Toronto", "Ottawa", "Nominated", "", "Other places"];
+  for (let mask = 0; mask < 32; mask++) {
+    const regions = rows.filter((_, i) => mask & (1 << i));
+    const keep = regionFilter(regions);
+    for (const region of rows) {
+      const place = !region || region === "Nominated" ? "Other places" : region;
+      assert.equal(keep(region), !regions.length || regions.includes(region) || regions.includes(place));
+    }
+  }
+});
+
+test("row and page picks preserve off-page selections, order and previous snapshots", () => {
+  const selected = new Set(["hidden", "b", "a"]);
+  assert.deepEqual(updatePicks(selected, ["a", "b", "d", "c", "d"], true), ["hidden", "b", "a", "d", "c"]);
+  assert.deepEqual(updatePicks(selected, ["a", "b", "d", "c", "d"], false), ["hidden"]);
+  assert.deepEqual(updatePicks(selected, ["b"], false), ["hidden", "a"]);
+  assert.deepEqual(updatePicks(selected, [], true), [...selected]);
+  assert.deepEqual([...selected], ["hidden", "b", "a"]);
 });

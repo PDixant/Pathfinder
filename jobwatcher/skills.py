@@ -62,9 +62,11 @@ LISTED_ONLY = {"Go", "Java", "Rust", "Swift", "Dart", "Lit", "Expo", "Express", 
 
 
 def _needle(text):
-    """The longest plain word of a spelling, in lower case. A text without it can't match, and looking
-    for it is far quicker than the full pattern."""
-    return max(text.removeprefix("=").lower().split(), key=len)
+    """Keep the existing longest-word gate and one additional required ASCII word."""
+    words = text.removeprefix("=").lower().split()
+    first = max(words, key=len)
+    second = max((w for w in words if w != first and w.isascii()), key=len, default="")
+    return first, second
 
 
 def _spelling(text):
@@ -114,7 +116,12 @@ def mentioned(compiled, text):
     if not compiled or not text:
         return []
     low = text.lower()
-    return [skill for skill, spellings in compiled if any(needle in low and positive_mention(p, text) for needle, p in spellings)]
+    # Do not narrow Unicode re.I matches (dotted/dotless I and long S).
+    # Kelvin sign already lowercases to k.
+    uncertain = "\u0130" in text or "\u0131" in text or "\u017f" in text
+    return [skill for skill, spellings in compiled
+            if any(first in low and (uncertain or second in low) and positive_mention(p, text)
+                   for (first, second), p in spellings)]
 
 
 _ALL = None
