@@ -1,8 +1,11 @@
 """The settings the desktop app edits, and saving them into my_settings.toml with its notes kept."""
 from __future__ import annotations
 
-from .base import *  # noqa: F401,F403
-from .config import *  # noqa: F401,F403
+import json
+import re
+
+from .base import CONFIG_PATH, ConfigError, replace_file
+from .config import CONFIG_LAYOUT, config_from_text, make_my_copies
 from .eligibility import known_countries
 from .destinations import ntfy_topic, service_base, settings_path
 

@@ -92,3 +92,20 @@ export function countedGroups<Id extends string, Header>(
   for (const [id, count] of counts) headers.set(id, header(id, count));
   return (job: Job) => headers.get(classify(job)) ?? null;
 }
+
+/** Keep explicit nominations selectable as well as their shared display group. */
+export function regionFilter(regions: readonly string[]) {
+  const selected = new Set(regions);
+  return (region: string) => !selected.size || selected.has(region)
+    || ((!region || region === "Nominated") && selected.has("Other places"));
+}
+
+/** Update one row or an entire page while retaining off-page picks and selection order. */
+export function updatePicks(current: ReadonlySet<string>, keys: readonly string[], checked: boolean) {
+  const next = new Set(current);
+  for (const key of keys) {
+    if (checked) next.add(key);
+    else next.delete(key);
+  }
+  return [...next];
+}

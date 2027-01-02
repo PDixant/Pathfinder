@@ -3,6 +3,8 @@
 Signals use funding stage, last raise and layoffs. Pathfinder does not fetch or score stock prices."""
 from __future__ import annotations
 
+import secrets
+
 from .base import *  # noqa: F401,F403
 from .boards import *  # noqa: F401,F403
 
@@ -40,28 +42,39 @@ def load_company_rows(cfg):
     return rows
 
 
-def save_company_rows(cfg, rows):
-    """Write the company list; return True only once the new CSV is in place."""
+def save_company_rows(cfg, rows, *, prepared=None):
+    """Write the company list; return True only once the new CSV is in place.
+    prepared(file): called when the new list is written beside the old one, in a file of its own, before it takes the
+    old one's place. That step uses up the file. So for somebody who noted its name, the file is still there exactly
+    when the list was never replaced. Deleting it then is up to the caller, after it has saved that."""
     path = companies_path(cfg)
     file_rows = sorted((r for r in rows if r.get("region") != "From config file"),
                        key=lambda r: (priority_of(r), r["company"].lower()))
     fields = list(CSV_FIELDS) + sorted({k for r in file_rows for k in r if not k.startswith("_pipeline_")} - set(CSV_FIELDS))
-    tmp = path.with_name(path.stem + ".saving.csv")
+    tmp, ours = path.with_name(f"{path.stem}.{secrets.token_hex(4)}.saving.csv"), False
     try:
-        with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+        with open(tmp, "x", newline="", encoding="utf-8-sig") as f:  # x: never over a file that is there
+            ours = True
             writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(file_rows)
+        if prepared:
+            prepared(tmp)
         replace_file(tmp, path)
         return True
     except PermissionError:
         log.warning("Couldn't replace %s; it may be open in another program.", path.name)
         return False
     finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            log.warning("Couldn't remove the temporary company list %s.", tmp.name)
+        if ours and not prepared:
+            drop_prepared(tmp)
+
+
+def drop_prepared(tmp):
+    try:
+        tmp.unlink(missing_ok=True)
+    except OSError:
+        log.warning("Couldn't remove the temporary company list %s.", tmp.name)
 
 
 def require_company_rows_saved(cfg, rows):

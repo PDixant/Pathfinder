@@ -169,15 +169,18 @@ def test_a_company_is_not_lost_when_the_list_cannot_be_saved(home, trouble, way)
     assert home.run(run={"search": False})["summary"].get("companies_recovered") is None
 
 
-@pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "career_pages", "explore",
-                                 "postings", "csv2:before", "csv2:after", "state2:before", "export", "save"])
+BOUNDARIES = ["csv:before", "csv:after", "state3:after", "state4:before", "state4:after", "career_pages", "explore",
+              "postings", "csv2:before", "csv2:after", "export", "save"]
+
+
+@pytest.mark.parametrize("die", ["state:before", "state:after", "state2:before", "state2:after", *BOUNDARIES])
 def test_killed_at_any_point_nobody_is_lost_or_added_twice(home, die):
     """Acme comes from the search and Near from the open list. Wherever the process ends, one more ordinary run has both."""
     found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near"]}}
     home.run(**found, die=die, dies=True)
     spent = home.state().get("search", {}).get("queries_by_month", {}).get("2026-11", 0)
-    # What went out is counted from the moment that the first step is saved.
-    assert spent == (0 if die in ("csv:before", "csv:after", "state:before") else 2)
+    # The state is saved before each of the two searches is sent.
+    assert spent == {"state:before": 0, "state:after": 1, "state2:before": 1}.get(die, 2)
     out = home.run(**found)
     assert sorted(r["company"] for r in home.rows()) == ["Acme", "Known", "Near"]
     assert {"greenhouse:acme", "greenhouse:near"} <= out["read"]
@@ -283,3 +286,164 @@ def test_a_run_whose_state_is_kept_busy_loses_nothing(home):
     assert set(home.companies()) == {"Known", "Acme"} and "greenhouse:acme" in out["read"]
     assert home.state()["search"]["queries_by_month"] == {"2026-11": 2}
     assert list(home.folder.glob("*.waiting-*")) == []
+
+
+@pytest.mark.parametrize("die", BOUNDARIES)
+def test_killed_after_the_search_nothing_has_to_be_found_again(home, die):
+    """The next run doesn't search, and the posting isn't there to be found again. state3 is the first save with the
+    company in it. Before that, only the count of the searches is kept."""
+    home.run(search=["acme"], settings=LIST_ON, listing={"greenhouse": ["near"]}, die=die, dies=True)
+    out = home.run(run={"search": False})
+    assert [r["company"] for r in home.rows()].count("Acme") == 1 and "greenhouse:acme" in out["read"]
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2}
+    assert cc.WAITING not in home.state() and list(home.folder.glob("*.saving.csv")) == []
+
+
+@pytest.mark.parametrize("first", ["search", "recovery"])
+def test_a_company_that_you_remove_after_a_crash_stays_removed(home, first):
+    """Killed after the list was replaced and before that was noted. The next run added it again, without a word."""
+    if first == "search":
+        home.run(search=["acme"], die="csv:after", dies=True)
+    else:
+        home.run(search=["acme"], csv="locked")
+        home.run(run={"search": False}, die="csv:after", dies=True)
+    assert set(home.companies()) == {"Known", "Acme"}
+    home.write([r for r in home.rows() if r["company"] != "Acme"])
+    for _ in range(2):
+        out = home.run(run={"search": False})
+        assert set(home.companies()) == {"Known"} and "greenhouse:acme" not in out["read"]
+        assert "companies_recovered" not in out["summary"]
+
+
+@pytest.mark.parametrize("first", ["search", "recovery"])
+def test_what_you_change_after_a_crash_before_the_list_was_replaced_stays(home, first):
+    """You edited the old list meanwhile. The found company still goes in, beside your edit."""
+    if first == "search":
+        home.run(search=["acme"], die="csv:before", dies=True)
+    else:
+        home.run(search=["acme"], csv="locked")
+        home.run(run={"search": False}, die="csv:before", dies=True)
+    assert set(home.companies()) == {"Known"}
+    home.write([{**r, "notes": "edited"} for r in home.rows()])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known", "Acme"} and home.companies()["Known"]["notes"] == "edited"
+
+
+def test_a_company_that_you_add_while_the_list_is_locked_is_yours(home):
+    """It was in the list when the run tried to save, so it must not wait as something that the run found."""
+    edit = {"phase": "postings", "rows": [dict(company="Yours", board="greenhouse", slug="yours", enabled="yes")]}
+    home.run(search=["acme"], csv="locked", edit=edit)
+    assert cc.names(home.state()[cc.WAITING]) == ["Acme"]
+    home.write([r for r in home.rows() if r["company"] != "Yours"])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known", "Acme"}
+
+
+def test_a_refused_search_is_not_counted(home):
+    home.run(search="429")
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 0}
+
+
+@pytest.mark.parametrize("trouble", [{}, {"csv": "locked"}, {"die": "csv:before", "dies": True}])
+def test_no_other_file_is_ever_deleted(home, trouble):
+    """Only the file that a run made and noted. Anything else beside the list is yours, whatever it's called."""
+    yours = {home.folder / name: f"mine: {name}" for name in (
+        "my_companies.notes.saving.csv", "my_companies.0a1b2c3d.saving.csv", "my_companies.saving.backup.csv",
+        "my_companies.deadbeef.saving.csv.txt", "other.0a1b2c3d.saving.csv")}
+    for file, text in yours.items():
+        file.write_text(text, encoding="utf-8")
+    home.run(search=["acme"], **trouble)
+    home.run(run={"search": False})
+    home.run(run={"offline": True})
+    assert {f: f.read_text(encoding="utf-8") for f in yours} == yours
+    assert set(home.companies()) == {"Known", "Acme"}
+    assert len(list(home.folder.glob("*.saving.csv"))) == 3  # the three of yours that end like that
+
+
+@pytest.mark.parametrize("name", ["my_companies.csv", "my_companies.notes.saving.csv", "../x.0a1b2c3d.saving.csv", "", 3, None])
+def test_only_names_that_a_run_makes_are_looked_at(tmp_path, name):
+    path = tmp_path / "my_companies.csv"
+    waiting = {"saving": name, "list": str(path)}
+    assert cc.replacement(waiting, path) is None and not cc.went_in(waiting, path)
+
+
+def test_a_list_in_another_place_says_nothing_about_this_one(tmp_path):
+    """You chose another company list after the crash. Its folder has no such file, which must not count as saved."""
+    path = tmp_path / "my_companies.csv"
+    waiting = {"saving": "my_companies.0a1b2c3d.saving.csv", "list": str(path)}
+    assert cc.went_in(waiting, path) and not cc.went_in(waiting, tmp_path / "other" / "my_companies.csv")
+
+
+def test_on_windows_the_case_of_the_name_makes_no_difference(tmp_path, monkeypatch):
+    path = tmp_path / "Custom Employer [GTA] (Feb).v2.csv"
+    waiting = {"saving": "Custom Employer [GTA] (Feb).v2.0a1b2c3d.saving.csv", "list": str(path)}
+    other = tmp_path / "custom employer [gta] (feb).v2.csv"
+    assert cc.went_in(waiting, path) and (os.name == "nt") == cc.went_in(waiting, other)
+    monkeypatch.setattr(cc.os.path, "normcase", str.lower)
+    assert cc.went_in(waiting, other)
+    path.with_name(waiting["saving"]).write_text("")
+    assert not cc.went_in(waiting, path)
+
+
+def test_saving_the_list_directly_keeps_every_other_file(tmp_path, monkeypatch):
+    """Adding a company in the app. It used to write over, and then delete, my_companies.saving.csv."""
+    from jobwatcher import companies
+    monkeypatch.setattr(companies, "companies_path", lambda cfg: tmp_path / "my_companies.csv")
+    notes = tmp_path / "my_companies.saving.csv"
+    notes.write_text("my notes", encoding="utf-8")
+    companies.require_company_rows_saved({}, [company("Acme")])
+    assert notes.read_text(encoding="utf-8") == "my notes" and "Acme" in (tmp_path / "my_companies.csv").read_text("utf-8-sig")
+    taken = tmp_path / "my_companies.0a1b2c3d.saving.csv"
+    taken.write_text("also mine", encoding="utf-8")
+    monkeypatch.setattr(companies.secrets, "token_hex", lambda n: "0a1b2c3d")
+    with pytest.raises(companies.CompanySaveError):
+        companies.require_company_rows_saved({}, [company("Beta")])
+    assert taken.read_text(encoding="utf-8") == "also mine"
+    assert {f.name for f in tmp_path.iterdir()} == {"my_companies.csv", notes.name, taken.name}
+
+
+@pytest.mark.parametrize("next_run", [{"search": False}, {"search": True}, {"offline": True}])
+def test_killed_between_two_searches_keeps_what_the_first_one_found(home, next_run):
+    """Both were counted, and only a later search could have found Acme again."""
+    home.run(search=["acme"], die="search2", dies=True)
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2} and set(home.companies()) == {"Known"}
+    out = home.run(run=next_run)
+    assert set(home.companies()) == {"Known", "Acme"} and out["summary"]["companies_added"]
+    assert ("greenhouse:acme" in out["read"]) == ("offline" not in next_run)
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2 + out["sent"].get("search", 0)}
+    assert "found" not in home.state()["search"]
+    home.write([r for r in home.rows() if r["company"] != "Acme"])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known"}  # added once, so your removal stays
+
+
+@pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "state2:before"])
+def test_killed_again_while_that_goes_in(home, die):
+    home.run(search=["acme"], die="search2", dies=True)
+    home.run(run={"search": False}, die=die, dies=True)
+    home.run(run={"search": False})
+    assert [r["company"] for r in home.rows()].count("Acme") == 1 and "found" not in home.state()["search"]
+
+
+def test_what_the_first_search_found_waits_for_your_yes_in_review_mode(home):
+    settings = {**LIST_OFF, "search": {"new_companies": "review"}}
+    home.run(search=["acme"], die="search2", dies=True, settings=settings)
+    out = home.run(run={"search": False}, settings=settings)
+    assert home.companies()["Acme"]["enabled"] == "no" and "greenhouse:acme" not in out["read"]
+
+
+@pytest.mark.parametrize("found", [{"a": 1}, 3, [None], [["nowhere", "x", "", ""]], [["greenhouse", 3, "", ""]],
+                                   [["greenhouse", "", "", ""]], [["greenhouse"]]])
+def test_what_cannot_be_a_board_is_not_added(found):
+    from jobwatcher import discovery
+    state, rows = {"search": {"found": found}, "companies": {}, "resolved": {}}, [company("Known")]
+    assert not discovery.add_found_earlier({"search": {"new_companies": "watch"}}, state, rows, START)
+    assert [r["company"] for r in rows] == ["Known"]
+
+
+def test_another_file_with_the_name_that_a_run_noted_is_not_deleted(home):
+    home.run(search=["acme"], die="csv:before", dies=True)
+    file, = home.folder.glob("*.saving.csv")
+    file.write_text("mine", encoding="utf-8")
+    home.run(run={"search": False})
+    assert file.read_text(encoding="utf-8") == "mine" and set(home.companies()) == {"Known", "Acme"}

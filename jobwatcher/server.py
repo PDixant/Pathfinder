@@ -178,10 +178,13 @@ class Files:
                 self.forget("state")
                 return {}
             try:
-                return self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
-            except json.JSONDecodeError:
-                log.warning("%s is corrupted; starting fresh", path.name)
-                return {}
+                state = self._reuse("state", (path, raw), lambda: json.loads(raw.decode("utf-8")))
+                if isinstance(state, dict):
+                    return state
+            except ValueError:  # cut off, or not text at all
+                pass
+            log.warning("%s is corrupted; starting fresh", path.name)
+            return {}
 
     @contextmanager
     def edit_state(self):

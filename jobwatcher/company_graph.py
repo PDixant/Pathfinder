@@ -10,7 +10,7 @@ import datetime as dt
 from .base import norm_name, parse_date
 from .boards import FETCHERS, board_key
 from .companies import is_enabled, is_manual
-from .company_changes import WAITING, names as waiting_names
+from .company_changes import WAITING, names as waiting_names, put_back
 
 # (from, relation, to, where it is saved: an id in contracts.py)
 RELATIONS = (
@@ -31,6 +31,15 @@ NOT_READ = {"snoozed": "No jobs in your places lately", "shared": "Same board as
             "waiting": "Not read yet"}
 
 
+def _board_links(row, other):
+    """Identity, source key (None for the primary board) and activity, in display order."""
+    provider = (row.get("board") or "").lower()
+    if row.get("slug") and provider in FETCHERS:
+        yield board_key(provider, row["slug"]), None, True
+    for key, source in (other.get(row["company"]) or {}).items():
+        yield board_key(source.get("provider"), source.get("slug")), key, bool(source.get("active"))
+
+
 def nodes(rows, state, jobs, now=None):
     """One entry for each company in the list: {company, source, enabled, boards, read, why, matches, open}."""
     health, other = state.get("companies") or {}, state.get("additional_sources") or {}
@@ -44,13 +53,10 @@ def nodes(rows, state, jobs, now=None):
     out = []
     for r in rows:
         company, last = r["company"], health.get(r["company"]) or {}
-        boards, board = [], (r.get("board") or "").lower()
-        if r.get("slug") and board in FETCHERS:
-            boards.append({"id": board_key(board, r["slug"]), "active": True, "last_ok": last.get("last_ok")})
-        for key, s in (other.get(company) or {}).items():
-            seen = (other_health.get(company) or {}).get(key) or {}
-            boards.append({"id": board_key(s.get("provider"), s.get("slug")), "active": bool(s.get("active")),
-                           "last_ok": seen.get("last_ok")})
+        boards = []
+        for identity, key, active in _board_links(r, other):
+            seen = last if key is None else (other_health.get(company) or {}).get(key) or {}
+            boards.append({"id": identity, "active": active, "last_ok": seen.get("last_ok")})
         name, on = norm_name(company), is_enabled(r)
         out.append({"company": company, "source": SOURCES.get(r.get("region"), "yours"), "enabled": on, "boards": boards,
                     "read": max((b["last_ok"] for b in boards if b["last_ok"]), default=last.get("last_ok")),
@@ -79,7 +85,11 @@ def growth(rows, state, jobs, runs, now=None):
     didn't save is None, never a guess."""
     graph = nodes(rows, state, jobs, now)
     found = [c for c in graph if c["source"] != "yours"]
-    unsaved = (state.get(WAITING) or {}).get("added") or []
+    # A crash after CSV replacement may leave its acknowledgement pending.
+    # Count only additions that replay would actually enroll, without changing rows.
+    waiting = state.get(WAITING) or {}
+    pending = None if waiting.get("saving") else waiting.get("added")
+    unsaved = put_back(list(rows), {"added": pending}) if pending else []
     steps = [("Found", len(found) + len(unsaved)), ("Saved in your list", len(found)),
              ("Watched", sum(c["enabled"] for c in found)),
              ("Read at least once", sum(c["enabled"] and bool(c["read"]) for c in found)),
@@ -99,7 +109,8 @@ def growth(rows, state, jobs, runs, now=None):
     measured = [e for e in each if e["requests"] is not None]
     new = sum(e["added"] for e in measured)
     asked = sum(e["requests"] for e in measured)
-    seen = sum(e["boards_seen"] or 0 for e in measured)
+    coverage = [e for e in measured if e["boards_seen"] is not None and e["boards_known"] is not None]
+    seen = sum(e["boards_seen"] for e in coverage)
     return {"steps": [{"label": k, "value": v} for k, v in steps],
             "boards": sum(len(c["boards"]) for c in graph), "companies": len(graph),
             "unsaved": names_waiting(state),
@@ -107,12 +118,13 @@ def growth(rows, state, jobs, runs, now=None):
             "runs": each,
             "efficiency": {"runs": len(measured), "added": new, "requests": asked,
                            "requests_per_company": round(asked / new, 1) if new else None,
-                           "known_share": round(100 * sum(e["boards_known"] or 0 for e in measured) / seen) if seen else None}}
+                           "known_share": round(100 * sum(e["boards_known"] for e in coverage) / seen) if seen else None}}
 
 
 def names_waiting(state):
     """Companies whose changes aren't in the list yet, because it couldn't be saved."""
-    return waiting_names(state.get(WAITING))
+    waiting = state.get(WAITING) or {}
+    return [] if waiting.get("saving") else waiting_names(waiting)  # being saved at this moment
 
 
 def run_figures(state, rows, now, requests, known):
@@ -130,4 +142,5 @@ def run_figures(state, rows, now, requests, known):
 
 def known_boards(state, rows):
     """Every board of a company in the list, its other boards included."""
-    return {b["id"] for c in nodes(rows, state, {}) for b in c["boards"]}
+    other = state.get("additional_sources") or {}
+    return {identity for row in rows for identity, _, _ in _board_links(row, other)}

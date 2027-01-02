@@ -312,10 +312,12 @@ same files on main, prod-beta (7f8a08e) and the candidate with #215, so each fin
 
 | Finding on main, each reproduced in separate processes | Change |
 |---|---|
-| A failed save of the list lost found companies for good. Their board was cached as known, so the search and the open list skipped them from then on. The run said that they were added | #225. They wait in the run state and go in with the next run |
+| A failed save of the list lost found companies for good. Their board was cached as known, so the search and the open list skipped them from then on. The run said that they were added | #225. They wait in the run state and go in with the next run. After a crash, a company isn't added again when you removed it |
 | A run that was killed while it read the boards lost its companies and its count of paid searches | #225. Saved before the boards are read |
+| A run that was killed between two searches lost what the paid ones had found | #225. Kept with the count, and added at the next start without asking again |
 | A run wrote the list back as it was when it started, over what another program changed meanwhile | #225. Only the run's own changes are put in |
 | A scan from a terminal and the open app undid each other's saves of the run state: 74 of 120 changes were left | #224. A lock file between processes, and nobody saves without owning it. A run or spent credits that can't wait are kept in a file of their own, which the next owner puts in first, once |
+| A run state that was cut off counted as empty and was saved over. One that wasn't text stopped every run | #224. Copied to job_watcher_state.damaged-*.json first. Nobody saves when that fails |
 | Every search was taken out in the end, and then no run searched | #226. One second chance each run, 14 to 112 days apart |
 | A limit too small for all searches always cut off the same ones | #226. Searches take turns |
 | A refusal or a stopped run moved the open list past boards that were never read | #226. No place in the list any more |
@@ -346,7 +348,9 @@ This world is made up to contain the faults. Real growth depends on who is hirin
 * No artificial growth: what makes a company fit is unchanged, and so are request limits and settings.
 * Relations are worked out from what is saved. An index or a stored graph needs a measured reason first.
 * Companies lost before the fix look the same as ones that you removed, so nothing brings them back by itself.
-* A process killed during the web search, before its first save, still loses that run's count of searches.
+* A process killed while it looks up boards for your companies has counted that whole batch, and looks the companies
+  up again. What the last search found is only kept once the next one starts, or the list is saved.
+* A damaged run state starts again from nothing, so the month's search count does too. Its copy has the old one.
 * The waiting times (14 days for a search, 6 hours for a board) are choices, not measurements. Watch "requests for
   each company" and "already yours" in Analytics for a few weeks before changing them.
 

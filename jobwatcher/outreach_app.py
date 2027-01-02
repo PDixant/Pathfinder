@@ -194,7 +194,7 @@ def _find_contacts(cfg, company, auto):
     cache = _cache()
     domain = website_of(cfg, company)
     key = (domain or "company:" + company).lower()
-    state = load_json(STATE_PATH, {})
+    state = saved_state(STATE_PATH)
     hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
     try:
         body = hunter.domain_search(domain=domain, company=None if domain else company,
@@ -454,7 +454,7 @@ def daily_share(cfg, now=None):
     split over the days left in it."""
     now = now or dt.datetime.now(dt.timezone.utc)
     local = now.astimezone()
-    used = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month", {}).get(local.strftime("%Y-%m"), 0)
+    used = saved_state(STATE_PATH).get("hunter", {}).get("credits_by_month", {}).get(local.strftime("%Y-%m"), 0)
     left = float(cfg["outreach"]["monthly_hunter_credit_limit"]) - used
     today = sum(1 for h in _cache().values() if h.get("auto") and h.get("emails")
                 and parse_date(h["fetched"]).astimezone().date() == local.date())
@@ -520,7 +520,7 @@ def _look_up(cfg, line, share, waiting, out, on_each):
 def credits(cfg):
     """What choosing who to look up needs to know: credits left, and a fair number for today."""
     month = dt.datetime.now().strftime("%Y-%m")
-    used = load_json(STATE_PATH, {}).get("hunter", {}).get("credits_by_month", {}).get(month, 0)
+    used = saved_state(STATE_PATH).get("hunter", {}).get("credits_by_month", {}).get(month, 0)
     limit = float(cfg["outreach"]["monthly_hunter_credit_limit"])
     return {"key_set": bool(os.environ.get("HUNTER_API_KEY", "").strip()), "left": int(max(0, limit - used)),
             "limit": int(limit), "today": daily_share(cfg), "auto": bool(cfg["outreach"]["find_after_runs"])}
@@ -774,7 +774,7 @@ def _verify(cfg, contacts, now):
     if not todo or not key_value:
         return
     o = _out()
-    state = load_json(STATE_PATH, {})
+    state = saved_state(STATE_PATH)
     hunter = o.Hunter(key_value, state, float(cfg["outreach"]["monthly_hunter_credit_limit"]), now)
     for c in todo:
         try:

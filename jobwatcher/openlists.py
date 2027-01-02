@@ -137,13 +137,13 @@ def next_boards(cfg, state, rows, boards, now):
         if k in listed or board_key(provider, slug) in watched or TEST_BOARD.search(slug):
             continue
         listed.add(k)
-        due, last = parse_date(retry.get(k)), checked.get(k)
+        due, last = parse_date(retry.get(k)), parse_date(checked.get(k))
         if due:
             if now >= due:
                 failed.append((due, (provider, slug)))
         elif not last:
             unread[provider].append((provider, slug))
-        elif now - dt.datetime.fromisoformat(last).replace(tzinfo=dt.timezone.utc) >= again:
+        elif now - last >= again:
             old[provider].append((last, (provider, slug)))
     for gone in [k for k in retry if k not in listed]:  # left the list, or watched by now
         retry.pop(gone)
