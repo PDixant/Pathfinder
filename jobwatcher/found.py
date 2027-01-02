@@ -5,7 +5,13 @@ their jobs you see. This puts the two together, so a job you can find in Google 
 missing here without a reason."""
 from __future__ import annotations
 
-from .base import *  # noqa: F401,F403
+from collections import defaultdict
+from functools import cached_property
+import re
+from urllib.parse import parse_qs, unquote, urlparse
+import zlib
+
+from .base import norm_name, parse_date
 from .boards import board_from_url, board_key
 from .companies import is_enabled
 from .discovery import is_google_redirect
@@ -14,7 +20,10 @@ from .filters import check_posting, why_not
 
 def job_in_link(url):
     """The job's own id in a job-board link, lower case, or "" for a link to the whole board."""
-    board = board_from_url(url)
+    return _job_id(url, board_from_url(url))
+
+
+def _job_id(url, board):
     if not board:
         return ""
     p = urlparse(url)
@@ -53,36 +62,35 @@ def _workday_id(name):
     return re.sub(r"(_[\w-]*\d)-\d{1,2}$", r"\1", name)
 
 
-def _same_board(provider, slug):
-    return board_key(provider, slug)
-
-
-def _is_job(key, provider, job):
-    """Whether a saved posting (by its key) is the job a link names."""
-    own = key.lower()
-    return _workday_id(own.rsplit("/", 1)[-1]) == job if provider == "workday" else own.split(":", 2)[-1] == job
-
-
 class Saved:
-    """The postings saved for each board, read once per board."""
+    """Index only boards referenced by a job link, for this response alone."""
 
     def __init__(self, db):
         self.db, self.rows = db, {}
-        self.boards = defaultdict(list)
-        for (board,) in db.execute("SELECT DISTINCT board FROM postings") if db else []:
+
+    @cached_property
+    def boards(self):
+        names = defaultdict(list)
+        for (board,) in self.db.execute("SELECT DISTINCT board FROM postings") if self.db else []:
             provider, _, slug = (board or "").partition(":")
             if slug and provider != "website":
-                self.boards[_same_board(provider, slug)].append(board)
+                names[board_key(provider, slug)].append(board)
+        return names
 
     def find(self, board, job):
-        rows = self.rows.get(board)
-        if rows is None:
-            names = self.boards.get(board, [])
-            rows = self.rows[board] = self.db.execute(
+        if board not in self.rows:
+            names = self.boards.get(board)
+            if not names:
+                return None
+            index = self.rows[board] = {}
+            for row in self.db.execute(
                 "SELECT key, company, provider, title, locations, url, posted, first_seen, baseline, open,"
                 f" text IS NOT NULL AS has_text FROM postings WHERE board IN ({','.join('?' * len(names))})"
-                " ORDER BY open DESC", names).fetchall() if names else []
-        return next((r for r in rows if _is_job(r["key"], board[0], job)), None)
+                " ORDER BY open DESC", names):
+                key = row["key"].lower()
+                ident = _workday_id(key.rsplit("/", 1)[-1]) if board[0] == "workday" else key.split(":", 2)[-1]
+                index.setdefault(ident, row)  # Prefer an open posting over an older repost.
+        return self.rows[board].get(job)
 
     def text_of(self, key):
         row = self.db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
@@ -98,7 +106,7 @@ def found_on_google(history, db, tracked, rows, companies, rules, now):
     for r in rows:
         named.setdefault(norm_name(r["company"]), r)
         if r.get("slug") and r.get("board"):
-            watched.setdefault(_same_board(r["board"].lower(), r["slug"]), r)
+            watched.setdefault(board_key(r["board"].lower(), r["slug"]), r)
             named.setdefault(norm_name(r["slug"]), r)
     out, seen, titles, hidden = [], set(), set(), []
     for run in reversed(history):
@@ -110,8 +118,8 @@ def found_on_google(history, db, tracked, rows, companies, rules, now):
                     hidden.append((url, title, run.get("at")))
                     continue
                 provider_slug = board_from_url(url)
-                job = job_in_link(url)
-                board = _same_board(*provider_slug) if provider_slug else None
+                job = _job_id(url, provider_slug)
+                board = board_key(*provider_slug) if provider_slug else None
                 same = (board, job) if job else url.split("?")[0].rstrip("/").lower()
                 if same in seen:
                     continue
