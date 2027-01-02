@@ -763,6 +763,26 @@ def test_status_rest_affordance(apps, pages):
             _assert_stage_rest(card, "New")
 
 
+def test_narrow_jobs_tabs_reveal_keyboard_focus(apps, pages):
+    app = apps(size=105)
+    page = pages(app, size=(390, 850))
+    app.open(page)
+    _nav(page, "Jobs").click()
+    _tab(page, "To review").click()
+    expect(page.get_by_role("searchbox", name="Search jobs to review")).to_be_visible()
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("document.fonts.ready")
+    expect(_tab(page, "To review").locator(".num")).to_be_visible()
+    _tab(page, "To review").focus()
+    for _ in range(3):
+        page.keyboard.press("Tab")
+    expect(_tab(page, "Everything")).to_be_focused()
+    expect(_tab(page, "Everything")).to_be_in_viewport(ratio=0.99)
+    for _ in range(3):
+        page.keyboard.press("Shift+Tab")
+    expect(_tab(page, "To review")).to_be_in_viewport(ratio=0.99)
+
+
 def test_active_filters_stay_visible(apps, pages):
     """A non-default facet stays on the Jobs toolbar, on every jobs view's search bar."""
     app = apps()
