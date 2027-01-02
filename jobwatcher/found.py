@@ -62,6 +62,10 @@ def _workday_id(name):
     return re.sub(r"(_[\w-]*\d)-\d{1,2}$", r"\1", name)
 
 
+class _UnreadableDescription(Exception):
+    """A saved posting has text, but the local copy cannot be decoded."""
+
+
 class Saved:
     """Index only boards referenced by a job link, for this response alone."""
 
@@ -106,7 +110,12 @@ class Saved:
 
     def text_of(self, key):
         row = self.db.execute("SELECT text FROM postings WHERE key=?", (key,)).fetchone()
-        return zlib.decompress(row[0]).decode("utf-8") if row and row[0] is not None else None
+        if row and row[0] is not None:
+            try:
+                return zlib.decompress(row[0]).decode("utf-8")
+            except (zlib.error, UnicodeDecodeError, TypeError) as exc:
+                raise _UnreadableDescription from exc
+        return None
 
 
 def found_on_google(history, db, tracked, rows, companies, rules, now):
@@ -171,9 +180,12 @@ def _verdict(saved, board, job, tracked, watched, named, companies, rules, at, n
             return {**known, "kind": "filtered", "why": "Taken down by the company"}
         # Judged as of its search, so a job that was fresh then isn't called old only because time passed.
         text_of = cache(saved.text_of)  # At most one description, shared only between these two checks.
-        code, detail, _ = check_posting(r, text_of, rules, at, rules.max_age)
-        if code is None:
-            code, detail, _ = check_posting(r, text_of, rules, now, rules.max_age)
+        try:
+            code, detail, _ = check_posting(r, text_of, rules, at, rules.max_age)
+            if code is None and at != now:
+                code, detail, _ = check_posting(r, text_of, rules, now, rules.max_age)
+        except _UnreadableDescription:
+            return {**known, "kind": "unread", "why": "Pathfinder couldn't read its saved description"}
         if code is None:
             return {**known, "kind": "match", "why": "Fits your settings, so your next run adds it"}
         return {**known, "kind": "unread" if code == "no_text" else "filtered",

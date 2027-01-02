@@ -99,6 +99,32 @@ def test_two_dates_share_one_description_read_per_result(monkeypatch):
         assert result[0]["kind"] == "match"
         assert dates == [found.parse_date(history[0]["at"]), now]
         assert len(queries) == 3  # directory, board, description
+        dates.clear()
+        history[0].pop("at")
+        found.found_on_google(history, db, {}, [], {}, SimpleNamespace(max_age=None), now)
+        assert dates == [now]  # missing search time falls back to the current time
+
+
+def test_bad_description_cannot_turn_into_a_match_or_hide_other_results():
+    import zlib
+    from jobwatcher import DEFAULTS
+    from jobwatcher.filters import Rules
+
+    now = found.parse_date("2026-01-02T00:00:00Z")
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE postings(board, key, company, provider, title, locations, url, posted,"
+                   " first_seen, baseline, open, text)")
+        blobs = [b"bad", zlib.compress(b"\xff"), "not a blob", zlib.compress(b"Requirements: React and TypeScript")]
+        hits = []
+        for i, blob in enumerate(blobs):
+            url = f"https://jobs.ashbyhq.com/x/{i}"
+            db.execute("INSERT INTO postings VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                       ("ashby:X", f"ashby:X:{i}", "X", "ashby", "Frontend Developer", '["Toronto, ON"]',
+                        url, now.isoformat(), now.isoformat(), 0, 1, blob))
+            hits.append({"url": url})
+        results = found.found_on_google([{"searches": [{"results": hits}]}], db, {}, [], {}, Rules(DEFAULTS), now)
+        assert [r["kind"] for r in results] == ["unread", "unread", "unread", "match"]
 
 
 def test_dense_results_with_overlapping_ids_are_scoped_by_board():
