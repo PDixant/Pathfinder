@@ -263,10 +263,11 @@ def _skipped(state, now, reason):
 STOPPED_SEARCH = "you stopped the run"
 
 
-def run_search(cfg, state, rows, now, look_back=None):
+def run_search(cfg, state, rows, now, look_back=None, charged=lambda: None):
     """Search for fresh postings and add their companies. Returns True if companies.csv changed.
     Each run is remembered (search.history): what every search found, so dead searches can be
-    removed with evidence and a drop in new companies shows at once."""
+    removed with evidence and a drop in new companies shows at once.
+    charged: called when a search was added to this month's count, before it is sent."""
     s = cfg["search"]
     provider, key = _search_key(cfg)
     if not key:
@@ -335,18 +336,20 @@ def run_search(cfg, state, rows, now, look_back=None):
             if page == 1 and not search.get("again"):
                 turn += 1
                 asked[query] = turn  # also when it is refused, so that it can't hold up the others
+            used[month] += 1
+            charged()
             try:
                 results = search_page(provider, key, query, page, look_back, s.get("country", ""))
             except SearchError as exc:
+                used[month] -= 1  # refused, so it cost nothing
                 failed = str(exc)
                 break
             except Stopped as exc:
                 failed = STOPPED_SEARCH
                 queries += exc.sent  # it had gone out, so count it as used
-                used[month] += exc.sent
+                used[month] += exc.sent - 1
                 break
             queries += 1
-            used[month] += 1  # counted as it is sent, so that no error can lose it
             mine["queries"] += 1
             fresh = False
             for link, title in results:
@@ -759,7 +762,7 @@ def boards_from_open_list(state, rows, now, todo, limit=100):
     return found
 
 
-def find_career_pages(cfg, state, rows, now, all_now=False):
+def find_career_pages(cfg, state, rows, now, all_now=False, charged=lambda: None):
     """Find a job board or careers page for companies that have none, so their jobs get read:
     1. the open company list, by name (no search needed);
     2. a web search: for a company with no careers page, '"Company" careers jobs', taking the
@@ -837,7 +840,9 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
                 pass
         return r, ("hit", hit, system), True, None
 
-    queries = 0
+    queries, counted = 0, used.get(month, 0)
+    used[month] = counted + len(todo)  # all that can be sent; what was sent is counted below
+    charged()
     with ThreadPoolExecutor(max_workers=4, initializer=part_of_run, initargs=(True, run_event_id())) as pool:
         for done, (r, outcome, searched, failed) in enumerate(pool.map(look_up, todo), 1):
             emit("step_progress", name="career_pages", done=done, total=len(todo))
@@ -870,7 +875,7 @@ def find_career_pages(cfg, state, rows, now, all_now=False):
             state["companies"].pop(r["company"], None)
             missing.pop(r["company"], None)
             changed = True
-    used[month] = used.get(month, 0) + queries
+    used[month] = counted + queries
     return changed
 
 
