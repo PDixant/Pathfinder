@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: "Every system and Python (off: only what runs on Linux)"
+        description: "Every system on Python 3.12 (off: only what runs on Linux)"
         type: boolean
         default: true
 
