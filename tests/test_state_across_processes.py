@@ -1,5 +1,6 @@
 """The run state is one JSON file that the app, a terminal and the scheduled task all change. Each of them here is a
 real process with a fresh interpreter, so nothing but the file system holds them apart."""
+import contextlib
 import datetime as dt
 import json
 import os
@@ -416,6 +417,63 @@ def test_only_a_refusal_gives_a_paid_request_back(folder, monkeypatch, service, 
     assert tracked.saved_state()[section][tracked.COUNTS[section]] == {"2026-12": n * charged}
 
 
+@pytest.mark.parametrize("later, charged", [
+    (requests.ConnectTimeout("nobody there"), 0.5), (reply(429, b"{}"), 0.5), (reply(401, b"{}"), 0.5),
+    (requests.ReadTimeout("no answer"), 0.5), (reply(200, b'{"data": {"status": "valid"}}'), 0.5)])
+def test_a_refusal_after_hunter_accepted_the_check_gives_nothing_back(folder, monkeypatch, later, charged):
+    """It said that the check is running (202). That a later question was refused doesn't make the check free."""
+    answers = iter([reply(202, b"{}"), later])
+
+    def send(*args, **kwargs):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(requests, "get", send)
+    monkeypatch.setattr(outreach.time, "sleep", lambda seconds: None)
+    hunter = a_hunter()
+    with contextlib.suppress(outreach.OutreachError):
+        hunter.verify("a@b.example")
+    hunter.meter.close()
+    assert next(answers, None) is None and hunter.used["2026-12"] == charged
+    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": charged}
+
+
+@pytest.mark.parametrize("trouble", ["another count", "the state", "a damaged state"])
+def test_nothing_is_paid_for_while_nobody_knows_what_was_spent(folder, monkeypatch, trouble):
+    """A count of another process that couldn't be read was left out, so there seemed to be room for one more.
+    Reading and saving go on, and nothing of the count is lost."""
+    other = spend(1, "search", close=False)
+    state, real = folder / "job_watcher_state.json", tracked._read_steadily
+    if trouble == "a damaged state":
+        state.write_text('{"half": ', encoding="utf-8")
+
+    def read_steadily(file):
+        if file == {"another count": other.file, "the state": state}.get(trouble):
+            raise PermissionError(13, "open in another program")
+        return real(file)
+    sent = []
+    monkeypatch.setattr(discovery, "search_page", lambda *args: sent.append(1))
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: sent.append(1))
+    with monkeypatch.context() as m, discovery.counted_searches():
+        m.setattr(tracked, "_read_steadily", read_steadily)
+        with pytest.raises(discovery.SearchError, match="check the limit"):
+            discovery.paid_search("2026-12", 1, "serper")
+        with pytest.raises(outreach.OutreachError, match="check the limit"):
+            a_hunter().verify("a@b.example")
+        assert sent == []
+        if trouble == "another count":
+            see_jobs()
+    if trouble != "a damaged state":
+        see_jobs("later")
+        assert read(folder)["search"]["queries_by_month"] == {"2026-12": 1}
+    with discovery.counted_searches():
+        for limit in (1, 2):
+            with contextlib.suppress(discovery.SearchError):
+                discovery.paid_search("2026-12", limit, "serper")
+    assert sent == ([] if trouble == "a damaged state" else [1])
+
+
 def test_two_that_start_from_the_same_count_never_go_over_the_limit(folder, monkeypatch):
     sent = []
     monkeypatch.setattr(requests, "get", lambda *a, **k: (sent.append(1), reply(200, b'{"data": {"emails": [{}]}}'))[1])
@@ -498,14 +556,54 @@ def test_a_run_killed_after_that_has_counted_its_searches(folder, blocked):
     assert tracked.load_state({}, excel_edits=False)["search"]["queries_by_month"] == {"2026-12": 3}
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "from a later version"}', '{"kind": "count"}',
-                                  '{"kind": "count", "section": "search", "months": {"2026-12": "3"}}',
-                                  '{"kind": "count", "section": [], "months": {}}'])
+def test_a_file_that_stays_is_never_forgotten(folder, blocked, monkeypatch):
+    """Only the ids of the last 50 were kept. With more after it, a file that couldn't be deleted went in again, and
+    put the search count and the place in the open list back to what they were."""
+    run(1, search={"queries_by_month": {"2026-12": 1}})
+    for n in range(tracked.DONE_KEPT + 10):
+        tracked.save_discovery({"explore": {"next_board": 1}, "search": {"queries_by_month": {"2026-12": 1}}})
+    spend(4)
+    blocked()
+    stuck = waiting(folder)[0]
+    unlink = Path.unlink
+
+    def refuse(self, *args, **kw):
+        if self == stuck:
+            raise PermissionError(13, "open in another program")
+        return unlink(self, *args, **kw)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    for board in range(12, 15):
+        run(board, search={"queries_by_month": {"2026-12": 9}})
+        see_jobs()
+        after = read(folder)
+        assert after["explore"] == {"next_board": board} and after["search"]["queries_by_month"] == {"2026-12": 9}
+        assert after["hunter"]["credits_by_month"] == {"2026-12": 4}
+    assert waiting(folder) == [stuck] and len(after[tracked.DONE]) <= tracked.DONE_KEPT + 1
+    monkeypatch.undo()
+
+
+@pytest.mark.parametrize("text", [
+    '{"kind": "fields"}', '{"kind": "fields", "fields": {}}', '{"kind": "fields", "fields": [], "gone": []}',
+    "", "{", "[]", "3", "null", '{"kind": "from a later version"}', '{"kind": []}', '{"kind": "run"}',
+    '{"kind": "run", "state": []}', '{"kind": "run", "state": {"hunter": 3}}',
+    '{"kind": "run", "state": {"hunter": {"credits_by_month": {"2026-12": "x"}}}}',
+    '{"kind": "run", "state": {"waiting_done": 3}}',
+    '{"kind": "run", "state": {"waiting_done": [3]}}',
+    '{"kind": "run", "state": {"search": []}}', '{"kind": "run", "state": {"search": {"queries_by_month": {"2026-12": -3}}}}',
+    '{"kind": "fields", "fields": {"waiting_done": 17}, "gone": []}', '{"kind": "fields", "fields": {"search": 3}, "gone": []}',
+    '{"kind": "fields", "fields": {"search": {"queries_by_month": {"2026-12": -3}}}, "gone": []}',
+    '{"kind": "count"}', '{"kind": "count", "section": [], "months": {}}',
+    '{"kind": "count", "section": "search", "months": {"2026-12": "3"}}',
+    '{"kind": "count", "section": "search", "months": {"2026-12": -3}}',
+    '{"kind": "count", "section": "search", "months": {"2026-12": NaN}}'])
 def test_a_file_that_cannot_be_read_is_left_alone(folder, text):
     file = folder / "job_watcher_state.waiting-1-a.json"
     file.write_text(text, encoding="utf-8")
+    spend(4, close=False)._note(done=True)  # a good one after it still goes in
+    assert tracked.saved_state()["hunter"]["credits_by_month"] == {"2026-12": 4}
     see_jobs()
-    assert read(folder)["jobs_last_seen"] == "now" and file.read_text(encoding="utf-8") == text
+    assert read(folder)["jobs_last_seen"] == "now" and read(folder)["hunter"]["credits_by_month"] == {"2026-12": 4}
+    assert file.read_text(encoding="utf-8") == text and waiting(folder) == [file]
 
 
 def test_readers_do_not_wait_for_another_process(folder):

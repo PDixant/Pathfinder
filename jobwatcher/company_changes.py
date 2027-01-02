@@ -8,6 +8,8 @@ Without that, a company was found, marked as known, never saved, and never found
 No files and no network here. runner.py loads and saves."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from .base import norm_name
 from .boards import FETCHERS, board_key
 from .companies import is_enabled
@@ -57,6 +59,15 @@ def names(waiting):
     """Companies with changes that wait to be saved."""
     return [r["company"] for r in (waiting or {}).get("added", ())] + [
         c["company"] for c in (waiting or {}).get("changed", ())]
+
+
+def went_in(waiting, folder):
+    """Whether the list was replaced with these changes in it, by a run that ended before it could save that it did.
+    saving: the file with the new list, which takes the old one's place in one step (companies.save_company_rows).
+    Gone means that it did. Then these changes are in, and whatever you did to the list since, like removing a company
+    that was just added, isn't undone."""
+    name = waiting.get("saving") if isinstance(waiting, dict) else None
+    return bool(isinstance(name, str) and name and not (folder / Path(name).name).exists())
 
 
 def put_back(rows, waiting, *, review=False):

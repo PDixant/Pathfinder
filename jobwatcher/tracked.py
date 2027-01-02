@@ -17,7 +17,7 @@ import threading
 
 from .base import *  # noqa: F401,F403
 from .companies import companies_path, load_company_rows, save_company_rows
-from .company_changes import WAITING, take_in
+from .company_changes import WAITING, made_by_run, snapshot, take_in
 from .config import *  # noqa: F401,F403
 from .store import POSTINGS_SCHEMA
 from .tracker import read_excel_edits, apply_excel_edits
@@ -275,7 +275,8 @@ STATE_EDIT_LOCK = StateEditLock()
 # ----------------------------------------------------------------- what couldn't be saved in time
 # One file for each, next to the state: {"kind": "run", "state": {...}}, or a count of paid requests (Meter below).
 # Written by someone who doesn't own the lock, so it never touches the state itself. Their names sort by time.
-# The state remembers the last ones that went in (waiting_done), so a file that couldn't be deleted isn't put in twice.
+# The state remembers which ones went in (waiting_done), for as long as their file is there. So one that couldn't be
+# deleted isn't put in twice, however many came after it.
 # Of a count, the state remembers how much of it is in (waiting_counted), because it can go on afterwards.
 DONE, DONE_KEPT, COUNTED = "waiting_done", 50, "waiting_counted"
 COUNTS = {"search": "queries_by_month", "hunter": "credits_by_month"}
@@ -283,8 +284,7 @@ LEFT_BEHIND = 30 * 24 * 3600  # seconds after which a count that nobody closed i
 
 
 def _read_steadily(file):
-    """On Windows, a file can't be opened for a moment while it is replaced. A count that is skipped would leave too
-    much room under a limit."""
+    """On Windows, a file can't be opened for a moment while it is replaced."""
     for _ in range(50):
         try:
             return file.read_text(encoding="utf-8")
@@ -293,23 +293,52 @@ def _read_steadily(file):
     return file.read_text(encoding="utf-8")
 
 
-def _waiting(path):
-    """[(id, file, what it holds)], oldest first."""
+def _waiting(path, *, all_of_it=False):
+    """[(id, file, what it holds)], oldest first. One that can't be read is left out with a warning, so that it stops
+    nobody from saving. all_of_it: raise OSError for it, for whoever must know everything that was paid."""
     out = []
     for file in sorted(path.parent.glob(f"{path.stem}.waiting-*.json")):
         try:
             entry = json.loads(_read_steadily(file))
-            if entry.get("kind") not in _PUT_IN:
-                raise ValueError("unknown kind")
-            if entry["kind"] == "count" and not _is_count(entry):
-                raise ValueError("not a count")
+            _check(entry)
         except FileNotFoundError:
             continue  # its owner has just put it in
-        except (OSError, ValueError, AttributeError) as exc:
-            log.warning("Left %s alone, it can't be read: %s", file.name, exc)
+        except (OSError, ValueError) as exc:
+            if all_of_it and isinstance(exc, OSError):
+                raise
+            log.warning("Left %s alone, it can't be used: %s", file.name, exc)
             continue
         out.append((file.stem.partition(".waiting-")[2], file, entry))
     return out
+
+
+def _counts(value):
+    """Nobody can have paid for less than nothing."""
+    return isinstance(value, dict) and all(
+        isinstance(n, (int, float)) and not isinstance(n, bool) and 0 <= n < float("inf") for n in value.values())
+
+
+def _owned(state):
+    """Whether the parts of a state that are worked with here have their shape."""
+    done = state.get(DONE, [])
+    return isinstance(done, list) and all(isinstance(name, str) for name in done) and all(
+        isinstance(state.get(section, {}), dict) and _counts(state.get(section, {}).get(field, {}))
+        for section, field in COUNTS.items())
+
+
+def _check(entry):
+    """Raise ValueError for a file that can't be put in whole. Valid JSON isn't enough: an entry without its content
+    would stop everybody from saving."""
+    kind = entry.get("kind") if isinstance(entry, dict) else None
+    if not isinstance(kind, str) or kind not in _PUT_IN:
+        raise ValueError("unknown kind")
+    if kind == "count" and not (entry.get("section") in tuple(COUNTS) and _counts(entry.get("months"))):
+        raise ValueError("no count in it")
+    if kind == "fields" and not (isinstance(entry.get("fields"), dict) and isinstance(entry.get("gone"), list)
+                                 and _owned(entry["fields"])):
+        raise ValueError("no fields in it")
+    if kind == "run" and not (isinstance(entry.get("state"), dict) and _owned(entry["state"])):
+        raise ValueError("no run in it")
 
 
 def _put_in_run(latest, entry):
@@ -324,7 +353,7 @@ def _put_in_run(latest, entry):
             state[field] = latest[field]
     done = [*(latest.get(DONE) or []), *(state.get(DONE) or [])]
     if done:
-        state[DONE] = sorted(set(done))[-DONE_KEPT:]
+        state[DONE] = sorted(set(done))  # the caller forgets the ones that it doesn't need any more
     return state
 
 
@@ -332,12 +361,6 @@ def _put_in_fields(latest, entry):
     state = {**{k: v for k, v in latest.items() if k not in entry["gone"]}, **entry["fields"]}
     keep_counts(state, latest)
     return state
-
-
-def _is_count(entry):
-    months = entry.get("months")
-    return entry.get("section") in tuple(COUNTS) and isinstance(months, dict) and all(
-        isinstance(n, (int, float)) and not isinstance(n, bool) for n in months.values())
 
 
 def _put_in_count(latest, entry, name):
@@ -367,8 +390,17 @@ def _with_waiting(latest, waiting):
     new = [w for w in waiting if w[2]["kind"] != "count" and w[0] not in (latest.get(DONE) or ())]
     for name, _, entry in new:
         latest = _PUT_IN[entry["kind"]](latest, entry)
-        latest[DONE] = sorted({*(latest.get(DONE) or []), name})[-DONE_KEPT:]
+        latest[DONE] = sorted({*(latest.get(DONE) or []), name})
     return latest, latest is not before
+
+
+def _forget_done(state):
+    """Keep the ids of files that are still there, and the last few. A reader can hold one that was just deleted."""
+    if DONE in state:
+        there = {f.stem.partition(".waiting-")[2] for f in STATE_PATH.parent.glob(f"{STATE_PATH.stem}.waiting-*.json")}
+        last = set(sorted(state[DONE])[-DONE_KEPT:])
+        state[DONE] = [name for name in state[DONE] if name in there or name in last]
+    return state
 
 
 def saved_state(path=None):
@@ -392,7 +424,7 @@ def put_in_what_waits():
     if there != (state.get(COUNTED) or {}):
         state, new = {**state, COUNTED: there}, True
     if new:
-        save_json(STATE_PATH, state)
+        save_json(STATE_PATH, _forget_done(state))
         if kept := [w[2]["kind"] for w in waiting if w[2]["kind"] != "count"]:
             log.info("Saved what waited for another Pathfinder: %s.", ", ".join(kept))
     _delete(file for _, file, entry in waiting if entry["kind"] != "count" or entry.get("done") or _left_behind(file))
@@ -471,7 +503,7 @@ def save_state(cfg, state, since):
     mine = {"state": {k: v for k, v in state.items() if k != "jobs"}}
     try:
         with STATE_EDIT_LOCK:
-            save_json(STATE_PATH, _put_in_run(saved_state(), mine))
+            save_json(STATE_PATH, _forget_done(_put_in_run(saved_state(), mine)))
     except (Busy, OSError) as exc:
         if not isinstance(exc, Busy):
             log.warning("Couldn't save the run state: %s", exc)
@@ -510,13 +542,28 @@ class Meter:
     def reserve(self, month, n, limit):
         """Count n before it is paid for, if the month's limit has room. Returns whether it has.
         It is counted first and the newest total is looked at after that. So two processes that ask for the last one
-        at the same moment may both be refused, but never both get it. Raises OSError when it can't be noted."""
+        at the same moment may both be refused, but never both get it. Raises OSError when it can't be noted, or when
+        somebody else's count can't be read: then nobody knows what is left."""
         self.add(month, n, before_sending=True)
-        used = (saved_state().get(self.section) or {}).get(COUNTS[self.section]) or {}
-        if used.get(month, 0) <= limit:
-            return True
-        self.take_back(month, n)
-        return False
+        fits = False
+        try:
+            fits = self._used(month) <= limit
+        finally:
+            if not fits:
+                self.take_back(month, n)
+        return fits
+
+    def _used(self, month):
+        waiting = _waiting(STATE_PATH, all_of_it=True)
+        try:
+            state = json.loads(_read_steadily(STATE_PATH))
+        except FileNotFoundError:
+            state = {}
+        except ValueError:
+            state = None
+        if not isinstance(state, dict) or not _owned(state):
+            raise OSError(f"{STATE_PATH.name} is damaged")
+        return _with_waiting(state, waiting)[0].get(self.section, {}).get(COUNTS[self.section], {}).get(month, 0)
 
     def take_back(self, month, n):
         """It certainly cost nothing. When that can't be noted, it stays counted."""
@@ -765,12 +812,13 @@ def apply_company_edit(row, fields):
             row.pop("allow_public", None)
 
 
-def commit_company_rows(cfg, rows, *, dirty=False, before=None):
+def commit_company_rows(cfg, rows, *, dirty=False, before=None, note=None):
     """Save the company list with the edits that are queued for it, with the run lock held. Returns (saved, edits):
     saved is False when the list needed saving and couldn't be, edits are the queued ones that went in with it.
 
     before: the snapshot that rows were loaded as (company_changes.py). What another program changed in the list since
-    then is taken into rows first. Without it, rows replace the list as they are.
+    then is taken into rows first, and before becomes the list as it was found. Without it, rows replace the list.
+    note(file): save what the run changed, before the list is replaced (companies.save_company_rows, prepared).
 
     An edit queued during the write or whose company was removed stays pending. Replaying a
     snapshot after a crash between replace and acknowledgement is safe: edits assign fields.
@@ -781,10 +829,15 @@ def commit_company_rows(cfg, rows, *, dirty=False, before=None):
         return True, []
     if before is not None and companies_path(cfg).exists():
         try:
-            take_in(rows, before, load_company_rows({**cfg, "companies": []}))
+            now = load_company_rows({**cfg, "companies": []})
+            take_in(rows, before, now)
+            before.clear()  # so that what you added yourself never counts as a change of this run
+            before.update(snapshot(now))
         except (OSError, ValueError, csv.Error) as exc:  # open in another program, or half written
             log.warning("Couldn't read %s before saving it (%s).", companies_path(cfg).name, exc.__class__.__name__)
             return False, []
+    # What the run changed, without your queued edits: those have a queue of their own.
+    note = partial(note, made_by_run(before, rows)) if note and before is not None else None
     by_name = {r["company"]: r for r in rows if r.get("region") != "From config file"}
     applied = []
     for edit_id, company, fields in queued:
@@ -792,7 +845,7 @@ def commit_company_rows(cfg, rows, *, dirty=False, before=None):
             continue
         apply_company_edit(by_name[company], fields)
         applied.append(edit_id)
-    if not save_company_rows(cfg, rows):
+    if not save_company_rows(cfg, rows, **({"prepared": note} if note else {})):
         return False, []
     if applied:
         db = connect(cfg)
@@ -816,15 +869,19 @@ DISCOVERY_FIELDS = ("search", "explore", "career_page_lookups", "missing_boards"
                     "site_candidates", "site_candidates_limited", "additional_sources", WAITING)
 
 
-def save_discovery(state):
-    """Save just those fields, and leave the rest of the file as the last finished run saved it."""
+def save_discovery(state, *, or_keep=True):
+    """Save just those fields, and leave the rest of the file as the last finished run saved it. Returns whether they
+    are in it. or_keep: when they can't be, keep them for the next owner."""
     entry = {"fields": {f: state[f] for f in DISCOVERY_FIELDS if f in state},
              "gone": [f for f in DISCOVERY_FIELDS if f not in state]}
     try:
         with STATE_EDIT_LOCK:
             save_json(STATE_PATH, _put_in_fields(saved_state(), entry))
+        return True
     except (Busy, OSError):
-        keep_for_later("fields", **entry)  # the searches are paid for, and the run goes on
+        if or_keep:
+            keep_for_later("fields", **entry)  # the searches are paid for, and the run goes on
+        return False
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

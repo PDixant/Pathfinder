@@ -94,7 +94,7 @@ def paid_search(month, limit, *request):
         if meter and not meter.reserve(month, 1, limit):
             raise SearchError("this month's search limit is used up")
     except OSError as exc:
-        raise SearchError(f"couldn't note the search before paying for it ({exc.__class__.__name__})") from exc
+        raise SearchError(f"couldn't note the search and check the limit before paying for it ({exc.__class__.__name__})") from exc
     try:
         return search_page(*request)
     except (SearchError, Stopped) as exc:
@@ -372,7 +372,8 @@ def run_search(cfg, state, rows, now, look_back=None):
                 turn += 1
                 asked[query] = turn  # also when it is refused, so that it can't hold up the others
             try:
-                results = paid_search(month, s["monthly_query_limit"], provider, key, query, page, look_back, s.get("country", ""))
+                results = paid_search(month, s["monthly_query_limit"], provider, key, query, page, look_back,
+                                      s.get("country", ""))
             except SearchError as exc:
                 failed = str(exc)
                 queries += exc.sent  # no refusal came back, so it may have been charged
@@ -384,7 +385,7 @@ def run_search(cfg, state, rows, now, look_back=None):
                 used[month] += exc.sent
                 break
             queries += 1
-            used[month] += 1  # counted as it is sent, so that no error can lose it
+            used[month] += 1  # counted_searches has it on the disk already, from before it was sent
             mine["queries"] += 1
             fresh = False
             for link, title in results:

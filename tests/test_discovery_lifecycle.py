@@ -175,9 +175,11 @@ def test_a_company_is_not_lost_when_the_list_cannot_be_saved(home, trouble, way)
     assert home.run(run={"search": False})["summary"].get("companies_recovered") is None
 
 
-@pytest.mark.parametrize("die", ["csv:before", "csv:after", "state:before", "state:after", "career_pages", "explore",
-                                 "postings", "csv2:before", "csv2:after", "state2:before", "state2:after",
-                                 "state3:before", "state4:before", "export", "save"])
+BOUNDARIES = ["csv:before", "csv:after", "state2:after", "state3:before", "state3:after", "career_pages", "explore",
+              "postings", "csv2:before", "csv2:after", "export", "save"]
+
+
+@pytest.mark.parametrize("die", ["state:before", "state:after", "state2:before", *BOUNDARIES])
 def test_killed_at_any_point_nobody_is_lost_or_added_twice(home, die):
     """Acme comes from the search and Near from the open list. Wherever the process ends, one more ordinary run has both."""
     found = {"search": ["acme"], "settings": LIST_ON, "listing": {"greenhouse": ["near"]}}
@@ -311,3 +313,59 @@ def test_a_run_whose_state_is_kept_busy_loses_nothing(home):
     assert set(home.companies()) == {"Known", "Acme"} and "greenhouse:acme" in out["read"]
     assert home.state()["search"]["queries_by_month"] == {"2026-11": 2}
     assert list(home.folder.glob("*.waiting-*")) == []
+
+
+@pytest.mark.parametrize("die", BOUNDARIES)
+def test_killed_after_the_search_nothing_has_to_be_found_again(home, die):
+    """The next run doesn't search, and the posting isn't there to be found again. state2 is the
+    first save with the company in it. Before that, only the count of the searches is kept."""
+    home.run(search=["acme"], settings=LIST_ON, listing={"greenhouse": ["near"]}, die=die, dies=True)
+    out = home.run(run={"search": False})
+    assert [r["company"] for r in home.rows()].count("Acme") == 1 and "greenhouse:acme" in out["read"]
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 2}
+    assert cc.WAITING not in home.state() and list(home.folder.glob("*.saving.csv")) == []
+
+
+@pytest.mark.parametrize("first", ["search", "recovery"])
+def test_a_company_that_you_remove_after_a_crash_stays_removed(home, first):
+    """Killed after the list was replaced and before that was noted. The next run added it again, without a word."""
+    if first == "search":
+        home.run(search=["acme"], die="csv:after", dies=True)
+    else:
+        home.run(search=["acme"], csv="locked")
+        home.run(run={"search": False}, die="csv:after", dies=True)
+    assert set(home.companies()) == {"Known", "Acme"}
+    home.write([r for r in home.rows() if r["company"] != "Acme"])
+    for _ in range(2):
+        out = home.run(run={"search": False})
+        assert set(home.companies()) == {"Known"} and "greenhouse:acme" not in out["read"]
+        assert "companies_recovered" not in out["summary"]
+
+
+@pytest.mark.parametrize("first", ["search", "recovery"])
+def test_what_you_change_after_a_crash_before_the_list_was_replaced_stays(home, first):
+    """You edited the old list meanwhile. The found company still goes in, beside your edit."""
+    if first == "search":
+        home.run(search=["acme"], die="csv:before", dies=True)
+    else:
+        home.run(search=["acme"], csv="locked")
+        home.run(run={"search": False}, die="csv:before", dies=True)
+    assert set(home.companies()) == {"Known"}
+    home.write([{**r, "notes": "edited"} for r in home.rows()])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known", "Acme"} and home.companies()["Known"]["notes"] == "edited"
+
+
+def test_a_company_that_you_add_while_the_list_is_locked_is_yours(home):
+    """It was in the list when the run tried to save, so it must not wait as something that the run found."""
+    edit = {"phase": "postings", "rows": [dict(company="Yours", board="greenhouse", slug="yours", enabled="yes")]}
+    home.run(search=["acme"], csv="locked", edit=edit)
+    assert cc.names(home.state()[cc.WAITING]) == ["Acme"]
+    home.write([r for r in home.rows() if r["company"] != "Yours"])
+    home.run(run={"search": False})
+    assert set(home.companies()) == {"Known", "Acme"}
+
+
+def test_a_refused_search_is_not_counted(home):
+    home.run(search="429")
+    assert home.state()["search"]["queries_by_month"] == {"2026-11": 0}

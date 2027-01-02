@@ -79,7 +79,7 @@ def growth(rows, state, jobs, runs, now=None):
     didn't save is None, never a guess."""
     graph = nodes(rows, state, jobs, now)
     found = [c for c in graph if c["source"] != "yours"]
-    unsaved = (state.get(WAITING) or {}).get("added") or []
+    unsaved = [r for r in (state.get(WAITING) or {}).get("added") or [] if r["company"] in names_waiting(state)]
     steps = [("Found", len(found) + len(unsaved)), ("Saved in your list", len(found)),
              ("Watched", sum(c["enabled"] for c in found)),
              ("Read at least once", sum(c["enabled"] and bool(c["read"]) for c in found)),
@@ -112,7 +112,8 @@ def growth(rows, state, jobs, runs, now=None):
 
 def names_waiting(state):
     """Companies whose changes aren't in the list yet, because it couldn't be saved."""
-    return waiting_names(state.get(WAITING))
+    waiting = state.get(WAITING) or {}
+    return [] if waiting.get("saving") else waiting_names(waiting)  # being saved at this moment
 
 
 def run_figures(state, rows, now, requests, known):

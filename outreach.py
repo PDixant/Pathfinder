@@ -103,7 +103,7 @@ class Hunter:
             if self.meter and not self.meter.reserve(self.month, credits, self.limit):
                 raise self._used_up()
         except OSError as exc:
-            raise OutreachError(f"couldn't note the credit before using it ({exc.__class__.__name__})") from exc
+            raise OutreachError(f"couldn't note the credit and check the limit before using it ({exc.__class__.__name__})") from exc
         self._count(credits)
 
     def _paid(self, credits, path, params):
@@ -126,28 +126,32 @@ class Hunter:
             self.meter.take_back(self.month, credits)
 
     def _get(self, path, params, polls=3):
+        accepted = False  # said "still running" before. A refusal later doesn't say that this was free
         for attempt in range(polls):
             try:
                 r = requests.get(f"{HUNTER}/{path}", params={**params, "api_key": self.key}, timeout=40,
                                  allow_redirects=False)
             except requests.RequestException as exc:
-                raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})", sent=not jw.never_sent(exc)) from None
+                raise OutreachError(f"could not reach Hunter ({exc.__class__.__name__})",
+                                    sent=accepted or not jw.never_sent(exc)) from None
             if r.status_code == 202 and attempt < polls - 1:  # verification still running
+                accepted = True
                 time.sleep(5)
                 continue
             try:
                 data = r.json()
             except ValueError:
-                raise OutreachError(f"Hunter answered HTTP {r.status_code} without JSON", sent=r.status_code < 300 or r.status_code >= 500) from None
+                raise OutreachError(f"Hunter answered HTTP {r.status_code} without JSON",
+                                    sent=accepted or r.status_code < 300 or r.status_code >= 500) from None
             if r.status_code == 401:
-                raise OutreachError("Hunter rejected the key; check HUNTER_API_KEY in .env")
+                raise OutreachError("Hunter rejected the key; check HUNTER_API_KEY in .env", sent=accepted)
             if r.status_code in (402, 403, 429):
                 detail = "; ".join(e.get("details", "") for e in data.get("errors", []))
                 raise OutreachError(f"Hunter refused the request: {detail or r.status_code} "
-                                    "(usually the plan's monthly credits are used up)")
+                                    "(usually the plan's monthly credits are used up)", sent=accepted)
             if r.status_code >= 300:
                 detail = "; ".join(e.get("details", "") for e in data.get("errors", []))
-                return {"error": detail or f"HTTP {r.status_code}", "sent": r.status_code >= 500}
+                return {"error": detail or f"HTTP {r.status_code}", "sent": accepted or r.status_code >= 500}
             return data
         return {}
 
