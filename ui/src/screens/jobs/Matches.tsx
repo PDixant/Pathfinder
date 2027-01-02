@@ -1,3 +1,4 @@
+import { RegionChecks, RegionFilter } from "./RegionFilter";
 import { JobFoot, OutreachSelect, StatusSelect, tailoringHelp } from "./JobActions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useJobsKeyboard } from "./useJobsKeyboard";
@@ -30,7 +31,7 @@ import { matchesSearch, searchWords } from "../applications/search";
 import { byNextDate, nextLabel, useNextDates, type NextDate } from "./nextDate";
 import { JobDetails, ScoreUnscored, useAi } from "./JobDetails";
 import {
-  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, hashFilters, matchQuality, postedWithin, type Filters,
+  FIT_CHOICES, FOUND_CHOICES, NO_FILTERS, ONLY, POSTED_CHOICES, countedGroups, regionFilter, hashFilters, matchQuality, postedWithin, type Filters,
 } from "./match-filters";
 
 export { NO_FILTERS, postedWithin, type Filters } from "./match-filters";
@@ -139,6 +140,7 @@ export function Matches({ applied, view = "review", since }: {
     // Phase 2 UX completion: search, closed, repeats and the found window use the rule the Board uses
     // (screens/applications/filters.ts); the rest are the List's own filters.
     const words = searchWords(filters.text);
+    const acceptsRegion = regionFilter(filters.regions);
     const ctx = { keep: picked, lastRun, recentApplies: !interestedView && !skippedView, withStage: applied };
     // Each job has one first hiding reason so the totals reconcile even when filters overlap.
     const hidden = { closed: 0, repeats: 0, date: 0, status: 0, filters: 0 };
@@ -146,10 +148,7 @@ export function Matches({ applied, view = "review", since }: {
     const shown = cohort.filter((j) => {
       const shared = sharedMiss(j, filters, ctx, []);
       if (shared) return hide(shared);
-      if (filters.regions.length) {
-        const place = !j.region || j.region === "Nominated" ? "Other places" : j.region;
-        if (!filters.regions.includes(j.region) && !filters.regions.includes(place)) return hide("filters");
-      }
+      if (!acceptsRegion(j.region)) return hide("filters");
       if (filters.level && (j.level || "Unlabelled") !== filters.level) return hide("filters");
       if (filters.company && j.company !== filters.company) return hide("filters");
       if (filters.score && matchQuality(j.rank?.score) !== filters.score) return hide("filters");
@@ -475,30 +474,6 @@ export function Matches({ applied, view = "review", since }: {
   );
 }
 
-/** Regions are several at once, so they get their own small menu of checkboxes. */
-function RegionFilter({ regions, value, onChange }: { regions: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={`button small jobs-filter ${value.length ? "is-set" : ""}`}>
-        Region: {value.length === 0 ? "Any" : value.length === 1 ? value[0] : `${value.length} regions`}
-      </PopoverTrigger>
-      <PopoverPopup align="start">
-        <div className="checks" role="group" aria-label="Regions">
-          {regions.map((r) => (
-            <label key={r} className="check">
-              <input type="checkbox" checked={value.includes(r)}
-                onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))} />
-              {r}
-            </label>
-          ))}
-        </div>
-        {value.length > 0 && <button className="text-button" onClick={() => onChange([])}>Any region</button>}
-      </PopoverPopup>
-    </Popover>
-  );
-}
-
 function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
   filters: Filters; set: (p: Partial<Filters>) => void; applied: boolean; statuses: string[]; outreach: string[];
   /** With the job panel open the toolbar is narrow: Found and Region move in here and the button reads "Filters (n)". */
@@ -528,13 +503,7 @@ function MoreFilters({ filters, set, applied, statuses, outreach, compact }: {
             {compact.regions.length > 0 && (
               <fieldset className="field-stack more-filters-regions">
                 <legend>Region</legend>
-                {compact.regions.map((r) => (
-                  <label key={r} className="check">
-                    <input type="checkbox" checked={filters.regions.includes(r)}
-                      onChange={(e) => set({ regions: e.target.checked ? [...filters.regions, r] : filters.regions.filter((x) => x !== r) })} />
-                    {r}
-                  </label>
-                ))}
+                <RegionChecks regions={compact.regions} value={filters.regions} onChange={(regions) => set({ regions })} />
               </fieldset>
             )}
           </>}
