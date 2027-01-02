@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "branch": "docs/merged-graph-17",
-  "sourceCommit": "51e3b4ad2669e93020119eda36c9936890d4b4b2",
+  "branch": "release/2.0.0",
+  "sourceCommit": "5a79043d64533de930136f85d69101a63019b5c5",
   "lines": {
     ".css": 3169,
     ".py": 27639,
