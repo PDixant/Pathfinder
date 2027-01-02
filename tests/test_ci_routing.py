@@ -41,8 +41,8 @@ def pull(*files, target="main", **more):
     return " ".join(words)
 
 
-LINUX, DESKTOP = "u3.10 u3.12", "u3.10 u3.12 w3.10 w3.12"
-FULL = f"{DESKTOP} m3.10 m3.12 frontend browser tray package update upgrade:6 install:3"
+LINUX, DESKTOP = "u3.12", "u3.12 w3.12"
+FULL = f"{DESKTOP} m3.12 frontend browser tray package update upgrade:6 install:3"
 
 
 @pytest.mark.parametrize("files, expected", [
@@ -122,7 +122,7 @@ def test_lean_is_linux_and_everything_is_everything():
     systems = {row["os"] for name in ("test_matrix", "upgrade_matrix", "install_matrix") for row in json.loads(said[name])}
     assert systems == {"ubuntu-latest"} and said["tray"] == "false" and said["browser"] == said["frontend"] == "true"
     said = jobs.outputs(jobs.EVERYTHING)
-    assert [len(json.loads(said[name])) for name in ("test_matrix", "upgrade_matrix", "install_matrix")] == [6, 6, 3]
+    assert [len(json.loads(said[name])) for name in ("test_matrix", "upgrade_matrix", "install_matrix")] == [3, 6, 3]
     assert {row["os"] for row in json.loads(said["test_matrix"])} == {"ubuntu-latest", "windows-latest", "macos-latest"}
 
 
@@ -147,11 +147,15 @@ def blocks():
 def test_the_names_are_the_ones_that_github_shows():
     """proof.py looks for jobs by name. GitHub makes the names from the job, and the values of its matrix in this order."""
     text, names = blocks(), jobs.names(jobs.UNKNOWN)
-    assert {re.sub(r" [(/].*", "", name) for name in names} == set(text) and len(names) == len(set(names)) == 28
+    assert {re.sub(r" [(/].*", "", name) for name in names} == set(text) and len(names) == len(set(names)) == 23
     assert not re.search(r"^    name:", "".join(text.values()), re.M), "a job with its own name"
     assert "upgrade-from-published (windows-latest, git)" in names and list(jobs.UPGRADES["upgrade-windows-git"]) == ["os", "variant"]
-    assert "test (macos-latest, 3.10)" in names and list(jobs.TESTS["macos-3.10"]) == ["os", "python"]
-    assert '        os: [windows-latest, macos-latest]\n        python: ["3.10", "3.12"]\n' in text["tray-native"]
+    assert {name for name in names if name.startswith(("test (", "tray-native ("))} == {
+        "test (ubuntu-latest, 3.12)", "test (windows-latest, 3.12)", "test (macos-latest, 3.12)",
+        "tray-native (windows-latest, 3.12)", "tray-native (macos-latest, 3.12)",
+    }
+    assert all(list(row) == ["os", "python"] for row in jobs.TESTS.values())
+    assert '        os: [windows-latest, macos-latest]\n        python: ["3.12"]\n' in text["tray-native"]
     called = (ROOT / ".github" / "workflows" / "windows-candidates.yml").read_text(encoding="utf-8").split("\njobs:\n")[1]
     assert re.findall(r"^  ([\w-]+):$", called, re.M) == ["candidate"]
     called = (ROOT / ".github" / "workflows" / "packaged-update.yml").read_text(encoding="utf-8").split("\njobs:\n")[1]
@@ -381,7 +385,7 @@ def test_strange_file_names_stay_names(repo):
 
 def test_a_pull_request_without_changes_gets_everything(repo):
     commit(repo)
-    assert len(json.loads(ask(repo)[1]["test_matrix"])) == 6
+    assert len(json.loads(ask(repo)[1]["test_matrix"])) == 3
 
 
 @pytest.mark.parametrize("commits", [{"base": ""}, {"head": ""}, {"base": "f" * 40}, {"head": "e" * 40}, {"base": "main; echo"}, {"base": "--help"}])
@@ -398,5 +402,5 @@ def test_histories_without_a_common_start_are_an_error(repo):
 
 def test_a_run_by_hand_means_what_its_box_says(repo):
     said = {full: ask(repo, base="", head="", EVENT="workflow_dispatch", FULL=full)[1] for full in ("true", "false", "")}
-    assert len(json.loads(said["true"]["test_matrix"])) == 6 and said["true"]["tray"] == "true"
+    assert len(json.loads(said["true"]["test_matrix"])) == 3 and said["true"]["tray"] == "true"
     assert said["false"] == said[""] and "windows" not in json.dumps(said["false"]) and "macos" not in json.dumps(said["false"])
