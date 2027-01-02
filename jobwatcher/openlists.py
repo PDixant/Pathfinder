@@ -96,6 +96,65 @@ def place_from_details(rules, jobs):
     return False if known == len(unclear) else None
 
 
+RETRY_FIRST = dt.timedelta(hours=6)  # a board that didn't answer; doubled each time, up to recheck_days
+
+
+def _fits_by(cfg):
+    """A short mark of the settings that decide whether a board has a job for you."""
+    return hashlib.sha256(json.dumps([cfg.get(k) for k in (
+        "titles_include", "titles_exclude", "regions", "locations_exclude", "onsite_cities", "remote_regions")],
+        sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _in_turn(queues, limit):
+    """Up to limit of them, one job site after the other, so one batch spreads its requests."""
+    out, queues = [], [iter(q) for q in queues]
+    while queues and len(out) < limit:
+        for q in list(queues):
+            item = next(q, None)
+            if item is None:
+                queues.remove(q)
+            elif len(out) < limit:
+                out.append(item)
+    return out
+
+
+def next_boards(cfg, state, rows, boards, now):
+    """The batch of this run. First the boards that failed and are due (at most a quarter of it, so boards that are
+    gone can't crowd out the rest), then the ones that were never read, then the ones read longest ago.
+
+    There is no place in the list to remember. A board that was skipped, because its site asked to slow down or you
+    stopped the run, is simply still unread. With a place, the next time that it came up was after the whole list."""
+    ex, st = cfg["explore"], state["explore"]
+    limit, again = int(ex.get("boards_per_run", 0)), dt.timedelta(days=int(ex.get("recheck_days", 60)))
+    checked, retry, failures = st["checked"], st.setdefault("retry", {}), st.setdefault("failures", {})
+    watched = {board_key(r.get("board"), r.get("slug")) for r in rows if r.get("slug")}
+    watched |= {board_key(c["provider"], c["slug"]) for c in state.get("resolved", {}).values()}
+    # Other boards of your companies are read with them, whether or not you let them in.
+    watched |= {board_key(s.get("provider"), s.get("slug")) for sources in state.get("additional_sources", {}).values()
+                for s in sources.values()}
+    failed, unread, old, listed = [], defaultdict(list), defaultdict(list), set()
+    for provider, slug in boards:
+        k = f"{provider}:{slug.lower()}"
+        if k in listed or board_key(provider, slug) in watched or TEST_BOARD.search(slug):
+            continue
+        listed.add(k)
+        due, last = parse_date(retry.get(k)), parse_date(checked.get(k))
+        if due:
+            if now >= due:
+                failed.append((due, (provider, slug)))
+        elif not last:
+            unread[provider].append((provider, slug))
+        elif now - last >= again:
+            old[provider].append((last, (provider, slug)))
+    for gone in [k for k in retry if k not in listed]:  # left the list, or watched by now
+        retry.pop(gone)
+        failures.pop(gone, None)
+    todo = [b for _, b in sorted(failed)[:max(1, limit // 4)]]
+    todo += _in_turn(unread.values(), limit - len(todo))
+    return todo + _in_turn([[b for _, b in sorted(q)] for q in old.values()], limit - len(todo))
+
+
 def explore(cfg, state, rows, rules, now):
     """Check the next batch of boards from the open list. Returns True if the company list changed."""
     ex = cfg["explore"]
@@ -108,29 +167,18 @@ def explore(cfg, state, rows, rules, now):
     if not boards:
         log.info("Open company list: couldn't download it; trying again next run.")
         return False
-    watched = {board_key(r.get("board"), r.get("slug")) for r in rows if r.get("slug")}
-    watched |= {board_key(c["provider"], c["slug"]) for c in state.get("resolved", {}).values()}
-    again = dt.timedelta(days=int(ex.get("recheck_days", 60)))
-    todo = []
-    start = int(st.get("next_board", 0)) % len(boards)
-    for index, (provider, slug) in enumerate(boards[start:] + boards[:start], start):
-        k = f"{provider}:{slug.lower()}"
-        last = parse_date(checked.get(k))
-        if board_key(provider, slug) in watched or TEST_BOARD.search(slug):
-            continue
-        retry = parse_date(st.get("retry", {}).get(k))
-        if retry and now < retry:
-            continue
-        if last and now - last < again:
-            continue
-        todo.append((provider, slug))
-        st["next_board"] = (index + 1) % len(boards)
-        if len(todo) >= per_run:
-            break
+    st.pop("next_board", None)  # the place in the list, which older versions kept: what was checked says it better
+    made = _fits_by(cfg)
+    if st.get("fits_by", made) != made:
+        # "Nothing for you" was true for the titles and places of then.
+        log.info("Open company list: your titles or places changed, so its boards are looked at again.")
+        checked.clear()
+    st["fits_by"] = made
+    todo = next_boards(cfg, state, rows, boards, now)
     if not todo:
         st["done_at"] = now.isoformat()
         return False
-    paused = set()
+    paused, retry, failures = set(), st.setdefault("retry", {}), st.setdefault("failures", {})
 
     def read(board):
         provider, slug = board
@@ -167,12 +215,16 @@ def explore(cfg, state, rows, rules, now):
             k = f"{provider}:{slug.lower()}"
             if (not res or res.get("partial") or not res.get("complete", True)
                     or res.get("place_found", False) is None):
-                # A failed or unclear read is not a "no": look again soon, not after recheck_days.
-                st.setdefault("retry", {})[k] = (now + dt.timedelta(hours=6)).isoformat()
+                # A failed or unclear read is not a "no": look again soon, not after recheck_days. Each time that it
+                # fails again, wait twice as long. Boards that are gone were asked for again on every run.
+                times = failures[k] = min(12, int(failures.get(k) or 0) + 1)
+                wait = min(RETRY_FIRST * 2 ** (times - 1), dt.timedelta(days=max(1, int(ex.get("recheck_days", 60)))))
+                retry[k] = (now + wait).isoformat()
                 if not res:
                     continue
             else:
-                st.setdefault("retry", {}).pop(k, None)
+                retry.pop(k, None)
+                failures.pop(k, None)
                 checked[k] = today
             read_count += 1
             if res.get("place_found") or worth_keeping(rules, res.get("jobs") or []):

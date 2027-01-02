@@ -25,7 +25,7 @@ from .tracked import (
     is_application, log_open, open_counts, opens_report, opens_since, pending_company_edits,
     queue_company_edit, run_history, save_company_rows_with_edits, set_meta, update_job,
 )
-from .discovery import (add_company, dismiss_site_candidate, site_candidates, bring_back_search, companies_without_boards, home_page, import_companies,
+from .discovery import (try_again_at, add_company, dismiss_site_candidate, site_candidates, bring_back_search, companies_without_boards, home_page, import_companies,
                         search_funnel)
 from .openlists import progress as explore_progress
 from .runstate import CLOCKS, clocks
@@ -143,6 +143,7 @@ def register(app, ctx):
             searches.append({
                 "query": query, "retired": (retired.get(query) or {}).get("reason"),
                 "retired_at": (retired.get(query) or {}).get("at"),
+                "again_at": again.isoformat() if (again := try_again_at(retired.get(query) or {})) else None,
                 **{k: sc.get(k, 0) for k in ("runs", "results", "boards", "new", "overlap", "queries")},
                 **search_funnel(sc, tracked, ranks, opened, state.get("companies") or {}, rows),
                 "first_run": sc.get("first_run"), "companies": (sc.get("companies") or [])[-8:],

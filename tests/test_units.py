@@ -1593,7 +1593,8 @@ def test_each_search_is_measured_from_companies_added_to_jobs_applied_for():
     state = {"search": {}}
     hits = [{"outcome": "added", "company": "Nimbus"}, {"outcome": "added", "company": "Gone Co"},
             {"outcome": "added", "company": "Unread Co"}, {"outcome": "watched"}]
-    score_searches(state, [{"query": "q", "queries": 3, "results": hits, "boards": 3}], [], now)
+    score_searches(state, [{"query": "q", "queries": 3, "results": hits, "boards": 3, "first": ["n", "g", "u", "w"]}],
+                   {"n": "Nimbus", "g": "Gone Co", "u": "Unread Co"}, now)
     score = state["search"]["scores"]["q"]
     assert score["queries"] == 3 and score["new"] == 3
     rows = [{"company": "Nimbus", "enabled": "yes"}, {"company": "Unread Co", "enabled": "yes"},
