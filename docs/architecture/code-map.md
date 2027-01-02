@@ -133,9 +133,10 @@ flowchart LR
 | Which search found it? | merge_found_boards fills credit for every new board. A search is judged by that, not by new rows only. |
 | How did it go? | growth: found, saved, watched, read, with a match, and why the rest isn't read. |
 
-Order that protects found companies: count a search, with what the ones before it found (run state) → send it → write the new list beside the old one →
-company_changes_waiting, with that file's name and checksum, and what was looked at (run state) → replace the list, which uses up
-the file → forget the changes (run state) → read the boards. If the list can't be replaced, the changes stay.
+Order that protects found companies: count a search, with what the ones before it found (run state) → send it → write
+the new list beside the old one → company_changes_waiting, with that file's name and checksum, and what was looked at
+(run state) → replace the list, which uses up the file → forget the changes (run state) → read the boards. If the list
+can't be replaced, the changes stay.
 
     python docs/architecture/graph.py --impact domain:company data:company-list
 
