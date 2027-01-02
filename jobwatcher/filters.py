@@ -259,14 +259,15 @@ def stack_in_evidence(rules, title, text):
     return mentioned(rules.stack, blob)
 
 
-def generic_bar_ok(rules, title, text):
+def generic_bar_ok(rules, title, text, *, skills=None):
     """Generic titles need stack evidence in the ask, or stronger resume overlap."""
     if not generic_title(title):
         return True
     if rules.require_stack and stack_in_evidence(rules, title, text):
         return True
     if rules.min_skills > 0:
-        skills = mentioned(rules.resume, f"{title}\n{text or ''}")
+        if skills is None:
+            skills = mentioned(rules.resume, f"{title}\n{text or ''}")
         if len(skills) >= rules.min_skills + 1:
             return True
     if not rules.require_stack and rules.min_skills <= 0:
@@ -373,11 +374,11 @@ def inspect_posting(r, text_of, rules, now, max_age, window_start=None, catchup=
     if blocked:
         return result(*blocked, hard=True)
     stack = rules.stack_for(title, text)
+    skills = mentioned(rules.resume, f"{title}\n{text or ''}") if rules.min_skills else []
     if rules.require_stack and not stack:
         misses.append(("stack", None))
-    elif rules.require_stack and not generic_bar_ok(rules, title, text):
+    elif rules.require_stack and not generic_bar_ok(rules, title, text, skills=skills):
         misses.append(("generic", None))
-    skills = mentioned(rules.resume, f"{title}\n{text or ''}") if rules.min_skills else []
     if len(skills) < rules.min_skills:
         misses.append(("resume", skills))
     years = years_required(text)
@@ -500,21 +501,24 @@ def close_miss(rules, title, locations, text):
     """Exactly one soft miss, or None. Hard rejects never qualify."""
     if not rules.title_ok(title):
         return None
+    evidence = _close_evidence(rules, title, locations, text)
+    return evidence[0] if evidence else None
+
+
+def _close_evidence(rules, title, locations, text):
+    """After title filtering, keep the facts needed to score the single soft miss."""
     kept = [l for l in split_locations(locations) if l and not any_match(rules.loc_out, l)]
     if locations and not kept:
         return None
     misses = []
     region = rules.region_for(locations)
     if not region:
-        if locations and not location_unclear(locations, rules) and kept:
+        if locations and not any(_REMOTE.search(place) for place in kept):
             return None
         misses.append(("region", f"Listed as {'; '.join(kept[:3])}" if kept else "No place given"))
     if text is None:
-        # A missing description is not a close miss by itself. Only an unclear place can
-        # qualify before the text arrives; indexing misses[0] here crashed the Close matches page.
-        if len(misses) == 1 and misses[0][0] == "region" and location_unclear(locations, rules):
-            return misses[0]
-        return None
+        # Only an unclear region can qualify without a description.
+        return (misses[0], "Remote / Unlisted", [], None) if misses else None
     if _work_reject(rules, title, locations, text):
         return None
     stack = rules.stack_for(title, text)
@@ -525,7 +529,7 @@ def close_miss(rules, title, locations, text):
             misses.append(("stack", "Mentions none of your stack keywords, but several resume skills"))
         else:
             return None
-    elif rules.require_stack and not generic_bar_ok(rules, title, text):
+    elif rules.require_stack and not generic_bar_ok(rules, title, text, skills=skills):
         misses.append(("generic", "A general title with skills only in passing"))
     if rules.min_skills > 0 and len(skills) == rules.min_skills - 1:
         misses.append(("resume", f"Mentions {len(skills)} of your resume's skills, and you ask for {rules.min_skills}"))
@@ -536,7 +540,9 @@ def close_miss(rules, title, locations, text):
         if rules.years_hard(years):
             return None
         misses.append(("years", f"Asks for {years:g}+ years; you set {rules.my_years:g}"))
-    return misses[0] if len(misses) == 1 else None
+    if len(misses) != 1:
+        return None
+    return misses[0], region or "Remote / Unlisted", stack if text else [], years
 
 
 def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ranker=None, cap=CLOSE_CAP, *,
@@ -565,14 +571,14 @@ def find_close_matches(store, tracked, rules, now, skip=(), days=CLOSE_DAYS, ran
         key = r["key"]
         locations = json.loads(r["locations"] or "[]")
         text = (texts.get(key) if texts is not None else store.text_of(key)) if r["has_text"] else None
-        miss = close_miss(rules, r["title"], locations, text)
-        if not miss:
+        evidence = _close_evidence(rules, r["title"], locations, text)
+        if not evidence:
             continue
-        region = rules.region_for(locations) or ("Remote / Unlisted" if miss[0] == "region" else "")
+        miss, region, stack, years = evidence
         job = {"key": key, "company": r["company"], "provider": r["provider"], "title": r["title"],
                "locations": locations, "url": r["url"], "region": region, "level": level_for(r["title"]),
-               "stack": rules.stack_for(r["title"], text) if text else []}
-        sig = {"years": years_required(text) if text else None,
+               "stack": stack}
+        sig = {"years": years,
                "rank": ranker.read_text(text or "", r["title"])}
         rank = ranker.score(job, sig) or {"score": 0, "reasons": []}
         if (rank.get("score") or 0) < 4.5:

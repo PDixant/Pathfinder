@@ -351,7 +351,7 @@ export function ResumePanel({ job }: { job: Job }) {
   const consent = useClaudeConsent();
   const convertState = useConvert();
   const converting = convertState.key === job.key;
-  const queued = convertState.queuedKeys.includes(job.key);
+  const queued = convertState.queuedKeys.has(job.key);
   const t = details.data?.tailored;
   const open = (path: string, folder = false) =>
     send("files/open", "POST", { path, folder }).catch((e) => toast(e instanceof Error ? e.message : "That file didn't open.", "bad"));
