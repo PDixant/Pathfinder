@@ -84,3 +84,14 @@ def test_a_workday_site_and_its_sister_are_two_boards():
     rows = [row("Acme", board="workday", slug=a)]
     state = {"additional_sources": {"Acme": {"k": {"provider": "workday", "slug": b, "active": True}}}}
     assert len(graph.known_boards(state, rows)) == 2 and boards.board_key("workday", a) in graph.known_boards(state, rows)
+
+
+def test_discovery_needs_only_board_links(world, monkeypatch):
+    rows, state, jobs = world
+    expected = {b["id"] for node in graph.nodes(rows, state, jobs, NOW) for b in node["boards"]}
+    monkeypatch.setattr(graph, "nodes", lambda *a: pytest.fail("discovery built the full analytics graph"))
+    assert graph.known_boards(state, rows) == expected
+    assert ("ashby", "acme") in expected  # inactive secondary
+    assert ("greenhouse", "off") in expected  # disabled primary
+    rows[0]["slug"] = "new-slug"
+    assert graph.known_boards(state, rows) == expected - {("greenhouse", "mine")} | {("greenhouse", "new-slug")}
