@@ -185,7 +185,7 @@ def test_close_miss_without_description_does_not_crash():
     assert unclear and unclear[0] == "region"
 
 
-def test_close_matches_cap_and_one_soft_miss(tmp_path):
+def test_close_matches_cap_and_one_soft_miss(tmp_path, monkeypatch):
     store = PostingStore(tmp_path / "p.db")
     cfg = _cfg()
     cfg["resume"] = {"skills": ["React", "TypeScript", "JavaScript"], "min_skills": 3}
@@ -197,7 +197,12 @@ def test_close_matches_cap_and_one_soft_miss(tmp_path):
                      "text": "Requirements:\nReact and TypeScript for the product UI.\n"})
     store.save_board("greenhouse:acme", "Acme", "greenhouse", jobs, NOW, complete=True, first_time=False)
     ranker = Ranker(cfg)
+    from unittest.mock import Mock
+
+    years = Mock(wraps=jw.filters.years_required)
+    monkeypatch.setattr(jw.filters, "years_required", years)
     found = find_close_matches(store, {}, rules, NOW, ranker=ranker)
+    assert years.call_count == len(jobs)
     assert found and all(row["kind"] == "resume" for row in found)
     assert len(found) <= 30
     store.close()
