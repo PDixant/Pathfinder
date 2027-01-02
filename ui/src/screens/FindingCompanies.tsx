@@ -33,7 +33,7 @@ type Discovery = {
   last_skip: { at: string; reason: "no_key" | "limit" | "no_searches" | "all_retired" } | null;
   enabled: boolean; used: number; limit: number;
   explore?: { enabled: boolean; per_run: number; checked: number; total: number; kept: number; last_run: string | null };
-  searches?: Scored[]; judge_after?: number; remove_weak?: boolean;
+  searches?: Scored[]; judge_after?: number; remove_weak?: boolean; unsaved?: string[];
 };
 
 const OUTCOME: Record<Hit["outcome"], string> = {
@@ -98,7 +98,17 @@ function PossibleSites() {
 }
 
 export function FindingCompanies() {
-  return <><FindingSummary /><PossibleSites /></>;
+  return <><UnsavedCompanies /><FindingSummary /><PossibleSites /></>;
+}
+
+/** Companies that a run found or changed while the list couldn't be saved. They're read already, and go in by themselves. */
+function UnsavedCompanies() {
+  const d = useQuery({ queryKey: ["discovery"], queryFn: () => api<Discovery>("discovery"), staleTime: 60_000 });
+  const waiting = d.data?.unsaved ?? [];
+  if (!waiting.length) return null;
+  const shown = waiting.slice(0, 5).join(", ");
+  return <p className="notice info finding-skip">{plural(waiting.length, "company isn't", "companies aren't")} saved in your company list yet: {shown}{waiting.length > 5 ? ` and ${n(waiting.length - 5)} more` : ""}.
+    {" "}The list couldn't be saved, often because it's open in another program. Close it there, and the next run tries again. Nothing is lost.</p>;
 }
 
 function FindingSummary() {

@@ -301,3 +301,60 @@ Merged on 1 January 2027: #218, #215, and this page with the snapshot made again
 | Installer and updates | The Windows installer, the packaged Windows update and real updates from v1.10.0 passed with #218, which changes base.py. |
 
 The timings in this round are from the authoring session and were not measured again.
+
+Still open: the order of tied explanation words, and two processes that save the run state at the same moment, where the last one
+wins. The timings above were not measured again.
+
+## Company discovery, a permanent workstream
+
+Opened on 1 January 2027 on main at 758b65d. discovery, runner, openlists, companies, sources and tracked were the
+same files on main, prod-beta (7f8a08e) and the candidate with #215, so each finding held on all three.
+
+| Finding on main, each reproduced in separate processes | Change |
+|---|---|
+| A failed save of the list lost found companies for good. Their board was cached as known, so the search and the open list skipped them from then on. The run said that they were added | #225. They wait in the run state and go in with the next run. After a crash, a company isn't added again when you removed it |
+| A run that was killed while it read the boards lost its companies and its count of paid searches | #225. Saved before the boards are read |
+| A run that was killed between two searches lost what the paid ones had found | #225. Kept with the count, and added at the next start without asking again |
+| A run wrote the list back as it was when it started, over what another program changed meanwhile | #225. Only the run's own changes are put in |
+| A scan from a terminal and the open app undid each other's saves of the run state: 74 of 120 changes were left | #224. A lock file between processes, and nobody saves without owning it. A run or spent credits that can't wait are kept in a file of their own, which the next owner puts in first, once |
+| A run state that was cut off counted as empty and was saved over. One that wasn't text stopped every run | #224. Copied to job_watcher_state.damaged-*.json first. Nobody saves when that fails |
+| Every search was taken out in the end, and then no run searched | #226. One second chance each run, 14 to 112 days apart |
+| A limit too small for all searches always cut off the same ones | #226. Searches take turns |
+| A refusal or a stopped run moved the open list past boards that were never read | #226. No place in the list any more |
+| Boards that are gone were asked for on every run, once the list was read through | #226. Twice as long each time |
+| New titles or places didn't reopen boards that didn't fit the old ones | #226 |
+| Another board of a company wasn't credited to its search | #226 |
+
+### Measurements
+
+`python tests/discovery_profile.py` with `--code` for the other checkout. 60 daily runs, a fresh process each, 400
+boards in the open list (10% gone, 4% fit), 30 companies that start to hire on fixed days and show in a search for
+two days, the list locked on 4 days, one killed run. Counts are exact and the same on every repeat.
+
+| | main 758b65d | With #225 and #226 |
+|---|---:|---:|
+| Companies that fit, in the list at the end | 39 of 49 | 49 of 49 |
+| From the search / from the open list | 26 / 13 | 30 / 19 |
+| Duplicates / companies that don't fit | 0 / 0 | 0 / 0 |
+| Web searches sent | 177 | 177 |
+| Open list requests | 2,663 | 721 |
+| of these, boards asked before | 2,244 | 302 |
+| Requests for each company | 72.8 | 18.3 |
+
+This world is made up to contain the faults. Real growth depends on who is hiring, and can be zero.
+
+### Decisions and limits
+
+* No artificial growth: what makes a company fit is unchanged, and so are request limits and settings.
+* Relations are worked out from what is saved. An index or a stored graph needs a measured reason first.
+* Companies lost before the fix look the same as ones that you removed, so nothing brings them back by itself.
+* A process killed while it looks up boards for your companies has counted that whole batch, and looks the companies
+  up again. What the last search found is only kept once the next one starts, or the list is saved.
+* A damaged run state starts again from nothing, so the month's search count does too. Its copy has the old one.
+* The waiting times (14 days for a search, 6 hours for a board) are choices, not measurements. Watch "requests for
+  each company" and "already yours" in Analytics for a few weeks before changing them.
+
+### Next sweep
+
+Order searches by what they found instead of by turn only. Read boards of companies with no match less often than
+once a run. Both need the numbers that runs save from now on (summary.discovery).

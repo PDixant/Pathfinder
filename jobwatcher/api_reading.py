@@ -37,7 +37,7 @@ from .counts import FAILED_RESULTS, issue_count, needs_you_count, summary_counts
 from .filters import REVIEW_OUTCOMES, find_close_matches, level_for, posting_facts_of, review_inventory_item, review_inventory_page
 from .sources import summarize
 from .spreadsheet import csv_text
-from . import analytics
+from . import analytics, company_graph
 from . import ai, outreach_app, referrals
 from . import telemetry
 from .alerts_api import alerts_router
@@ -149,7 +149,7 @@ def register(app, ctx):
                 "first_run": sc.get("first_run"), "companies": (sc.get("companies") or [])[-8:],
                 "last": latest.get(query)})
         return {"days": search_days(history, log_text=log_text), "last": history[-1] if history else None,
-                "last_skip": st.get("last_skip"), "enabled": bool(cfg["search"]["enabled"]),
+                "last_skip": st.get("last_skip"), "unsaved": company_graph.names_waiting(state), "enabled": bool(cfg["search"]["enabled"]),
                 "used": (st.get("queries_by_month") or {}).get(month, 0),
                 "limit": cfg["search"]["monthly_query_limit"],
                 "explore": explore_progress(state, cfg), "searches": searches,
@@ -280,8 +280,10 @@ def register(app, ctx):
         finally:
             if db is not None:
                 db.close()
-        return analytics.build(tracked, ranks, opens_since(cfg, days), per_day, run_history(cfg, 20),
-                               files.state().get("companies") or {}, files.company_rows(cfg), days=days)
+        state, rows, runs = files.state(), files.company_rows(cfg), run_history(cfg, 20)
+        return {**analytics.build(tracked, ranks, opens_since(cfg, days), per_day, runs,
+                                  state.get("companies") or {}, rows, days=days),
+                "growth": company_graph.growth(rows, state, tracked, runs)}
 
     @app.get("/api/jobs/today")
     def jobs_today():
