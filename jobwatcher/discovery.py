@@ -68,9 +68,15 @@ def resolve_google_links(key, links):
     return out
 
 
-def paid_search(limit, *request, save=None):
+SEARCH_ENDPOINTS = {"serper": "https://google.serper.dev/search",
+                    "brave": "https://api.search.brave.com/res/v1/web/search",
+                    "serpapi": "https://serpapi.com/search.json"}
+
+
+def paid_search(limit, provider, *request, save=None):
     """search_page, counted under the month's limit before it is sent. Taken back only when it certainly cost nothing.
     save: saves the run state in between, see tracked.count_paid."""
+    LIMITER.wait(urlparse(SEARCH_ENDPOINTS[provider]).hostname)  # before it is counted: another month can begin meanwhile
     try:
         mine = count_paid("search", 1, limit, save)
     except paid.CountUnknown as exc:
@@ -78,7 +84,7 @@ def paid_search(limit, *request, save=None):
     if mine is None:
         raise SearchError("this month's search limit is used up")
     try:
-        return search_page(*request)
+        return search_page(provider, *request)
     except (SearchError, Stopped) as exc:
         if not exc.sent:
             paid.take_back(mine)
@@ -88,10 +94,7 @@ def paid_search(limit, *request, save=None):
 def search_page(provider, key, query, page, look_back, country=""):
     """One page of results as [(url, title)]."""
     tbs, freshness = LOOK_BACK[look_back]
-    endpoint = {"serper": "https://google.serper.dev/search",
-                "brave": "https://api.search.brave.com/res/v1/web/search",
-                "serpapi": "https://serpapi.com/search.json"}[provider]
-    LIMITER.wait(urlparse(endpoint).hostname)
+    endpoint = SEARCH_ENDPOINTS[provider]
     web = session()
     try:
         if provider == "serper":

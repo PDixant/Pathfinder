@@ -193,6 +193,28 @@ If that file was itself being replaced, run the backup copy instead: `python .jo
 
 ---
 
+### Going back to an older version
+
+An older version counts your paid searches and Hunter credits in `job_watcher_state.json`, not in `.app_window/paid.db`. Pathfinder copies the numbers there before each request, but it can't while another program keeps that file busy. So check them first, or the older version may go over your monthly limit:
+
+1. Quit Pathfinder everywhere, and let a run that is still going end. Pause the scheduled runs.
+2. Copy the whole folder with your data, with `.app_window`, to a safe place.
+3. Open the version you have now, click **Jobs**, and quit it again. That copies the newest numbers, and puts in what was still waiting.
+4. Look at the folder. No file is called `job_watcher_state.waiting-...` any more. Open `job_watcher_state.json` in a text editor. For this month, `queries_by_month` has to say the same as **Web searches** in **Settings > Connections**, and `credits_by_month` the same as **People lookups**. No number there means 0. When a count was lost, both say `1000000`. That is right too: the older version then pays for nothing this month.
+5. Now put the older version in.
+
+**Is a number lower, is a waiting file left, or does this version not open?** Then the older version can't know what you used. Stay on this version if you can. If not, write this in `my_settings.toml` before you open the older one, and don't test a search key there. Take it out again next month:
+
+```toml
+[search]
+monthly_query_limit = 0
+
+[outreach]
+monthly_hunter_credit_limit = 0
+```
+
+Are these lines there already? Then change the numbers. The steps are the same for the Windows app, also when you use `Put Pathfinder back.cmd`. When an update puts the version before back by itself, there is nothing to check: a new version pays for nothing until it has opened your data once, and after that it is never taken out by itself.
+
 ## AI help (Claude, Gemini, OpenAI, or free Ollama)
 
 **Free path:** install [Ollama](https://ollama.com/download) ([getting started](https://github.com/ollama/ollama/blob/main/docs/README.md), [models with tools](https://ollama.com/search?c=tools), [API](https://github.com/ollama/ollama/blob/main/docs/api.md)). Pull any tool-capable model you want, set that exact tag under **Settings → AI help → Model**, then **Settings → Keys → Set active (Ollama)**. No API key; Convert and fit stay on your machine.

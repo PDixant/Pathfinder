@@ -72,6 +72,12 @@ def spent(used_up, home):
     return home
 
 
+def held(file):
+    """Another process has this lock."""
+    from jobwatcher.base import RunLock  # not at the top: a step is this file, started without the app's folder
+    return RunLock(file)
+
+
 def keep(size):
     return lambda file: file.write_bytes(file.read_bytes()[:size])
 
@@ -198,6 +204,27 @@ def test_a7_both_are_damaged(spent, state, db):
     assert spent.do(f"try_every_writer(lambda: (STATE_TROUBLE[{state!r}](state), DB_TROUBLE[{db!r}](paid._file())), 99)") == "[] 2"
 
 
+@pytest.mark.parametrize("damage, writer", [
+    ("cut", "save()"), ("cut", "run()"), ("cut", "add()"), ("cut", "later(); own()"),
+    ("empty", "save()"), ("counts that are none", "save()"), ("missing, and a run waits", "save()")])
+def test_a7_a10_a_damaged_state_while_paid_db_cannot_be_opened(home, damage, writer):
+    """Whoever saves then replaces the only sign of the count, and can't note that in paid.db. So the new state says it."""
+    month = home.do("print(paid.this_month())")
+    used = {"search": {"queries_by_month": {month: 1}}, "hunter": {"credits_by_month": {month: 1}}}
+    whole = json.dumps({"companies": {}, "resolved": {}, **used})
+    if damage == "missing, and a run waits":
+        (home.folder / "job_watcher_state.waiting-1-a.json").write_text('{"kind": "run", "state": %s}' % whole)
+    else:
+        home.state.write_text({"cut": whole[:-1], "empty": "", "counts that are none": '{"search": 3, "hunter": {"credits_by_month": [1]}}'}[damage])
+    home.db.parent.mkdir()
+    with held(home.db.with_suffix(".lock")):
+        assert home.do(f"paid.PATIENCE = 0.1; {writer}; {MORE}; {writer}") == "no no"
+        assert not home.db.exists()
+    assert home.do(f"{MORE}; {writer}; {MORE}").split() == ["no"] * 4 and home.sent() == 0
+    state = json.loads(home.state.read_text())
+    assert state["search"]["queries_by_month"][month] == state["hunter"]["credits_by_month"][month] == 1_000_000
+
+
 @pytest.mark.parametrize("trouble", STATE_TROUBLE)
 def test_a7_first_the_state_and_later_all_of_the_count(spent, trouble):
     """Whoever saves the state after the first says in it that there was a count."""
@@ -235,7 +262,7 @@ def test_a8_killed_while_those_are_taken_over(home, moment):
     assert home.do("print(paid.used('search'), paid.used('hunter'))") == "10 7.5"
 
 
-@pytest.mark.parametrize("sign", ["state", "copy", "waiting"])
+@pytest.mark.parametrize("sign", ["state", "copy", "waiting", "credits"])
 def test_a8_what_a_draft_of_this_counted_is_unknown(home, sign):
     """Only folders that ran a draft of pull request 258 can have these."""
     month = home.do("print(paid.this_month())")
@@ -246,9 +273,9 @@ def test_a8_what_a_draft_of_this_counted_is_unknown(home, sign):
     if sign == "copy":
         home.db.parent.mkdir()
         (home.db.parent / "paid-counts.json").write_text("{}")
-    if sign == "waiting":
-        (home.folder / "job_watcher_state.waiting-1-a.json").write_text(
-            json.dumps({"kind": "count", "section": "search", "months": {month: 2}}))
+    if sign in ("waiting", "credits"):
+        (home.folder / "job_watcher_state.waiting-1-a.json").write_text(json.dumps(
+            {"kind": "count", "section": "search", "months": {month: 2}} if sign == "waiting" else {"kind": "credits", "credits": {month: 2}}))
     assert home.do(f"{MORE}; save(); {MORE}").split() == ["no"] * 4 and home.sent() == 0
 
 
@@ -299,6 +326,33 @@ def test_a11_the_month_is_the_one_in_which_it_is_sent(home):
     assert home.do('clock("2027-02-01T08:00:00"); ' + TRY) == "no no" and home.sent() == 4
 
 
+@pytest.mark.parametrize("moment, ask", [
+    ("discovery.LIMITER, 'wait'", "search(1)"), ("tracked, 'save_discovery'", "search(1, save=lambda: save())"),
+    ("tracked, '_save_state'", "search(1)"), ("tracked, '_save_state'", "hunt(1)"), ("tracked, '_save_state'", "test_a_key()")])
+def test_a11_another_month_begins_between_the_count_and_the_request(home, moment, ask):
+    """Waiting for the turn of a service, or for the run state, can take a while."""
+    assert home.do(f"""
+        def test_a_key():
+            return "sent" if keys.test_key("SERPER_API_KEY", {{"search": {{"monthly_query_limit": 1}}}})[0] else "no"
+        def midnight(thing, name):
+            real_one = getattr(thing, name)
+            setattr(thing, name, lambda *args, **kw: (real_one(*args, **kw), clock("2027-02-01T00:00:01"))[0])
+        clock("2027-01-31T23:59:59")
+        midnight({moment})
+        print({ask}, {ask})
+        print(*(paid.used("search", month) + paid.used("hunter", month) for month in ("2027-01", "2027-02")))""").splitlines() == [
+            "sent no", "0 1"]
+    assert home.sent() == 1
+
+
+def test_a11_a_clock_that_never_stands_still_pays_for_nothing(home):
+    assert home.do("""
+        months = iter(range(1, 99))
+        paid.this_month = lambda: f"2027-{next(months) % 12 + 1:02}"
+        print(search(9), hunt(9))""") == "no no"
+    assert home.sent() == 0
+
+
 def test_a12_the_next_month_starts_over_after_a_count_was_lost(home):
     home.do('clock("2027-01-10T08:00:00"); ' + SPEND)
     home.db.unlink()
@@ -338,6 +392,38 @@ def test_a14_back_to_an_older_version_and_forward_again(home):
     assert home.do("print(search(7), search(7))") == "sent no"
 
 
+@pytest.mark.parametrize("ask", ["keys.test_key('BRAVE_API_KEY', {'search': {'monthly_query_limit': 1}})", "search(1, 'brave')", "hunt(1)"])
+def test_a3_a14_what_was_free_stays_free_through_every_save(home, ask):
+    """The copy in the run state still had it, next to a count of nothing. That looked like an older version's."""
+    answer = "reply(200, b'{\"data\": {\"emails\": []}}')" if "hunt" in ask else "reply(429)"
+    again = "hunt(1)" if "hunt" in ask else "search(1)"
+    assert home.do(f"answer['is'] = {answer}; {ask}; answer.clear(); " + "; ".join(WRITERS * 2)
+                   + f"; print(paid.used('search'), paid.used('hunter'), {again}, {again})") == "0 0 sent no"
+
+
+def test_a14_opening_jobs_copies_what_the_run_state_does_not_have_yet(home):
+    """What the guide says to do before going back to an older version, after a run that was killed while another program
+    kept the run state busy."""
+    home.do("save(); search(9); hunt(9)")
+    with held(home.db.with_name("run-state.lock")):
+        home.do("tracked.StateEditLock.PATIENCE = 0.1; search(9); search(9); hunt(9); answer['is'] = 'killed'; search(9)", ends=9)
+    counted = lambda: [*json.loads(home.state.read_text())["search"]["queries_by_month"].values(),  # noqa: E731
+                       *json.loads(home.state.read_text())["hunter"]["credits_by_month"].values()]
+    assert counted() == [1, 1] and home.do("print(paid.used('search'), paid.used('hunter'))") == "4 2"
+    home.do("seen()")
+    assert counted() == [4, 2]
+
+
+@pytest.mark.parametrize("state, sent", [("installed", "no no"), ("swapping", "no no"), ("healthy", "sent sent"), ("failed", "sent sent")])
+def test_a14_a_new_version_on_trial_pays_for_nothing(home, state, sent):
+    """The updater of the Windows app puts the version before back by itself until then. Nobody can look at the counts first."""
+    home.db.parent.mkdir()
+    (home.db.parent / "packaged-update.json").write_text(json.dumps({"state": state}))
+    assert home.do(f"sys.frozen = True; {TRY}; save()") == sent
+    assert home.sent() == 2 * (sent == "sent sent")
+    assert home.do(TRY) == ("no no" if sent == "sent sent" else "sent sent")  # from source, that file says nothing
+
+
 def test_a14_an_older_version_that_started_the_state_over(home):
     """It found a damaged one, and counted from 0. Less than paid.db has says nothing, and more is taken over."""
     month = home.do("[search(9) for _ in range(3)]; save(); print(paid.this_month())")
@@ -365,8 +451,13 @@ def test_a10_the_run_state_cannot_be_read_right_now(spent):
         def busy(file):
             raise PermissionError(13, "in use")
         read, paid.read_steadily = paid.read_steadily, busy
-        print(search(9), hunt(9)); copy = paid.copy_into({"last_run": "x", paid.COPIED: {}}); paid.read_steadily = read
-        print(search(2), hunt(2), copy == {"last_run": "x", paid.COPIED: {}})""").split() == ["no", "no", "sent", "sent", "True"]
+        print(search(9), hunt(9))
+        try:
+            paid.copy_into({"last_run": "x"})
+        except PermissionError:
+            print("nobody replaces it")
+        paid.read_steadily = read
+        print(search(2), hunt(2))""").splitlines() == ["no no", "nobody replaces it", "sent sent"]
 
 
 def test_a14_the_older_version_sees_a_request_before_it_is_sent(home):
@@ -432,9 +523,9 @@ def _process(code):
         now = real.datetime.fromisoformat(text).astimezone()
         paid.dt = type("dt", (), {"datetime": type("D", (real.datetime,), {"now": classmethod(lambda cls, tz=None: now)})})
 
-    def search(limit=1, provider="serper"):
+    def search(limit=1, provider="serper", save=None):
         try:
-            discovery.paid_search(limit, provider, "k", "q", 1, "day")
+            discovery.paid_search(limit, provider, "k", "q", 1, "day", save=save)
         except discovery.SearchError:
             return "no"
         return "sent"

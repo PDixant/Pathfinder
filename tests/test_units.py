@@ -2249,6 +2249,7 @@ def _paged(monkeypatch, pages, **search):
         got = pages(query, page)
         return [(f"https://jobs.lever.co/{slug}/1", "Dev") for slug in got]
     monkeypatch.setattr(discovery, "search_page", search_page)
+    monkeypatch.setattr(discovery.LIMITER, "wait", lambda *args: None)
     monkeypatch.setenv("SERPER_API_KEY", "k")
     cfg = jw.load_config()
     cfg["search"] = {**cfg["search"], "provider": "serper", "built_queries": False, "pages_per_query": 3, "my_queries": ["site:jobs.lever.co a"], **search}

@@ -5,13 +5,15 @@ transaction, so several processes can't go over it together, and one that is kil
 that can't be known is never taken for 0: then nothing more is paid for in that month.
 
 The run state (job_watcher_state.json) has a copy of the counts, saved before each request is sent (tracked.count_paid)
-and with everything else. Older versions count there, and go on from it. Nothing else reads the copy, except when this
+and with everything else. Older versions count there, and go on from it. It can be behind while the state is busy, so
+docs/GUIDE.md says what to check before going back to one. Nothing else reads the copy, except when this
 file has to be made, or to see that it is older than the copy."""
 from __future__ import annotations
 
 import contextlib
 import secrets
 import sqlite3
+import sys
 import time
 
 from . import base
@@ -81,7 +83,8 @@ def _state_file():
         return None
     except FileNotFoundError:
         was_there = any(path.parent.glob(f"{path.stem}.damaged-*.json")) or any(
-            COPIED.encode() in read_steadily(f) for f in path.parent.glob(f"{path.stem}.waiting-*.json"))
+            f'"{name}"'.encode() in read_steadily(f) for f in path.parent.glob(f"{path.stem}.waiting-*.json")
+            for name in (COPIED, *FIELDS.values()))
         return None if was_there else {}
 
 
@@ -95,7 +98,23 @@ def _was_counted_before(state):
     The last line is for what only drafts of this had (pull request 258). Nobody ever got those, so they aren't read."""
     return (state is None or COPIED in state or _in_state(state) is None or _marker().exists()
             or "paid_counts_lost" in state or _file().with_name("paid-counts.json").exists() or any(
-                b'"kind": "count"' in read_steadily(f) for f in base.STATE_PATH.parent.glob(f"{base.STATE_PATH.stem}.waiting-*.json")))
+                kind in read_steadily(f) for kind in (b'"kind": "count"', b'"kind": "credits"')
+                for f in base.STATE_PATH.parent.glob(f"{base.STATE_PATH.stem}.waiting-*.json")))
+
+
+def _update_on_trial():
+    """Whether the packaged app was just updated and hasn't confirmed yet that it works with your data. When it ends with
+    an error before that, the version before is put back by itself (packaged.py), and nobody can check first whether that
+    one knows the count. It takes a moment after the app opens."""
+    if not getattr(sys, "frozen", False):
+        return False
+    try:
+        plan = json.loads(read_steadily(_file().with_name("packaged-update.json")).decode("utf-8"))
+    except (FileNotFoundError, ValueError):
+        return False
+    except OSError:
+        return True  # it is there, and can't be read right now
+    return isinstance(plan, dict) and plan.get("state") in ("swapping", "installing", "installed")
 
 
 def _healthy(db):
@@ -223,6 +242,8 @@ def _whole(n):
 def reserve(service, amount, limit):
     """Count this before it is sent, in the month that it is now. Returns what take_back needs, or None when the month's
     limit has no room for it. Raises CountUnknown when that can't be known or written down."""
+    if _update_on_trial():
+        raise CountUnknown("this version is new and has to open your data once before it pays for anything. Open Pathfinder")
     db = _open()
     try:
         db.execute("BEGIN IMMEDIATE")
@@ -271,8 +292,9 @@ def used(service, month=None):
 
 def copy_into(state):
     """The state that is about to be saved, with a copy of the counts. Everybody who saves the state calls this, because
-    the state on the disk can be the only sign of a count that was lost: a new paid.db notes that first. When the counts
-    can't be read, the copy stays as it is. That never stops anybody from saving."""
+    the state on the disk can be the only sign of a count that was lost: a new paid.db notes that first. When that can't
+    be opened right now, the copy stays as it is on the disk, or says that the count is unknown. So this stops nobody from
+    saving, unless the state on the disk can't be read: then nobody replaces it."""
     totals = None
     try:
         db = _open(make=lambda: _was_counted_before(_state_file()))
@@ -291,13 +313,18 @@ def copy_into(state):
         log.warning("Couldn't read what was paid for: %s", exc)
         totals = None
     if totals is None:
-        try:
-            disk = _state_file() or {}
-        except OSError:
-            return state  # with the copy that it was loaded with
-        totals, copied = {s: _part(disk, s).get(f) for s, f in FIELDS.items()}, disk.get(COPIED)
+        disk = _state_file()
+        if disk is None or _in_state(disk) is None or "paid_counts_lost" in disk:
+            totals = {s: {this_month(): UNKNOWN} for s in FIELDS}
+            copied = {**totals, ASKED: {}}
+        else:
+            totals, copied = {s: _part(disk, s).get(f) for s, f in FIELDS.items()}, disk.get(COPIED)
     state = {k: v for k, v in state.items() if k != COPIED}
     for service, field in FIELDS.items():
+        # Also when it is nothing: a number that stays from before looks like something that an older version paid for.
+        part = {k: v for k, v in _part(state, service).items() if k != field}
         if totals[service]:
-            state[service] = {**_part(state, service), field: totals[service]}
+            part[field] = totals[service]
+        if part or service in state:
+            state[service] = part
     return state if copied is None else {**state, COPIED: copied}

@@ -418,17 +418,31 @@ def _save_state(state):
     save_json(STATE_PATH, _forget_done(paid.copy_into(state)))
 
 
-_copy_again = 0.0  # when count_paid tries again to save the run state, after it was busy
+_copy_again = 0.0  # when _copy_count tries again to save the run state, after it was busy
 
 
 def count_paid(service, amount, limit, save=None):
-    """paid.reserve for a request that goes out next. The run state has the new count before that, because an older
-    version only looks there. save: does that, when there is more to save. When the state is busy or can't be written,
-    the request goes out all the same: paid.db has the count, and the next save copies it."""
+    """paid.reserve for a request that goes out next, so wait for anything else before this. The run state has the new
+    count before that, because an older version only looks there. save: does that, when there is more to save.
+    Saving can take a while. When another month began meanwhile, the request counts in that one."""
+    for _ in range(3):
+        month = paid.this_month()
+        mine = paid.reserve(service, amount, limit)
+        if mine is None:
+            return None
+        _copy_count(save)
+        if paid.this_month() == month:
+            return mine
+        paid.take_back(mine)
+    raise paid.CountUnknown("the clock of this computer keeps changing")
+
+
+def _copy_count(save):
+    """When the state is busy or can't be written, the request goes out all the same: paid.db has the count, and the next
+    save copies it."""
     global _copy_again
-    mine = paid.reserve(service, amount, limit)
-    if mine is None or (save is None and time.monotonic() < _copy_again):
-        return mine
+    if save is None and time.monotonic() < _copy_again:
+        return
     try:
         if save:
             save()
@@ -438,7 +452,6 @@ def count_paid(service, amount, limit, save=None):
     except (Busy, OSError) as exc:
         _copy_again = time.monotonic() + 60  # waiting before every request would take longer than the requests
         log.debug("The run state doesn't have the newest count yet: %s", exc)
-    return mine
 
 
 def saved_state(path=None):

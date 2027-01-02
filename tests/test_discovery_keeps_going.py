@@ -28,6 +28,7 @@ class Searches:
                                    "my_queries": list(queries), "judge_after_runs": 2, **settings})
         monkeypatch.setenv("SERPER_API_KEY", "made-up")
         monkeypatch.setattr(discovery, "search_page", self.page)
+        monkeypatch.setattr(discovery.LIMITER, "wait", lambda *args: None)
         monkeypatch.setattr(paid, "this_month", lambda: self.day.strftime("%Y-%m"))
 
     def page(self, provider, key, query, page, look_back, country=""):
