@@ -12,6 +12,7 @@ world.json:
   boards   {"greenhouse:acme": [[id, title, place], ...]}, or a number for the HTTP status of that board
   listing  the open company list: {provider: [slug, ...]}
   run      arguments for run_once
+  patience seconds to wait for a state that another process keeps busy
   csv      "locked": another program has the company list open. "full": no room left on the disk
   die      where the process is killed: csv:before, csv:after, state:before, state:after (the first save of
            each), state2:before, state2:after (the second), or the name of a phase of the run
@@ -120,6 +121,9 @@ def main():
 
     companies.replace_file = dying("csv", replace)
     tracked.save_json = dying("state", tracked.save_json)
+
+    if world.get("patience"):  # for a state that another process keeps busy
+        tracked.StateEditLock.PATIENCE = world["patience"]
 
     events = []
 
