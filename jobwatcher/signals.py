@@ -214,6 +214,9 @@ def years_required(text):
     preferred" don't. Bullets under a heading such as "Preferred qualifications" don't count either."""
     if not text:
         return None
+    low = text.lower()
+    if "yr" not in low and "year" not in low:
+        return None
     most, wishes = None, False
     for line in re.split(r"\n+", text):
         if _is_heading(line) and not YEARS.search(line):
@@ -230,7 +233,9 @@ def years_required(text):
 
 def _years_in(text):
     most = None
-    for sentence in re.split(r"(?<=[.!?;])\s+|\u2022", text):
+    # The rules below only use words and numbers. A sentence terminator
+    # and the end of a string are both word boundaries after a word.
+    for sentence in dict.fromkeys(re.split(r"[.!?;]\s+|\u2022", text)):
         low = sentence.lower()
         if "yr" not in low and "year" not in low:
             continue
