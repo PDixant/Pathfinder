@@ -5,6 +5,46 @@ What changed in Pathfinder, newest first, in plain words. The full detail is in 
 
 Versions 1.1.0 to 1.7.0 were numbered afterwards: until 1.8.0, every version called itself 1.0.0.
 
+## 2.0.0 (2027-01-02): Find more relevant jobs, sooner
+
+**Added**
+
+- **Companies found for you,** in Analytics: how many companies Pathfinder found, saved, watches and has read, how many had a job for you, and why some aren't being read at the moment.
+- **Another chance for web searches.** A search that was taken out for not paying off is tried again by itself: at most one each run, two weeks after it was taken out, and then less often while it finds nothing. It comes back when it finds a new company, and never goes past your monthly limit. Before, finding companies could stop once every search was taken out.
+- **Why a company isn't saved yet.** When your company list is open in another program, Companies names the new ones that wait and what to do.
+
+**Changed**
+
+- **New companies follow Posted within too.** The first time Pathfinder read a company, it also listed that company's older jobs, whatever their age. Now it lists only jobs inside your limit, so newly posted ones come first. Older jobs, and those without a date, are still under Jobs, Everything.
+- **Your years of experience and stretch allowance** are also applied to "20+ years" and to "6 years required, 8 preferred". If you skip jobs that ask for more, a job whose description couldn't be read yet waits until it has been.
+- **Places** use the location that the employer's job board gives for a job, also when the title or label says something else.
+- **Finding companies** reads boards it has never read first, asks less often for boards that are gone, lets your searches take turns when the monthly limit is small, and looks at boards again after you change titles or places.
+- **Web searches and Hunter credits** are counted before each request goes out, so the app, a scan and the command line stay within one monthly limit. The count is careful: a request that got no answer counts, because it may have been charged, and testing a Serper or Brave key counts as one search. If the count is damaged or missing, paid requests stop until next month.
+- **Analytics** starts with your new matches. Point at, click, tap or use the keyboard on a chart to see its numbers, and pick a run to compare it in all four run charts.
+- **Speed.** Jobs, Analytics, matching and the Excel file do less work when you have many jobs and companies.
+
+**Fixed**
+
+- **Companies that a run found stay found,** also when your company list was open in Excel, or the run was stopped or crashed. They are saved with the next run and read from then on. A company that you removed stays removed.
+- **Your changes during a run stay,** also when you edit the company list in another program.
+- **Changing your settings** keeps every job that you opened, applied to, wrote a note on or gave a status, also when you do that while the list is being cleaned up.
+- **Undo** after a clean-up still works when you close and reopen Pathfinder.
+- **The app and a scan** that runs by itself or in a terminal no longer overwrite each other's results.
+- **A damaged run file** is copied before Pathfinder starts a new one.
+- **Duplicates.** The same link with different campaign tags counts as one job. Remote jobs for different countries are no longer joined into one.
+
+**Good to know**
+
+- **Updating from 1.11.0** keeps your settings, applications, notes, company list and keys. This month's web searches and Hunter credits are carried over when you open the new version.
+- **Jobs that are already in your list stay** until you clean it up. Choose Re-filter saved postings in the menu next to the Run button to apply your settings to them. You can undo that.
+- **Moving to another computer?** Copy the whole data folder, with `.app_window/paid.db`. It has this month's counts.
+- **Going back to an older version?** First copy your data folder, then follow [Going back to an older version](https://github.com/PDixant/Pathfinder/blob/main/docs/GUIDE.md#going-back-to-an-older-version). The steps check your counts, so the older version can't go past your monthly limit.
+- **What it can't do.** Some careers pages still can't be read, and the same job can show up twice when two boards word its place differently. How many companies and jobs you find depends on your settings and on what employers post. The installed and portable Windows apps still show release notes only, and don't update themselves.
+
+**For developers**
+
+Finding companies, paid requests and settings clean-up have tests with real separate processes, stopped runs, locked files and damaged files. The [knowledge graph](https://github.com/PDixant/Pathfinder/blob/main/docs/architecture/README.md) shows which parts depend on each other. Two measurements, each against the code right before that change, on one Windows computer with 10,000 made-up jobs: the first load of Jobs took 5.5 instead of 7.3 seconds, and one pass of the filters 227 instead of 329 milliseconds. Your times will differ.
+
 ## 1.11.0 (2026-12-31): Match scores, and fewer jobs you can't apply to
 
 **Added**
