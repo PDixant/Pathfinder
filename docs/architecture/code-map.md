@@ -80,7 +80,7 @@ packaging, old clients, tests and other maintained branches before proposing rem
 
 ## Runtime dependencies across #203 to #214
 
-All of #203 to #214 is on main. The reference snapshot was made again from that source. From the checkout root after installing locked UI dependencies,
+All of #203 to #215 and #218 is on main. The reference snapshot was made again from that source. From the checkout root after installing locked UI dependencies,
 run the following commands. Impact follows reverse static edges, including tests.
 An empty result cannot rule out an indirect caller or a platform-specific hook.
 
