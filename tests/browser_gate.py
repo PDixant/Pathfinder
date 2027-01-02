@@ -124,7 +124,7 @@ def test_screens_fit_without_script_errors(apps, pages, size, theme):
     loaded = {
         "Companies": page.get_by_role("table", name="Companies", exact=True),
         "Applications": page.get_by_role("navigation", name="Applications views"),
-        "Analytics": page.get_by_role("heading", name="Matches found", exact=True),
+        "Analytics": page.get_by_role("heading", name="New matches", exact=True),
         "Search setup": page.get_by_role("textbox", name="Job titles", exact=True),
     }
 
@@ -379,6 +379,9 @@ def test_pipeline_board_drops_new_and_keeps_empty_lanes_usable(apps, pages):
     expect(page.locator(".stat.is-zero", has_text="Interviewing")).to_be_visible()
     # The shared time-series chart (#128) marks the week in progress on its last column.
     expect(page.locator(".stats .chart-mark").last).to_have_class(re.compile(r"\bis-current\b"))
+    expect(page.locator(".stats .chart-scope")).to_contain_text("Undated excluded")
+    expect(page.locator(".stats .chart-actions select")).to_be_visible()
+    assert page.locator(".stats .chart-area").evaluate("el => el.clientHeight") == 56
     _assert_board_lanes_usable(page, board)
     # The board is the default view, so the follow-up list is not sitting on top of it.
     expect(page.get_by_role("heading", name="Time to follow up")).to_have_count(0)
@@ -1126,12 +1129,12 @@ def test_chart_alignment(apps, pages):
           .every(e => e.scrollWidth <= e.clientWidth + 1)"""), width
         assert page.locator(".hbars").evaluate_all("""charts => charts.length && charts.every(chart => {
           const left = chart.getBoundingClientRect().left;
-          const start = chart.querySelector('.hbar-track').getBoundingClientRect().left;
+          const rail = chart.querySelector('.hbar-track').getBoundingClientRect();
           return [...chart.children].every(row => {
             const [label, track, value] = row.children;
             const bar = track.getBoundingClientRect(), text = label.getBoundingClientRect();
             return getComputedStyle(label).textAlign === 'left' && Math.abs(text.left - left) < 1 &&
-              Math.abs(bar.left - start) < 1 && bar.width > 0 && text.right <= value.getBoundingClientRect().left &&
+              Math.abs(bar.left - rail.left) < 1 && Math.abs(bar.right - rail.right) < 1 && bar.width > 0 && text.right <= value.getBoundingClientRect().left &&
               (bar.top >= text.bottom || (text.width <= 200 && text.right <= bar.left));
           });
         })"""), width
@@ -2716,6 +2719,80 @@ def test_appearance_groups_and_choice_text_width(apps, pages):
         assert not squeezed, f"choice text squeezed at {width}px: {squeezed}"
 
 
+def test_chart_discovery_distinguishes_no_search_from_zero(apps, pages):
+    app = apps()
+    page = pages(app, (390, 844))
+
+    def fill(route):
+        response = route.fetch()
+        data = response.json()
+        data.update(enabled=True, days=[
+            dict(day="2026-12-01", runs=1, queries=2, added=0, boards=3),
+            dict(day="2026-12-02", runs=0, queries=0, added=0, boards=0),
+        ])
+        route.fulfill(response=response, json=data)
+
+    page.route("**/api/discovery", fill)
+    app.open(page)
+    page.evaluate("location.hash = '#/companies?tab=find'")
+    page.get_by_role("button", name="Show detail", exact=True).click()
+    chart = page.locator(".finding .chart-series")
+    expect(chart.locator(".chart-zero")).to_have_count(1)
+    expect(chart.locator(".chart-unknown")).to_have_count(1)
+    reading = chart.locator(".chart-detail > span:visible")
+    expect(reading).to_contain_text("No search recorded")
+    chart.get_by_role("button", name="Previous observation").click()
+    expect(reading).to_contain_text("2 searches")
+    expect(reading).to_contain_text("3 job boards")
+
+
+def test_chart_usage_failure_is_local_and_retryable(apps, pages):
+    app = apps()
+    page = pages(app)
+    _fail(page, re.compile(r".*/api/telemetry/usage[?].*"))
+    app.open(page)
+    _open(page, "Stats")
+    note = page.locator(".error-note").filter(has_text="Fixture: read failed")
+    expect(note).to_be_visible(timeout=15000)
+    expect(page.locator(".chart-series").first).to_be_visible()
+    note.get_by_role("button", name="Try again").click()
+    expect(note).to_have_count(0)
+    expect(page.get_by_role("button", name="Privacy and usage", exact=True)).to_be_visible()
+
+
+def test_chart_touch_and_shared_run_selection(apps, pages):
+    app = apps()
+    page = pages(app, (390, 844), touch=True)
+
+    def fill(route):
+        response = route.fetch()
+        data = response.json()
+        run = dict(at="2026-10-23T12:00:00Z", new_matches=1, new_postings=7, paused=0,
+                   minutes=0.25, boards_read=4, requests=8)
+        data["runs"] = [run, dict(run, minutes=1)]
+        data["companies"] = [dict(label="Long company name " * 12, value=101, good=1)]
+        route.fulfill(response=response, json=data)
+
+    page.route(re.compile(r".*/api/analytics\?.*"), fill)
+    app.open(page)
+    _open(page, "Stats")
+    chart = page.locator(".chart-series").first
+    expect(chart.locator(".chart-mark")).to_have_count(30)
+    chart.locator(".chart-mark").nth(3).tap()
+    expect(chart.locator(".chart-mark").nth(3)).to_have_class(re.compile("chart-active"))
+    page.get_by_role("button", name="14 days", exact=True).tap()
+    expect(chart.locator(".chart-mark")).to_have_count(14)
+    expect(chart.locator(".chart-mark").last).to_have_class(re.compile("chart-active"))
+    expect(page.locator(".hbars").first).to_contain_text("Long company name")
+    assert page.locator(".hbars").first.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    charts = page.locator(".an-run-head ~ .an-card")
+    expect(charts).to_have_count(4)
+    charts.first.locator(".chart-mark").first.tap()
+    for card in charts.all():
+        expect(card.locator(".chart-mark").first).to_have_class(re.compile("chart-active"))
+    expect(charts.nth(2).locator(".chart-detail > span:visible")).to_contain_text("0.25 minutes")
+
+
 def test_shared_visualization_daily_values_and_keyboard(apps, pages):
     """The chart is readable without hover; resizing never drops a daily observation."""
     app = apps()
@@ -2727,6 +2804,29 @@ def test_shared_visualization_daily_values_and_keyboard(apps, pages):
     expect(chart.locator(".chart-mark")).to_have_count(90)
     selector = chart.locator("select")
     expect(selector.locator("option")).to_have_count(90)
+    expect(page.get_by_role("heading", name="Currently open")).to_be_visible()
+    expect(chart.locator(".chart-detail > span:visible")).to_contain_text("in progress")
+    marks = chart.locator(".chart-mark")
+    marks.nth(4).click()
+    marks.nth(9).hover()
+    expect(marks.nth(9)).to_have_class(re.compile("chart-active"))
+    page.mouse.move(0, 0)
+    expect(marks.nth(4)).to_have_class(re.compile("chart-active"))
+    chart.get_by_role("button", name="Previous observation").click()
+    expect(marks.nth(3)).to_have_class(re.compile("chart-active"))
+    chart.get_by_role("button", name="Next observation").click()
+    expect(marks.nth(4)).to_have_class(re.compile("chart-active"))
+    page.emulate_media(reduced_motion="reduce")
+    for paint in THEMES:
+        for mode in ("light", "dark"):
+            page.evaluate("""([paint, mode]) => {
+                const root = document.documentElement;
+                root.dataset.paintChoice = paint;
+                root.dataset.theme = mode;
+            }""", [paint, mode])
+            expect(marks.nth(4)).to_have_class(re.compile("chart-active"))
+            assert chart.locator(".chart-swatch").evaluate_all(
+                "els => new Set(els.map(e => getComputedStyle(e).backgroundColor)).size === 2")
     selector.focus()
     page.keyboard.press("Home")
     assert selector.evaluate("s => s.selectedIndex") == 0
@@ -2735,12 +2835,17 @@ def test_shared_visualization_daily_values_and_keyboard(apps, pages):
     page.keyboard.press("Enter")
     expect(chart.locator("tbody tr")).to_have_count(90)
     expect(chart.get_by_role("button", name="Hide the numbers")).to_have_attribute("aria-expanded", "true")
-    for width in (390, 768, 1340, 1920):
+    for width in (320, 390, 768, 1340, 1920):
         page.set_viewport_size({"width": width, "height": 880})
         assert chart.locator(".chart-area").evaluate("e => e.clientWidth > 0")
         expect(chart.locator(".chart-mark")).to_have_count(90)
+        expect(marks.first).to_have_class(re.compile("chart-active"))
+        assert chart.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     chart.get_by_role("button", name="Show weekly sums").click()
+    expect(chart.locator(".chart-key")).to_contain_text("Weekly sums")
+    expect(chart.locator(".chart-detail > span:visible")).to_contain_text("partial week")
     assert chart.locator(".chart-mark").count() < 90
+    expect(chart.locator("tbody")).not_to_contain_text("for the week")
     expect(chart.locator("tbody tr")).to_have_count(90)
     chart.get_by_role("button", name="Show daily columns").click()
     expect(chart.locator(".chart-mark")).to_have_count(90)

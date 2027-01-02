@@ -5,11 +5,11 @@ import { Empty, ErrorNote, StatTile } from "../components/bits";
 import { useRunActions } from "../components/RunControls";
 import { TableSkeleton } from "../components/Table";
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
-import { n, when } from "../format";
+import { n } from "../format";
 import { chartDay as day } from "../components/charts/chart-data";
 import { go } from "../router";
 import { usePipeline } from "./Pipeline";
-import { TimeSeriesChart as Columns } from "../components/charts/TimeSeriesChart";
+import { SharedInspection, TimeSeriesChart as Columns } from "../components/charts/TimeSeriesChart";
 import { RankedBarChart as HBars } from "../components/charts/RankedBarChart";
 
 type Bar = { label: string; value: number; good?: number };
@@ -71,9 +71,9 @@ export function Analytics() {
   return (
     <>
       <div className="an-head">
-        <p className="lede">The day range applies to daily trends and local usage. Open matches, application totals and last-run results are current or all-time counts, not historical cohorts.</p>
+        <h2>New matches</h2>
         <span className="an-range">
-          <span className="an-range-label" aria-hidden="true">Days shown</span>
+          <span className="an-range-label">Also applies to usage</span>
           <SegmentedControl aria-label="Days shown">
             {SPANS.map((s) => (
               <SegmentedControlItem key={s} aria-pressed={span === s} data-pressed={span === s ? "" : undefined} onClick={() => setSpan(s)}>{s} days</SegmentedControlItem>
@@ -83,26 +83,15 @@ export function Analytics() {
       </div>
       {/* Phase 2 UX completion: a failed read says so with Try again, instead of an error above an endless skeleton */}
       <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
-      <ErrorNote error={usage.error} onRetry={() => void usage.refetch()} />
       {!d ? !q.error && <TableSkeleton label="Working out your charts" /> : (
         <>
-          <div className="an-tiles">
-            {/* R2 16: matches, applications, replies and follow-ups. Good or Strong rides on Open matches; postings
-                opened stay in the activity counts and in Your usage. Every number comes from the tracker; none are estimated. */}
-            <Tile label="Open matches" value={d.totals.open_matches} ratio={[`${n(d.totals.good)} Good or Strong`, ratioOf(d.totals.good, d.totals.open_matches, "of open")].filter(Boolean).join(", ")} />
-            {/* P-09: every application record, repeat postings included, the same number as the Board */}
-            <Tile label="Applied" value={d.totals.applied} ratio="every posting you applied to" />
-            {p && <Tile label="Heard back" value={p.heard_back}
-              ratio={p.response_rate == null ? null : `${p.response_rate}% of applications`} />}
-            {p && <Tile label="Follow-ups due" value={p.follow_ups.length} ratio={p.follow_ups.length ? null : "None today"} />}
-          </div>
+          <Columns items={d.matches_by_day.map(x => ({ key: x.day, value: x.value, good: x.good,
+            current: x.day === d.days.at(-1) }))} daily unit="matches" first={day(d.days[0])} last="Today" label="New matches" />
 
-          <h2 className="an-section">Matches found</h2>
+          <h2 className="an-section">Currently open</h2>
           <div className="an-grid">
-            <Card title={`New matches a day, last ${span} days`} wide>
-              <Columns items={d.matches_by_day.map((x) => ({ key: x.day, value: x.value, good: x.good,
-                current: x.day === d.days[d.days.length - 1], tip: <><strong>{n(x.value)} new {x.value === 1 ? "match" : "matches"}</strong>{day(x.day)}: {n(x.good)} Good or Strong</> }))}
-                daily unit="matches" first={day(d.days[0])} last="Today" label="New matches a day" />
+            <Card title="Companies with the most Good or Strong matches" note="Bars show Good or Strong matches. Counts show Good or Strong / total open. Select a company to filter Jobs." wide>
+              <HBars items={d.companies} withGood scale="good" onPick={(label) => go("jobs", { company: label, found: "any" })} />
             </Card>
             <Card title="Open matches by Match score"><HBars items={d.quality} tones onPick={(label) => go("jobs", { score: label, found: "any" })} /></Card>
             <Card title="Open matches by place"><HBars items={d.regions} withGood onPick={(label) => go("jobs", { region: label, found: "any" })} /></Card>
@@ -110,12 +99,21 @@ export function Analytics() {
             <Card title="Where open matches come from" note="Which list each match's company came from.">
               <HBars items={d.sources} withGood />
             </Card>
-            <Card title="Companies with the most Good or Strong matches" wide>
-              <HBars items={d.companies} withGood scale="good" onPick={(label) => go("jobs", { company: label, found: "any" })} />
-            </Card>
           </div>
 
           <h2 className="an-section">What you did</h2>
+          <div className="an-tiles">
+            {/* R2 16: matches, applications, replies and follow-ups. Good or Strong rides on Open matches; postings
+                opened stay in the activity counts and in Your usage. Every number comes from the tracker; none are estimated. */}
+            <Tile label="Open matches" value={d.totals.open_matches} ratio={[`${n(d.totals.good)} Good or Strong`, ratioOf(d.totals.good, d.totals.open_matches, "of open")].filter(Boolean).join(", ")} />
+            {/* P-09: every application record, repeat postings included, the same number as the Board */}
+            <Tile label="Applied" value={d.totals.applied} ratio="all records, including repeats" />
+            {p && <Tile label="Heard back" value={p.heard_back}
+              ratio={p.response_rate == null ? null : `${p.response_rate}% of applications`} />}
+            {p && <Tile label="Follow-ups due" value={p.follow_ups.length} ratio={p.follow_ups.length ? null : "None today"} />}
+          </div>
+
+
           <div className="an-grid">
             <Card title="Tracker activity and current stages" note="These counts cover different populations and are not a conversion funnel. Opens have been logged since Dec 9.">
               <TrackerCounts items={d.funnel} onPick={(label) => {
@@ -125,17 +123,15 @@ export function Analytics() {
                 else go("jobs", { found: "any" });
               }} />
             </Card>
-            <Card title={`Postings you opened a day, last ${span} days`} note="Counts of opening events, including repeat opens.">
-              <Columns daily unit="open events" items={d.opened_by_day.map((x) => ({ key: x.day, value: x.value, current: x.day === d.days[d.days.length - 1],
-                tip: <><strong>{n(x.value)} opened</strong>{day(x.day)}</> }))} first={day(d.days[0])} last="Today" label="Postings opened a day" />
+            <Card title="Postings opened" note="Counts of opening events, including repeat opens.">
+              <Columns daily unit="open events" items={d.opened_by_day.map((x) => ({ key: x.day, value: x.value, current: x.day === d.days[d.days.length - 1] }))} first={day(d.days[0])} last="Today" label="Postings opened a day" />
             </Card>
           </div>
 
           <h2 className="an-section">Runs and job boards</h2>
           <div className="an-grid">
-            <Card title={`Postings first seen a day, last ${span} days`} note="Every posting on every board, matched or not.">
-              <Columns daily unit="postings" items={d.postings_by_day.map((x) => ({ key: x.day, value: x.value, current: x.day === d.days[d.days.length - 1],
-                tip: <><strong>{n(x.value)} postings</strong>{day(x.day)}</> }))} first={day(d.days[0])} last="Today" label="Postings first seen a day" />
+            <Card title="Postings first seen" note="Every posting on every board, matched or not.">
+              <Columns daily unit="postings" items={d.postings_by_day.map((x) => ({ key: x.day, value: x.value, current: x.day === d.days[d.days.length - 1] }))} first={day(d.days[0])} last="Today" label="Postings first seen a day" />
             </Card>
             <Card title="Companies by what happened on the last run" note={`${n(d.totals.watched)} companies watched.`}>
               <HBars items={d.results} canPick={label => label !== "Not read yet"} onPick={(label) => {
@@ -151,7 +147,9 @@ export function Analytics() {
           </div>
           <p className="hint an-foot">How each web search is doing, from companies added to jobs applied for, is under{" "}
             <button className="text-button" onClick={() => go("companies")}>Companies, Finding new companies</button>.</p>
-          <UsageWeek data={usage.data} loading={usage.isLoading} span={span} />
+          <h2 className="an-section">Usage, last {span} days</h2>
+          <ErrorNote error={usage.error} onRetry={() => void usage.refetch()} />
+          {(usage.data || !usage.error) && <UsageWeek data={usage.data} loading={usage.isLoading} span={span} />}
         </>
       )}
     </>
@@ -160,37 +158,25 @@ export function Analytics() {
 
 /** Allowlisted product events for the selected Analytics span. Local only, never résumé or job text. */
 function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; span: number }) {
-  if (loading && !data) {
-    return (
-      <>
-        <h2 className="an-section">Usage, last {span} days</h2>
-        <TableSkeleton label={`Working out the last ${span} days`} />
-      </>
-    );
-  }
-  if (!data) return null;
+  if (loading && !data) return <TableSkeleton label={`Working out the last ${span} days`} />;
+  if (!data) return <p className="hint">Usage data unavailable.</p>;
 
   const shown = data.span_days ?? span;
   const first = data.days[0] ? day(data.days[0]) : "";
   const last = data.days.length ? day(data.days[data.days.length - 1]) : "";
   const note = data.local_logging
-    ? `Last ${shown} days. Counts stay on this computer. Preview or export a weekly summary under Settings › Privacy and usage.`
-    : "Local usage logging is off. Turn it on under Settings › Privacy and usage to fill these charts. Nothing leaves this computer either way.";
+    ? "Counts stay on this computer. Preview or export a weekly summary in"
+    : "Local usage logging is off. Turn it on in";
 
   return (
     <>
-      <h2 className="an-section">Usage, last {shown} days</h2>
-      <p className="hint" style={{ marginTop: -8, marginBottom: 16 }}>{note}</p>
-      {!data.local_logging || !data.has_events ? (
-        <p className="hint" style={{ marginBottom: 32 }}>
-          {data.local_logging
-            ? `No allowlisted events recorded yet in the last ${shown} days. Open jobs, switch screens, or run a scan and come back.`
-            : null}
-          {" "}
-          <button type="button" className="text-button" onClick={() => go("settings", { tab: "privacy" })}>
-            Privacy and usage
-          </button>
-        </p>
+      <p className="hint" style={{ marginTop: -8, marginBottom: 16 }}>{note}{" "}
+        <button type="button" className="text-button" onClick={() => go("settings", { tab: "privacy" })}>
+          Privacy and usage
+        </button>
+      </p>
+      {!data.local_logging ? null : !data.has_events ? (
+        <p className="hint">No activity recorded in the last {shown} days.</p>
       ) : (
         <>
           <div className="an-tiles">
@@ -200,20 +186,18 @@ function UsageWeek({ data, loading, span }: { data?: Usage; loading: boolean; sp
             <Tile label="Screen views" value={data.totals.screen_views} />
           </div>
           <div className="an-grid" style={{ marginBottom: 32 }}>
-            <Card title={`Events a day, last ${shown} days`} wide>
+            <Card title="Events" wide>
               <Columns daily unit="events"
                 items={data.events_by_day.map((x) => ({
-                  key: x.day, value: x.value, current: x.day === data.days[data.days.length - 1],
-                  tip: <><strong>{n(x.value)} {x.value === 1 ? "event" : "events"}</strong>{day(x.day)}</>,
+                  key: x.day, value: x.value, current: x.day === data.days[data.days.length - 1]
                 }))}
                 first={first} last={last} label={`Events a day, last ${shown} days`}
               />
             </Card>
-            <Card title={`Postings opened a day, last ${shown} days`}>
+            <Card title="Postings opened">
               <Columns daily unit="open events"
                 items={data.opens_by_day.map((x) => ({
-                  key: x.day, value: x.value, current: x.day === data.days[data.days.length - 1],
-                  tip: <><strong>{n(x.value)} opened</strong>{day(x.day)}</>,
+                  key: x.day, value: x.value, current: x.day === data.days[data.days.length - 1]
                 }))}
                 first={first} last={last} label={`Postings opened a day, last ${shown} days`}
               />
@@ -279,22 +263,30 @@ function NoRunsYet() {
 
 /** The last runs: what each found, how long it took, and how often job sites asked it to slow down. */
 function RunCharts({ runs }: { runs: Run[] }) {
-  // Phase 2 UX completion: with no runs the three run charts used to vanish; say why and offer the first run.
   if (!runs.length) return <NoRunsYet />;
-  const first = day(runs[0].at), last = "Latest";
-  const detail = (r: Run) => `${when(r.at)}: ${n(r.boards_read)} boards, ${n(r.requests)} requests, ${r.minutes} min`;
-  const chart = (title: string, note: string | undefined, pick: (r: Run) => number, unit: string) => (
-    <Card title={title} note={note}>
-      <Columns items={runs.map((r) => ({ key: r.at, name: Number.isNaN(Date.parse(r.at)) ? r.at : new Date(r.at).toLocaleString(), tick: day(r.at), value: pick(r), tip: <><strong>{n(pick(r))} {unit}</strong>{detail(r)}</> }))}
-        first={first} last={last} label={title} unit={unit} note="One column per finished run, in run order." />
+  const recent = runs.slice(-20);
+  const points = recent.map((r, i) => ({
+    key: `${r.at}:${i}`,
+    name: `#${i + 1} · ${Number.isNaN(Date.parse(r.at)) ? r.at : new Date(r.at).toLocaleString()}`,
+    tick: `#${i + 1}`,
+  }));
+  const chart = (title: string, pick: (r: Run) => number, unit: string) => (
+    <Card title={title}>
+      <Columns items={recent.map((r, i) => ({ ...points[i], value: pick(r),
+        tip: <>{n(pick(r))} {unit} · {n(r.boards_read)} boards · {n(r.requests)} requests</> }))}
+        label={title} unit={unit} />
     </Card>
   );
   return (
-    <>
-      {chart("New matches each run", `Your last ${runs.length} runs.`, (r) => r.new_matches, "new matches")}
-      {chart("New postings each run", undefined, (r) => r.new_postings, "new postings")}
-      {chart("Minutes each run", undefined, (r) => r.minutes, "minutes")}
-      {chart("Boards paused each run", "Job sites that asked Pathfinder to slow down. They're read on the next run.", (r) => r.paused, "boards paused")}
-    </>
+    <SharedInspection key={JSON.stringify(points.map(x => x.key))}>
+      <div className="an-run-head">
+        <h3>Last {recent.length} finished runs</h3>
+        <p className="hint">Columns follow run order. Select a run to compare all four charts. Paused boards retry on the next run.</p>
+      </div>
+      {chart("New matches each run", r => r.new_matches, "new matches")}
+      {chart("New postings each run", r => r.new_postings, "new postings")}
+      {chart("Minutes each run", r => r.minutes, "minutes")}
+      {chart("Boards paused each run", r => r.paused, "boards paused")}
+    </SharedInspection>
   );
 }

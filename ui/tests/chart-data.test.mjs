@@ -11,3 +11,13 @@ test('invalid dates, gaps and unsorted dates reject aggregation',()=>{assert.equ
 test('unknown value or invalid subset makes bucket unavailable',()=>{for(const bad of [{value:null},{good:500},{good:undefined}]){const rows=data.map((x,i)=>i===0?{...x,...bad}:x);assert.equal(weeklySums(rows)[0].value,null);}});
 test('calendar date remains December 22 in local zone',()=>assert.equal(chartDay('2026-12-22'),new Date(2026,11,22,12).toLocaleDateString(undefined,{month:'short',day:'numeric'})));
 test('percentages reject invalid denominators and subsets',()=>{assert.equal(chartShare(0,0),null);assert.equal(chartShare(3,2),null);assert.equal(chartShare(1,3),'33.3%');});
+
+test('wide labels thin ticks without changing the series', () => {
+  assert.deepEqual(tickIndices(90, 220, 100), [0, 89]);
+  assert.deepEqual(tickIndices(90, 130, 100), [0]);
+});
+test('partial weeks spanning DST preserve decimals and missing values', () => {
+  const rows = ['2026-03-07', '2026-03-08', '2026-03-09'].map(key => ({key, value: 0.25}));
+  assert.deepEqual(weeklySums(rows).map(w => w.value), [0.5, 0.25]);
+  assert.deepEqual(weeklySums(rows.map(x => ({...x, value: null}))).map(w => w.value), [null, null]);
+});

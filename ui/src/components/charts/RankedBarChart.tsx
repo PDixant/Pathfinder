@@ -30,19 +30,18 @@ export function RankedBarChart({ items, withGood = false, scale = "value", tones
   onPick?: (label: string) => void; canPick?: (label: string) => boolean;
 }) {
   const rows = pin ? unlabelledLast(items) : items;
+  const valid = (b: Bar) => validObservation(b.value, b.good) && (!withGood || validCount(b.good));
   const measure = (b: Bar) => (scale === "good" ? b.good ?? 0 : b.value);
-  const max = Math.max(1, ...rows.filter(b => validObservation(b.value, b.good)).map(measure));
+  const max = Math.max(1, ...rows.filter(valid).map(measure));
   const total = rows.every(b => validCount(b.value)) ? rows.reduce((sum, b) => sum + b.value, 0) : NaN;
   if (!rows.length) return <p className="hint">Nothing yet.</p>;
   const widthOf = (amount: number) => validCount(amount) ? `${amount / max * 100}%` : "0%";
   return (
     <>
-      {withGood && (
+      {withGood && scale === "value" && (
         <p className="an-legend">
           <span><i className="an-swatch is-yield" aria-hidden="true" /> Good or Strong</span>
-          {scale === "value"
-            ? <span><i className="an-swatch is-total" aria-hidden="true" /> All open</span>
-            : <span>Bar length is Good or Strong</span>}
+          <span><i className="an-swatch is-total" aria-hidden="true" /> Other open matches</span>
         </p>
       )}
       <ul className="hbars">
@@ -53,16 +52,16 @@ export function RankedBarChart({ items, withGood = false, scale = "value", tones
           return (
             <li key={b.label}>
               {onPick && (!canPick || canPick(b.label)) ? (
-                <button type="button" className="hbar-label text-button" title={b.label} onClick={() => onPick(b.label)}>{b.label}</button>
+                <button type="button" className="hbar-label text-button" aria-label={`Filter by ${b.label}`} title={b.label} onClick={() => onPick(b.label)}>{b.label}</button>
               ) : (
                 <span className="hbar-label" title={b.label}>{b.label}</span>
               )}
               <span className="hbar-track" aria-hidden="true">
-                {validObservation(b.value, b.good) && withGood && scale === "value" && <span className="hbar-fill is-total" style={{ width: widthOf(b.value) }} />}
-                {validObservation(b.value, b.good) && <span className={`hbar-fill ${withGood ? "is-yield" : toneFor(b.label, tones)}`}
+                {valid(b) && withGood && scale === "value" && <span className="hbar-fill is-total" style={{ width: widthOf(b.value) }} />}
+                {valid(b) && <span className={`hbar-fill ${withGood ? "is-yield" : toneFor(b.label, tones)}`}
                   style={{ width: widthOf(withGood ? good : b.value) }} />}
               </span>
-              <span className="hbar-value num">{!validObservation(b.value, b.good) ? "Unavailable" : withGood
+              <span className="hbar-value num">{!valid(b) ? "Unavailable" : withGood
                 ? <>{n(good)}<span className="quiet"> / {n(b.value)}{yieldPct ? ` (${yieldPct})` : ""}</span></>
                 : <>{n(b.value)}{part && <span className="quiet"> ({part})</span>}</>}</span>
             </li>
