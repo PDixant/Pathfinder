@@ -6,16 +6,19 @@ import email
 import email.policy
 import http.server
 import json
+import os
+import shutil
 import socketserver
 import sys
 import threading
 from collections import Counter
+from contextlib import ExitStack
 
 import pytest
 from openpyxl import load_workbook
 
 import jobwatcher as jw
-from jobwatcher import cli, discovery
+from jobwatcher import cli, discovery, keys
 
 HOME = jw.BASE
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -52,11 +55,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body.encode())
 
 
-def serve(name, pages):
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+def serve(stack, name, pages):
+    server = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler))
     server.daemon_threads = True
     SITES[server.server_address[1]] = {"name": name, "pages": pages}
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    worker = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+    worker.start()
+    stack.callback(worker.join)
+    stack.callback(server.shutdown)
     return f"http://127.0.0.1:{server.server_address[1]}"
 
 
@@ -97,10 +103,40 @@ def fake_search(provider, key, query, page, look_back, country=""):
 
 
 @pytest.fixture(scope="module", autouse=True)
-def world():
+def world(tmp_path_factory):
+    """Share the scenario within this module only, including when setup or a test fails."""
+    before = tmp_path_factory.mktemp("before-world")
+    generated = tmp_path_factory.mktemp("world-output")
+    with ExitStack() as stack:
+        # Application modules already hold paths into the suite's throwaway home.
+        for name in (".env", "companies.csv", "job_watcher_state.json", "job_watcher.lock", "job_tracker.xlsx",
+                     "all_postings.csv", "postings.db", "postings.db-wal", "postings.db-shm", "about_me.md",
+                     "resume.pdf", "outreach"):
+            path = HOME / name
+            if path.exists():
+                shutil.move(path, before / name)
+                stack.callback(shutil.move, before / name, path)
+            stack.callback(_collect_output, path, generated / name)
+        patch = stack.enter_context(pytest.MonkeyPatch.context())
+        patch.setattr(keys, "SOURCES", {})
+        for name in keys.KEYS:
+            patch.delenv(name, raising=False)
+            stack.callback(os.environ.pop, name, None)
+        stack.callback(HITS.clear)
+        stack.callback(SITES.clear)
+        _start_world(stack, patch)
+        yield
+
+
+def _collect_output(path, destination):
+    if path.exists():
+        shutil.move(path, destination)
+
+
+def _start_world(stack, patch):
     """Careers sites on localhost, a small companies.csv, fake boards and fake search."""
-    a = serve("embed", {"/careers": '<script src="https://boards.greenhouse.io/embed/job_board/js?for=embedco"></script>'})
-    b = serve("jsonld", {
+    a = serve(stack, "embed", {"/careers": '<script src="https://boards.greenhouse.io/embed/job_board/js?for=embedco"></script>'})
+    b = serve(stack, "jsonld", {
         "/robots.txt": "User-agent: *\nDisallow: /private/\n",
         "/careers": """<a href="/careers/benefits">Benefits</a>
           <a href="/careers/jobs/1001-senior-software-engineer?utm_source=x">Senior Software Engineer, Frontend</a>
@@ -116,7 +152,7 @@ def world():
         "/careers/jobs/1005-web-developer": "<html><body>Web Developer. React.</body></html>",
         "/careers/jobs/1006-frontend-engineer-vancouver": jsonld("Frontend Engineer", FRESH, "Vancouver", "BC", "Next.js")})
     c_pages = {"/careers": '<div id="root"></div>'}
-    c = serve("sitemap", c_pages)
+    c = serve(stack, "sitemap", c_pages)
     c_pages.update({
         "/robots.txt": f"User-agent: *\nAllow: /\nSitemap: {c}/sitemap_index.xml\n",
         "/sitemap_index.xml": f"<sitemapindex><sitemap><loc>{c}/sitemap-blog.xml</loc></sitemap>"
@@ -128,8 +164,8 @@ def world():
                                             f'Full Stack Developer</h1><meta itemprop="datePosted" content="{FRESH}">'
                                             '<span itemprop="addressLocality">Vancouver</span><span itemprop="addressRegion">BC</span>'
                                             '<div itemprop="description">Node.js, React</div></div>')})
-    d = serve("blocked", {"/robots.txt": "User-agent: *\nDisallow: /\n", "/careers": "<a href='/jobs/1-software-engineer'>x</a>"})
-    e = serve("jsonly", {"/careers": "<div id=app></div>"})
+    d = serve(stack, "blocked", {"/robots.txt": "User-agent: *\nDisallow: /\n", "/careers": "<a href='/jobs/1-software-engineer'>x</a>"})
+    e = serve(stack, "jsonly", {"/careers": "<div id=app></div>"})
     rows = [
         dict(priority=1, region="Toronto / GTA", company="Known GH", board="greenhouse", slug="knowngh", enabled="yes", status="ok"),
         dict(priority=1, region="Vancouver / BC", company="Clio", board="auto", enabled="yes", status="not_found",
@@ -150,12 +186,9 @@ def world():
     (HOME / ".env").write_text("SERPER_API_KEY=test-key\nHUNTER_API_KEY=hunter-test\n"
                                "GMAIL_ADDRESS=me@gmail.com\nGMAIL_APP_PASSWORD=abcd efgh ijkl mnop\n")
     jw.load_env(HOME / ".env")
-    patch = pytest.MonkeyPatch()
     for p in ("greenhouse", "ashby", "lever", "smartrecruiters", "workable", "workday"):
         patch.setitem(jw.FETCHERS, p, fake_board(p))
     patch.setattr(discovery, "search_page", fake_search)
-    yield
-    patch.undo()
 
 
 def state():
