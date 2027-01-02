@@ -7,9 +7,10 @@ saved, about jobs you matched, and works out one address at a time when you ask.
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 
-from .base import *  # noqa: F401,F403
+from .base import norm_name
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _DOT = r"(?:\s*[\[({]\s*dot\s*[\])}]\s*|\s+dot\s+|\.)"

@@ -15,12 +15,68 @@ def git(*args):
     return subprocess.check_output(["git", *args], encoding="utf8").strip()
 
 
-def python_edges(path, source, modules):
+TABLES = {"jobs": "tracked-jobs", "postings": "postings", "opens": "posting-opens",
+          "readings": "board-readings", "meta": "app-meta", "runs": "run-history",
+          "company_edits": "company-edit-queue", "drafts": "outreach-drafts"}
+
+
+def data_edges(call):
+    """Only static evidence. Never run SQL or record argument values.
+
+    >>> def edges(code):
+    ...     return list(data_edges(ast.parse(code, mode="eval").body))
+    >>> edges('db.execute("SELECT jobs.key FROM jobs JOIN postings USING (key)")')
+    [('data:tracked-jobs', 'reads'), ('data:postings', 'reads')]
+    >>> edges('db.executemany("INSERT OR REPLACE INTO readings VALUES (?,?)", rows)')
+    [('data:board-readings', 'writes')]
+    >>> edges('db.execute(f"SELECT key FROM {table}")')
+    []
+    >>> edges("files.edit_state()")
+    [('data:run-state', 'edits')]
+    >>> edges("save_json(STATE_PATH, data)")
+    [('data:run-state', 'writes')]
+    """
+    name = ast.unparse(call.func)
+    leaf = name.rsplit(".", 1)[-1]
+    if leaf in ("set_meta", "get_meta"):
+        yield "data:app-meta", "writes" if leaf == "set_meta" else "reads"
+    if name in ("files.state", "files.edit_state"):
+        yield "data:run-state", "edits" if leaf == "edit_state" else "reads"
+    if not call.args:
+        return
+    arg = call.args[0]
+    if leaf in ("load_json", "save_json") and ast.unparse(arg).split(".")[-1] == "STATE_PATH":
+        yield "data:run-state", "writes" if leaf == "save_json" else "reads"
+    if leaf not in ("execute", "executemany"):
+        return
+    # Inspect only the literal prefix. Stop before any interpolated identifier.
+    if isinstance(arg, ast.JoinedStr) and arg.values:
+        arg = arg.values[0]
+    if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
+        return
+    sql = arg.value.lower().strip()
+    match = re.match(r"(?:insert(?: or \w+)? into|replace into|delete from|update)\s+(\w+)\b", sql)
+    if match and match[1] in TABLES:
+        yield "data:" + TABLES[match[1]], "writes"
+    if sql.startswith("select "):
+        for table in re.findall(r"\b(?:from|join)\s+(\w+)\b", sql):
+            if table in TABLES:
+                yield "data:" + TABLES[table], "reads"
+
+
+def python_edges(path, source, modules, data=False):
     package = path.rpartition("/")[0].replace("/", ".")
     tree = ast.parse(source, path)
     decorators = {dec for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
                   for dec in fn.decorator_list}
     for node in ast.walk(tree):
+        if data and isinstance(node, ast.With):
+            for item in node.items:
+                if ast.unparse(item.context_expr).split(".")[-1] == "STATE_EDIT_LOCK":
+                    yield "data:run-state", "serializes", node.lineno
+        if data and isinstance(node, ast.Call):
+            for target, kind in data_edges(node):
+                yield target, kind, node.lineno
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name in modules:
@@ -88,6 +144,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--impact", nargs="+", metavar="PATH", help="report reverse reachability including tests")
     parser.add_argument("--output", type=Path, help="write an alternate snapshot, including for staged integration")
+    parser.add_argument("--data", action="store_true", help="include direct storage calls and SQL prefixes")
     args = parser.parse_args()
     files = set(git("ls-files").splitlines())
     py = {p for p in files if p.endswith(".py") and ("/" not in p or p.startswith(("jobwatcher/", "tests/")))}
@@ -100,7 +157,7 @@ def main():
         group = "tests" if path.startswith("tests/") else Path(path).suffix
         sizes[group] += len(source.splitlines())
         if path in py:
-            edges.update((path, *row) for row in python_edges(path, source, modules))
+            edges.update((path, *row) for row in python_edges(path, source, modules, args.data))
 
     # Explicit non-import relationships. Locate the declaration again on each run.
     for path, needle, kind, target in [
@@ -155,6 +212,10 @@ def main():
                   ".github/workflows/tests.yml", "ui/vite.config.ts")
     reference = Path("docs/architecture/dependency-graph.json")
     target = args.output or reference
+    if args.data:
+        if target.resolve() == reference.resolve():
+            parser.error("Use --impact or a separate --output for data edges.")
+        summary["dataEvidence"] = "Static call and literal SQL prefix matches only"
     if changed:
         if target.resolve() == reference.resolve():
             parser.error("Commit source changes first or pass --output for a local snapshot.")
