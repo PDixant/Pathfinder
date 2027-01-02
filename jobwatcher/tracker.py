@@ -91,14 +91,13 @@ def write_excel(path, state, cfg, scores):
     ws.row_dimensions[1].height = 22
     for j in jobs:
         score = scores.get(j["company"], ("", ""))[0]
-        append_values(ws, [
+        r = append_values(ws, [
             to_local_naive(j["found"]), to_local_naive(j.get("posted")), j["company"],
             int(score) if str(score).isdigit() else None, j["title"],
             "; ".join(dict.fromkeys(j["locations"])), j["region"], j["level"], ", ".join(j["stack"]),
             j["provider"].title(), j.get("status", "New"), j.get("notes", ""), j.get("outreach", ""),
             "Open" if j["open"] else "Closed", j["key"],
         ])
-        r = ws.max_row
         ws.cell(r, COL["Found"]).number_format = "yyyy-mm-dd hh:mm"
         ws.cell(r, COL["Posted"]).number_format = "yyyy-mm-dd"
         style_job_cells(ws, r, j, COL)
@@ -152,11 +151,10 @@ def write_excel(path, state, cfg, scores):
             if not j:
                 continue
             score = scores.get(j["company"], ("", ""))[0]
-            append_values(sc, [to_local_naive(j.get("posted")), to_local_naive(j["found"]), j["company"],
+            r = append_values(sc, [to_local_naive(j.get("posted")), to_local_naive(j["found"]), j["company"],
                                int(score) if str(score).isdigit() else None, j["title"],
                                "; ".join(dict.fromkeys(j["locations"])), j["region"], j["level"],
                                ", ".join(j["stack"])])
-            r = sc.max_row
             sc.cell(r, 1).number_format = sc.cell(r, 2).number_format = "yyyy-mm-dd hh:mm"
             style_job_cells(sc, r, j, cols)
         if not rep["keys"]:
@@ -201,11 +199,10 @@ def write_excel(path, state, cfg, scores):
                      "PENDING": "EDEDED", "ERROR": "F4B183", "NO JOBS READ": "FCE4D6"}
     for name, c in ordered:
         score, tier = scores.get(name, ("", ""))
-        append_values(cs, [c.get("priority", ""), c.get("region", ""), name,
+        r = append_values(cs, [c.get("priority", ""), c.get("region", ""), name,
                            int(score) if str(score).isdigit() else None, tier, c.get("provider", ""),
                            c.get("slug", ""), c["result"], c.get("open", 0), c.get("matches", 0),
                            to_local_naive(c.get("checked")), c.get("error", "")])
-        r = cs.max_row
         cs.cell(r, 11).number_format = "yyyy-mm-dd hh:mm"
         cs.cell(r, 8).fill = fill(result_colors.get(c["result"], "FFE699"))
         if tier in TIER_COLORS:
